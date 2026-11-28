@@ -476,13 +476,24 @@ export function isValidSplitLoadShare(candidate, existingActiveDocs = []) {
   // Different order checks -> strict split-load exception
   if (!isSplitLoad) {
     const first = otherOrderDocs[0];
+    const exactSplitEligible = otherOrderDocs.every(
+      (d) =>
+        String(d.clientId || '') === String(clientId || '') &&
+        String(d.invoiceDate || '') === String(invoiceDate || '') &&
+        String(d.docType || '') === String(docType || '')
+    );
     return {
       allowed: false,
-      reason: `Duplicate serial #${norm.clean} already issued for order #${first.orderNo || first.orderId} (${first.clientName || first.clientId}). Enable Split-Load Share only if same Client + Date + Doc Type.`,
-      reasonAr: `المسلسل #${norm.clean} مستخدم مسبقاً لأمر #${first.orderNo || first.orderId} (${first.clientName || first.clientId}). فعّل دمج التحميل فقط إذا تطابق العميل والتاريخ ونوع المستند.`,
+      reason: exactSplitEligible
+        ? `Serial #${norm.clean} is already used by order #${first.orderNo || first.orderId} (same Client, Date & Doc Type).`
+        : `Duplicate serial #${norm.clean} already issued for order #${first.orderNo || first.orderId} (${first.clientName || first.clientId}).`,
+      reasonAr: exactSplitEligible
+        ? `المسلسل #${norm.clean} مستخدم لأمر #${first.orderNo || first.orderId} (نفس العميل والتاريخ ونوع المستند).`
+        : `المسلسل #${norm.clean} مستخدم مسبقاً لأمر #${first.orderNo || first.orderId} (${first.clientName || first.clientId}).`,
       isRevision: false,
       nextVersion: 1,
       isSplitLoadShare: false,
+      canShareAsSplitLoad: exactSplitEligible,
       conflictingDoc: first,
     };
   }

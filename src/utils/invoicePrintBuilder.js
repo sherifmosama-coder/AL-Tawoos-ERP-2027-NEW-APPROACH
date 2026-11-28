@@ -609,23 +609,31 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
 <body>
   ${isVoided ? `<div class="void-stamp">${labels.voidWatermark}</div>` : ''}
   <div id="print-sheet" class="sheet">
-    <!-- Dynamic Letterhead Header -->
+    <!-- Document Header (Anonymous for Delivery Note; Dynamic Company Letterhead for Tax Invoices) -->
     <div class="doc-header">
-      <div class="brand-col">
-        ${sellerLogo ? `<img src="${escapeHtml(sellerLogo)}" alt="logo" class="brand-logo" />` : ''}
-        <div>
-          <h2 class="seller-title">${escapeHtml(sellerName || (isAr ? 'بيانات الشركة' : 'Company Profile'))}</h2>
-          <div class="seller-meta">
-            ${sellerTaxCard ? `<span>${labels.taxReg}: <strong class="ltr-num">${escapeHtml(sellerTaxCard)}</strong></span>` : ''}
-            ${sellerCr ? `<span> • ${labels.crNum}: <strong class="ltr-num">${escapeHtml(sellerCr)}</strong></span>` : ''}
-          </div>
-          ${sellerAddress ? `<div class="seller-meta">${escapeHtml(sellerAddress)}</div>` : ''}
-          ${sellerPhone ? `<div class="seller-meta ltr-num">${escapeHtml(sellerPhone)}</div>` : ''}
-        </div>
-      </div>
+      ${
+        isDN
+          ? `<div class="brand-col">
+              <div>
+                <h1 class="doc-type-title" style="margin:0;">${escapeHtml(labels.docTitle)}</h1>
+              </div>
+            </div>`
+          : `<div class="brand-col">
+              ${sellerLogo ? `<img src="${escapeHtml(sellerLogo)}" alt="logo" class="brand-logo" />` : ''}
+              <div>
+                <h2 class="seller-title">${escapeHtml(sellerName || (isAr ? 'بيانات الشركة' : 'Company Profile'))}</h2>
+                <div class="seller-meta">
+                  ${sellerTaxCard ? `<span>${labels.taxReg}: <strong class="ltr-num">${escapeHtml(sellerTaxCard)}</strong></span>` : ''}
+                  ${sellerCr ? `<span> • ${labels.crNum}: <strong class="ltr-num">${escapeHtml(sellerCr)}</strong></span>` : ''}
+                </div>
+                ${sellerAddress ? `<div class="seller-meta">${escapeHtml(sellerAddress)}</div>` : ''}
+                ${sellerPhone ? `<div class="seller-meta ltr-num">${escapeHtml(sellerPhone)}</div>` : ''}
+              </div>
+            </div>`
+      }
 
       <div class="doc-badge-col">
-        <h1 class="doc-type-title">${escapeHtml(labels.docTitle)}</h1>
+        ${!isDN ? `<h1 class="doc-type-title">${escapeHtml(labels.docTitle)}</h1>` : ''}
         <div class="serial-pill">
           <span class="ltr-num">${escapeHtml(labels.serialPrefix)}${escapeHtml(m.serialNo || '—')}</span>
           <span class="version-chip">${escapeHtml(labels.versionLabel)}</span>

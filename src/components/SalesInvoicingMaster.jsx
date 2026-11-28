@@ -54,11 +54,12 @@ import {
 } from '../utils/salesInvoicingEngine';
 
 const STATUS_FILTERS = [
-  { id: 'all', labelAr: 'الكل', labelEn: 'All' },
-  { id: 'pending', labelAr: 'قيد الإصدار', labelEn: 'Pending' },
+  { id: 'ready_to_invoice', labelAr: 'جاهز للفوترة', labelEn: 'Ready to Invoice' },
+  { id: 'pending', labelAr: 'غير مفوتر', labelEn: 'Uninvoiced' },
   { id: 'partial', labelAr: 'جزئي', labelEn: 'Partial' },
   { id: 'needs_revision', labelAr: 'يحتاج مراجعة', labelEn: 'Needs Revision' },
   { id: 'invoiced', labelAr: 'مفوتر بالكامل', labelEn: 'Invoiced' },
+  { id: 'all', labelAr: 'الكل', labelEn: 'All' },
 ];
 
 const DOC_BADGE_META = {
@@ -121,7 +122,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   // Filters & search state
   const [searchTerm, setSearchTerm] = useState('');
   const [globalSearch, setGlobalSearch] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('ready_to_invoice');
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -285,8 +286,19 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
   // Dashboard counts
   const statusCounts = useMemo(() => {
-    const counts = { all: evaluatedOrders.length, pending: 0, partial: 0, needs_revision: 0, invoiced: 0 };
-    evaluatedOrders.forEach(({ evaluation }) => {
+    const counts = {
+      ready_to_invoice: 0,
+      all: evaluatedOrders.length,
+      pending: 0,
+      partial: 0,
+      needs_revision: 0,
+      invoiced: 0,
+    };
+    evaluatedOrders.forEach(({ order, evaluation }) => {
+      const isActiveFulfillment = Boolean(order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet');
+      if (isActiveFulfillment && evaluation.status !== 'invoiced') {
+        counts.ready_to_invoice += 1;
+      }
       if (counts[evaluation.status] !== undefined) counts[evaluation.status] += 1;
     });
     return counts;
@@ -311,7 +323,12 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
     return evaluatedOrders.filter(({ order, evaluation }) => {
       // Status pill filter
-      if (statusFilter !== 'all' && evaluation.status !== statusFilter) return false;
+      if (statusFilter === 'ready_to_invoice') {
+        const isActiveFulfillment = Boolean(order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet');
+        if (!isActiveFulfillment || evaluation.status === 'invoiced') return false;
+      } else if (statusFilter !== 'all' && evaluation.status !== statusFilter) {
+        return false;
+      }
 
       // Default Working Queue scope (when Global Search is OFF and no explicit search/date filter)
       if (!globalSearch && !q && !dateFrom && !dateTo) {
@@ -337,7 +354,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         if (oDate > dateTo) return false;
       }
       if (vatModeFilter !== 'all' && (order.vatMode || 'none') !== vatModeFilter) return false;
-      if (fulfillmentFilter !== 'all' && (order.fulfillmentStatus || 'not_yet') !== fulfillmentFilter) {
+      if (fulfillmentFilter === 'not_pending') {
+        if (!order.fulfillmentStatus || order.fulfillmentStatus === 'not_yet') return false;
+      } else if (fulfillmentFilter !== 'all' && (order.fulfillmentStatus || 'not_yet') !== fulfillmentFilter) {
         return false;
       }
       if (docTypeFilter !== 'all') {
@@ -684,7 +703,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 setDocTypeFilter('all');
                 setVatModeFilter('all');
                 setFulfillmentFilter('all');
-                setStatusFilter('all');
+                setStatusFilter('ready_to_invoice');
+                setGlobalSearch(false);
                 setHighlightedOrderId('');
               }}
               className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer"
@@ -762,6 +782,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
               >
                 <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
+                <option value="not_pending">{isAr ? 'غير معلق (جاري التجهيز فأعلى)' : 'Active (Exclude Pending)'}</option>
                 {FULFILLMENT_STATUSES.map((fs) => (
                   <option key={fs.id} value={fs.id}>
                     {isAr ? fs.labelAr : fs.labelEn}
@@ -1124,29 +1145,6 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                 }
                                 className="px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-[11px] text-slate-800"
                               />
-                              <label
-                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-bold cursor-pointer ${
-                                  draft.isSplitLoad
-                                    ? 'bg-sky-100 text-sky-900 border-sky-300'
-                                    : 'bg-white text-slate-600 border-slate-200'
-                                }`}
-                                title={
-                                  isAr
-                                    ? 'مشاركة نفس المسلسل مع أمر آخر لنفس العميل ونفس التاريخ ونفس النوع'
-                                    : 'Allow Split-Load serial share (same Client + Date + Doc Type)'
-                                }
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={draft.isSplitLoad}
-                                  onChange={(e) =>
-                                    updateSlotDraft(order.id, dt, { isSplitLoad: e.target.checked })
-                                  }
-                                  className="accent-sky-600"
-                                />
-                                <Split className="w-3 h-3" />
-                                <span>{isAr ? 'مشترك' : 'Split'}</span>
-                              </label>
                               {canIssueInvoice && (
                                 <button
                                   type="button"
@@ -1168,11 +1166,45 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                           )}
                         </div>
 
-                        {/* Live duplicate / split-load validation warning on uncommitted slot */}
-                        {!committedDoc && !liveCheck.allowed && (
-                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-1 rounded-lg border border-rose-200">
-                            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                            <span>{isAr ? liveCheck.reasonAr : liveCheck.reason}</span>
+                        {/* Contextual Split-Load Share OR Duplicate Serial Block on uncommitted slot */}
+                        {!committedDoc && (!liveCheck.allowed || draft.isSplitLoad) && (
+                          <div
+                            className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border ${
+                              liveCheck.allowed
+                                ? 'bg-sky-50 border-sky-200 text-sky-900'
+                                : 'bg-rose-50 border-rose-200 text-rose-700'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5">
+                              {liveCheck.allowed ? (
+                                <Split className="w-3.5 h-3.5 shrink-0 text-sky-600" />
+                              ) : (
+                                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>{isAr ? liveCheck.reasonAr : liveCheck.reason}</span>
+                            </div>
+
+                            {(liveCheck.canShareAsSplitLoad || draft.isSplitLoad) && (
+                              <label className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white border border-sky-300 text-sky-900 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draft.isSplitLoad}
+                                  onChange={(e) =>
+                                    updateSlotDraft(order.id, dt, { isSplitLoad: e.target.checked })
+                                  }
+                                  className="accent-sky-600"
+                                />
+                                <span>
+                                  {liveCheck.conflictingDoc
+                                    ? isAr
+                                      ? `مشاركة المسلسل مع أمر #${liveCheck.conflictingDoc.orderNo || liveCheck.conflictingDoc.orderId}`
+                                      : `Share serial with Order #${liveCheck.conflictingDoc.orderNo || liveCheck.conflictingDoc.orderId}`
+                                    : isAr
+                                      ? 'مشاركة المسلسل (تحميل مجزأ)'
+                                      : 'Share serial (Split-Load)'}
+                                </span>
+                              </label>
+                            )}
                           </div>
                         )}
                       </div>

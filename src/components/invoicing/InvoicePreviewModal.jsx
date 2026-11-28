@@ -381,8 +381,8 @@ export default function InvoicePreviewModal({
               </label>
             )}
 
-            {/* Split-Load Share Toggle (only editable before commit) */}
-            {!isCommittedAndLocked && (
+            {/* Split-Load Share Toggle (hidden unless already shared or exact Client+Date+Type conflict exists) */}
+            {!isCommittedAndLocked && (splitLoadFlag || serialValidation.canShareAsSplitLoad) && (
               <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 font-bold cursor-pointer">
                 <input
                   type="checkbox"
@@ -391,7 +391,15 @@ export default function InvoicePreviewModal({
                   className="accent-sky-600"
                 />
                 <Split className="w-3.5 h-3.5" />
-                <span>{isAr ? 'مشاركة مسلسل (تحميل مجزأ)' : 'Split-Load Serial Share'}</span>
+                <span>
+                  {serialValidation.conflictingDoc
+                    ? isAr
+                      ? `مشاركة المسلسل مع أمر #${serialValidation.conflictingDoc.orderNo || serialValidation.conflictingDoc.orderId}`
+                      : `Share serial with Order #${serialValidation.conflictingDoc.orderNo || serialValidation.conflictingDoc.orderId}`
+                    : isAr
+                      ? 'مشاركة مسلسل (تحميل مجزأ)'
+                      : 'Split-Load Serial Share'}
+                </span>
               </label>
             )}
 
