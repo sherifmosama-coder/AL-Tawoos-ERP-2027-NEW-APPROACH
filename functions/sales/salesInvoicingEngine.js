@@ -19,6 +19,7 @@ import {
 } from "../shared/serverAuthAndAudit.js";
 
 const VALID_DOC_TYPES = new Set(["Tawoos", "PL", "DeliveryNote"]);
+const DEFAULT_ETA_CASH_SALES_CAP = 25000;
 
 function getSequenceType(docType) {
   return docType === "DeliveryNote" ? "dn" : "tax";
@@ -48,34 +49,55 @@ function sanitizeDocIdPart(val) {
 
 function buildOrderInvoicingSummary(activeDocsForOrder = [], nowIso = new Date().toISOString()) {
   const byType = { Tawoos: null, PL: null, DeliveryNote: null };
+  const activeSlicesMap = new Map();
+
   for (const d of activeDocsForOrder) {
     if (!d) continue;
     const st = String(d.status || "issued").toLowerCase();
     if (st === "voided" || st === "superseded" || d.isLatestVersion === false) continue;
     if (!VALID_DOC_TYPES.has(d.docType)) continue;
+
+    const sliceKey = `${d.docType}::${d.sliceIndex ?? "_single"}`;
+    const entry = {
+      docId: d.docId || d.id || "",
+      docType: d.docType,
+      serialNo: String(d.serialNo || ""),
+      version: Number(d.version || 1),
+      sliceIndex: d.sliceIndex ?? null,
+      sliceTotal: d.sliceTotal ?? null,
+      isInternalTaxTransformation: Boolean(d.isInternalTaxTransformation),
+      transformationMode: d.transformationMode || null,
+      invoiceDate: String(d.invoiceDate || ""),
+      cashSales: Boolean(d.cashSales),
+      isSplitLoad: Boolean(d.isSplitLoad),
+      sourceOrderFingerprint: String(d.sourceOrderFingerprint || ""),
+      grandTotal: Number(d.totals?.grandTotal || 0),
+      committedAt: d.createdAt || nowIso,
+      etaStatus: d.etaStatus || "not_submitted",
+    };
+
+    const existingSlice = activeSlicesMap.get(sliceKey);
+    if (!existingSlice || entry.version >= existingSlice.version) {
+      activeSlicesMap.set(sliceKey, entry);
+    }
+
     const prev = byType[d.docType];
-    if (!prev || Number(d.version || 1) >= Number(prev.version || 1)) {
-      byType[d.docType] = {
-        docId: d.docId || d.id || "",
-        serialNo: String(d.serialNo || ""),
-        version: Number(d.version || 1),
-        invoiceDate: String(d.invoiceDate || ""),
-        cashSales: Boolean(d.cashSales),
-        isSplitLoad: Boolean(d.isSplitLoad),
-        sourceOrderFingerprint: String(d.sourceOrderFingerprint || ""),
-        grandTotal: Number(d.totals?.grandTotal || 0),
-        committedAt: d.createdAt || nowIso,
-        etaStatus: d.etaStatus || "not_submitted",
-      };
+    if (!prev || entry.version >= prev.version) {
+      byType[d.docType] = entry;
     }
   }
+
+  const slices = Array.from(activeSlicesMap.values()).sort(
+    (a, b) => Number(a.sliceIndex || 0) - Number(b.sliceIndex || 0)
+  );
 
   return {
     invoicing: {
       tawoos: byType.Tawoos,
       pl: byType.PL,
       deliveryNote: byType.DeliveryNote,
-      hasAnyIssued: Boolean(byType.Tawoos || byType.PL || byType.DeliveryNote),
+      slices,
+      hasAnyIssued: slices.length > 0,
       lastUpdatedAt: nowIso,
     },
     invoiceNoTawoos: byType.Tawoos?.serialNo || null,
@@ -102,6 +124,17 @@ export const salesCommitInvoiceDocument = onCall(
     const revisionReason = String(data.revisionReason || "").trim();
     const sourceOrderFingerprint = String(data.sourceOrderFingerprint || "").trim();
     const modelSnapshot = data.modelSnapshot || null;
+    const sliceIndex =
+      data.sliceIndex !== null && data.sliceIndex !== undefined && Number(data.sliceIndex) > 0
+        ? Math.floor(Number(data.sliceIndex))
+        : null;
+    const sliceTotal =
+      data.sliceTotal !== null && data.sliceTotal !== undefined && Number(data.sliceTotal) > 0
+        ? Math.floor(Number(data.sliceTotal))
+        : null;
+    const isInternalTaxTransformation = Boolean(data.isInternalTaxTransformation);
+    const transformationMode = data.transformationMode ? String(data.transformationMode).trim() : null;
+    const transformationReason = String(data.transformationReason || "").trim();
 
     if (!orderId) {
       throw new HttpsError("invalid-argument", "orderId is required.");
@@ -141,11 +174,19 @@ export const salesCommitInvoiceDocument = onCall(
       }
 
       const clientRef = order.clientId ? db.collection("clients").doc(String(order.clientId)) : null;
-      const [clientSnap, sameSerialSnap, sameOrderDocsSnap] = await Promise.all([
+      const profileRef = db.collection("system_config").doc("company_profile");
+      const [clientSnap, profileSnap, sameSerialSnap, sameOrderDocsSnap] = await Promise.all([
         clientRef ? tx.get(clientRef) : Promise.resolve(null),
+        tx.get(profileRef),
         tx.get(db.collection("sales_invoices").where("serialNo", "==", serialInfo.clean)),
         tx.get(db.collection("sales_invoices").where("orderId", "==", orderId)),
       ]);
+
+      const profileData = profileSnap?.exists ? profileSnap.data() : {};
+      const etaCashSalesCap =
+        Number.isFinite(Number(profileData?.etaCashSalesCapEgp)) && Number(profileData.etaCashSalesCapEgp) >= 1000
+          ? Number(profileData.etaCashSalesCapEgp)
+          : DEFAULT_ETA_CASH_SALES_CAP;
 
       const clientData = clientSnap && clientSnap.exists ? clientSnap.data() : {};
       const clientTaxCard = String(
@@ -162,6 +203,14 @@ export const salesCommitInvoiceDocument = onCall(
         throw new HttpsError(
           "failed-precondition",
           "Buyer tax registration is blank. Cash Sales (بيع نقدي) confirmation is required before saving a Tax Invoice."
+        );
+      }
+
+      const incomingGrandTotal = Number(modelSnapshot?.totals?.grandTotal || 0);
+      if ((docType === "Tawoos" || docType === "PL") && cashSales && incomingGrandTotal > etaCashSalesCap + 0.01) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Cash Sales (بيع نقدي) tax invoice total (${incomingGrandTotal.toFixed(2)} EGP) exceeds ETA cap of ${etaCashSalesCap} EGP. Split into multiple <=25k slices or issue a partial endorsement.`
         );
       }
 
@@ -209,22 +258,29 @@ export const salesCommitInvoiceDocument = onCall(
         }
       }
 
-      // Existing docs on this order for same docType (to compute monotonic version & supersede prior active doc)
+      // Existing docs on this order for same docType & sliceIndex
       const orderAllDocs = sameOrderDocsSnap.docs.map((d) => ({
         ref: d.ref,
         id: d.id,
         ...d.data(),
       }));
 
-      const sameOrderSameTypeDocs = orderAllDocs.filter((d) => d.docType === docType);
-      const maxExistingVersion = sameOrderSameTypeDocs.reduce(
+      const matchesSameSlot = (d) => {
+        if (d.docType !== docType) return false;
+        const dSlice = d.sliceIndex !== null && d.sliceIndex !== undefined ? Number(d.sliceIndex) : null;
+        return dSlice === sliceIndex;
+      };
+
+      const sameSlotDocs = orderAllDocs.filter(matchesSameSlot);
+      const maxExistingVersion = sameSlotDocs.reduce(
         (mx, d) => Math.max(mx, Number(d.version || 1)),
         0
       );
       const version = maxExistingVersion + 1;
 
       const prefix = docType === "DeliveryNote" ? "DN" : docType === "PL" ? "PL" : "INV";
-      const newDocId = `${prefix}-${sanitizeDocIdPart(serialInfo.clean)}-${sanitizeDocIdPart(orderId)}-v${version}`;
+      const sliceSuffix = sliceIndex ? `-s${sliceIndex}` : "";
+      const newDocId = `${prefix}-${sanitizeDocIdPart(serialInfo.clean)}-${sanitizeDocIdPart(orderId)}${sliceSuffix}-v${version}`;
       const newDocRef = db.collection("sales_invoices").doc(newDocId);
 
       const snapshotTotals = {
@@ -276,6 +332,11 @@ export const salesCommitInvoiceDocument = onCall(
         status: "issued",
         invoiceDate,
         isSplitLoad,
+        sliceIndex,
+        sliceTotal,
+        isInternalTaxTransformation,
+        transformationMode,
+        transformationReason: transformationReason || null,
         cashSales,
         hideBonus,
         lang,
@@ -296,11 +357,11 @@ export const salesCommitInvoiceDocument = onCall(
         createdByName: actor.effectiveUserName,
       };
 
-      // Supersede any previous non-voided latest doc for this order + docType
+      // Supersede any previous non-voided latest doc for this exact (orderId, docType, sliceIndex)
       const updatedOrderDocs = [];
       for (const existingDoc of orderAllDocs) {
         if (
-          existingDoc.docType === docType &&
+          matchesSameSlot(existingDoc) &&
           String(existingDoc.status || "issued").toLowerCase() !== "voided" &&
           existingDoc.isLatestVersion !== false
         ) {
@@ -321,6 +382,31 @@ export const salesCommitInvoiceDocument = onCall(
       tx.set(newDocRef, newInvoiceDoc);
 
       const orderSummaryUpdate = buildOrderInvoicingSummary(updatedOrderDocs, nowIso);
+      if (isInternalTaxTransformation && (docType === "Tawoos" || docType === "PL")) {
+        const activeTaxSlices = (orderSummaryUpdate.invoicing?.slices || []).filter(
+          (s) => s.docType === "Tawoos" || s.docType === "PL"
+        );
+        const totalEndorsedAmount = activeTaxSlices.reduce(
+          (sum, s) => sum + Number(s.grandTotal || 0),
+          0
+        );
+        orderSummaryUpdate.vatMode = "inclusive";
+        orderSummaryUpdate.originalVatModeBeforeTransform =
+          order.originalVatModeBeforeTransform || order.vatMode || "none";
+        orderSummaryUpdate.internalTaxTransformation = {
+          enabled: true,
+          mode: transformationMode || order.internalTaxTransformation?.mode || "full",
+          reason: transformationReason || order.internalTaxTransformation?.reason || "",
+          transformedAt: order.internalTaxTransformation?.transformedAt || nowIso,
+          transformedBy: order.internalTaxTransformation?.transformedBy || actor.effectiveUserId,
+          transformedByName: order.internalTaxTransformation?.transformedByName || actor.effectiveUserName,
+          lastSliceUpdatedAt: nowIso,
+          endorsedAmount: Math.round((totalEndorsedAmount + Number.EPSILON) * 100) / 100,
+          originalOrderAmount: Number(order.grandTotal || 0),
+          sliceCount: activeTaxSlices.length,
+          etaCapApplied: etaCashSalesCap,
+        };
+      }
       tx.update(orderRef, orderSummaryUpdate);
 
       writeAuditLogInTx(tx, db, {
@@ -416,10 +502,36 @@ export const salesVoidInvoiceDocument = onCall(
       });
 
       if (orderRef && orderSnap?.exists && sameOrderDocsSnap) {
+        const orderData = orderSnap.data() || {};
         const remainingDocs = sameOrderDocsSnap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((d) => d.id !== docId);
         const orderSummaryUpdate = buildOrderInvoicingSummary(remainingDocs, nowIso);
+
+        if (orderData.internalTaxTransformation?.enabled) {
+          const remainingTaxSlices = (orderSummaryUpdate.invoicing?.slices || []).filter(
+            (s) => s.docType === "Tawoos" || s.docType === "PL"
+          );
+          if (remainingTaxSlices.length === 0) {
+            orderSummaryUpdate.vatMode = orderData.originalVatModeBeforeTransform || "none";
+            orderSummaryUpdate.internalTaxTransformation = {
+              ...orderData.internalTaxTransformation,
+              enabled: false,
+              endorsedAmount: 0,
+              sliceCount: 0,
+              revertedAt: nowIso,
+              revertedByName: actor.effectiveUserName,
+            };
+          } else {
+            const remAmt = remainingTaxSlices.reduce((s, sl) => s + Number(sl.grandTotal || 0), 0);
+            orderSummaryUpdate.internalTaxTransformation = {
+              ...orderData.internalTaxTransformation,
+              endorsedAmount: Math.round((remAmt + Number.EPSILON) * 100) / 100,
+              sliceCount: remainingTaxSlices.length,
+              lastSliceUpdatedAt: nowIso,
+            };
+          }
+        }
         tx.update(orderRef, orderSummaryUpdate);
       }
 

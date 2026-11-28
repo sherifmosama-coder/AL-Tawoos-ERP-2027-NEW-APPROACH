@@ -45,6 +45,8 @@ export default function InvoicePreviewModal({
   isSplitLoad = false,
   isRevisionMode = false,
   existingCommittedDoc = null,
+  internalTransformContext = null,
+  onRequestSplitTransform = null,
   client = null,
   productsMap = {},
   allActiveDocs = [],
@@ -85,7 +87,11 @@ export default function InvoicePreviewModal({
     } else {
       setPreviewLang(isAr ? 'ar' : 'en');
       setHideBonus(Boolean(existingCommittedDoc?.hideBonus));
-      setCashSales(Boolean(existingCommittedDoc?.cashSales));
+      setCashSales(
+        internalTransformContext?.cashSales !== undefined
+          ? Boolean(internalTransformContext.cashSales)
+          : Boolean(existingCommittedDoc?.cashSales)
+      );
       setSplitLoadFlag(Boolean(isSplitLoad || existingCommittedDoc?.isSplitLoad));
       setCustomNotes(order?.externalComments || '');
       setRevisionReason(
@@ -128,6 +134,7 @@ export default function InvoicePreviewModal({
         clientId: order?.clientId || '',
         invoiceDate: effectiveDate,
         isSplitLoad: splitLoadFlag,
+        sliceIndex: internalTransformContext?.sliceIndex ?? existingCommittedDoc?.sliceIndex ?? null,
       },
       allActiveDocs
     );
@@ -140,6 +147,7 @@ export default function InvoicePreviewModal({
     order?.clientId,
     effectiveDate,
     splitLoadFlag,
+    internalTransformContext?.sliceIndex,
     allActiveDocs,
   ]);
 
@@ -171,6 +179,18 @@ export default function InvoicePreviewModal({
         version: serialValidation.nextVersion || (existingCommittedDoc ? Number(existingCommittedDoc.version || 1) + 1 : 1),
         revisionReason,
         notes: customNotes,
+        vatModeOverride: internalTransformContext?.vatModeOverride || null,
+        endorsedLineOverrides: internalTransformContext?.endorsedLineOverrides || null,
+        sliceIndex: internalTransformContext?.sliceIndex ?? existingCommittedDoc?.sliceIndex ?? null,
+        sliceTotal: internalTransformContext?.sliceTotal ?? existingCommittedDoc?.sliceTotal ?? null,
+        isInternalTaxTransformation: Boolean(
+          internalTransformContext?.isInternalTaxTransformation ||
+            existingCommittedDoc?.isInternalTaxTransformation
+        ),
+        transformationMode:
+          internalTransformContext?.transformationMode ||
+          existingCommittedDoc?.transformationMode ||
+          null,
       },
     });
   }, [
@@ -191,6 +211,7 @@ export default function InvoicePreviewModal({
     existingCommittedDoc,
     revisionReason,
     customNotes,
+    internalTransformContext,
   ]);
 
   const previewHtml = useMemo(() => {
@@ -208,11 +229,13 @@ export default function InvoicePreviewModal({
   const isPL = docType === DOC_TYPES.PL;
   const needsCashGuard = Boolean(liveModel.requiresCashSalesGuard);
   const cashGuardBlocking = !isCommittedAndLocked && needsCashGuard && !cashSales;
+  const etaCapBlocking = !isCommittedAndLocked && Boolean(liveModel.exceedsEtaCashSalesCap);
   const canCommit =
     !isCommittedAndLocked &&
     !isSaving &&
     serialValidation.allowed &&
-    !cashGuardBlocking;
+    !cashGuardBlocking &&
+    !etaCapBlocking;
 
   const attachments = [
     ...(Array.isArray(order.poAttachments) ? order.poAttachments : []),
@@ -236,6 +259,11 @@ export default function InvoicePreviewModal({
         lang: previewLang,
         revisionReason,
         sourceOrderFingerprint: liveModel.sourceOrderFingerprint,
+        sliceIndex: liveModel.sliceIndex,
+        sliceTotal: liveModel.sliceTotal,
+        isInternalTaxTransformation: liveModel.isInternalTaxTransformation,
+        transformationMode: liveModel.transformationMode,
+        transformationReason: internalTransformContext?.transformationReason || '',
         modelSnapshot: liveModel,
         currentUser: {
           id: currentUser?.id || currentUser?.uid || '',
@@ -468,6 +496,32 @@ export default function InvoicePreviewModal({
             <div className="p-2 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{isAr ? serialValidation.reasonAr : serialValidation.reason}</span>
+            </div>
+          )}
+
+          {/* ETA 25k Cash Sales Cap Exceeded Guard Banner */}
+          {etaCapBlocking && (
+            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  {isAr
+                    ? `إجمالي الفاتورة (${Number(liveModel.totals?.grandTotal || 0).toLocaleString()} ج.م) يتجاوز الحد الأقصى للفاتورة النقدية في منظومة ETA (${Number(liveModel.etaCashSalesCap || 25000).toLocaleString()} ج.م). يجب التقسيم أو الاعتماد الجزئي بالكميات.`
+                    : `Invoice total (${Number(liveModel.totals?.grandTotal || 0).toLocaleString()} EGP) exceeds ETA Cash Sales cap (${Number(liveModel.etaCashSalesCap || 25000).toLocaleString()} EGP). Split into multiple ≤25k invoices or endorse partially.`}
+                </span>
+              </div>
+              {typeof onRequestSplitTransform === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose?.();
+                    onRequestSplitTransform(order);
+                  }}
+                  className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-black text-[11px] cursor-pointer"
+                >
+                  {isAr ? 'فتح التقسيم / الاعتماد الجزئي ≤ 25k' : 'Open ≤ 25k Split / Partial'}
+                </button>
+              )}
             </div>
           )}
 

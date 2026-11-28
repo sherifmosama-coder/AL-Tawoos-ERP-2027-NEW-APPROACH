@@ -25,12 +25,15 @@ import {
   Truck,
   ChevronDown,
   ShieldAlert,
+  ArrowRightLeft,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
+import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import PeacockLoader from './PeacockLoader';
 import ClientProfileModal from './ClientProfileModal';
 import TruckNameBadge from './TruckNameBadge';
 import InvoicePreviewModal from './invoicing/InvoicePreviewModal';
+import InternalTaxTransformModal from './invoicing/InternalTaxTransformModal';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
@@ -51,6 +54,7 @@ import {
   evaluateOrderInvoicingStatus,
   isValidSplitLoadShare,
   getSequenceTypeForDocType,
+  isOrderInternallyTransformed,
 } from '../utils/salesInvoicingEngine';
 
 const STATUS_FILTERS = [
@@ -95,6 +99,7 @@ function parseHighlightFromHash() {
 export default function SalesInvoicingMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const { companyProfile } = useCompanyProfile();
 
   const isGeneralAdmin =
     currentUser?.isGeneralAdmin ||
@@ -129,6 +134,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [docTypeFilter, setDocTypeFilter] = useState('all');
   const [vatModeFilter, setVatModeFilter] = useState('all');
   const [fulfillmentFilter, setFulfillmentFilter] = useState('all');
+  const [internalTaxFilter, setInternalTaxFilter] = useState('all'); // 'all' | 'internal_only' | 'standard_only'
 
   // Deep-link highlight
   const [highlightedOrderId, setHighlightedOrderId] = useState(() => parseHighlightFromHash());
@@ -140,6 +146,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   // Popovers & Modals
   const [historyPopover, setHistoryPopover] = useState(null); // 'tax' | 'dn' | null
   const [previewContext, setPreviewContext] = useState(null);
+  const [transformModalOrder, setTransformModalOrder] = useState(null);
   const [voidModalDoc, setVoidModalDoc] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
@@ -296,7 +303,10 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     };
     evaluatedOrders.forEach(({ order, evaluation }) => {
       const isActiveFulfillment = Boolean(order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet');
-      if (isActiveFulfillment && evaluation.status !== 'invoiced') {
+      if (
+        evaluation.status === 'needs_revision' ||
+        (isActiveFulfillment && evaluation.status !== 'invoiced')
+      ) {
         counts.ready_to_invoice += 1;
       }
       if (counts[evaluation.status] !== undefined) counts[evaluation.status] += 1;
@@ -309,7 +319,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       dateTo ||
       docTypeFilter !== 'all' ||
       vatModeFilter !== 'all' ||
-      fulfillmentFilter !== 'all'
+      fulfillmentFilter !== 'all' ||
+      internalTaxFilter !== 'all'
   );
 
   // Queue vs Global filtering
@@ -322,10 +333,13 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     })();
 
     return evaluatedOrders.filter(({ order, evaluation }) => {
-      // Status pill filter
+      // Status pill filter (Needs Revision is always considered Ready to Invoice)
       if (statusFilter === 'ready_to_invoice') {
         const isActiveFulfillment = Boolean(order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet');
-        if (!isActiveFulfillment || evaluation.status === 'invoiced') return false;
+        const isReady =
+          evaluation.status === 'needs_revision' ||
+          (isActiveFulfillment && evaluation.status !== 'invoiced');
+        if (!isReady) return false;
       } else if (statusFilter !== 'all' && evaluation.status !== statusFilter) {
         return false;
       }
@@ -365,6 +379,12 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         if (docTypeFilter === DOC_TYPES.PL && !n.needsPL) return false;
         if (docTypeFilter === DOC_TYPES.DELIVERY_NOTE && !n.needsDN) return false;
       }
+      if (internalTaxFilter === 'internal_only' && !isOrderInternallyTransformed(order)) {
+        return false;
+      }
+      if (internalTaxFilter === 'standard_only' && isOrderInternallyTransformed(order)) {
+        return false;
+      }
 
       if (q) {
         const serialStr = resolveOrderSerial(order, orders).toLowerCase();
@@ -398,6 +418,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     vatModeFilter,
     fulfillmentFilter,
     docTypeFilter,
+    internalTaxFilter,
     orders,
     clientsMap,
   ]);
@@ -604,23 +625,36 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           {STATUS_FILTERS.map((st) => {
             const active = statusFilter === st.id;
             const cnt = statusCounts[st.id] || 0;
+            const isUrgentNeedsRev = st.id === 'needs_revision' && cnt >= 1;
             return (
               <button
                 key={st.id}
                 type="button"
                 onClick={() => setStatusFilter(st.id)}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                  active
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                    : st.id === 'needs_revision' && cnt > 0
-                      ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                  isUrgentNeedsRev
+                    ? active
+                      ? 'bg-rose-600 text-white border-rose-700 ring-2 ring-rose-400/50 shadow-sm animate-pulse'
+                      : 'bg-rose-100 text-rose-950 border-rose-400 ring-2 ring-rose-300/60 hover:bg-rose-200 animate-pulse'
+                    : active
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                 }`}
               >
+                {isUrgentNeedsRev && (
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-80" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600" />
+                  </span>
+                )}
                 <span>{isAr ? st.labelAr : st.labelEn}</span>
                 <span
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                    active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                    active || isUrgentNeedsRev
+                      ? isUrgentNeedsRev && !active
+                        ? 'bg-rose-600 text-white font-black'
+                        : 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-700'
                   }`}
                 >
                   {cnt}
@@ -703,6 +737,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 setDocTypeFilter('all');
                 setVatModeFilter('all');
                 setFulfillmentFilter('all');
+                setInternalTaxFilter('all');
                 setStatusFilter('ready_to_invoice');
                 setGlobalSearch(false);
                 setHighlightedOrderId('');
@@ -717,7 +752,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
         {/* Collapsible Advanced Filters */}
         {filtersExpanded && (
-          <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+          <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
             <div>
               <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 {isAr ? 'من تاريخ' : 'Date From'}
@@ -788,6 +823,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     {isAr ? fs.labelAr : fs.labelEn}
                   </option>
                 ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                {isAr ? 'التحويل الضريبي الداخلي' : 'Internal Tax Filter'}
+              </label>
+              <select
+                value={internalTaxFilter}
+                onChange={(e) => setInternalTaxFilter(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
+              >
+                <option value="all">{isAr ? 'الكل' : 'All Orders'}</option>
+                <option value="internal_only">{isAr ? 'محوّل ضريبياً داخلياً فقط' : 'Internal Tax Only'}</option>
+                <option value="standard_only">{isAr ? 'طلبات قياسية فقط' : 'Standard Orders Only'}</option>
               </select>
             </div>
           </div>
@@ -885,6 +934,19 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       {isAr ? ffObj.labelAr : ffObj.labelEn}
                     </span>
                     {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
+                    {isOrderInternallyTransformed(order) && (
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-900 border border-indigo-300"
+                        title={order.internalTaxTransformation?.reason || ''}
+                      >
+                        <ArrowRightLeft className="w-3 h-3" />
+                        <span>
+                          {isAr
+                            ? `تحويل ضريبي داخلي${order.internalTaxTransformation?.mode === 'partial' ? ' (جزئي)' : order.internalTaxTransformation?.mode === 'split' ? ` (${order.internalTaxTransformation?.sliceCount || 0} فواتير)` : ''}`
+                            : `Internal Tax${order.internalTaxTransformation?.mode === 'partial' ? ' (Partial)' : order.internalTaxTransformation?.mode === 'split' ? ` (${order.internalTaxTransformation?.sliceCount || 0} Slices)` : ''}`}
+                        </span>
+                      </span>
+                    )}
                     {evaluation.needs.isTransformationCase && (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
                         {isAr ? 'حالة تحوّل (إذن + ضريبية)' : 'Transformation Case'}
@@ -893,6 +955,30 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   </div>
 
                   <div className="flex items-center gap-1.5">
+                    {canIssueInvoice &&
+                      ((order.vatMode || 'none') === 'none' || isOrderInternallyTransformed(order)) && (
+                        <button
+                          type="button"
+                          onClick={() => setTransformModalOrder(order)}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 transition cursor-pointer"
+                          title={
+                            isAr
+                              ? 'تحويل ضريبي داخلي شامل الضريبة أو تقسيم/اعتماد جزئي ضمن حد 25 ألف'
+                              : 'Internal Tax Transformation (VAT-inclusive or ≤25k split/partial)'
+                          }
+                        >
+                          <ArrowRightLeft className="w-3 h-3" />
+                          <span>
+                            {isOrderInternallyTransformed(order)
+                              ? isAr
+                                ? 'إدارة الشرائح الضريبية'
+                                : 'Manage Tax Slices'
+                              : isAr
+                                ? 'تحويل ضريبي داخلي'
+                                : 'Transform to Taxable'}
+                          </span>
+                        </button>
+                      )}
                     {isDispatched && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                         <CheckCircle2 className="w-3 h-3" />
@@ -991,11 +1077,23 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   </div>
                 )}
 
-                {/* Document Slot Rows */}
+                {/* Document Slot Rows (supports single doc + multi-slice committed docs) */}
                 <div className="space-y-2">
-                  {slotDocTypes.map((dt) => {
+                  {slotDocTypes.flatMap((dt) => {
+                    const committedList = (evaluation.activeDocsListByType?.[dt] || []).slice().sort(
+                      (a, b) => Number(a.sliceIndex || 0) - Number(b.sliceIndex || 0)
+                    );
+                    if (committedList.length > 0) {
+                      return committedList.map((committedDoc, slIdx) => ({
+                        rowKey: `${dt}::${committedDoc.docId || committedDoc.id || slIdx}`,
+                        dt,
+                        committedDoc,
+                        sliceCount: committedList.length,
+                      }));
+                    }
+                    return [{ rowKey: `${dt}::draft`, dt, committedDoc: null, sliceCount: 0 }];
+                  }).map(({ rowKey, dt, committedDoc, sliceCount }) => {
                     const meta = DOC_BADGE_META[dt] || DOC_BADGE_META[DOC_TYPES.TAWOOS];
-                    const committedDoc = evaluation.activeDocsByType?.[dt] || null;
                     const draft = getSlotDraft(order, dt);
                     const slotNeedsRev = evaluation.revisionDocTypes?.includes(dt);
                     const poVal =
@@ -1026,7 +1124,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
                     return (
                       <div
-                        key={dt}
+                        key={rowKey}
                         className={`p-2.5 rounded-xl border text-xs space-y-2 ${
                           slotNeedsRev
                             ? 'bg-amber-50/70 border-amber-300'
@@ -1041,6 +1139,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                               className={`px-2 py-0.5 rounded-md border text-[11px] font-black ${meta.chipClasses}`}
                             >
                               {isAr ? meta.labelAr : meta.labelEn}
+                              {committedDoc?.sliceIndex && sliceCount > 1
+                                ? ` (${committedDoc.sliceIndex}/${committedDoc.sliceTotal || sliceCount})`
+                                : ''}
                             </span>
                             {poVal && (
                               <span className="font-mono text-[10.5px] font-bold text-slate-600 bg-white px-1.5 py-0.5 rounded border border-slate-200">
@@ -1217,6 +1318,34 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         </div>
       )}
 
+      {/* Internal Tax Transformation & <=25k Split/Partial Modal */}
+      {transformModalOrder && (
+        <InternalTaxTransformModal
+          isOpen={Boolean(transformModalOrder)}
+          onClose={() => setTransformModalOrder(null)}
+          order={transformModalOrder}
+          client={clientsMap[transformModalOrder.clientId] || null}
+          productsMap={productsMap}
+          allActiveDocs={activeInvoices}
+          existingOrderDocs={invoicesByOrderId[transformModalOrder.id] || []}
+          sequenceAudit={sequenceAudit}
+          isAr={isAr}
+          zIndexClass="z-[70]"
+          onOpenSlicePreview={(sliceCfg) => {
+            setPreviewContext({
+              order: transformModalOrder,
+              docType: sliceCfg.docType,
+              serialNo: sliceCfg.serialNo,
+              invoiceDate: sliceCfg.invoiceDate,
+              isSplitLoad: false,
+              existingCommittedDoc: null,
+              isRevisionMode: false,
+              internalTransformContext: sliceCfg,
+            });
+          }}
+        />
+      )}
+
       {/* Invoice Preview / Save Modal */}
       {previewContext && (
         <InvoicePreviewModal
@@ -1229,12 +1358,14 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           isSplitLoad={previewContext.isSplitLoad}
           isRevisionMode={previewContext.isRevisionMode}
           existingCommittedDoc={previewContext.existingCommittedDoc}
+          internalTransformContext={previewContext.internalTransformContext || null}
+          onRequestSplitTransform={(ord) => setTransformModalOrder(ord)}
           client={clientsMap[previewContext.order?.clientId] || null}
           productsMap={productsMap}
           allActiveDocs={activeInvoices}
           currentUser={currentUser}
           isAr={isAr}
-          zIndexClass="z-[75]"
+          zIndexClass="z-[80]"
         />
       )}
 

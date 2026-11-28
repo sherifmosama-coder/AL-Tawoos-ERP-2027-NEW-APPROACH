@@ -101,7 +101,8 @@ import {
 } from '../utils/truckDispatchUtils';
 import {
   evaluateOrderInvoicingStatus,
-  extractDocsFromOrderInvoicing
+  extractDocsFromOrderInvoicing,
+  isOrderInternallyTransformed
 } from '../utils/salesInvoicingEngine';
 import {
   completeActionRequired,
@@ -174,6 +175,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
   const [fulfillmentFilter, setFulfillmentFilter] = useState('all');
   const [assignmentFilter, setAssignmentFilter] = useState('all'); // 'all' | 'assigned' | 'unassigned' | vehicleId
   const [vatModeFilter, setVatModeFilter] = useState('all');
+  const [internalTaxFilter, setInternalTaxFilter] = useState('all'); // 'all' | 'internal_only' | 'exclude_internal'
   const [dateFilterType, setDateFilterType] = useState('invoiceDate'); // 'invoiceDate' | 'loadingDate'
   const [startDateFilter, setStartDateFilter] = useState('');
   const [endDateFilter, setEndDateFilter] = useState('');
@@ -1020,6 +1022,14 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
         return false;
       }
 
+      // 6b. Internal Tax Transformation filter
+      if (internalTaxFilter === 'internal_only' && !isOrderInternallyTransformed(order)) {
+        return false;
+      }
+      if (internalTaxFilter === 'exclude_internal' && isOrderInternallyTransformed(order)) {
+        return false;
+      }
+
       // 7. Date range filter
       const targetDate = dateFilterType === 'loadingDate' ? order.loadingDate : order.invoiceDate;
       if (startDateFilter && (!targetDate || targetDate < startDateFilter)) {
@@ -1059,6 +1069,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     confirmationFilter,
     fulfillmentFilter,
     vatModeFilter,
+    internalTaxFilter,
     assignmentFilter,
     dateFilterType,
     startDateFilter,
@@ -1129,6 +1140,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     if (fulfillmentFilter !== 'all') cnt++;
     if (assignmentFilter !== 'all') cnt++;
     if (vatModeFilter !== 'all') cnt++;
+    if (internalTaxFilter !== 'all') cnt++;
     if (startDateFilter || endDateFilter) cnt++;
     if (revisedOnlyFilter) cnt++;
     if (groupBy !== 'none') cnt++;
@@ -1140,6 +1152,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     fulfillmentFilter,
     assignmentFilter,
     vatModeFilter,
+    internalTaxFilter,
     startDateFilter,
     endDateFilter,
     revisedOnlyFilter,
@@ -1548,6 +1561,19 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                   {isAr ? v.labelAr : v.labelEn}
                 </option>
               ))}
+            </select>
+          </div>
+
+          {/* 5b. Internal Tax Transformation Filter */}
+          <div>
+            <select
+              value={internalTaxFilter}
+              onChange={(e) => setInternalTaxFilter(e.target.value)}
+              className="w-full py-2 px-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 focus:outline-none cursor-pointer"
+            >
+              <option value="all">{isAr ? 'التحويل الضريبي: الكل' : 'Internal Tax: All'}</option>
+              <option value="internal_only">{isAr ? 'محوّل ضريبياً داخلياً فقط' : 'Internal Tax Only'}</option>
+              <option value="exclude_internal">{isAr ? 'استبعاد المحوّل داخلياً' : 'Exclude Internal Tax'}</option>
             </select>
           </div>
 
@@ -2023,9 +2049,26 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                               )}
                             </td>
 
-                            {/* 6. VAT (Narrow Column with Abbreviated Mode Chip) */}
+                            {/* 6. VAT (Narrow Column with Abbreviated Mode Chip + Internal Tax Badge) */}
                             <td className="py-3 px-2 text-center whitespace-nowrap">
-                              {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
+                              <div className="flex flex-col items-center gap-1">
+                                {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
+                                {isOrderInternallyTransformed(order) && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 text-[9px] font-black"
+                                    title={
+                                      order.internalTaxTransformation?.reason ||
+                                      (isAr ? 'تحويل ضريبي داخلي من شاشة الفواتير' : 'Internal Tax Transformation')
+                                    }
+                                  >
+                                    <span>
+                                      {isAr
+                                        ? `تحويل داخلي${order.internalTaxTransformation?.mode === 'partial' ? ' (جزئي)' : order.internalTaxTransformation?.mode === 'split' ? ' (مقسم)' : ''}`
+                                        : `Int. Tax${order.internalTaxTransformation?.mode === 'partial' ? ' (Part)' : order.internalTaxTransformation?.mode === 'split' ? ' (Split)' : ''}`}
+                                    </span>
+                                  </span>
+                                )}
+                              </div>
                             </td>
 
                             {/* 7. Purchase Orders & Attachments (Merged, files on last line as small icons) */}

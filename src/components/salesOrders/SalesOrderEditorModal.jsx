@@ -310,6 +310,14 @@ export function SalesOrderEditorModal({
     return VAT_MODES;
   }, [formData.orderType]);
 
+  // Lock VAT transition from None -> Taxable in Sales Orders once a Delivery Note has already been committed;
+  // Internal Tax Transformation must be performed from Sales Invoicing (#sales_invoicing).
+  const hasLockedDeliveryNote = Boolean(
+    editingOrder &&
+      (editingOrder.vatMode || 'none') === 'none' &&
+      (editingOrder.deliveryNoteNo || editingOrder.invoicing?.deliveryNote?.serialNo)
+  );
+
   // Client strategy
   const clientStrategy = useMemo(() => {
     return selectedClient?.pricingStrategy || 'wholesalers';
@@ -2318,9 +2326,20 @@ export function SalesOrderEditorModal({
                 )}
               </div>
 
+              {hasLockedDeliveryNote && (
+                <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs font-bold flex items-center justify-between gap-2">
+                  <span>
+                    {isAr
+                      ? 'تم إصدار إذن تسليم لهذا الطلب: التحويل إلى فاتورة ضريبية يتم حصراً من شاشة الفواتير وإذون التسليم.'
+                      : 'Delivery Note already issued: Transforming this order to Taxable must be done from Sales Invoicing.'}
+                  </span>
+                </div>
+              )}
+
               <div className={`grid grid-cols-1 sm:grid-cols-2 ${availableVatModes.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-5'} gap-2 pt-1`}>
                 {availableVatModes.map((v) => {
                   const isSelected = formData.vatMode === v.id;
+                  const isVatOptionLocked = isStructureLocked || (hasLockedDeliveryNote && v.id !== 'none');
                   let activeClasses = '';
                   let inactiveClasses = '';
 
@@ -2345,11 +2364,11 @@ export function SalesOrderEditorModal({
                     <button
                       key={v.id}
                       type="button"
-                      disabled={isStructureLocked}
+                      disabled={isVatOptionLocked}
                       onClick={() => handleVatModeChange(v.id)}
                       className={`p-2.5 rounded-xl border text-start transition flex flex-col justify-between gap-1 ${
                         isSelected ? activeClasses : inactiveClasses
-                      } ${isStructureLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'}`}
+                      } ${isVatOptionLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'}`}
                     >
                       <div className="flex items-center justify-between gap-1 w-full">
                         <span className="font-extrabold text-xs truncate">

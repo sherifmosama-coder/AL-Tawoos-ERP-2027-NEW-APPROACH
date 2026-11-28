@@ -50,6 +50,7 @@ export default function SystemConfigMaster({
     standardShiftHours: 8,
     contactEmail: 'operations@tawoos.com',
     contactPhone: '+20 2 3833 0000',
+    etaCashSalesCapEgp: 25000,
   });
 
   const [collectionCounts, setCollectionCounts] = useState({});
@@ -221,6 +222,28 @@ export default function SystemConfigMaster({
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isAr
+                    ? 'حد الفاتورة النقدية بدون بطاقة ضريبية (منظومة الفاتورة الإلكترونية ETA — ج.م)'
+                    : 'ETA Cash Sales Invoice Cap Without Buyer Tax Card (EGP)'}
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  step={500}
+                  value={companyProfile.etaCashSalesCapEgp ?? 25000}
+                  disabled={!isGeneralAdmin}
+                  onChange={(e) =>
+                    setCompanyProfile({
+                      ...companyProfile,
+                      etaCashSalesCapEgp: Math.max(1000, Number(e.target.value) || 25000),
+                    })
+                  }
+                  className="w-full sm:w-64 px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold"
+                />
               </div>
 
               <div>

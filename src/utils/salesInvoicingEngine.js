@@ -27,6 +27,17 @@ export const SEQUENCE_TYPES = {
   DN: 'dn',
 };
 
+export const DEFAULT_ETA_CASH_SALES_CAP = 25000;
+
+export function resolveEtaCashSalesCap(companyProfile = {}) {
+  const raw = Number(companyProfile?.etaCashSalesCapEgp);
+  return Number.isFinite(raw) && raw >= 1000 ? raw : DEFAULT_ETA_CASH_SALES_CAP;
+}
+
+export function isOrderInternallyTransformed(order) {
+  return Boolean(order?.internalTaxTransformation?.enabled);
+}
+
 const INELIGIBLE_ORDER_TYPES = new Set(['admin', 'collection']);
 
 const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
@@ -213,7 +224,7 @@ export function determineInvoiceNeeds(order, productsMap = {}, existingDocs = []
  * Changes whenever quantities, prices, discounts, VAT mode, client/branch,
  * POs, or line composition are edited post-dispatch or post-invoicing.
  */
-export function computeOrderInvoiceFingerprint(order) {
+export function computeOrderInvoiceFingerprint(order, vatModeOverride = null) {
   if (!order || typeof order !== 'object') return 'FP-00000000';
   const lines = Array.isArray(order.lines)
     ? order.lines
@@ -225,7 +236,7 @@ export function computeOrderInvoiceFingerprint(order) {
     clientId: String(order.clientId || ''),
     branchId: String(order.branchId || ''),
     orderType: String(order.orderType || 'supply'),
-    vatMode: String(order.vatMode || 'none'),
+    vatMode: String(vatModeOverride ?? order.vatMode ?? 'none'),
     poTawoos: String(order.poTawoos || '').trim(),
     poPrivateLabel: String(order.poPrivateLabel || '').trim(),
     grandTotal: round2(order.grandTotal || 0),
@@ -260,27 +271,50 @@ export function computeOrderInvoiceFingerprint(order) {
 
 /**
  * Reconstructs active invoice descriptors directly from `order.invoicing` summary
- * stamped on `sales_orders/{orderId}` by `salesCommitInvoiceDocument`, allowing
- * Sales Orders and Loading Plan to evaluate invoice badges & fingerprint drift without
- * subscribing to the full `sales_invoices` collection.
+ * stamped on `sales_orders/{orderId}` by `salesCommitInvoiceDocument`, supporting both
+ * single invoices and multi-slice (`invoicing.slices`) documents.
  */
 export function extractDocsFromOrderInvoicing(order) {
   if (!order || typeof order !== 'object') return [];
   const inv = order.invoicing || {};
   const docs = [];
+  const seenKeys = new Set();
+
+  const pushDoc = (entry) => {
+    if (!entry || !entry.serialNo) return;
+    const key = entry.docId || `${entry.docType}::${entry.serialNo}::${entry.sliceIndex || ''}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    docs.push({
+      docId: entry.docId || '',
+      orderId: order.id || '',
+      docType: entry.docType,
+      serialNo: String(entry.serialNo).trim(),
+      version: Number(entry.version || 1),
+      sliceIndex: entry.sliceIndex ?? null,
+      sliceTotal: entry.sliceTotal ?? null,
+      isInternalTaxTransformation: Boolean(entry.isInternalTaxTransformation),
+      transformationMode: entry.transformationMode || null,
+      invoiceDate: entry.invoiceDate || order.invoiceDate || '',
+      status: 'issued',
+      isLatestVersion: true,
+      cashSales: Boolean(entry.cashSales),
+      grandTotal: Number(entry.grandTotal || 0),
+      sourceOrderFingerprint: entry.sourceOrderFingerprint || '',
+    });
+  };
+
+  if (Array.isArray(inv.slices)) {
+    inv.slices.forEach((s) => pushDoc(s));
+  }
+
   const pushEntry = (docType, entry, legacySerial) => {
     const serialNo = String(entry?.serialNo || legacySerial || '').trim();
     if (!serialNo) return;
-    docs.push({
-      docId: entry?.docId || '',
-      orderId: order.id || '',
+    pushDoc({
+      ...(entry || {}),
       docType,
       serialNo,
-      version: Number(entry?.version || 1),
-      invoiceDate: entry?.invoiceDate || order.invoiceDate || '',
-      status: 'issued',
-      isLatestVersion: true,
-      sourceOrderFingerprint: entry?.sourceOrderFingerprint || '',
     });
   };
   pushEntry(DOC_TYPES.TAWOOS, inv.tawoos, order.invoiceNoTawoos);
@@ -291,15 +325,33 @@ export function extractDocsFromOrderInvoicing(order) {
 
 /**
  * Evaluates full invoicing status of an order (`not_applicable`, `pending`,
- * `partial`, `needs_revision`, `invoiced`) including version & fingerprint drift checks.
+ * `partial`, `needs_revision`, `invoiced`) including multi-slice support & fingerprint drift checks.
  */
 export function evaluateOrderInvoicingStatus(order, productsMap = {}, orderInvoices = []) {
   const activeDocs = filterActiveOrderDocs(orderInvoices, order?.id);
   const needs = determineInvoiceNeeds(order, productsMap, activeDocs);
   const currentFingerprint = computeOrderInvoiceFingerprint(order);
+  const preTransformFingerprint = isOrderInternallyTransformed(order)
+    ? computeOrderInvoiceFingerprint(order, order.originalVatModeBeforeTransform || 'none')
+    : currentFingerprint;
 
   const activeDocsByType = {};
+  const activeDocsListByType = {};
   activeDocs.forEach((doc) => {
+    if (!activeDocsListByType[doc.docType]) activeDocsListByType[doc.docType] = [];
+    // Deduplicate by sliceIndex keeping latest version per slice
+    const sKey = doc.sliceIndex ?? '_single';
+    const existingIdx = activeDocsListByType[doc.docType].findIndex(
+      (x) => (x.sliceIndex ?? '_single') === sKey
+    );
+    if (existingIdx >= 0) {
+      if (Number(doc.version || 1) >= Number(activeDocsListByType[doc.docType][existingIdx].version || 1)) {
+        activeDocsListByType[doc.docType][existingIdx] = doc;
+      }
+    } else {
+      activeDocsListByType[doc.docType].push(doc);
+    }
+
     const prev = activeDocsByType[doc.docType];
     if (!prev || Number(doc.version || 1) >= Number(prev.version || 1)) {
       activeDocsByType[doc.docType] = doc;
@@ -315,6 +367,7 @@ export function evaluateOrderInvoicingStatus(order, productsMap = {}, orderInvoi
       revisionDocTypes: [],
       missingDocs: [],
       activeDocsByType,
+      activeDocsListByType,
       summaryBadges: [],
     };
   }
@@ -322,12 +375,23 @@ export function evaluateOrderInvoicingStatus(order, productsMap = {}, orderInvoi
   const requiredTypes = needs.requiredDocTypes || [];
   const missingDocs = requiredTypes.filter((dt) => !activeDocsByType[dt]);
 
-  const revisionDocTypes = [];
-  Object.values(activeDocsByType).forEach((doc) => {
+  const isDocFingerprintStale = (doc) => {
+    if (!doc?.sourceOrderFingerprint) return false;
+    if (doc.sourceOrderFingerprint === currentFingerprint) return false;
+    // Prior Delivery Note issued before Internal Tax Transformation stays valid unless line contents changed
     if (
-      doc?.sourceOrderFingerprint &&
-      doc.sourceOrderFingerprint !== currentFingerprint
+      doc.docType === DOC_TYPES.DELIVERY_NOTE &&
+      isOrderInternallyTransformed(order) &&
+      doc.sourceOrderFingerprint === preTransformFingerprint
     ) {
+      return false;
+    }
+    return true;
+  };
+
+  const revisionDocTypes = [];
+  activeDocs.forEach((doc) => {
+    if (isDocFingerprintStale(doc) && !revisionDocTypes.includes(doc.docType)) {
       revisionDocTypes.push(doc.docType);
     }
   });
@@ -341,7 +405,6 @@ export function evaluateOrderInvoicingStatus(order, productsMap = {}, orderInvoi
   } else if (requiredTypes.some((dt) => Boolean(activeDocsByType[dt]))) {
     status = 'partial';
   } else if (Object.keys(activeDocsByType).length > 0) {
-    // Edge case: e.g. DN issued before switching VAT mode to Taxable (Transformation Case before Tax Invoice issued)
     status = missingDocs.length > 0 ? 'partial' : 'invoiced';
   }
 
@@ -352,19 +415,22 @@ export function evaluateOrderInvoicingStatus(order, productsMap = {}, orderInvoi
     [DOC_TYPES.DELIVERY_NOTE]: 'DN',
   };
   [DOC_TYPES.TAWOOS, DOC_TYPES.PL, DOC_TYPES.DELIVERY_NOTE].forEach((dt) => {
-    const doc = activeDocsByType[dt];
-    if (doc) {
-      summaryBadges.push({
-        docType: dt,
-        docId: doc.docId || doc.id || '',
-        serialNo: doc.serialNo,
-        version: Number(doc.version || 1),
-        label: `${prefixMap[dt]}-${doc.serialNo}`,
-        needsRevision:
-          Boolean(doc.sourceOrderFingerprint) &&
-          doc.sourceOrderFingerprint !== currentFingerprint,
+    const list = activeDocsListByType[dt] || [];
+    list
+      .slice()
+      .sort((a, b) => Number(a.sliceIndex || 0) - Number(b.sliceIndex || 0))
+      .forEach((doc) => {
+        summaryBadges.push({
+          docType: dt,
+          docId: doc.docId || doc.id || '',
+          serialNo: doc.serialNo,
+          version: Number(doc.version || 1),
+          sliceIndex: doc.sliceIndex ?? null,
+          sliceTotal: doc.sliceTotal ?? null,
+          label: `${prefixMap[dt]}-${doc.serialNo}${doc.sliceIndex && list.length > 1 ? ` (${doc.sliceIndex}/${doc.sliceTotal || list.length})` : ''}`,
+          needsRevision: isDocFingerprintStale(doc),
+        });
       });
-    }
   });
 
   return {
@@ -375,6 +441,7 @@ export function evaluateOrderInvoicingStatus(order, productsMap = {}, orderInvoi
     revisionDocTypes,
     missingDocs,
     activeDocsByType,
+    activeDocsListByType,
     summaryBadges,
   };
 }
@@ -396,6 +463,7 @@ export function isValidSplitLoadShare(candidate, existingActiveDocs = []) {
     clientId = '',
     invoiceDate = '',
     isSplitLoad = false,
+    sliceIndex = null,
   } = candidate || {};
 
   const norm = normalizeSerialNumber(serialNo);
@@ -458,6 +526,24 @@ export function isValidSplitLoadShare(candidate, existingActiveDocs = []) {
 
   const otherOrderDocs = matchingDocs.filter((d) => d.orderId !== orderId);
   if (sameOrderSameType.length > 0 && otherOrderDocs.length === 0) {
+    // Check if another slice on the same order + docType already owns this exact serial
+    if (sliceIndex !== null && sliceIndex !== undefined) {
+      const otherSlice = sameOrderSameType.find(
+        (d) => d.sliceIndex !== null && d.sliceIndex !== undefined && Number(d.sliceIndex) !== Number(sliceIndex)
+      );
+      if (otherSlice) {
+        return {
+          allowed: false,
+          reason: `Serial #${norm.clean} is already assigned to Slice #${otherSlice.sliceIndex} on this same order.`,
+          reasonAr: `المسلسل #${norm.clean} مستخدم بالفعل في الشريحة #${otherSlice.sliceIndex} لنفس الطلب.`,
+          isRevision: false,
+          nextVersion: 1,
+          isSplitLoadShare: false,
+          canShareAsSplitLoad: false,
+          conflictingDoc: otherSlice,
+        };
+      }
+    }
     const maxVer = Math.max(
       1,
       ...sameOrderSameType.map((d) => Number(d.version || 1))
@@ -674,15 +760,27 @@ export function buildInvoiceDocumentModel({
     version = 1,
     revisionReason = '',
     notes = '',
+    vatModeOverride = null,
+    endorsedLineOverrides = null,
+    sliceIndex = null,
+    sliceTotal = null,
+    isInternalTaxTransformation = false,
+    transformationMode = null,
+    etaCashSalesCap = null,
   } = options || {};
 
   const isDN = docType === DOC_TYPES.DELIVERY_NOTE;
   const isTaxInvoice = docType === DOC_TYPES.TAWOOS || docType === DOC_TYPES.PL;
-  const vatMode = String(order.vatMode || 'none').trim();
+  const rawOrderVatMode = String(order.vatMode || 'none').trim();
+  const vatMode = String(vatModeOverride || rawOrderVatMode || 'none').trim();
   const isTaxable = isTaxInvoice || (vatMode !== '' && vatMode !== 'none');
   const isInclusive = vatMode === 'inclusive' || vatMode === 'inclusive_wht';
+  const wasUnextractedFromNone = rawOrderVatMode === 'none' && isInclusive;
   const isWhtApplicable =
     isTaxInvoice && (vatMode === 'exclusive_wht' || vatMode === 'inclusive_wht');
+  const resolvedCap = etaCashSalesCap !== null && etaCashSalesCap !== undefined
+    ? Number(etaCashSalesCap)
+    : resolveEtaCashSalesCap(companyProfile);
 
   const rawClientTaxCard = String(
     client?.taxCardNumber ||
@@ -740,7 +838,7 @@ export function buildInvoiceDocumentModel({
       ? order.items
       : [];
 
-  const filteredLines = allLines.filter((line) => {
+  const filteredBaseLines = allLines.filter((line) => {
     if (docType === DOC_TYPES.TAWOOS) {
       return !resolveLineIsPrivateLabel(line, productsMap);
     }
@@ -750,6 +848,23 @@ export function buildInvoiceDocumentModel({
     return true;
   });
 
+  const overrideMap = Array.isArray(endorsedLineOverrides)
+    ? Object.fromEntries(endorsedLineOverrides.map((ov) => [String(ov.productId), ov]))
+    : null;
+
+  const filteredLines = overrideMap
+    ? filteredBaseLines
+        .map((line) => {
+          const ov = overrideMap[String(line.productId)];
+          if (!ov) return null;
+          const q = Math.max(0, Number(ov.qty) || 0);
+          const b = Math.max(0, Number(ov.bonus) || 0);
+          if (q <= 0 && b <= 0) return null;
+          return { ...line, qty: q, bonus: b };
+        })
+        .filter(Boolean)
+    : filteredBaseLines;
+
   const computedLines = filteredLines.map((line, idx) => {
     const prod = (line.productId && productsMap?.[line.productId]) || {};
     const qty = Math.max(0, Number(line.qty) || 0);
@@ -758,20 +873,25 @@ export function buildInvoiceDocumentModel({
 
     const vatRatePct = resolveLineVatRateNum(line, isTaxable);
     const hasVat = vatRatePct > 0;
+    const vatFactor = hasVat ? 1 + vatRatePct / 100 : 1;
 
-    // Resolve pre-VAT unit price from order line
+    // Resolve pre-VAT unit price from order line (keeping exact inclusive back-out when transformed from 'none')
     const rawUnitPrice = Number(line.detectedUnitPrice ?? line.unitPrice ?? 0);
     const preVatDetected =
-      line.effectiveBaseUnitPrice !== undefined && Number(line.effectiveBaseUnitPrice) > 0
+      !wasUnextractedFromNone &&
+      line.effectiveBaseUnitPrice !== undefined &&
+      Number(line.effectiveBaseUnitPrice) > 0
         ? Number(line.effectiveBaseUnitPrice)
         : isInclusive && hasVat
-          ? rawUnitPrice / (1 + vatRatePct / 100)
+          ? rawUnitPrice / vatFactor
           : rawUnitPrice;
 
     // 3-layer discount waterfall: Promotional -> Contract -> Manual
     const promoPct = Math.max(0, Number(line.promoDiscountPct || 0));
     const contractPct = Math.max(0, Number(line.contractDiscountPct || 0));
-    const manualPerUnit = Math.max(0, Number(line.manualDiscountPerUnit || 0));
+    const rawManualPerUnit = Math.max(0, Number(line.manualDiscountPerUnit || 0));
+    const manualPerUnit =
+      wasUnextractedFromNone && hasVat ? rawManualPerUnit / vatFactor : rawManualPerUnit;
 
     // If order already baked promotional discount into `detectedUnitPrice`,
     // back out official baseline so Tax Invoice displays exact Promotional discount row cleanly
@@ -784,7 +904,7 @@ export function buildInvoiceDocumentModel({
       baseUnitPrice =
         line.officialUnitPrice !== undefined && Number(line.officialUnitPrice) > 0
           ? isInclusive && hasVat
-            ? Number(line.officialUnitPrice) / (1 + vatRatePct / 100)
+            ? Number(line.officialUnitPrice) / vatFactor
             : Number(line.officialUnitPrice)
           : preVatDetected / (1 - promoPct / 100);
     }
@@ -808,9 +928,26 @@ export function buildInvoiceDocumentModel({
 
     // Waterfall Step 3: Manual Additional Discount (per paid unit)
     const manualDiscountAmount = round2(qty * manualPerUnit);
-    const netAmount = Math.max(0, round2(afterContract - manualDiscountAmount));
+    const preTaxNet = Math.max(0, round2(afterContract - manualDiscountAmount));
 
-    const vatAmount = isTaxable && hasVat ? round2(netAmount * (vatRatePct / 100)) : 0;
+    let netAmount = preTaxNet;
+    let vatAmount = isTaxable && hasVat ? round2(netAmount * (vatRatePct / 100)) : 0;
+    if (isInclusive && hasVat && isTaxable) {
+      // Derive exact VAT-inclusive total from unrounded pre-VAT figures so 1/1.14 never loses 0.01 EGP on totals like 25,000.00
+      const unroundedGross = qty * baseUnitPrice;
+      const unroundedAfterPromo = promoPct > 0 ? unroundedGross * (1 - promoPct / 100) : unroundedGross;
+      const unroundedAfterContract =
+        contractPct > 0 ? unroundedAfterPromo * (1 - contractPct / 100) : unroundedAfterPromo;
+      const inclFromPreTax = round2(
+        Math.max(
+          0,
+          unroundedAfterContract * vatFactor -
+            (wasUnextractedFromNone ? qty * rawManualPerUnit : qty * manualPerUnit * vatFactor)
+        )
+      );
+      netAmount = Math.max(0, round2(inclFromPreTax / vatFactor));
+      vatAmount = Math.max(0, round2(inclFromPreTax - netAmount));
+    }
     const whtAmount = isWhtApplicable ? round2(netAmount * 0.01) : 0;
     const lineTotal = round2(netAmount + vatAmount - whtAmount);
 
@@ -896,6 +1033,12 @@ export function buildInvoiceDocumentModel({
     cashSales: effectiveCashSales,
     requiresCashSalesGuard,
     isSplitLoad: Boolean(isSplitLoad),
+    sliceIndex: sliceIndex !== null && sliceIndex !== undefined ? Number(sliceIndex) : null,
+    sliceTotal: sliceTotal !== null && sliceTotal !== undefined ? Number(sliceTotal) : null,
+    isInternalTaxTransformation: Boolean(isInternalTaxTransformation),
+    transformationMode: transformationMode || null,
+    etaCashSalesCap: resolvedCap,
+    exceedsEtaCashSalesCap: Boolean(isTaxInvoice && effectiveCashSales && grandTotal > resolvedCap + 0.01),
     revisionReason: String(revisionReason || '').trim(),
     notes: String(notes || order.externalComments || '').trim(),
     invoiceDate: effectiveInvoiceDate,
@@ -907,7 +1050,10 @@ export function buildInvoiceDocumentModel({
     truckName: resolveSafeTruckName(order),
     driverName: String(order.assignedDriverName || '').trim(),
     salesRep: String(order.salesRep || '').trim(),
-    sourceOrderFingerprint: computeOrderInvoiceFingerprint(order),
+    sourceOrderFingerprint: computeOrderInvoiceFingerprint(
+      order,
+      isInternalTaxTransformation ? vatMode : null
+    ),
     seller: {
       nameAr: companyProfile?.tradeNameAr || companyProfile?.legalName || '',
       nameEn: companyProfile?.tradeNameEn || companyProfile?.legalName || '',
@@ -943,5 +1089,261 @@ export function buildInvoiceDocumentModel({
       tafqeetAr: tafqeetArabic(grandTotal, 'EGP'),
     },
     qrDeepLink: `#sales_invoicing?highlight=${encodeURIComponent(order.id || '')}`,
+  };
+}
+
+function allocateBonusAcrossQtySlices(totalBonus, qtyPerSlice = []) {
+  const safeTotal = Math.max(0, Math.round(Number(totalBonus || 0)));
+  if (qtyPerSlice.length === 0) return [];
+  if (safeTotal === 0) return qtyPerSlice.map(() => 0);
+  const sumQty = qtyPerSlice.reduce((s, q) => s + Math.max(0, Number(q || 0)), 0);
+  if (sumQty <= 0) {
+    const out = qtyPerSlice.map(() => 0);
+    out[0] = safeTotal;
+    return out;
+  }
+  const exact = qtyPerSlice.map((q) => (safeTotal * Math.max(0, Number(q || 0))) / sumQty);
+  const floors = exact.map((e) => Math.floor(e));
+  let rem = safeTotal - floors.reduce((s, f) => s + f, 0);
+  const ranked = exact
+    .map((e, idx) => ({ idx, frac: e - floors[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let i = 0; i < rem; i++) {
+    floors[ranked[i % ranked.length].idx] += 1;
+  }
+  return floors;
+}
+
+/**
+ * Automatically packs a Sales Order's items into minimal VAT-inclusive slices
+ * each <= `capEgp` (default 25,000 EGP ETA Cash Sales limit), preserving exact
+ * client pricing and allocating bonuses proportionally across slices.
+ */
+export function autoPackOrderIntoCashSalesSlices(
+  order = {},
+  docType = DOC_TYPES.TAWOOS,
+  productsMap = {},
+  capEgp = DEFAULT_ETA_CASH_SALES_CAP
+) {
+  const fullModel = buildInvoiceDocumentModel({
+    order,
+    docType,
+    serialNo: '1',
+    productsMap,
+    options: {
+      vatModeOverride: 'inclusive',
+      cashSales: true,
+      etaCashSalesCap: capEgp,
+    },
+  });
+
+  const baseLines = (fullModel.lines || []).map((l) => {
+    const unitGrossAfterDiscounts = l.qty > 0 ? l.lineTotal / l.qty : 0;
+    return {
+      productId: l.productId,
+      nameAr: l.nameAr,
+      nameEn: l.nameEn,
+      maxQty: l.qty,
+      maxBonus: l.bonus,
+      unitGrossAfterDiscounts,
+      lineTotal: l.lineTotal,
+    };
+  });
+
+  const orderGrandTotal = Number(fullModel.totals?.grandTotal || 0);
+  const exceedsCap = orderGrandTotal > capEgp + 0.01;
+
+  // Greedy integer-carton packer for Split Mode
+  const rawSlices = [];
+  let currMap = {};
+  let currTotal = 0;
+
+  const commitCurr = () => {
+    const hasAny = Object.values(currMap).some((q) => q > 0);
+    if (hasAny) {
+      rawSlices.push(currMap);
+      currMap = {};
+      currTotal = 0;
+    }
+  };
+
+  baseLines.forEach((bl) => {
+    let remQty = bl.maxQty;
+    const unitPrice = bl.unitGrossAfterDiscounts;
+    if (remQty <= 0) return;
+
+    while (remQty > 0) {
+      if (unitPrice <= 0) {
+        currMap[bl.productId] = (currMap[bl.productId] || 0) + remQty;
+        remQty = 0;
+        break;
+      }
+      const room = Math.max(0, capEgp - currTotal);
+      const fit = Math.floor((room + 0.0001) / unitPrice);
+      if (fit <= 0) {
+        // If current slice already has items, flush and start fresh slice
+        if (Object.values(currMap).some((q) => q > 0)) {
+          commitCurr();
+        } else {
+          // Single unit itself > capEgp -> must take 1 to terminate (caller flags oversize)
+          currMap[bl.productId] = 1;
+          remQty -= 1;
+          commitCurr();
+        }
+      } else {
+        const take = Math.min(remQty, fit);
+        currMap[bl.productId] = (currMap[bl.productId] || 0) + take;
+        currTotal += take * unitPrice;
+        remQty -= take;
+        if (remQty > 0) {
+          commitCurr();
+        }
+      }
+    }
+  });
+  commitCurr();
+
+  if (rawSlices.length === 0) {
+    rawSlices.push({});
+  }
+
+  // Allocate bonuses proportionally per SKU across the generated qty slices
+  const bonusAllocationByProd = {};
+  baseLines.forEach((bl) => {
+    const qtys = rawSlices.map((m) => Number(m[bl.productId] || 0));
+    bonusAllocationByProd[bl.productId] = allocateBonusAcrossQtySlices(bl.maxBonus, qtys);
+  });
+
+  const splitSlices = rawSlices.map((m, idx) => ({
+    sliceIndex: idx + 1,
+    lines: baseLines.map((bl) => ({
+      productId: bl.productId,
+      qty: Number(m[bl.productId] || 0),
+      bonus: Number(bonusAllocationByProd[bl.productId]?.[idx] || 0),
+    })),
+  }));
+
+  // Partial slice: fit max cartons inside 1 single <= capEgp slice, with proportional rounded bonuses
+  const firstRaw = rawSlices[0] || {};
+  const partialSlice = {
+    sliceIndex: 1,
+    lines: baseLines.map((bl) => {
+      const pQty = Number(firstRaw[bl.productId] || 0);
+      const pBonus =
+        bl.maxQty > 0 && bl.maxBonus > 0
+          ? Math.min(bl.maxBonus, Math.round((bl.maxBonus * pQty) / bl.maxQty))
+          : 0;
+      return { productId: bl.productId, qty: pQty, bonus: pBonus };
+    }),
+  };
+
+  return {
+    orderGrandTotal,
+    exceedsCap,
+    baseLines,
+    splitSlices,
+    partialSlice,
+  };
+}
+
+/**
+ * Validates all slices for Internal Tax Transformation (Split / Partial / Full),
+ * verifying exact totals, ETA 25k cap compliance, and zero quantity/bonus over-allocation.
+ */
+export function validateTransformationSlices({
+  order = {},
+  docType = DOC_TYPES.TAWOOS,
+  slices = [],
+  mode = 'full',
+  cashSales = true,
+  productsMap = {},
+  companyProfile = {},
+  capEgp = DEFAULT_ETA_CASH_SALES_CAP,
+} = {}) {
+  const fullModel = buildInvoiceDocumentModel({
+    order,
+    docType,
+    serialNo: '1',
+    productsMap,
+    companyProfile,
+    options: { vatModeOverride: 'inclusive', cashSales, etaCashSalesCap: capEgp },
+  });
+
+  const maxMap = {};
+  (fullModel.lines || []).forEach((l) => {
+    maxMap[l.productId] = { maxQty: l.qty, maxBonus: l.bonus, nameAr: l.nameAr, nameEn: l.nameEn };
+  });
+
+  const sliceModels = [];
+  const errors = [];
+  const allocatedQty = {};
+  const allocatedBonus = {};
+  let totalEndorsedAmount = 0;
+  let hasLineOverflow = false;
+
+  (slices || []).forEach((sl, idx) => {
+    const model = buildInvoiceDocumentModel({
+      order,
+      docType,
+      serialNo: sl.serialNo || String(idx + 1),
+      invoiceDate: sl.invoiceDate,
+      productsMap,
+      companyProfile,
+      options: {
+        vatModeOverride: 'inclusive',
+        cashSales,
+        endorsedLineOverrides: sl.lines || [],
+        sliceIndex: sl.sliceIndex || idx + 1,
+        sliceTotal: slices.length,
+        isInternalTaxTransformation: true,
+        transformationMode: mode,
+        etaCashSalesCap: capEgp,
+      },
+    });
+    sliceModels.push(model);
+    const gt = Number(model.totals?.grandTotal || 0);
+    totalEndorsedAmount = round2(totalEndorsedAmount + gt);
+
+    if (gt <= 0) {
+      errors.push({
+        code: 'EMPTY_SLICE',
+        messageAr: `الشريحة #${sl.sliceIndex || idx + 1} فارغة (الإجمالي 0).`,
+        messageEn: `Slice #${sl.sliceIndex || idx + 1} has zero amount.`,
+      });
+    }
+    if (cashSales && gt > capEgp + 0.01) {
+      errors.push({
+        code: 'EXCEEDS_CAP',
+        messageAr: `الشريحة #${sl.sliceIndex || idx + 1} (${gt.toFixed(2)} ج.م) تتجاوز حد الفاتورة النقدية (${capEgp.toLocaleString()} ج.م).`,
+        messageEn: `Slice #${sl.sliceIndex || idx + 1} (${gt.toFixed(2)} EGP) exceeds ETA Cash Sales cap (${capEgp.toLocaleString()} EGP).`,
+      });
+    }
+
+    (sl.lines || []).forEach((l) => {
+      allocatedQty[l.productId] = (allocatedQty[l.productId] || 0) + Math.max(0, Number(l.qty || 0));
+      allocatedBonus[l.productId] = (allocatedBonus[l.productId] || 0) + Math.max(0, Number(l.bonus || 0));
+    });
+  });
+
+  Object.entries(maxMap).forEach(([pid, m]) => {
+    const aq = allocatedQty[pid] || 0;
+    const ab = allocatedBonus[pid] || 0;
+    if (aq > m.maxQty || ab > m.maxBonus) {
+      hasLineOverflow = true;
+      errors.push({
+        code: 'OVER_ALLOCATED',
+        messageAr: `الكمية أو البونص الموزع للصنف (${m.nameAr}) يتجاوز المتاح في أمر البيع.`,
+        messageEn: `Allocated quantity/bonus for ${m.nameEn} exceeds original order quantities.`,
+      });
+    }
+  });
+
+  return {
+    valid: errors.length === 0 && sliceModels.length > 0,
+    errors,
+    sliceModels,
+    totalEndorsedAmount,
+    unendorsedAmount: round2(Math.max(0, Number(fullModel.totals?.grandTotal || 0) - totalEndorsedAmount)),
+    hasLineOverflow,
   };
 }
