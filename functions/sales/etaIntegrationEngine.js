@@ -741,3 +741,131 @@ export const salesSyncEtaDocuments = onCall(
     };
   }
 );
+
+export const salesVerifyEtaCodes = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const db = getFirestore();
+    await assertEtaApprover(db, caller);
+
+    const data = request.data || {};
+    const requestedCodes = Array.isArray(data.codes) ? data.codes : [];
+
+    const [profileSnap, secretSnap] = await Promise.all([
+      db.collection("system_config").doc("company_profile").get(),
+      db.collection("system_secrets").doc("eta_credentials").get(),
+    ]);
+    const profileData = profileSnap.exists ? profileSnap.data() : {};
+    const activeEnv = profileData.etaEnvironment === "production" ? "production" : "preprod";
+    const secretData = secretSnap.exists ? secretSnap.data() : {};
+    const endpoints = ETA_ENDPOINTS[activeEnv];
+
+    const tokenRes = await fetchEtaAccessToken(activeEnv, secretData);
+    const headers = { Authorization: `Bearer ${tokenRes.access_token}` };
+
+    // 1. Pull taxpayer's own EGS/GS1 code requests (New + Reusage)
+    const myRequests = [];
+    for (let pn = 1; pn <= 3; pn += 1) {
+      const resp = await fetch(
+        `${endpoints.apiUrl}/api/v1.0/codetypes/requests/my?Ps=100&Pn=${pn}`,
+        { method: "GET", headers }
+      );
+      if (!resp.ok) break;
+      const json = await resp.json().catch(() => ({}));
+      const items = Array.isArray(json?.result) ? json.result : [];
+      items.forEach((it) => myRequests.push(it));
+      const totalPages = Number(json?.metadata?.totalPages || 1);
+      if (pn >= totalPages || items.length === 0) break;
+    }
+
+    const myByCode = new Map();
+    for (const reqItem of myRequests) {
+      const k = String(reqItem?.itemCode || "").trim().toLowerCase();
+      if (k && !myByCode.has(k)) {
+        myByCode.set(k, reqItem);
+      }
+    }
+
+    // 2. Verify each requested item code against taxpayer requests + global published catalog
+    const results = [];
+    const seen = new Set();
+    for (const entry of requestedCodes) {
+      const itemCode = String(entry?.itemCode || entry?.code || "").trim();
+      if (!itemCode || seen.has(itemCode.toLowerCase())) continue;
+      seen.add(itemCode.toLowerCase());
+      const itemType = entry?.itemType === "EGS" || itemCode.startsWith("EG-") ? "EGS" : "GS1";
+
+      const myMatch = myByCode.get(itemCode.toLowerCase()) || null;
+      if (myMatch) {
+        results.push({
+          itemCode,
+          itemType,
+          label: entry?.label || "",
+          foundInMyRequests: true,
+          foundInCatalog: true,
+          status: String(myMatch.status || "Unknown"),
+          active: Boolean(myMatch.active),
+          requestType: String(myMatch.requestTypeName || myMatch.requestType || ""),
+          codeName: String(myMatch.codeNameAr || myMatch.codeName || ""),
+          activeFrom: String(myMatch.activeFrom || ""),
+          activeTo: String(myMatch.activeTo || ""),
+        });
+        continue;
+      }
+
+      // Fallback: inspect global published code catalog (/codetypes/:type/codes/:itemCode)
+      let catalogItem = null;
+      try {
+        const catResp = await fetch(
+          `${endpoints.apiUrl}/api/v1.0/codetypes/${itemType}/codes/${encodeURIComponent(itemCode)}`,
+          { method: "GET", headers }
+        );
+        if (catResp.ok) {
+          const catJson = await catResp.json().catch(() => null);
+          if (catJson && (catJson.codeLookupValue || catJson.itemCode || catJson.codeID)) {
+            catalogItem = catJson;
+          }
+        }
+      } catch {
+        // Ignore single lookup transient error
+      }
+
+      results.push({
+        itemCode,
+        itemType,
+        label: entry?.label || "",
+        foundInMyRequests: false,
+        foundInCatalog: Boolean(catalogItem),
+        status: catalogItem ? "CatalogOnly" : "NotFound",
+        active: Boolean(catalogItem?.active),
+        requestType: "",
+        codeName: String(
+          catalogItem?.codeNameSecondaryLang || catalogItem?.codeNamePrimaryLang || catalogItem?.codeName || ""
+        ),
+        activeFrom: String(catalogItem?.activeFrom || ""),
+        activeTo: String(catalogItem?.activeTo || ""),
+      });
+    }
+
+    return {
+      success: true,
+      environment: activeEnv,
+      portalCodesUrl: `${endpoints.portalBase}/codeUsageRequests`,
+      myTotalCount: myRequests.length,
+      myApprovedCount: myRequests.filter(
+        (r) => String(r?.status || "").toLowerCase() === "approved" && r?.active
+      ).length,
+      mySampleCodes: myRequests.slice(0, 50).map((r) => ({
+        itemCode: String(r?.itemCode || ""),
+        codeType: String(r?.codeTypeName || (String(r?.itemCode || "").startsWith("EG-") ? "EGS" : "GS1")),
+        codeName: String(r?.codeNameAr || r?.codeName || ""),
+        status: String(r?.status || ""),
+        active: Boolean(r?.active),
+        activeFrom: String(r?.activeFrom || ""),
+        activeTo: String(r?.activeTo || ""),
+      })),
+      results,
+    };
+  }
+);

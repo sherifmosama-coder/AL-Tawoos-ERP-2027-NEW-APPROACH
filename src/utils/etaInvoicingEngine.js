@@ -30,6 +30,84 @@ export const ETA_ENVIRONMENTS = {
   PRODUCTION: 'production',
 };
 
+const ETA_UNIT_TYPE_MAP = {
+  'كرتونة': 'CT',
+  'كرتون': 'CT',
+  carton: 'CT',
+  ctn: 'CT',
+  ct: 'CT',
+  case: 'CS',
+  cs: 'CS',
+  'صندوق': 'BOX',
+  'بوكس': 'BOX',
+  box: 'BOX',
+  bx: 'BOX',
+  'شيكارة': 'BG',
+  'كيس': 'BG',
+  'أكياس': 'BG',
+  bag: 'BG',
+  sack: 'BG',
+  pouch: 'BG',
+  bg: 'BG',
+  'جركن': 'CA',
+  'جالون': 'CA',
+  'علبة': 'CA',
+  can: 'CA',
+  canister: 'CA',
+  jerrycan: 'CA',
+  gallon: 'CA',
+  ca: 'CA',
+  'زجاجة': 'BO',
+  'زجاجات': 'BO',
+  bottle: 'BO',
+  bottles: 'BO',
+  bo: 'BO',
+  'برطمان': 'EA',
+  'برطمانات': 'EA',
+  'قطعة': 'EA',
+  'قطع': 'EA',
+  'عبوة': 'EA',
+  'عبوات': 'EA',
+  piece: 'EA',
+  pieces: 'EA',
+  pc: 'EA',
+  pcs: 'EA',
+  pack: 'EA',
+  packs: 'EA',
+  ea: 'EA',
+  'كجم': 'KGM',
+  'كيلو': 'KGM',
+  kg: 'KGM',
+  kgm: 'KGM',
+  'لتر': 'LTR',
+  l: 'LTR',
+  liter: 'LTR',
+  litre: 'LTR',
+  ltr: 'LTR',
+};
+
+/**
+ * Maps ERP unit names strictly to official Egypt ETA `[GS1 Measure Codes]` (`UnitTypes`).
+ * (`CTN` is invalid on ETA — Cartons map to `CT`.)
+ */
+export function resolveEtaUnitType(line = {}, prod = {}) {
+  const candidates = [
+    line?.etaUnitType,
+    prod?.etaUnitType,
+    line?.largeUnitName,
+    prod?.largeUnitName,
+    line?.largeUnitNameEn,
+    prod?.largeUnitNameEn,
+  ];
+  for (const raw of candidates) {
+    const key = String(raw || '').trim().toLowerCase();
+    if (key && ETA_UNIT_TYPE_MAP[key]) {
+      return ETA_UNIT_TYPE_MAP[key];
+    }
+  }
+  return 'CT';
+}
+
 export function stripTaxRegDigits(raw) {
   return String(raw || '').replace(/\D+/g, '');
 }
@@ -383,7 +461,7 @@ export function buildEtaDocumentPayload(
       description: String(line.nameAr || line.nameEn || 'منتج').trim(),
       itemType: codeInfo.itemType || 'GS1',
       itemCode: codeInfo.itemCode || '',
-      unitType: 'CTN',
+      unitType: resolveEtaUnitType(line, prod),
       quantity: totalQty,
       internalCode: String(line.productCode || prod.code || line.productId || ''),
       salesTotal: grossSales,

@@ -71,6 +71,7 @@ import {
   salesTestEtaConnection,
   salesSubmitInvoiceToEta,
   salesSyncEtaDocuments,
+  salesVerifyEtaCodes,
 } from "./sales/etaIntegrationEngine.js";
 import {
   aggregatesRebuildAll,
@@ -129,6 +130,7 @@ export {
   salesTestEtaConnection,
   salesSubmitInvoiceToEta,
   salesSyncEtaDocuments,
+  salesVerifyEtaCodes,
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
   systemSoftDeleteDocument,

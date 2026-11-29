@@ -18,6 +18,9 @@ import {
   Hash,
   ArrowRightLeft,
   Pencil,
+  Barcode,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import { functions } from '../../firebase';
 import {
@@ -25,6 +28,7 @@ import {
   buildEtaDocumentPayload,
   canonicalizeEtaDocument,
   reconcileEtaAlignment,
+  resolveProductEtaItemCode,
 } from '../../utils/etaInvoicingEngine';
 import {
   DOC_TYPES,
@@ -102,6 +106,9 @@ export default function EtaSyncSubtab({
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [clockSyncSource, setClockSyncSource] = useState('local'); // 'local' | 'server' | 'eta'
   const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+  const [verifyingCodes, setVerifyingCodes] = useState(false);
+  const [codeVerifyReport, setCodeVerifyReport] = useState(null);
+  const [codeVerifyError, setCodeVerifyError] = useState('');
   const [usbStatus, setUsbStatus] = useState({
     checking: false,
     online: false,
@@ -206,6 +213,57 @@ export default function EtaSyncSubtab({
     },
     [currentUser, isAr]
   );
+
+  const handleVerifyCodesWithEta = async () => {
+    setVerifyingCodes(true);
+    setCodeVerifyError('');
+    try {
+      const codeItems = [];
+      const seen = new Set();
+      const addCode = (code, type, label) => {
+        const clean = String(code || '').trim();
+        if (!clean || seen.has(clean.toLowerCase())) return;
+        seen.add(clean.toLowerCase());
+        codeItems.push({ itemCode: clean, itemType: type || 'GS1', label: label || '' });
+      };
+
+      (alignment.erpEntries || []).forEach((entry) => {
+        const docItem = entry.docItem || {};
+        const docId = docItem.id || docItem.docId;
+        const lines = Array.isArray(docItem?.modelSnapshot?.lines) ? docItem.modelSnapshot.lines : [];
+        lines.forEach((line, idx) => {
+          const prod = (line.productId && productsMap?.[line.productId]) || {};
+          const lineKey = String(line.lineKey || line.productId || idx);
+          const pref = barcodeSelectionsByDocId?.[docId]?.[lineKey] || line.selectedBarcodeLevel || '';
+          const info = resolveProductEtaItemCode(line, prod, pref);
+          if (info.itemCode) {
+            addCode(info.itemCode, info.itemType, line.nameAr || line.nameEn || prod.nameAr || '');
+          }
+        });
+      });
+
+      // Fallback: also include defined ETA/barcode codes from finished products master if queue is empty
+      if (codeItems.length === 0) {
+        Object.values(productsMap || {}).forEach((prod) => {
+          if (!prod) return;
+          const info = resolveProductEtaItemCode({}, prod, '');
+          if (info.itemCode) {
+            addCode(info.itemCode, info.itemType, prod.nameAr || prod.nameEn || '');
+          }
+        });
+      }
+
+      const fn = httpsCallable(functions, 'salesVerifyEtaCodes');
+      const res = await fn({ codes: codeItems });
+      setCodeVerifyReport(res.data || null);
+    } catch (err) {
+      setCodeVerifyError(
+        err?.message || (isAr ? 'تعذر فحص الأكواد من بوابة الضرائب.' : 'Failed to verify codes with ETA.')
+      );
+    } finally {
+      setVerifyingCodes(false);
+    }
+  };
 
   useEffect(() => {
     if (!autoSyncEnabled) return undefined;
@@ -464,6 +522,31 @@ export default function EtaSyncSubtab({
               <span>{isAr ? (autoSyncEnabled ? 'مزامنة تلقائية: مفعّلة (60ث)' : 'تفعيل المزامنة التلقائية') : autoSyncEnabled ? 'Auto-Sync ON (60s)' : 'Enable Auto-Sync'}</span>
             </button>
 
+            {canApproveAndSubmitEta && (
+              <button
+                type="button"
+                disabled={verifyingCodes}
+                onClick={handleVerifyCodesWithEta}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold cursor-pointer disabled:opacity-50"
+                title={
+                  isAr
+                    ? 'فحص حالة تسجيل أكواد المنتجات على بوابة ETA للبيئة النشطة'
+                    : 'Check product code registration status on active ETA Portal environment'
+                }
+              >
+                <Barcode className={`w-3.5 h-3.5 ${verifyingCodes ? 'animate-pulse' : ''}`} />
+                <span>
+                  {verifyingCodes
+                    ? isAr
+                      ? 'جاري الفحص...'
+                      : 'Checking...'
+                    : isAr
+                      ? 'فحص الأكواد بـ ETA'
+                      : 'Verify ETA Codes'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               disabled={isSyncing}
@@ -475,6 +558,122 @@ export default function EtaSyncSubtab({
             </button>
           </div>
         </div>
+
+        {(codeVerifyError || codeVerifyReport) && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 font-black text-indigo-950">
+                <Barcode className="w-4 h-4 text-indigo-600" />
+                <span>
+                  {isAr
+                    ? `نتائج فحص أكواد المنتجات على ETA (${codeVerifyReport?.environment === 'production' ? 'PRODUCTION' : 'PRE-PROD'})`
+                    : `ETA Product Code Verification (${codeVerifyReport?.environment === 'production' ? 'PRODUCTION' : 'PRE-PROD'})`}
+                </span>
+                {codeVerifyReport && (
+                  <span className="px-2 py-0.5 rounded-full bg-white border border-indigo-200 font-mono text-[11px] text-indigo-800">
+                    {isAr
+                      ? `المسجل بحسابك: ${codeVerifyReport.myApprovedCount || 0} معتمد / ${codeVerifyReport.myTotalCount || 0}`
+                      : `My Account: ${codeVerifyReport.myApprovedCount || 0} Approved / ${codeVerifyReport.myTotalCount || 0}`}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {codeVerifyReport?.portalCodesUrl && (
+                  <a
+                    href={codeVerifyReport.portalCodesUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-800 hover:bg-indigo-100 font-bold text-[11px]"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>{isAr ? 'فتح صفحة الأكواد ببوابة ETA' : 'Open ETA Codes Portal'}</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCodeVerifyReport(null);
+                    setCodeVerifyError('');
+                  }}
+                  className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {codeVerifyError && (
+              <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
+                {codeVerifyError}
+              </div>
+            )}
+
+            {codeVerifyReport && Array.isArray(codeVerifyReport.results) && codeVerifyReport.results.length > 0 && (
+              <div className="overflow-x-auto bg-white rounded-xl border border-indigo-100">
+                <table className="w-full text-[11px] border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-black">
+                      <th className="py-1.5 px-2.5 text-start">{isAr ? 'الصنف' : 'Product'}</th>
+                      <th className="py-1.5 px-2.5 text-start">{isAr ? 'النوع والكود' : 'Type & Code'}</th>
+                      <th className="py-1.5 px-2.5 text-start">{isAr ? 'المسمى بـ ETA' : 'ETA Description'}</th>
+                      <th className="py-1.5 px-2.5 text-center">{isAr ? 'الحالة بـ ETA' : 'ETA Status'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {codeVerifyReport.results.map((r) => {
+                      const isApprovedActive =
+                        r.foundInMyRequests &&
+                        String(r.status || '').toLowerCase() === 'approved' &&
+                        r.active;
+                      const isCatalogOnly = !r.foundInMyRequests && r.foundInCatalog;
+                      return (
+                        <tr key={r.itemCode}>
+                          <td className="py-1.5 px-2.5 font-bold text-slate-800">{r.label || '—'}</td>
+                          <td className="py-1.5 px-2.5 font-mono font-bold text-slate-900">
+                            <span className="px-1.5 py-0.2 rounded bg-slate-100 border border-slate-200 me-1.5 text-[10px]">
+                              {r.itemType}
+                            </span>
+                            {r.itemCode}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-slate-600">{r.codeName || '—'}</td>
+                          <td className="py-1.5 px-2.5 text-center">
+                            {isApprovedActive ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-black text-[10px]">
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>{isAr ? 'معتمد ونشط ✓' : 'Approved & Active ✓'}</span>
+                              </span>
+                            ) : isCatalogOnly ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 font-black text-[10px]">
+                                <span>{isAr ? 'بالفهرس العام (قد يلزم طلب ربط)' : 'Global Catalog (Usage Req)'}</span>
+                              </span>
+                            ) : r.foundInMyRequests ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900 font-black text-[10px]">
+                                <span>{r.status}{r.active ? '' : ' (Inactive)'}</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-800 font-black text-[10px]">
+                                <XCircle className="w-3 h-3" />
+                                <span>{isAr ? 'غير مسجل بهذه البيئة' : 'Not Registered Here'}</span>
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {codeVerifyReport && codeVerifyReport.environment !== 'production' && (
+              <div className="text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                {isAr
+                  ? 'ملاحظة: بيئة التجارب (Pre-Prod) منفصلة عن البوابة الفعلية (Production) — الأكواد المسجلة على الإنتاج يجب إضافتها/ربطها أيضاً على Pre-Prod للاختبار.'
+                  : 'Note: Pre-Prod Sandbox maintains a separate code registry from Live Production — Production codes must also be requested on Pre-Prod for sandbox testing.'}
+              </div>
+            )}
+          </div>
+        )}
 
         {(lastSyncBanner || pushFeedback) && (
           <div className="space-y-1.5">
