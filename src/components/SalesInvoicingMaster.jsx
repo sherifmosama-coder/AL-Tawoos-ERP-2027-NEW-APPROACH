@@ -39,6 +39,7 @@ import InvoicePreviewModal from './invoicing/InvoicePreviewModal';
 import InternalTaxTransformModal from './invoicing/InternalTaxTransformModal';
 import InvoiceAuditTrailModal from './invoicing/InvoiceAuditTrailModal';
 import InvoiceLogisticsChip from './invoicing/InvoiceLogisticsChip';
+import InvoiceQuantitiesChip from './invoicing/InvoiceQuantitiesChip';
 import AnchoredPortalPopover from './invoicing/AnchoredPortalPopover';
 import EtaSyncSubtab from './invoicing/EtaSyncSubtab';
 import BatchSerialPlacerModal from './invoicing/BatchSerialPlacerModal';
@@ -1581,17 +1582,16 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                         {isAr ? 'المسلسل والنوع' : 'Serial & Type'}
                       </th>
                       <th className="py-2.5 px-3 text-start whitespace-nowrap">
-                        {isAr ? 'العميل والأمر واللوجستيات' : 'Client, Order & Ref'}
+                        {isAr ? 'العميل والأمر' : 'Client & Order'}
                       </th>
                       <th className="py-2.5 px-3 text-start whitespace-nowrap">
-                        {isTaxIssuedView
-                          ? isAr
-                            ? 'الصافي والضرائب'
-                            : 'Tax Breakdown'
-                          : isAr
-                            ? 'الكمية والبونص'
-                            : 'Quantity'}
+                        {isAr ? 'اللوجستيات والكميات' : 'Logistics & Cases'}
                       </th>
+                      {isTaxIssuedView && (
+                        <th className="py-2.5 px-3 text-start whitespace-nowrap">
+                          {isAr ? 'الصافي والضرائب' : 'Tax Breakdown'}
+                        </th>
+                      )}
                       <th className="py-2.5 px-3 text-end whitespace-nowrap">
                         {isAr ? 'الإجمالي (ج.م)' : 'Total (EGP)'}
                       </th>
@@ -1738,8 +1738,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                             </div>
                           </td>
 
-                          {/* 2. Client Profile, Source Order Link, Logistics Chip & Comments */}
-                          <td className="py-3 px-3 min-w-[230px] max-w-[340px]">
+                          {/* 2. Client Profile & Source Order Link */}
+                          <td className="py-3 px-3 min-w-[200px] max-w-[300px]">
                             <div className="flex flex-col gap-1.5 items-start">
                               <button
                                 type="button"
@@ -1783,44 +1783,29 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                   <span>SO-{docItem.orderNo || docItem.orderId}</span>
                                 </button>
 
-                                <InvoiceLogisticsChip
-                                  order={parentOrder}
-                                  vehicleObj={vehicleObj}
-                                  dispatchDoc={dispatchDoc}
-                                  poNumber={docItem.poNumber}
-                                  isAr={isAr}
-                                />
-
-                                <RowCommentButton
-                                  docId={docItem.orderId || docItem.id}
-                                  docNumber={`SO-${docItem.orderNo || docItem.orderId}`}
-                                  tab="sales_orders"
-                                  module="sales"
-                                />
+                                {isDN && !isVoided && isDnAlreadyTaxTransformed && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveSubTab('tax_issued');
+                                      setGlobalSearch(true);
+                                      setPeriodPreset('all');
+                                      setIssuedDateFrom('');
+                                      setIssuedDateTo('');
+                                      setHighlightedOrderId(docItem.orderId);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px] cursor-pointer"
+                                    title={isAr ? 'عرض الفاتورة الضريبية المحولة' : 'View Transformed Tax Invoices'}
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>
+                                      {isAr
+                                        ? `تم التحويل ضريبياً (${orderTaxDocs.length || 1})`
+                                        : `Tax Transformed (${orderTaxDocs.length || 1})`}
+                                    </span>
+                                  </button>
+                                )}
                               </div>
-
-                              {isDN && !isVoided && isDnAlreadyTaxTransformed && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveSubTab('tax_issued');
-                                    setGlobalSearch(true);
-                                    setPeriodPreset('all');
-                                    setIssuedDateFrom('');
-                                    setIssuedDateTo('');
-                                    setHighlightedOrderId(docItem.orderId);
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px] cursor-pointer"
-                                  title={isAr ? 'عرض الفاتورة الضريبية المحولة' : 'View Transformed Tax Invoices'}
-                                >
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  <span>
-                                    {isAr
-                                      ? `تم التحويل ضريبياً (${orderTaxDocs.length || 1})`
-                                      : `Tax Transformed (${orderTaxDocs.length || 1})`}
-                                  </span>
-                                </button>
-                              )}
 
                               {isVoided && docItem.voidReason && (
                                 <div className="text-[10.5px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-md px-2 py-0.5">
@@ -1830,9 +1815,32 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                             </div>
                           </td>
 
-                          {/* 3. Tax Breakdown (Tax View) OR Quantity & Bonus (DN View) */}
+                          {/* 3. Dedicated Logistics & Quantities Chips Column */}
                           <td className="py-3 px-3 whitespace-nowrap">
-                            {!isDN ? (
+                            <div className="flex flex-col gap-1.5 items-start">
+                              <InvoiceLogisticsChip
+                                order={parentOrder}
+                                vehicleObj={vehicleObj}
+                                dispatchDoc={dispatchDoc}
+                                poNumber={docItem.poNumber}
+                                isAr={isAr}
+                              />
+                              <InvoiceQuantitiesChip
+                                docItem={docItem}
+                                parentOrder={parentOrder}
+                                isAr={isAr}
+                              />
+                              {isDN && docItem.hideBonus && (
+                                <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                  {isAr ? 'إخفاء البونص' : 'Bonus Hidden'}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* 4. Tax Breakdown (Tax View Only) */}
+                          {isTaxIssuedView && (
+                            <td className="py-3 px-3 whitespace-nowrap">
                               <div className="space-y-0.5 text-[11px]">
                                 <div className="flex items-center justify-between gap-3">
                                   <span className="text-slate-500 font-semibold">
@@ -1866,26 +1874,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                   </div>
                                 )}
                               </div>
-                            ) : (
-                              <div className="flex flex-col gap-1 items-start">
-                                <div className="font-bold text-slate-800">
-                                  <span className="font-mono text-sm text-slate-900">
-                                    {Number(docItem.totals?.totalQty || 0)}
-                                  </span>
-                                  {Number(docItem.totals?.totalBonus || 0) > 0 && (
-                                    <span className="text-emerald-700 font-mono text-[11px] ms-1">
-                                      (+{docItem.totals.totalBonus})
-                                    </span>
-                                  )}
-                                </div>
-                                {docItem.hideBonus && (
-                                  <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-                                    {isAr ? 'إخفاء البونص' : 'Bonus Hidden'}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </td>
+                            </td>
+                          )}
 
                           {/* 4. Grand Total */}
                           <td className="py-3 px-3 text-end whitespace-nowrap">
@@ -1928,12 +1918,16 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                             </div>
                           </td>
 
-                          {/* 6. 3-Dots Action Menu */}
-                          <td
-                            className="py-3 px-3 text-center whitespace-nowrap"
-                            onMouseDown={(e) => e.stopPropagation()}
-                          >
-                            <div className="relative inline-block">
+                          {/* Actions: Comment Icon beside 3-Dots Action Menu */}
+                          <td className="py-3 px-3 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              <RowCommentButton
+                                docId={docItem.orderId || docItem.id}
+                                docNumber={`SO-${docItem.orderNo || docItem.orderId}`}
+                                tab="sales_orders"
+                                module="sales"
+                              />
+                              <div className="relative inline-block" onMouseDown={(e) => e.stopPropagation()}>
                               {(() => {
                                 const docKey = docItem.docId || docItem.id;
                                 if (!actionMenuAnchorRefs.current[docKey]) {
@@ -2092,6 +2086,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                   </>
                                 );
                               })()}
+                              </div>
                             </div>
                           </td>
                         </tr>
