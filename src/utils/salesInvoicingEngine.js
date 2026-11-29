@@ -1538,10 +1538,10 @@ export function buildInvoiceDocumentModel({
     orderNo,
     vatMode,
     poNumber,
-    tripNumber: Number(order.loadingOrderNumber || 0) || null,
-    truckName: resolveSafeTruckName(order),
-    driverName: String(order.assignedDriverName || '').trim(),
-    salesRep: String(order.salesRep || '').trim(),
+    tripNumber: isDN ? Number(order.loadingOrderNumber || 0) || null : null,
+    truckName: isDN ? resolveSafeTruckName(order) : '',
+    driverName: isDN ? String(order.assignedDriverName || '').trim() : '',
+    salesRep: isDN ? String(order.salesRep || '').trim() : '',
     sourceOrderFingerprint: computeOrderInvoiceFingerprint(
       order,
       isInternalTaxTransformation ? vatMode : null
@@ -1971,4 +1971,222 @@ export function aggregateTaxableScorecards(docs = []) {
     grandTotal: round2(grandTotal),
     taxableCount,
   };
+}
+
+/**
+ * Detects whether entering `serialNo` for `docType` skips one or more expected serials
+ * ahead of the current sequence baseline (`suggestedNextSerial`), or fills an existing gap.
+ */
+export function detectSerialSkipWarning({
+  docType = DOC_TYPES.TAWOOS,
+  serialNo = '',
+  activeDocs = [],
+  companyProfile = {},
+  extraAssignedNums = [],
+} = {}) {
+  const seqType = getSequenceTypeForDocType(docType);
+  const audit = auditInvoiceSequences(activeDocs, companyProfile)[seqType] || {};
+  const prefix = String(audit.prefix || '');
+  const expectedNextSerial = Math.max(1, Number(audit.suggestedNextSerial || 1));
+  const expectedNextFormatted = formatSerialWithPrefix(
+    expectedNextSerial,
+    docType,
+    companyProfile
+  );
+
+  const norm = normalizeSerialNumber(serialNo, prefix);
+  if (!norm.valid) {
+    return {
+      isSkipping: false,
+      fillsExistingGap: false,
+      expectedNextSerial,
+      expectedNextFormatted,
+      enteredNumeric: null,
+      skippedCount: 0,
+      skippedNumbers: [],
+      skippedFormatted: [],
+      skippedRangeLabel: '',
+    };
+  }
+
+  const enteredNumeric = norm.numeric;
+  const missingSet = new Set(Array.isArray(audit.missingNumbers) ? audit.missingNumbers : []);
+  if (missingSet.has(enteredNumeric)) {
+    return {
+      isSkipping: false,
+      fillsExistingGap: true,
+      expectedNextSerial,
+      expectedNextFormatted,
+      enteredNumeric,
+      skippedCount: 0,
+      skippedNumbers: [],
+      skippedFormatted: [],
+      skippedRangeLabel: '',
+    };
+  }
+
+  if (enteredNumeric <= expectedNextSerial) {
+    return {
+      isSkipping: false,
+      fillsExistingGap: false,
+      expectedNextSerial,
+      expectedNextFormatted,
+      enteredNumeric,
+      skippedCount: 0,
+      skippedNumbers: [],
+      skippedFormatted: [],
+      skippedRangeLabel: '',
+    };
+  }
+
+  // Collect skipped numbers between expectedNextSerial and enteredNumeric - 1
+  const occupied = new Set(extraAssignedNums.map((n) => Number(n)).filter((n) => n > 0));
+  (activeDocs || []).forEach((d) => {
+    if (!d) return;
+    const st = String(d.status || 'issued').toLowerCase();
+    if (st === 'voided' || st === 'superseded' || d.isLatestVersion === false) return;
+    if ((d.sequenceType || getSequenceTypeForDocType(d.docType)) !== seqType) return;
+    const dn = normalizeSerialNumber(d.serialNo, prefix);
+    if (dn.valid) occupied.add(dn.numeric);
+  });
+
+  const totalRange = enteredNumeric - expectedNextSerial;
+  const skippedNumbers = [];
+  if (totalRange <= 200) {
+    for (let n = expectedNextSerial; n < enteredNumeric; n += 1) {
+      if (!occupied.has(n)) skippedNumbers.push(n);
+    }
+  } else {
+    for (let n = expectedNextSerial; n < expectedNextSerial + 5; n += 1) {
+      if (!occupied.has(n)) skippedNumbers.push(n);
+    }
+  }
+
+  const skippedCount =
+    totalRange <= 200 ? skippedNumbers.length : Math.max(1, totalRange);
+  if (skippedCount === 0) {
+    return {
+      isSkipping: false,
+      fillsExistingGap: false,
+      expectedNextSerial,
+      expectedNextFormatted,
+      enteredNumeric,
+      skippedCount: 0,
+      skippedNumbers: [],
+      skippedFormatted: [],
+      skippedRangeLabel: '',
+    };
+  }
+
+  const skippedFormatted = skippedNumbers
+    .slice(0, 8)
+    .map((n) => formatSerialWithPrefix(n, docType, companyProfile));
+  const firstSkippedFmt = formatSerialWithPrefix(
+    skippedNumbers[0] ?? expectedNextSerial,
+    docType,
+    companyProfile
+  );
+  const lastSkippedNum =
+    totalRange <= 200 ? skippedNumbers[skippedNumbers.length - 1] : enteredNumeric - 1;
+  const lastSkippedFmt = formatSerialWithPrefix(lastSkippedNum, docType, companyProfile);
+  const skippedRangeLabel =
+    skippedCount === 1
+      ? `#${firstSkippedFmt}`
+      : skippedCount <= 4 && totalRange <= 200
+        ? skippedFormatted.map((s) => `#${s}`).join(', ')
+        : `#${firstSkippedFmt}–#${lastSkippedFmt} (${skippedCount})`;
+
+  return {
+    isSkipping: true,
+    fillsExistingGap: false,
+    expectedNextSerial,
+    expectedNextFormatted,
+    enteredNumeric,
+    skippedCount,
+    skippedNumbers,
+    skippedFormatted,
+    skippedRangeLabel,
+  };
+}
+
+/**
+ * Generates sequential draft serial assignments strictly for ONE sequence (`'tax'` OR `'dn'`).
+ * Optionally fills existing skipped gap numbers first before advancing from `startingNum`.
+ */
+export function buildBatchSerialAssignments({
+  slots = [],
+  seqType = 'tax',
+  startingNum = null,
+  fillMissingFirst = false,
+  activeDocs = [],
+  companyProfile = {},
+} = {}) {
+  const targetSeq = seqType === 'dn' ? 'dn' : 'tax';
+  const refDocType = targetSeq === 'dn' ? DOC_TYPES.DELIVERY_NOTE : DOC_TYPES.TAWOOS;
+  const audit = auditInvoiceSequences(activeDocs, companyProfile)[targetSeq] || {};
+  const prefix = String(audit.prefix || '');
+
+  const occupied = new Set();
+  (activeDocs || []).forEach((d) => {
+    if (!d) return;
+    const st = String(d.status || 'issued').toLowerCase();
+    if (st === 'voided' || st === 'superseded' || d.isLatestVersion === false) return;
+    if ((d.sequenceType || getSequenceTypeForDocType(d.docType)) !== targetSeq) return;
+    const dn = normalizeSerialNumber(d.serialNo, prefix);
+    if (dn.valid) occupied.add(dn.numeric);
+  });
+
+  const matchingSlots = (slots || []).filter(
+    (s) => s && getSequenceTypeForDocType(s.docType) === targetSeq
+  );
+
+  const missingQueue =
+    fillMissingFirst && Array.isArray(audit.missingNumbers)
+      ? audit.missingNumbers.filter((n) => n > 0 && !occupied.has(n))
+      : [];
+
+  let cursor = Math.max(
+    1,
+    Math.floor(Number(startingNum || audit.suggestedNextSerial || 1))
+  );
+  const extraAssigned = [];
+
+  return matchingSlots.map((slot) => {
+    let assignedNum = null;
+    while (missingQueue.length > 0 && assignedNum === null) {
+      const candidate = missingQueue.shift();
+      if (!occupied.has(candidate)) {
+        assignedNum = candidate;
+      }
+    }
+    while (assignedNum === null) {
+      if (!occupied.has(cursor)) {
+        assignedNum = cursor;
+      }
+      cursor += 1;
+    }
+
+    occupied.add(assignedNum);
+    const skipWarning = detectSerialSkipWarning({
+      docType: slot.docType || refDocType,
+      serialNo: String(assignedNum),
+      activeDocs,
+      companyProfile,
+      extraAssignedNums: extraAssigned,
+    });
+    extraAssigned.push(assignedNum);
+
+    const formattedSerial = formatSerialWithPrefix(
+      assignedNum,
+      slot.docType || refDocType,
+      companyProfile
+    );
+    return {
+      ...slot,
+      assignedNumeric: assignedNum,
+      assignedSerial: formattedSerial,
+      formattedSerial,
+      skipWarning,
+    };
+  });
 }

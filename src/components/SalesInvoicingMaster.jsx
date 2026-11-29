@@ -29,6 +29,7 @@ import {
   Copy,
   MoreVertical,
   Send,
+  ListChecks,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
@@ -40,6 +41,7 @@ import InvoiceAuditTrailModal from './invoicing/InvoiceAuditTrailModal';
 import InvoiceLogisticsChip from './invoicing/InvoiceLogisticsChip';
 import AnchoredPortalPopover from './invoicing/AnchoredPortalPopover';
 import EtaSyncSubtab from './invoicing/EtaSyncSubtab';
+import BatchSerialPlacerModal from './invoicing/BatchSerialPlacerModal';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
@@ -71,6 +73,7 @@ import {
   formatSerialWithPrefix,
   buildInvoiceDocumentModel,
   resolveOrderEffectiveFulfillmentStatus,
+  detectSerialSkipWarning,
 } from '../utils/salesInvoicingEngine';
 import { ETA_ENVIRONMENTS, reconcileEtaAlignment } from '../utils/etaInvoicingEngine';
 
@@ -217,6 +220,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [previewContext, setPreviewContext] = useState(null);
   const [transformModalOrder, setTransformModalOrder] = useState(null);
   const [auditModalDoc, setAuditModalDoc] = useState(null);
+  const [batchPlacerSeq, setBatchPlacerSeq] = useState(null); // null | 'tax' | 'dn'
   const [voidModalDoc, setVoidModalDoc] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
@@ -2349,6 +2353,37 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 <span>{isAr ? 'بحث شامل (الكل)' : 'Global Search'}</span>
               </button>
 
+              {canIssueInvoice && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setBatchPlacerSeq('tax')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-black transition cursor-pointer"
+                    title={
+                      isAr
+                        ? 'وضع أرقام مسلسلات سريعة للفواتير الضريبية الجاهزة'
+                        : 'Batch place serials on Ready-to-Invoice Tax Documents'
+                    }
+                  >
+                    <ListChecks className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>{isAr ? 'وضع تسلسلي سريع (ضريبية)' : 'Batch Serials: Tax'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBatchPlacerSeq('dn')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-black transition cursor-pointer"
+                    title={
+                      isAr
+                        ? 'وضع أرقام مسلسلات سريعة لإذون التسليم الجاهزة'
+                        : 'Batch place serials on Ready-to-Invoice Delivery Notes'
+                    }
+                  >
+                    <ListChecks className="w-3.5 h-3.5 text-amber-600" />
+                    <span>{isAr ? 'وضع تسلسلي سريع (إذون تسليم)' : 'Batch Serials: DN'}</span>
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => setPendingFiltersExpanded((v) => !v)}
@@ -2687,6 +2722,19 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                 },
                                 activeInvoices
                               );
+                          const skipCheck =
+                            !committedDoc && hasTypedSerial && liveCheck.allowed
+                              ? detectSerialSkipWarning({
+                                  docType: dt,
+                                  serialNo: draft.serialNo,
+                                  activeDocs: activeInvoices,
+                                  companyProfile,
+                                })
+                              : null;
+                          const orderOrigInvoiceDate = String(order.invoiceDate || '').slice(0, 10);
+                          const isOrderDateChanged =
+                            !committedDoc &&
+                            Boolean(draft.invoiceDate && draft.invoiceDate !== orderOrigInvoiceDate);
 
                           return (
                             <div
@@ -2749,9 +2797,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                       }
                                       placeholder={draft.serialPlaceholder}
                                       className={`w-44 sm:w-52 px-2.5 py-1 rounded-lg border font-mono font-black text-xs text-center placeholder:font-semibold placeholder:text-[11px] placeholder:text-slate-400 ${
-                                        liveCheck.allowed
-                                          ? 'border-slate-300 bg-white text-slate-900'
-                                          : 'border-rose-400 bg-rose-50 text-rose-900'
+                                        !liveCheck.allowed
+                                          ? 'border-rose-400 bg-rose-50 text-rose-900'
+                                          : skipCheck?.isSkipping
+                                            ? 'border-amber-400 bg-amber-50 text-amber-950'
+                                            : 'border-slate-300 bg-white text-slate-900'
                                       }`}
                                     />
                                     <input
@@ -2762,7 +2812,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                           invoiceDate: e.target.value,
                                         })
                                       }
-                                      className="px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-[11px] text-slate-800"
+                                      className={`px-2 py-1 rounded-lg border font-mono text-[11px] ${
+                                        isOrderDateChanged
+                                          ? 'border-amber-400 bg-amber-50 text-amber-950 font-bold'
+                                          : 'border-slate-300 bg-white text-slate-800'
+                                      }`}
                                     />
                                     {canIssueInvoice && (
                                       <button
@@ -2823,6 +2877,71 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                             : 'Share serial (Split-Load)'}
                                       </span>
                                     </label>
+                                  )}
+                                </div>
+                              )}
+
+                              {!committedDoc && skipCheck?.isSkipping && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border bg-amber-50 border-amber-300 text-amber-950">
+                                  <div className="flex items-center gap-1.5">
+                                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                    <span>
+                                      {isAr
+                                        ? `تنبيه تخطي مسلسل: المسلسل #${draft.serialNo} يتخطى (${skipCheck.skippedRangeLabel}) قبل المتوقع #${skipCheck.expectedNextFormatted}.`
+                                        : `Skipped Serial Alert: #${draft.serialNo} skips (${skipCheck.skippedRangeLabel}) ahead of expected #${skipCheck.expectedNextFormatted}.`}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateSlotDraft(order.id, dt, {
+                                        serialNo:
+                                          skipCheck.expectedNextFormatted ||
+                                          String(skipCheck.expectedNextSerial || ''),
+                                      })
+                                    }
+                                    className="px-2 py-0.5 rounded bg-white border border-amber-400 hover:bg-amber-100 text-amber-950 font-black cursor-pointer"
+                                  >
+                                    {isAr
+                                      ? `استخدام #${skipCheck.expectedNextFormatted}`
+                                      : `Use #${skipCheck.expectedNextFormatted}`}
+                                  </button>
+                                </div>
+                              )}
+
+                              {!committedDoc && skipCheck?.fillsExistingGap && (
+                                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-lg border bg-emerald-50 border-emerald-200 text-emerald-900">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                  <span>
+                                    {isAr
+                                      ? `يملأ رقماً متخطى مسبقاً (#${draft.serialNo})`
+                                      : `Fills previously skipped serial #${draft.serialNo}`}
+                                  </span>
+                                </div>
+                              )}
+
+                              {!committedDoc && isOrderDateChanged && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border bg-amber-50 border-amber-300 text-amber-950">
+                                  <div className="flex items-center gap-1.5">
+                                    <Calendar className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                    <span>
+                                      {isAr
+                                        ? `تنبيه: تغيير تاريخ الفاتورة إلى (${draft.invoiceDate}) سيعدّل تاريخ الفاتورة على أمر البيع الرئيسي أيضاً (كان ${orderOrigInvoiceDate || 'غير محدد'}).`
+                                        : `Alert: Selecting ${draft.invoiceDate} will also update the Sales Order Invoice Date (was ${orderOrigInvoiceDate || 'unset'}).`}
+                                    </span>
+                                  </div>
+                                  {orderOrigInvoiceDate && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateSlotDraft(order.id, dt, {
+                                          invoiceDate: orderOrigInvoiceDate,
+                                        })
+                                      }
+                                      className="px-2 py-0.5 rounded bg-white border border-amber-400 hover:bg-amber-100 text-amber-950 font-black cursor-pointer"
+                                    >
+                                      {isAr ? `إرجاع (${orderOrigInvoiceDate})` : `Revert (${orderOrigInvoiceDate})`}
+                                    </button>
                                   )}
                                 </div>
                               )}
@@ -3023,6 +3142,31 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           allInvoices={invoices}
           isAr={isAr}
           zIndexClass="z-[85]"
+        />
+      )}
+
+      {/* Option B Quick Batch Serial Placer (Strict Tax vs DN Sequence Separation) */}
+      {batchPlacerSeq && (
+        <BatchSerialPlacerModal
+          isOpen={Boolean(batchPlacerSeq)}
+          onClose={() => setBatchPlacerSeq(null)}
+          initialSeqType={batchPlacerSeq}
+          actionableOrders={actionableOrders}
+          allOrders={orders}
+          activeInvoices={activeInvoices}
+          companyProfile={companyProfile}
+          clientsMap={clientsMap}
+          existingSlotDrafts={slotDrafts}
+          isAr={isAr}
+          onApplyDrafts={(draftUpdates) => {
+            setSlotDrafts((prev) => {
+              const next = { ...prev };
+              Object.entries(draftUpdates || {}).forEach(([k, val]) => {
+                next[k] = { ...(next[k] || {}), ...val };
+              });
+              return next;
+            });
+          }}
         />
       )}
 

@@ -447,6 +447,34 @@ export const salesCommitInvoiceDocument = onCall(
       tx.set(newDocRef, newInvoiceDoc);
 
       const orderSummaryUpdate = buildOrderInvoicingSummary(updatedOrderDocs, nowIso);
+      const prevOrderInvoiceDate = String(order.invoiceDate || "").slice(0, 10);
+      const orderDateChanged = Boolean(invoiceDate && invoiceDate !== prevOrderInvoiceDate);
+      if (orderDateChanged) {
+        orderSummaryUpdate.invoiceDate = invoiceDate;
+        const existingOrderAudit = Array.isArray(order.auditTrail) ? order.auditTrail : [];
+        orderSummaryUpdate.auditTrail = [
+          ...existingOrderAudit,
+          {
+            id: `AUD-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            action: "invoice_date_synced_from_invoicing",
+            performedBy: actor.effectiveUserName,
+            performedById: actor.effectiveUserId,
+            timestamp: nowIso,
+            summaryAr: `تم تعديل تاريخ الفاتورة على أمر البيع من ${prevOrderInvoiceDate || "غير محدد"} إلى ${invoiceDate} أثناء اعتماد ${docType} #${serialInfo.clean}`,
+            summaryEn: `Synced Sales Order Invoice Date from ${prevOrderInvoiceDate || "unset"} to ${invoiceDate} during commit of ${docType} #${serialInfo.clean}`,
+            changes: {
+              metadata: [
+                {
+                  labelAr: "تاريخ الفاتورة",
+                  labelEn: "Invoice Date",
+                  oldValue: prevOrderInvoiceDate || "—",
+                  newValue: invoiceDate,
+                },
+              ],
+            },
+          },
+        ];
+      }
       if (isInternalTaxTransformation && (docType === "Tawoos" || docType === "PL")) {
         const activeTaxSlices = (orderSummaryUpdate.invoicing?.slices || []).filter(
           (s) => s.docType === "Tawoos" || s.docType === "PL"
@@ -480,7 +508,8 @@ export const salesCommitInvoiceDocument = onCall(
         collectionName: "sales_invoices",
         docId: newDocId,
         actor,
-        summary: `Committed ${docType} #${serialInfo.clean} (v${version}) for order #${orderNo}`,
+        summary: `Committed ${docType} #${serialInfo.clean} (v${version}) for order #${orderNo}${orderDateChanged ? ` (synced order invoiceDate ${prevOrderInvoiceDate || '—'} -> ${invoiceDate})` : ""}`,
+        before: orderDateChanged ? { invoiceDate: prevOrderInvoiceDate || null } : undefined,
         after: {
           docId: newDocId,
           orderId,
@@ -489,6 +518,7 @@ export const salesCommitInvoiceDocument = onCall(
           serialNo: serialInfo.clean,
           version,
           invoiceDate,
+          orderInvoiceDateSynced: orderDateChanged,
           isSplitLoad,
           cashSales,
           grandTotal: snapshotTotals.grandTotal,
@@ -502,6 +532,8 @@ export const salesCommitInvoiceDocument = onCall(
         docType,
         serialNo: serialInfo.clean,
         version,
+        invoiceDate,
+        orderInvoiceDateSynced: orderDateChanged,
       };
     });
 

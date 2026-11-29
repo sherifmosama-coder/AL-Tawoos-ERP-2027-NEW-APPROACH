@@ -19,6 +19,7 @@ import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import {
   DOC_TYPES,
   buildInvoiceDocumentModel,
+  detectSerialSkipWarning,
   isValidSplitLoadShare,
 } from '../../utils/salesInvoicingEngine';
 import {
@@ -67,8 +68,11 @@ export default function InvoicePreviewModal({
   const [commitError, setCommitError] = useState('');
   const [justCommittedDoc, setJustCommittedDoc] = useState(null);
   const [draftSerialInput, setDraftSerialInput] = useState(serialNo || '');
+  const [draftDateInput, setDraftDateInput] = useState(invoiceDate || '');
   const [localPrintCount, setLocalPrintCount] = useState(0);
   const [barcodeSelections, setBarcodeSelections] = useState({});
+  const [confirmDateSync, setConfirmDateSync] = useState(false);
+  const [confirmSerialSkip, setConfirmSerialSkip] = useState(false);
 
   const effectiveCommittedDoc = justCommittedDoc || (!isRevisionMode ? existingCommittedDoc : null);
   const isCommittedAndLocked = Boolean(effectiveCommittedDoc && !isRevisionMode);
@@ -80,7 +84,18 @@ export default function InvoicePreviewModal({
     setCommitError('');
     setIsSaving(false);
     setDraftSerialInput(serialNo || '');
+    setDraftDateInput(
+      String(
+        existingCommittedDoc?.invoiceDate ||
+          invoiceDate ||
+          order?.invoiceDate ||
+          order?.loadingDate ||
+          ''
+      ).slice(0, 10)
+    );
     setLocalPrintCount(Number(existingCommittedDoc?.printCount || 0));
+    setConfirmDateSync(false);
+    setConfirmSerialSkip(false);
 
     // Hydrate prior dual-barcode choices when viewing or revising a previously committed doc
     const initialSelections = {};
@@ -133,7 +148,25 @@ export default function InvoicePreviewModal({
 
   const effectiveSerial =
     effectiveCommittedDoc?.serialNo || (isRevisionMode ? serialNo : draftSerialInput);
-  const effectiveDate = effectiveCommittedDoc?.invoiceDate || invoiceDate || order?.invoiceDate || order?.loadingDate || '';
+  const effectiveDate = isCommittedAndLocked
+    ? effectiveCommittedDoc?.invoiceDate || invoiceDate || order?.invoiceDate || order?.loadingDate || ''
+    : draftDateInput || invoiceDate || order?.invoiceDate || order?.loadingDate || '';
+  const originalOrderInvoiceDate = String(order?.invoiceDate || '').slice(0, 10);
+  const isOrderDateChanged =
+    !isCommittedAndLocked &&
+    Boolean(effectiveDate && effectiveDate !== originalOrderInvoiceDate);
+
+  const serialSkipCheck = useMemo(() => {
+    if (isCommittedAndLocked || isRevisionMode || !effectiveSerial) {
+      return { isSkipping: false, fillsExistingGap: false };
+    }
+    return detectSerialSkipWarning({
+      docType,
+      serialNo: effectiveSerial,
+      activeDocs: allActiveDocs,
+      companyProfile,
+    });
+  }, [isCommittedAndLocked, isRevisionMode, effectiveSerial, docType, allActiveDocs, companyProfile]);
 
   const serialValidation = useMemo(() => {
     if (isCommittedAndLocked) {
@@ -254,6 +287,8 @@ export default function InvoicePreviewModal({
     !isCommittedAndLocked && !isDN && Boolean(liveModel.hasMissingTaxBarcodes);
   const dualBarcodeBlocking =
     !isCommittedAndLocked && !isDN && Boolean(liveModel.hasUnselectedDualBarcodes);
+  const dateSyncUnconfirmed = isOrderDateChanged && !confirmDateSync;
+  const serialSkipUnconfirmed = !isCommittedAndLocked && serialSkipCheck.isSkipping && !confirmSerialSkip;
   const canCommit =
     !isCommittedAndLocked &&
     !isSaving &&
@@ -261,7 +296,9 @@ export default function InvoicePreviewModal({
     !cashGuardBlocking &&
     !etaCapBlocking &&
     !missingBarcodeBlocking &&
-    !dualBarcodeBlocking;
+    !dualBarcodeBlocking &&
+    !dateSyncUnconfirmed &&
+    !serialSkipUnconfirmed;
 
   const attachments = [
     ...(Array.isArray(order.poAttachments) ? order.poAttachments : []),
@@ -398,24 +435,62 @@ export default function InvoicePreviewModal({
               <span>{docTypeLabel}</span>
             </span>
             {!isCommittedAndLocked && !isRevisionMode ? (
-              <input
-                type="text"
-                dir="ltr"
-                value={draftSerialInput}
-                onChange={(e) => setDraftSerialInput(e.target.value)}
-                placeholder={serialPlaceholder || (isAr ? 'أدخل المسلسل...' : 'Enter serial #...')}
-                className={`font-mono font-black text-sm px-2.5 py-1 rounded-lg border w-44 sm:w-52 bg-white focus:outline-none focus:ring-2 ${
-                  effectiveSerial && serialValidation.allowed
-                    ? 'border-slate-300 text-slate-900 focus:ring-indigo-300'
-                    : effectiveSerial && !serialValidation.allowed
-                      ? 'border-rose-400 bg-rose-50 text-rose-900 focus:ring-rose-300'
-                      : 'border-amber-300 text-slate-900 focus:ring-amber-300 placeholder:text-slate-400 placeholder:font-semibold'
-                }`}
-              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={draftSerialInput}
+                  onChange={(e) => {
+                    setDraftSerialInput(e.target.value);
+                    setConfirmSerialSkip(false);
+                  }}
+                  placeholder={serialPlaceholder || (isAr ? 'أدخل المسلسل...' : 'Enter serial #...')}
+                  className={`font-mono font-black text-sm px-2.5 py-1 rounded-lg border w-40 sm:w-48 bg-white focus:outline-none focus:ring-2 ${
+                    !effectiveSerial
+                      ? 'border-amber-300 text-slate-900 focus:ring-amber-300 placeholder:text-slate-400 placeholder:font-semibold'
+                      : !serialValidation.allowed
+                        ? 'border-rose-400 bg-rose-50 text-rose-900 focus:ring-rose-300'
+                        : serialSkipCheck.isSkipping
+                          ? 'border-amber-400 bg-amber-50 text-amber-950 focus:ring-amber-300'
+                          : 'border-slate-300 text-slate-900 focus:ring-indigo-300'
+                  }`}
+                />
+                <input
+                  type="date"
+                  value={effectiveDate}
+                  onChange={(e) => {
+                    setDraftDateInput(e.target.value);
+                    setConfirmDateSync(false);
+                  }}
+                  title={isAr ? 'تاريخ الفاتورة / المستند' : 'Invoice / Document Date'}
+                  className={`px-2 py-1 rounded-lg border font-mono text-xs bg-white ${
+                    isOrderDateChanged
+                      ? 'border-amber-400 bg-amber-50 text-amber-950 font-bold'
+                      : 'border-slate-300 text-slate-800'
+                  }`}
+                />
+              </div>
             ) : (
-              <span className="font-mono font-black text-base text-slate-900 bg-white px-2.5 py-0.5 rounded-lg border border-slate-300">
-                #{effectiveSerial || '—'}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-black text-base text-slate-900 bg-white px-2.5 py-0.5 rounded-lg border border-slate-300">
+                  #{effectiveSerial || '—'}
+                </span>
+                {isRevisionMode && !isCommittedAndLocked && (
+                  <input
+                    type="date"
+                    value={effectiveDate}
+                    onChange={(e) => {
+                      setDraftDateInput(e.target.value);
+                      setConfirmDateSync(false);
+                    }}
+                    className={`px-2 py-1 rounded-lg border font-mono text-xs bg-white ${
+                      isOrderDateChanged
+                        ? 'border-amber-400 bg-amber-50 text-amber-950 font-bold'
+                        : 'border-slate-300 text-slate-800'
+                    }`}
+                  />
+                )}
+              </div>
             )}
             {Number(liveModel.version || 1) > 1 && (
               <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-800">
@@ -578,6 +653,80 @@ export default function InvoicePreviewModal({
             <div className="p-2 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{isAr ? serialValidation.reasonAr : serialValidation.reason}</span>
+            </div>
+          )}
+
+          {/* Skipped Serial Alert + Explicit Confirmation */}
+          {!isCommittedAndLocked && serialValidation.allowed && serialSkipCheck.isSkipping && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  {isAr
+                    ? `تنبيه تخطي مسلسل: الرقم #${effectiveSerial} يتخطى (${serialSkipCheck.skippedRangeLabel}) قبل التالي المتوقع #${serialSkipCheck.expectedNextFormatted}.`
+                    : `Skipped Serial Alert: #${effectiveSerial} skips (${serialSkipCheck.skippedRangeLabel}) ahead of expected #${serialSkipCheck.expectedNextFormatted}.`}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftSerialInput(serialSkipCheck.expectedNextFormatted || String(serialSkipCheck.expectedNextSerial || ''));
+                    setConfirmSerialSkip(false);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-amber-400 hover:bg-amber-100 text-amber-950 font-black text-[11px] cursor-pointer"
+                >
+                  {isAr
+                    ? `استخدام #${serialSkipCheck.expectedNextFormatted}`
+                    : `Use #${serialSkipCheck.expectedNextFormatted}`}
+                </button>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-amber-400 font-black text-[11px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmSerialSkip}
+                    onChange={(e) => setConfirmSerialSkip(e.target.checked)}
+                    className="accent-amber-600"
+                  />
+                  <span>{isAr ? 'أؤكد تخطي المسلسل' : 'Confirm Serial Skip'}</span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Order Invoice Date Change Alert + Sync Confirmation */}
+          {isOrderDateChanged && (
+            <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  {isAr
+                    ? `تنبيه مزامنة التاريخ: تغيير تاريخ الفاتورة إلى (${effectiveDate}) سيعدّل تاريخ الفاتورة على أمر البيع الرئيسي أيضاً (كان ${originalOrderInvoiceDate || 'غير محدد'}).`
+                    : `Order Date Sync Alert: Changing Invoice Date to ${effectiveDate} will also update the Sales Order's Invoice Date (was ${originalOrderInvoiceDate || 'unset'}).`}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {originalOrderInvoiceDate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftDateInput(originalOrderInvoiceDate);
+                      setConfirmDateSync(false);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-amber-400 hover:bg-amber-100 text-amber-950 font-black text-[11px] cursor-pointer"
+                  >
+                    {isAr ? `إرجاع لـ ${originalOrderInvoiceDate}` : `Revert to ${originalOrderInvoiceDate}`}
+                  </button>
+                )}
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-amber-400 font-black text-[11px] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmDateSync}
+                    onChange={(e) => setConfirmDateSync(e.target.checked)}
+                    className="accent-amber-600"
+                  />
+                  <span>{isAr ? 'موافق على تعديل تاريخ الأمر' : 'Confirm Order Date Update'}</span>
+                </label>
+              </div>
             </div>
           )}
 

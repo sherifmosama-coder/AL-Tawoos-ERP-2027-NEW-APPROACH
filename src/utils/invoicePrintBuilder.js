@@ -116,7 +116,13 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     driver: isAr ? 'السائق' : 'Driver',
     salesRep: isAr ? 'المندوب' : 'Sales Rep',
     receiver: isAr ? 'توقيع المستلم' : 'Receiver Signature',
-    storekeeper: isAr ? 'أمين المخزن / المحاسب' : 'Warehouse / Accountant',
+    storekeeper: isDN
+      ? isAr
+        ? 'أمين المخزن / المحاسب'
+        : 'Warehouse / Accountant'
+      : isAr
+        ? 'المحاسب / الاعتماد'
+        : 'Accountant / Authorized Signatory',
     dnDisclaimer: isAr
       ? 'تم إصدار هذا الإذن بناءً على طلب العميل لإثبات التسليم ولا يُعتد به كفاتورة ضريبية.'
       : 'This delivery note was issued to confirm delivery and does not serve as a tax invoice.',
@@ -671,14 +677,22 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       </div>
 
       <div class="info-card">
-        <div class="info-card-hdr">${escapeHtml(isAr ? 'البيانات المرجعية والتشغيلية' : 'Order & Logistics Reference')}</div>
+        <div class="info-card-hdr">${escapeHtml(
+          isDN
+            ? isAr
+              ? 'البيانات المرجعية والتشغيلية'
+              : 'Order & Logistics Reference'
+            : isAr
+              ? 'البيانات المرجعية للطلب'
+              : 'Order Reference'
+        )}</div>
         <div class="info-card-body meta-grid">
           <div><span class="lbl">${labels.orderRef}:</span> <span class="val ltr-num">#${escapeHtml(m.orderNo || m.orderId || '—')}</span></div>
           <div><span class="lbl">${labels.poRef}:</span> <span class="val ltr-num">${escapeHtml(m.poNumber || '—')}</span></div>
-          ${m.tripNumber ? `<div><span class="lbl">${labels.tripRef}:</span> <span class="val ltr-num">${escapeHtml(m.tripNumber)}</span></div>` : ''}
-          ${m.truckName ? `<div><span class="lbl">${labels.truck}:</span> <span class="val">${escapeHtml(m.truckName)}</span></div>` : ''}
-          ${m.driverName ? `<div><span class="lbl">${labels.driver}:</span> <span class="val">${escapeHtml(m.driverName)}</span></div>` : ''}
-          ${m.salesRep ? `<div><span class="lbl">${labels.salesRep}:</span> <span class="val">${escapeHtml(m.salesRep)}</span></div>` : ''}
+          ${isDN && m.tripNumber ? `<div><span class="lbl">${labels.tripRef}:</span> <span class="val ltr-num">${escapeHtml(m.tripNumber)}</span></div>` : ''}
+          ${isDN && m.truckName ? `<div><span class="lbl">${labels.truck}:</span> <span class="val">${escapeHtml(m.truckName)}</span></div>` : ''}
+          ${isDN && m.driverName ? `<div><span class="lbl">${labels.driver}:</span> <span class="val">${escapeHtml(m.driverName)}</span></div>` : ''}
+          ${isDN && m.salesRep ? `<div><span class="lbl">${labels.salesRep}:</span> <span class="val">${escapeHtml(m.salesRep)}</span></div>` : ''}
         </div>
       </div>
     </div>
