@@ -914,7 +914,7 @@ export default function App() {
     );
   }
 
-  if (authState.status === 'checking' && !authState.firebaseUser) {
+  if (authState.status === 'checking') {
     return (
       <PeacockLoader
         fullScreen

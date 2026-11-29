@@ -49,6 +49,7 @@ import {
 } from '../utils/invoicePrintBuilder';
 import {
   FULFILLMENT_STATUSES,
+  SALES_FULFILLMENT_STYLE_MAP,
   VAT_MODES,
   resolveOrderSerial,
   resolveBranchDisplayName,
@@ -113,6 +114,20 @@ const fmtMoney = (n) =>
     maximumFractionDigits: 2,
   });
 
+function renderFulfillmentPill(statusId, isAr) {
+  const key = statusId || 'not_yet';
+  const meta = FULFILLMENT_STATUSES.find((f) => f.id === key) || FULFILLMENT_STATUSES[0];
+  const st = SALES_FULFILLMENT_STYLE_MAP[key] || SALES_FULFILLMENT_STYLE_MAP.not_yet;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-black ${st.badgeClasses}`}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${st.dotClasses}`} />
+      <span>{isAr ? meta.labelAr : meta.labelEn}</span>
+    </span>
+  );
+}
+
 export default function SalesInvoicingMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -159,11 +174,12 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [issuedDateFrom, setIssuedDateFrom] = useState(() => getMonthDateRange(0).from);
   const [issuedDateTo, setIssuedDateTo] = useState(() => getMonthDateRange(0).to);
   const [taxBrandFilter, setTaxBrandFilter] = useState('all'); // 'all' | 'Tawoos' | 'PL'
-  const [cashSalesFilter, setCashSalesFilter] = useState('all'); // 'all' | 'cash_only' | 'named_only'
-  const [issuedInternalTaxFilter, setIssuedInternalTaxFilter] = useState('all'); // 'all' | 'internal_only' | 'standard_only'
+  const [issuedTaxClassFilter, setIssuedTaxClassFilter] = useState('all'); // 'all' | 'named_standard' | 'cash_or_internal'
+  const [issuedFulfillmentFilter, setIssuedFulfillmentFilter] = useState('all');
   const [issuedPrintFilter, setIssuedPrintFilter] = useState('all'); // 'all' | 'not_printed' | 'printed_or_pdf'
   const [needsRevOnlyIssued, setNeedsRevOnlyIssued] = useState(false);
   const [includeVoided, setIncludeVoided] = useState(false);
+  const [copiedSkippedCode, setCopiedSkippedCode] = useState('');
 
   // Pending Issuance View Filters (Collapsed by default)
   const [pendingStatusFilter, setPendingStatusFilter] = useState('ready_to_invoice');
@@ -480,14 +496,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
       if (isTaxIssuedView) {
         if (taxBrandFilter !== 'all' && docItem.docType !== taxBrandFilter) return false;
-        if (cashSalesFilter === 'cash_only' && !docItem.cashSales) return false;
-        if (cashSalesFilter === 'named_only' && docItem.cashSales) return false;
-        if (issuedInternalTaxFilter === 'internal_only' && !docItem.isInternalTaxTransformation) {
-          return false;
-        }
-        if (issuedInternalTaxFilter === 'standard_only' && docItem.isInternalTaxTransformation) {
-          return false;
-        }
+        const isCashOrInternal = Boolean(docItem.cashSales || docItem.isInternalTaxTransformation);
+        if (issuedTaxClassFilter === 'cash_or_internal' && !isCashOrInternal) return false;
+        if (issuedTaxClassFilter === 'named_standard' && isCashOrInternal) return false;
+      }
+
+      const parentOrder = ordersMap[docItem.orderId] || {};
+      const orderFulfillment = parentOrder?.fulfillmentStatus || 'not_yet';
+      if (issuedFulfillmentFilter === 'not_pending') {
+        if (!parentOrder?.fulfillmentStatus || orderFulfillment === 'not_yet') return false;
+      } else if (
+        issuedFulfillmentFilter !== 'all' &&
+        orderFulfillment !== issuedFulfillmentFilter
+      ) {
+        return false;
       }
 
       const hasPrintedOrPdf =
@@ -495,7 +517,6 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       if (issuedPrintFilter === 'not_printed' && hasPrintedOrPdf) return false;
       if (issuedPrintFilter === 'printed_or_pdf' && !hasPrintedOrPdf) return false;
 
-      const parentOrder = ordersMap[docItem.orderId] || {};
       const parentEval = evaluationByOrderId[docItem.orderId];
       const docNeedsRev =
         st === 'issued' &&
@@ -539,8 +560,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     issuedDateTo,
     periodPreset,
     taxBrandFilter,
-    cashSalesFilter,
-    issuedInternalTaxFilter,
+    issuedTaxClassFilter,
+    issuedFulfillmentFilter,
     issuedPrintFilter,
     needsRevOnlyIssued,
     ordersMap,
@@ -576,8 +597,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
   const hasIssuedSecondaryFilters = Boolean(
     taxBrandFilter !== 'all' ||
-      cashSalesFilter !== 'all' ||
-      issuedInternalTaxFilter !== 'all' ||
+      issuedTaxClassFilter !== 'all' ||
+      issuedFulfillmentFilter !== 'all' ||
       issuedPrintFilter !== 'all' ||
       needsRevOnlyIssued ||
       includeVoided ||
@@ -588,7 +609,6 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const hasPendingHiddenFilters = Boolean(
     pendingDateFrom ||
       pendingDateTo ||
-      pendingDocTypeFilter !== 'all' ||
       pendingVatModeFilter !== 'all' ||
       pendingFulfillmentFilter !== 'all' ||
       pendingInternalTaxFilter !== 'all'
@@ -1169,8 +1189,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       setGlobalSearch(false);
                       applyPeriodPreset('current_month');
                       setTaxBrandFilter('all');
-                      setCashSalesFilter('all');
-                      setIssuedInternalTaxFilter('all');
+                      setIssuedTaxClassFilter('all');
+                      setIssuedFulfillmentFilter('all');
                       setIssuedPrintFilter('all');
                       setNeedsRevOnlyIssued(false);
                       setIncludeVoided(false);
@@ -1278,38 +1298,40 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       </select>
 
                       <select
-                        value={cashSalesFilter}
-                        onChange={(e) => setCashSalesFilter(e.target.value)}
+                        value={issuedTaxClassFilter}
+                        onChange={(e) => setIssuedTaxClassFilter(e.target.value)}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
                       >
                         <option value="all">
-                          {isAr ? 'هوية المشتري: الكل' : 'Buyer Mode: All'}
+                          {isAr ? 'التصنيف الضريبي: الكل' : 'Tax Classification: All'}
                         </option>
-                        <option value="cash_only">
-                          {isAr ? 'بيع نقدي فقط' : 'Cash Sales Only'}
+                        <option value="named_standard">
+                          {isAr ? 'عميل ببطاقة ضريبية (عادي)' : 'Named Tax Buyer (Standard)'}
                         </option>
-                        <option value="named_only">
-                          {isAr ? 'مسجل ببطاقة ضريبية فقط' : 'Named Tax Buyer Only'}
-                        </option>
-                      </select>
-
-                      <select
-                        value={issuedInternalTaxFilter}
-                        onChange={(e) => setIssuedInternalTaxFilter(e.target.value)}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
-                      >
-                        <option value="all">
-                          {isAr ? 'التحويل الضريبي: الكل' : 'Internal Tax: All'}
-                        </option>
-                        <option value="internal_only">
-                          {isAr ? 'محوّل ضريبياً داخلياً فقط' : 'Internal Tax Only'}
-                        </option>
-                        <option value="standard_only">
-                          {isAr ? 'فواتير قياسية فقط' : 'Standard Invoices Only'}
+                        <option value="cash_or_internal">
+                          {isAr ? 'بيع نقدي / تحويل ضريبي داخلي' : 'Cash Sales / Internal Tax'}
                         </option>
                       </select>
                     </>
                   )}
+
+                  <select
+                    value={issuedFulfillmentFilter}
+                    onChange={(e) => setIssuedFulfillmentFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
+                  >
+                    <option value="all">
+                      {isAr ? 'حالة التنفيذ: الكل' : 'Fulfillment: All Statuses'}
+                    </option>
+                    <option value="not_pending">
+                      {isAr ? 'غير معلق (جاري التجهيز فأعلى)' : 'Active (Exclude Pending)'}
+                    </option>
+                    {FULFILLMENT_STATUSES.map((fs) => (
+                      <option key={fs.id} value={fs.id}>
+                        {isAr ? fs.labelAr : fs.labelEn}
+                      </option>
+                    ))}
+                  </select>
 
                   <select
                     value={issuedPrintFilter}
@@ -1539,6 +1561,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                         >
                           {isAr ? meta.labelAr : meta.labelEn}
                         </span>
+                        {renderFulfillmentPill(parentOrder.fulfillmentStatus, isAr)}
                         {docItem.sliceIndex && (
                           <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 font-mono text-[10px] font-black">
                             {isAr ? `شريحة ${docItem.sliceIndex}` : `Slice ${docItem.sliceIndex}`}
@@ -2075,14 +2098,18 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                 if (typeof navigator !== 'undefined' && navigator.clipboard) {
                                   navigator.clipboard.writeText(code).catch(() => {});
                                 }
-                                // Prefill first matching actionable slot lacking this doc if possible
-                                setPendingDocTypeFilter(seqCard.targetFilter);
+                                setCopiedSkippedCode(code);
+                                setTimeout(() => setCopiedSkippedCode(''), 1800);
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 font-mono font-black text-[11px] text-amber-950 cursor-pointer"
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono font-black text-[11px] cursor-pointer ${
+                                copiedSkippedCode === code
+                                  ? 'bg-emerald-100 border-emerald-300 text-emerald-900'
+                                  : 'bg-white hover:bg-amber-100 border-amber-300 text-amber-950'
+                              }`}
                               title={isAr ? 'نسخ المسلسل المفقود' : 'Copy skipped serial'}
                             >
                               <Copy className="w-2.5 h-2.5 text-amber-600" />
-                              <span>#{code}</span>
+                              <span>{copiedSkippedCode === code ? `${code} ✓` : `#${code}`}</span>
                             </button>
                           );
                         })}
@@ -2180,8 +2207,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       onClick={() => setPendingDocTypeFilter(dtOpt.id)}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-black transition cursor-pointer ${
                         active
-                          ? 'bg-white text-indigo-900 shadow-2xs border border-slate-200'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
                       }`}
                     >
                       <span>{isAr ? dtOpt.labelAr : dtOpt.labelEn}</span>
@@ -2246,7 +2273,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 )}
               </button>
 
-              {(highlightedOrderId || hasPendingHiddenFilters || searchTerm) && (
+              {(highlightedOrderId || hasPendingHiddenFilters || pendingDocTypeFilter !== 'all' || searchTerm) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2270,7 +2297,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             </div>
 
             {pendingFiltersExpanded && (
-              <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+              <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
                     {isAr ? 'من تاريخ' : 'Date From'}
@@ -2292,27 +2319,6 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     onChange={(e) => setPendingDateTo(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
                   />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                    {isAr ? 'نوع المستند المطلوب' : 'Required Document'}
-                  </label>
-                  <select
-                    value={pendingDocTypeFilter}
-                    onChange={(e) => setPendingDocTypeFilter(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
-                  >
-                    <option value="all">{isAr ? 'كل المستندات' : 'All Documents'}</option>
-                    <option value={DOC_TYPES.TAWOOS}>
-                      {isAr ? 'فاتورة طاووس' : 'Tawoos Tax'}
-                    </option>
-                    <option value={DOC_TYPES.PL}>
-                      {isAr ? 'فاتورة علامة خاصة' : 'Private Label Tax'}
-                    </option>
-                    <option value={DOC_TYPES.DELIVERY_NOTE}>
-                      {isAr ? 'إذن تسليم' : 'Delivery Note'}
-                    </option>
-                  </select>
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
@@ -2449,6 +2455,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                         <span className="text-[11px] font-mono text-slate-500">
                           {order.invoiceDate || order.loadingDate || '—'}
                         </span>
+                        {renderFulfillmentPill(order.fulfillmentStatus, isAr)}
                         {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
                         {isOrderInternallyTransformed(order) && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-900 border border-indigo-300">
