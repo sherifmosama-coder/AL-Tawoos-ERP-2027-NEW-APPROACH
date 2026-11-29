@@ -181,14 +181,13 @@ export default function QuickDocumentPreviewModal({
             }
           }
         }
-        if (!dDoc) {
-          throw new Error(
-            isAr ? 'بيان صرف الشاحنة غير متاح لهذه الرحلة.' : 'Truck dispatch document not found for this trip.'
-          );
-        }
+
+        const effectiveDoc = dDoc || {};
 
         if (kind === 'dispatch') {
-          const versions = Array.isArray(dDoc.dispatchDocVersions) ? dDoc.dispatchDocVersions : [];
+          const versions = Array.isArray(effectiveDoc.dispatchDocVersions)
+            ? effectiveDoc.dispatchDocVersions
+            : [];
           const currentVer =
             versions.find((v) => v?.status === 'current') ||
             versions[versions.length - 1] ||
@@ -196,19 +195,22 @@ export default function QuickDocumentPreviewModal({
 
           if (currentVer?.modelSnapshot) {
             const html = renderDispatchDocumentHtml(currentVer.modelSnapshot, {}, {
-              docNumber: currentVer.docNumber || dDoc.latestDispatchDocNumber || '',
+              docNumber: currentVer.docNumber || effectiveDoc.latestDispatchDocNumber || '',
               versionNumber: Number(currentVer.versionNumber || 1),
               isLegacy: currentVer.status === 'superseded',
             });
             if (cancelled) return;
             setResolvedTitle(
-              currentVer.docNumber || dDoc.latestDispatchDocNumber || previewState.title || 'Dispatch Doc'
+              currentVer.docNumber ||
+                effectiveDoc.latestDispatchDocNumber ||
+                previewState.title ||
+                (isAr ? 'إذن صرف الشاحنة' : 'Dispatch Doc')
             );
             setRenderedHtml(html);
             return;
           }
 
-          // Fallback: build fresh model from trip orders
+          // Fallback: build fresh model from trip orders (also supports draft dispatch preview before confirmation)
           const [ordersSnap, prodsSnap, clientsSnap] = await Promise.all([
             getDocs(collection(db, 'sales_orders')),
             getDocs(collection(db, 'finished_products')),
@@ -217,27 +219,41 @@ export default function QuickDocumentPreviewModal({
           const allOrders = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           const products = prodsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           const clients = clientsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          const resolvedTripId = tripId || dDoc.id || '';
+          const resolvedTripId = tripId || effectiveDoc.id || '';
           const tripOrders = allOrders.filter(
             (o) =>
               o &&
               !o.isSplitParent &&
               o.confirmationStatus !== 'canceled' &&
-              (o.fgWarehouseDispatchId === resolvedTripId ||
-                (Number(o.loadingOrderNumber || 0) > 0 &&
-                  makeTripDispatchDocId(o.loadingDate || o.invoiceDate, o.loadingOrderNumber) ===
-                    resolvedTripId))
+              (o.id === previewState.orderId ||
+                (resolvedTripId &&
+                  (o.fgWarehouseDispatchId === resolvedTripId ||
+                    (Number(o.loadingOrderNumber || 0) > 0 &&
+                      makeTripDispatchDocId(o.loadingDate || o.invoiceDate, o.loadingOrderNumber) ===
+                        resolvedTripId))))
           );
+          if (!dDoc && tripOrders.length === 0) {
+            throw new Error(
+              isAr ? 'بيان صرف الشاحنة غير متاح لهذه الرحلة.' : 'Truck dispatch document not found for this trip.'
+            );
+          }
           const builtModel = buildDispatchDocumentModel({
             trip: {
               id: resolvedTripId,
-              loadingDate: dDoc.loadingDate || tripOrders[0]?.loadingDate || '',
-              loadingOrderNumber: dDoc.loadingOrderNumber || tripOrders[0]?.loadingOrderNumber || '',
-              vehicleId: dDoc.vehicleId || '',
-              vehicleDisplayName: dDoc.vehicleDisplayName || dDoc.vehicleName || '',
-              plateNumber: dDoc.plateNumber || '',
-              primaryDriverName: dDoc.driverName || '',
-              primaryRepName: dDoc.deliveryRepName || '',
+              loadingDate: effectiveDoc.loadingDate || tripOrders[0]?.loadingDate || '',
+              loadingOrderNumber:
+                effectiveDoc.loadingOrderNumber || tripOrders[0]?.loadingOrderNumber || '',
+              vehicleId: effectiveDoc.vehicleId || tripOrders[0]?.assignedVehicleId || '',
+              vehicleDisplayName:
+                effectiveDoc.vehicleDisplayName ||
+                effectiveDoc.vehicleName ||
+                tripOrders[0]?.assignedVehicleName ||
+                '',
+              plateNumber: effectiveDoc.plateNumber || tripOrders[0]?.assignedVehiclePlate || '',
+              primaryDriverName:
+                effectiveDoc.driverName || tripOrders[0]?.assignedDriverName || '',
+              primaryRepName:
+                effectiveDoc.deliveryRepName || tripOrders[0]?.assignedDeliveryRepName || '',
               orders: tripOrders,
               dispatchDoc: dDoc,
             },
@@ -251,11 +267,18 @@ export default function QuickDocumentPreviewModal({
             versionNumber: Number(currentVer?.versionNumber || 1),
           });
           const html = renderDispatchDocumentHtml(builtModel, {}, {
-            docNumber: dDoc.latestDispatchDocNumber || '',
+            docNumber:
+              effectiveDoc.latestDispatchDocNumber ||
+              previewState.docNumber ||
+              (isAr ? 'مسودة' : 'DRAFT'),
             versionNumber: Number(currentVer?.versionNumber || 1),
           });
           if (cancelled) return;
-          setResolvedTitle(dDoc.latestDispatchDocNumber || previewState.title || 'Dispatch Doc');
+          setResolvedTitle(
+            effectiveDoc.latestDispatchDocNumber ||
+              previewState.title ||
+              (isAr ? 'مسودة إذن صرف' : 'Draft Dispatch Doc')
+          );
           setRenderedHtml(html);
           return;
         }
@@ -267,26 +290,40 @@ export default function QuickDocumentPreviewModal({
           ]);
           const allOrders = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           const products = prodsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          const resolvedTripId = tripId || dDoc.id || '';
+          const resolvedTripId = tripId || effectiveDoc.id || '';
           const tripOrders = allOrders.filter(
             (o) =>
               o &&
               !o.isSplitParent &&
               o.confirmationStatus !== 'canceled' &&
-              (o.fgWarehouseDispatchId === resolvedTripId ||
-                (Number(o.loadingOrderNumber || 0) > 0 &&
-                  makeTripDispatchDocId(o.loadingDate || o.invoiceDate, o.loadingOrderNumber) ===
-                    resolvedTripId))
+              (o.id === previewState.orderId ||
+                (resolvedTripId &&
+                  (o.fgWarehouseDispatchId === resolvedTripId ||
+                    (Number(o.loadingOrderNumber || 0) > 0 &&
+                      makeTripDispatchDocId(o.loadingDate || o.invoiceDate, o.loadingOrderNumber) ===
+                        resolvedTripId))))
           );
+          if (!dDoc && tripOrders.length === 0) {
+            throw new Error(
+              isAr ? 'بيان المرتجع غير متاح لهذه الرحلة.' : 'Return document not found for this trip.'
+            );
+          }
           const retModel = buildReturnDocumentModel({
             trip: {
               id: resolvedTripId,
-              loadingDate: dDoc.loadingDate || tripOrders[0]?.loadingDate || '',
-              loadingOrderNumber: dDoc.loadingOrderNumber || tripOrders[0]?.loadingOrderNumber || '',
-              vehicleDisplayName: dDoc.vehicleDisplayName || dDoc.vehicleName || '',
-              plateNumber: dDoc.plateNumber || '',
-              primaryDriverName: dDoc.driverName || '',
-              primaryRepName: dDoc.deliveryRepName || '',
+              loadingDate: effectiveDoc.loadingDate || tripOrders[0]?.loadingDate || '',
+              loadingOrderNumber:
+                effectiveDoc.loadingOrderNumber || tripOrders[0]?.loadingOrderNumber || '',
+              vehicleDisplayName:
+                effectiveDoc.vehicleDisplayName ||
+                effectiveDoc.vehicleName ||
+                tripOrders[0]?.assignedVehicleName ||
+                '',
+              plateNumber: effectiveDoc.plateNumber || tripOrders[0]?.assignedVehiclePlate || '',
+              primaryDriverName:
+                effectiveDoc.driverName || tripOrders[0]?.assignedDriverName || '',
+              primaryRepName:
+                effectiveDoc.deliveryRepName || tripOrders[0]?.assignedDeliveryRepName || '',
               orders: tripOrders,
               dispatchDoc: dDoc,
             },
@@ -296,11 +333,18 @@ export default function QuickDocumentPreviewModal({
               typeof window !== 'undefined'
                 ? `${window.location.origin}${window.location.pathname}`
                 : '',
-            returnDocNumber: dDoc.latestReturnDocNumber || previewState.docNumber || '',
+            returnDocNumber:
+              effectiveDoc.latestReturnDocNumber ||
+              previewState.docNumber ||
+              (isAr ? 'مسودة' : 'DRAFT'),
           });
           const html = renderReturnDocumentHtml(retModel, {});
           if (cancelled) return;
-          setResolvedTitle(dDoc.latestReturnDocNumber || previewState.title || 'Return Doc');
+          setResolvedTitle(
+            effectiveDoc.latestReturnDocNumber ||
+              previewState.title ||
+              (isAr ? 'إذن المرتجع' : 'Return Doc')
+          );
           setRenderedHtml(html);
         }
       } catch (err) {

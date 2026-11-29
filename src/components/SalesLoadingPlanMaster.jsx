@@ -1207,34 +1207,77 @@ function CompactTruckCard({
           )}
         </div>
 
-        {/* Synced Docs & Fast Navigation Row (Dispatch # & Return # / Discrepancy Jump) */}
+        {/* Synced Docs & Fast Navigation Row (Dispatch #, Invoicing #, Return # / Discrepancy Jump) */}
         {activeTrip && activeTrip.tripId && onNavigateToTruckDispatch && (
           <div className="flex items-center gap-1 flex-wrap">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: false });
-              }}
-              title={isAr ? 'فتح بطاقة الرحلة في تبويب صرف الشاحنات' : 'Open Trip Card in Truck Dispatch'}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${
-                activeTrip.dispatchDocNumber
-                  ? 'bg-teal-50 hover:bg-teal-100 text-teal-900 border-teal-300'
-                  : activeTrip.isWarehouseConfirmed
-                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                  : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200'
-              }`}
-            >
-              <FileText className="w-2.5 h-2.5 shrink-0" />
-              <span>
-                {activeTrip.dispatchDocNumber
-                  ? activeTrip.dispatchDocNumber
-                  : activeTrip.isWarehouseConfirmed
-                  ? (isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓')
-                  : (isAr ? 'صرف' : 'Dispatch')}
-              </span>
-              <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
-            </button>
+            {(() => {
+              const dispatchLabel = activeTrip.dispatchDocNumber
+                ? activeTrip.dispatchDocNumber
+                : activeTrip.isWarehouseConfirmed
+                ? (isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓')
+                : (isAr ? 'صرف' : 'Dispatch');
+              const dispatchClass = activeTrip.dispatchDocNumber
+                ? 'bg-teal-50 text-teal-900 border-teal-300 text-[9.5px]'
+                : activeTrip.isWarehouseConfirmed
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[9.5px]'
+                : 'bg-slate-50 text-slate-600 border-slate-200 text-[9.5px]';
+
+              if (typeof onOpenQuickDocPreview === 'function') {
+                return (
+                  <SplitDocChip
+                    icon={FileText}
+                    label={dispatchLabel}
+                    className={dispatchClass}
+                    openDocTitle={
+                      activeTrip.dispatchDocNumber || activeTrip.isWarehouseConfirmed
+                        ? (isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc')
+                        : (isAr ? 'معاينة بيان صرف الشاحنة' : 'Preview Truck Dispatch Doc')
+                    }
+                    navigateTitle={
+                      isAr
+                        ? 'فتح بطاقة الرحلة في تبويب صرف الشاحنات'
+                        : 'Open Trip Card in Truck Dispatch'
+                    }
+                    onOpenDoc={() =>
+                      onOpenQuickDocPreview({
+                        kind: 'dispatch',
+                        tripId: activeTrip.tripId,
+                        dispatchDoc: activeTrip.dispatchDoc || null,
+                        docNumber: activeTrip.dispatchDocNumber || '',
+                        orderId: tripOrders[0]?.id || '',
+                        title:
+                          activeTrip.dispatchDocNumber ||
+                          (isAr
+                            ? `إذن صرف — تحميل #${activeTrip.loadingOrderNumber}`
+                            : `Dispatch — Trip #${activeTrip.loadingOrderNumber}`),
+                        routeHash: `#truck_dispatch?module=sales&tripId=${encodeURIComponent(
+                          activeTrip.tripId
+                        )}`,
+                      })
+                    }
+                    onNavigateTab={() =>
+                      onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: false })
+                    }
+                  />
+                );
+              }
+
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: false });
+                  }}
+                  title={isAr ? 'فتح بطاقة الرحلة في تبويب صرف الشاحنات' : 'Open Trip Card in Truck Dispatch'}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${dispatchClass}`}
+                >
+                  <FileText className="w-2.5 h-2.5 shrink-0" />
+                  <span>{dispatchLabel}</span>
+                  <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
+                </button>
+              );
+            })()}
 
             {(() => {
               const evals = (tripOrders || [])
@@ -1310,56 +1353,112 @@ function CompactTruckCard({
               );
             })()}
 
-            {(displayStatus === 'shipped' ||
-              displayStatus === 'delivered' ||
-              activeTrip.returnHandshakeStatus !== 'none' ||
-              Boolean(activeTrip.returnDocNumber)) && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: true });
-                }}
-                title={
-                  hasReturnDiscrepancy
-                    ? (isAr ? 'تنبيه: يوجد فرق مرتجعات — انقر للمراجعة الفورية' : 'Return discrepancy detected — click to review')
-                    : (isAr ? 'إصدار أو عرض إذن استلام المرتجع' : 'Issue / view Return Document')
-                }
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${
-                  hasReturnDiscrepancy
-                    ? 'bg-rose-100 hover:bg-rose-200 text-rose-900 border-rose-400 animate-pulse'
-                    : activeTrip.returnHandshakeStatus === 'reconciled'
-                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
-                    : activeTrip.returnHandshakeStatus === 'pending_accounting_confirm'
-                    ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-300 animate-pulse'
-                    : activeTrip.returnHandshakeStatus === 'pending_wh_confirm'
-                    ? 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-300 animate-pulse'
-                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
-                }`}
-              >
-                {hasReturnDiscrepancy ? (
-                  <AlertTriangle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
-                ) : (
-                  <RotateCcw className="w-2.5 h-2.5 shrink-0" />
-                )}
-                <span>
-                  {hasReturnDiscrepancy
-                    ? (isAr
-                        ? `فرق مرتجع${activeTrip.returnDocNumber ? ` ${activeTrip.returnDocNumber}` : ''}`
-                        : `Variance${activeTrip.returnDocNumber ? ` ${activeTrip.returnDocNumber}` : ''}`)
-                    : activeTrip.returnDocNumber
-                    ? `${activeTrip.returnDocNumber}${activeTrip.returnHandshakeStatus === 'reconciled' ? ' ✓' : ''}`
-                    : activeTrip.returnHandshakeStatus === 'reconciled'
-                    ? (isAr ? 'مرتجع ✓' : 'Ret ✓')
-                    : activeTrip.returnHandshakeStatus === 'pending_accounting_confirm'
-                    ? (isAr ? 'مراجعة محاسبية' : 'Acct Align')
-                    : activeTrip.returnHandshakeStatus === 'pending_wh_confirm'
-                    ? (isAr ? 'تأكيد مرتجع' : 'Confirm Ret')
-                    : (isAr ? 'إذن مرتجع' : 'Return')}
-                </span>
-                <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
-              </button>
-            )}
+            {(() => {
+              const hasReturnOrdersOrExtras =
+                (tripOrders || []).some((o) =>
+                  ['return_deduct', 'return_no_deduct', 'replacement_old', 'exchange'].includes(
+                    o?.orderType
+                  )
+                ) || Number(activeTrip.dispatchDoc?.dispatchedExtrasTotalQty || 0) > 0;
+              const showReturnChip =
+                displayStatus === 'shipped' ||
+                displayStatus === 'delivered' ||
+                activeTrip.returnHandshakeStatus !== 'none' ||
+                Boolean(activeTrip.returnDocNumber) ||
+                hasReturnDiscrepancy ||
+                hasReturnOrdersOrExtras;
+              if (!showReturnChip) return null;
+
+              const retLabel = hasReturnDiscrepancy
+                ? activeTrip.returnDocNumber
+                  ? `${activeTrip.returnDocNumber} (${isAr ? 'فرق' : 'Var'})`
+                  : (isAr ? 'فرق مرتجع' : 'Ret Variance')
+                : activeTrip.returnDocNumber
+                ? `${activeTrip.returnDocNumber}${
+                    activeTrip.returnHandshakeStatus === 'reconciled' ? ' ✓' : ''
+                  }`
+                : activeTrip.returnHandshakeStatus === 'reconciled'
+                ? (isAr ? 'مرتجع ✓' : 'Ret ✓')
+                : activeTrip.returnHandshakeStatus === 'pending_accounting_confirm'
+                ? (isAr ? 'مراجعة محاسبية' : 'Acct Align')
+                : activeTrip.returnHandshakeStatus === 'pending_wh_confirm'
+                ? (isAr ? 'تأكيد مرتجع' : 'Confirm Ret')
+                : (isAr ? 'إذن مرتجع' : 'Return');
+
+              const retClass = hasReturnDiscrepancy
+                ? 'bg-rose-100 text-rose-900 border-rose-400 text-[9.5px] animate-pulse'
+                : activeTrip.returnHandshakeStatus === 'reconciled'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-300 text-[9.5px]'
+                : activeTrip.returnHandshakeStatus === 'pending_accounting_confirm'
+                ? 'bg-indigo-50 text-indigo-900 border-indigo-300 text-[9.5px] animate-pulse'
+                : activeTrip.returnHandshakeStatus === 'pending_wh_confirm'
+                ? 'bg-sky-50 text-sky-900 border-sky-300 text-[9.5px] animate-pulse'
+                : 'bg-white text-slate-700 border-slate-300 text-[9.5px]';
+
+              if (typeof onOpenQuickDocPreview === 'function') {
+                return (
+                  <SplitDocChip
+                    icon={hasReturnDiscrepancy ? AlertTriangle : RotateCcw}
+                    label={retLabel}
+                    className={retClass}
+                    openDocTitle={
+                      hasReturnDiscrepancy
+                        ? (isAr ? 'عرض مستند فحص فرق المرتجع' : 'Open Return Discrepancy Document')
+                        : (isAr ? 'فتح إذن استلام المرتجع' : 'Open Return Document')
+                    }
+                    navigateTitle={
+                      isAr
+                        ? 'الانتقال إلى فحص المرتجع بتبويب صرف الشاحنات'
+                        : 'Go to Return Inspection in Truck Dispatch'
+                    }
+                    onOpenDoc={() =>
+                      onOpenQuickDocPreview({
+                        kind: 'return',
+                        tripId: activeTrip.tripId,
+                        dispatchDoc: activeTrip.dispatchDoc || null,
+                        docNumber: activeTrip.returnDocNumber || '',
+                        orderId: tripOrders[0]?.id || '',
+                        title:
+                          activeTrip.returnDocNumber ||
+                          (isAr
+                            ? `إذن مرتجع — تحميل #${activeTrip.loadingOrderNumber}`
+                            : `Return — Trip #${activeTrip.loadingOrderNumber}`),
+                        routeHash: `#truck_dispatch?module=sales&tripId=${encodeURIComponent(
+                          activeTrip.tripId
+                        )}&openReturn=1`,
+                      })
+                    }
+                    onNavigateTab={() =>
+                      onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: true })
+                    }
+                  />
+                );
+              }
+
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: true });
+                  }}
+                  title={
+                    hasReturnDiscrepancy
+                      ? (isAr ? 'تنبيه: يوجد فرق مرتجعات — انقر للمراجعة الفورية' : 'Return discrepancy detected — click to review')
+                      : (isAr ? 'إصدار أو عرض إذن استلام المرتجع' : 'Issue / view Return Document')
+                  }
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${retClass}`}
+                >
+                  {hasReturnDiscrepancy ? (
+                    <AlertTriangle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
+                  ) : (
+                    <RotateCcw className="w-2.5 h-2.5 shrink-0" />
+                  )}
+                  <span>{retLabel}</span>
+                  <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
+                </button>
+              );
+            })()}
           </div>
         )}
 

@@ -8,6 +8,8 @@ import {
   X,
   CheckCircle2,
   Hash,
+  RotateCcw,
+  AlertTriangle,
 } from 'lucide-react';
 import TruckNameBadge from '../TruckNameBadge';
 import AnchoredPortalPopover from './AnchoredPortalPopover';
@@ -18,7 +20,10 @@ import {
   SALES_FULFILLMENT_STYLE_MAP,
   resolveVehicleDisplayName,
 } from '../salesOrders/salesOrderConstants';
-import { makeTripDispatchDocId } from '../../utils/truckDispatchUtils';
+import {
+  makeTripDispatchDocId,
+  evaluateReturnDiscrepancySummary,
+} from '../../utils/truckDispatchUtils';
 
 /**
  * Compact Logistics Chip + Rich Popover for Sales Invoicing cards.
@@ -80,9 +85,65 @@ export default function InvoiceLogisticsChip({
   const plateNumber = String(
     vehicleObj?.plateNumber || order?.assignedVehiclePlate || ''
   ).trim();
+  const returnDisc = evaluateReturnDiscrepancySummary(dispatchDoc);
+  const hasReturnDiscrepancy = Boolean(returnDisc?.hasDiscrepancy);
+  const hasReturnDoc = Boolean(
+    dispatchDoc?.latestReturnDocNumber ||
+      dispatchDoc?.whReturnConfirmedAt ||
+      dispatchDoc?.accountantReturnSubmittedAt ||
+      (dispatchDoc?.returnHandshakeStatus && dispatchDoc.returnHandshakeStatus !== 'none')
+  );
+  const returnChipLabel = hasReturnDiscrepancy
+    ? dispatchDoc?.latestReturnDocNumber
+      ? `${dispatchDoc.latestReturnDocNumber} (${isAr ? 'فرق' : 'Var'})`
+      : (isAr ? 'فرق مرتجع' : 'Ret Variance')
+    : dispatchDoc?.latestReturnDocNumber
+    ? `${dispatchDoc.latestReturnDocNumber}${
+        dispatchDoc?.returnHandshakeStatus === 'reconciled' ? ' ✓' : ''
+      }`
+    : hasReturnDoc
+    ? dispatchDoc?.returnHandshakeStatus === 'reconciled'
+      ? (isAr ? 'مرتجع ✓' : 'Ret ✓')
+      : (isAr ? 'إذن المرتجع' : 'Return Doc')
+    : '';
+  const returnChipClass = hasReturnDiscrepancy
+    ? 'bg-rose-100 text-rose-900 border-rose-400 animate-pulse'
+    : dispatchDoc?.returnHandshakeStatus === 'reconciled'
+    ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+    : dispatchDoc?.returnHandshakeStatus === 'pending_accounting_confirm'
+    ? 'bg-indigo-50 text-indigo-900 border-indigo-300'
+    : 'bg-sky-50 text-sky-900 border-sky-300';
+
+  const openDispatchPreview = () => {
+    setOpen(false);
+    setQuickDocPreview({
+      kind: 'dispatch',
+      tripId,
+      dispatchDoc,
+      orderId: order?.id,
+      docNumber: dispatchDoc?.latestDispatchDocNumber || '',
+      routeHash: tripId
+        ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}`
+        : '#truck_dispatch',
+    });
+  };
+
+  const openReturnPreview = () => {
+    setOpen(false);
+    setQuickDocPreview({
+      kind: 'return',
+      tripId,
+      dispatchDoc,
+      orderId: order?.id,
+      docNumber: dispatchDoc?.latestReturnDocNumber || '',
+      routeHash: tripId
+        ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}&openReturn=1`
+        : '#truck_dispatch',
+    });
+  };
 
   return (
-    <div ref={wrapRef} className="relative inline-block">
+    <div ref={wrapRef} className="relative inline-flex flex-wrap items-center gap-1">
       <button
         ref={buttonRef}
         type="button"
@@ -93,9 +154,11 @@ export default function InvoiceLogisticsChip({
         className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
           open
             ? 'bg-indigo-100 text-indigo-950 border-indigo-400 ring-2 ring-indigo-500/20'
-            : isDispatched
-              ? 'bg-emerald-50/80 hover:bg-emerald-100 text-emerald-900 border-emerald-200'
-              : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+            : hasReturnDiscrepancy
+              ? 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-300'
+              : isDispatched
+                ? 'bg-emerald-50/80 hover:bg-emerald-100 text-emerald-900 border-emerald-200'
+                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
         }`}
         title={isAr ? 'عرض تفاصيل التوزيع والشحن' : 'View distribution & logistics details'}
       >
@@ -109,9 +172,61 @@ export default function InvoiceLogisticsChip({
               ? 'الشحن والتوزيع'
               : 'Logistics'}
         </span>
-        {isDispatched && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
+        {isDispatched && !hasReturnDiscrepancy && (
+          <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+        )}
+        {hasReturnDiscrepancy && (
+          <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0 animate-pulse" />
+        )}
         <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
+
+      {isDispatched && (dispatchDoc?.latestDispatchDocNumber || tripId) && (
+        <SplitDocChip
+          icon={FileText}
+          label={
+            dispatchDoc?.latestDispatchDocNumber ||
+            (isAr ? 'صرف ✓' : 'Disp ✓')
+          }
+          className="bg-teal-50 text-teal-900 border-teal-300 text-[9.5px]"
+          openDocTitle={isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc'}
+          navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
+          onOpenDoc={openDispatchPreview}
+          onNavigateTab={
+            tripId
+              ? () => {
+                  window.location.hash = `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}`;
+                }
+              : null
+          }
+        />
+      )}
+
+      {(hasReturnDiscrepancy || hasReturnDoc) && (
+        <SplitDocChip
+          icon={hasReturnDiscrepancy ? AlertTriangle : RotateCcw}
+          label={returnChipLabel}
+          className={`${returnChipClass} text-[9.5px]`}
+          openDocTitle={
+            hasReturnDiscrepancy
+              ? (isAr ? 'عرض مستند فحص فرق المرتجع' : 'Open Return Discrepancy Doc')
+              : (isAr ? 'فتح إذن المرتجع المُنشأ' : 'Open generated Return Doc')
+          }
+          navigateTitle={
+            isAr
+              ? 'الانتقال إلى فحص المرتجع بتبويب صرف الشاحنات'
+              : 'Go to Return Inspection in Truck Dispatch'
+          }
+          onOpenDoc={openReturnPreview}
+          onNavigateTab={
+            tripId
+              ? () => {
+                  window.location.hash = `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}&openReturn=1`;
+                }
+              : null
+          }
+        />
+      )}
 
       <AnchoredPortalPopover
         isOpen={open}
@@ -230,19 +345,7 @@ export default function InvoiceLogisticsChip({
                   className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]"
                   openDocTitle={isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc'}
                   navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
-                  onOpenDoc={() => {
-                    setOpen(false);
-                    setQuickDocPreview({
-                      kind: 'dispatch',
-                      tripId,
-                      dispatchDoc,
-                      orderId: order?.id,
-                      docNumber: dispatchDoc?.latestDispatchDocNumber || '',
-                      routeHash: tripId
-                        ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}`
-                        : '#truck_dispatch',
-                    });
-                  }}
+                  onOpenDoc={openDispatchPreview}
                   onNavigateTab={
                     tripId
                       ? () => {
@@ -255,6 +358,42 @@ export default function InvoiceLogisticsChip({
               ) : (
                 <span className="text-slate-400 font-semibold">
                   {isAr ? 'لم يُصرف بعد' : 'Not Dispatched'}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 font-semibold">
+                {isAr ? 'إذن المرتجع:' : 'Return Doc:'}
+              </span>
+              {(hasReturnDiscrepancy || hasReturnDoc) ? (
+                <SplitDocChip
+                  icon={hasReturnDiscrepancy ? AlertTriangle : RotateCcw}
+                  label={returnChipLabel}
+                  className={`${returnChipClass} text-[10px]`}
+                  openDocTitle={
+                    hasReturnDiscrepancy
+                      ? (isAr ? 'عرض مستند فحص فرق المرتجع' : 'Open Return Discrepancy Doc')
+                      : (isAr ? 'فتح إذن المرتجع المُنشأ' : 'Open generated Return Doc')
+                  }
+                  navigateTitle={
+                    isAr
+                      ? 'الانتقال إلى فحص المرتجع بتبويب صرف الشاحنات'
+                      : 'Go to Return Inspection in Truck Dispatch'
+                  }
+                  onOpenDoc={openReturnPreview}
+                  onNavigateTab={
+                    tripId
+                      ? () => {
+                          setOpen(false);
+                          window.location.hash = `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}&openReturn=1`;
+                        }
+                      : null
+                  }
+                />
+              ) : (
+                <span className="text-slate-400 font-semibold">
+                  {isAr ? 'لا يوجد مرتجع' : 'No Return'}
                 </span>
               )}
             </div>

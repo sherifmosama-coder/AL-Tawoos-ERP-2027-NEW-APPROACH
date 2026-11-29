@@ -2232,7 +2232,11 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                           {orderReturnDisc.hasDiscrepancy ? (
                                             <SplitDocChip
                                               icon={AlertTriangle}
-                                              label={isAr ? 'فرق مرتجع' : 'Ret Variance'}
+                                              label={
+                                                orderDispatchDoc?.latestReturnDocNumber
+                                                  ? `${orderDispatchDoc.latestReturnDocNumber} (${isAr ? 'فرق' : 'Var'})`
+                                                  : (isAr ? 'فرق مرتجع' : 'Ret Variance')
+                                              }
                                               className="bg-rose-100 text-rose-900 border-rose-400 text-[9px] animate-pulse"
                                               openDocTitle={isAr ? 'عرض مستند فحص المرتجع' : 'Open Return Inspection Doc'}
                                               navigateTitle={isAr ? 'الانتقال إلى فحص المرتجع بصرف الشاحنات' : 'Review in Truck Dispatch'}
@@ -2853,8 +2857,12 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                                       {orderReturnDisc.hasDiscrepancy ? (
                                                         <SplitDocChip
                                                           icon={AlertTriangle}
-                                                          label={orderDispatchDoc?.latestReturnDocNumber || (isAr ? 'فرق مرتجع' : 'Variance')}
-                                                          className="bg-rose-100 text-rose-900 border-rose-300 text-[9.5px]"
+                                                          label={
+                                                            orderDispatchDoc?.latestReturnDocNumber
+                                                              ? `${orderDispatchDoc.latestReturnDocNumber} (${isAr ? 'فرق' : 'Var'})`
+                                                              : (isAr ? 'فرق مرتجع' : 'Ret Variance')
+                                                          }
+                                                          className="bg-rose-100 text-rose-900 border-rose-300 text-[9.5px] animate-pulse"
                                                           openDocTitle={isAr ? 'عرض مستند فحص المرتجع' : 'Open Return Inspection Doc'}
                                                           navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
                                                           onOpenDoc={() =>
