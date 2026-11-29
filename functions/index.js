@@ -73,6 +73,7 @@ import {
   salesSyncEtaDocuments,
   salesVerifyEtaCodes,
   salesArchiveEtaPdf,
+  scheduledEtaSyncAndArchive,
 } from "./sales/etaIntegrationEngine.js";
 import {
   aggregatesRebuildAll,
@@ -133,6 +134,7 @@ export {
   salesSyncEtaDocuments,
   salesVerifyEtaCodes,
   salesArchiveEtaPdf,
+  scheduledEtaSyncAndArchive,
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
   systemSoftDeleteDocument,

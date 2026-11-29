@@ -11,8 +11,11 @@
  */
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { gzipSync } from "node:zlib";
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 import {
   assertErpCaller,
   resolveActorIdentity,
@@ -167,6 +170,24 @@ async function fetchEtaAccessToken(env, credDoc) {
   }
 }
 
+function extractEtaErrorDetails(rawText, fallbackStatus) {
+  const clean = String(rawText || "").trim();
+  if (!clean) return `HTTP ${fallbackStatus}`;
+  try {
+    const parsed = JSON.parse(clean);
+    const nested =
+      parsed?.error?.details?.[0]?.message ||
+      parsed?.error?.details?.[0]?.target ||
+      parsed?.error?.message ||
+      parsed?.message ||
+      parsed?.error;
+    if (nested) return String(nested).slice(0, 300);
+  } catch {
+    // Non-JSON response body
+  }
+  return clean.slice(0, 300);
+}
+
 async function fetchAndArchiveEtaPdf({
   db,
   endpoints,
@@ -182,21 +203,97 @@ async function fetchAndArchiveEtaPdf({
     throw new HttpsError("failed-precondition", "Invoice has no ETA UUID yet.");
   }
 
-  const pdfResp = await fetch(
-    `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(etaUuid)}/pdf`,
-    {
-      method: "GET",
-      headers: {
-        ...headers,
-        Accept: "application/pdf",
-      },
-    }
-  );
-  if (!pdfResp.ok) {
-    const errText = await pdfResp.text().catch(() => "");
+  const normalizedStatus = String(effectiveEtaStatus || invData?.etaStatus || "").toLowerCase();
+  if (normalizedStatus === "invalid" || normalizedStatus === "rejected") {
     throw new HttpsError(
-      pdfResp.status === 404 ? "not-found" : "unavailable",
-      `ETA PDF download HTTP ${pdfResp.status}: ${errText.slice(0, 300)}`
+      "failed-precondition",
+      "Cannot download official ETA PDF for an Invalid/Rejected document."
+    );
+  }
+
+  const pdfUrl = `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(etaUuid)}/pdf`;
+  let pdfResp = null;
+  let lastStatus = 0;
+  let lastErrText = "";
+  const maxAttempts = 2;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      pdfResp = await fetch(pdfUrl, {
+        method: "GET",
+        headers: {
+          ...headers,
+          Accept: "*/*",
+          "Accept-Language": "ar",
+        },
+      });
+    } catch (netErr) {
+      console.error("[ETA PDF] Network failure", {
+        docId,
+        etaUuid,
+        activeEnv,
+        attempt: attempt + 1,
+        error: netErr?.message || String(netErr),
+      });
+      if (attempt < maxAttempts - 1) {
+        await sleep(2500);
+        continue;
+      }
+      throw new HttpsError(
+        "unavailable",
+        `Network error fetching ETA PDF: ${netErr?.message || "Unknown network error"}`
+      );
+    }
+
+    if (pdfResp.ok) break;
+
+    lastStatus = pdfResp.status;
+    lastErrText = await pdfResp.text().catch(() => "");
+
+    // Retry once on transient ETA processing delay (400 NotReady), rate limit (429), or 5xx
+    if (
+      attempt < maxAttempts - 1 &&
+      (lastStatus === 400 || lastStatus === 429 || lastStatus >= 500)
+    ) {
+      await sleep(lastStatus === 429 ? 5200 : 2500);
+      continue;
+    }
+    break;
+  }
+
+  if (!pdfResp || !pdfResp.ok) {
+    const parsedMsg = extractEtaErrorDetails(lastErrText, lastStatus);
+    console.error("[ETA PDF] Download rejected", {
+      docId,
+      etaUuid,
+      activeEnv,
+      status: lastStatus,
+      detail: parsedMsg,
+    });
+    if (lastStatus === 404) {
+      throw new HttpsError("not-found", `ETA PDF not found (HTTP 404): ${parsedMsg}`);
+    }
+    if (lastStatus === 401) {
+      throw new HttpsError(
+        "unauthenticated",
+        `ETA authentication failed while fetching PDF (HTTP 401): ${parsedMsg}`
+      );
+    }
+    if (lastStatus === 429) {
+      throw new HttpsError(
+        "failed-precondition",
+        "ETA PDF download rate limit exceeded (1 request / 5 seconds). Please wait a few seconds and retry."
+      );
+    }
+    if (lastStatus >= 400 && lastStatus < 500) {
+      throw new HttpsError(
+        "failed-precondition",
+        `ETA PDF is not ready or unavailable (${lastStatus}): ${parsedMsg}`
+      );
+    }
+    throw new HttpsError(
+      "unavailable",
+      `ETA PDF service error (HTTP ${lastStatus || 502}): ${parsedMsg}`
     );
   }
 
@@ -715,8 +812,191 @@ export const salesSubmitInvoiceToEta = onCall(
   }
 );
 
+async function runEtaSyncAndArchiveCore({
+  db,
+  secretData,
+  profileData,
+  actor,
+  maxPdfArchivesPerRun = 3,
+}) {
+  const activeEnv = profileData.etaEnvironment === "production" ? "production" : "preprod";
+  const endpoints = ETA_ENDPOINTS[activeEnv];
+
+  const tokenRes = await fetchEtaAccessToken(activeEnv, secretData);
+  const headers = { Authorization: `Bearer ${tokenRes.access_token}` };
+
+  // 1. Fetch recent documents from ETA Portal (both ERP & manual portal documents)
+  const recentResp = await fetch(
+    `${endpoints.apiUrl}/api/v1.0/documents/recent?pageSize=50&pageNo=1`,
+    { method: "GET", headers }
+  );
+  const etaHeaderNowMs = parseHttpDateMs(recentResp) || tokenRes._etaServerNowMs || null;
+  const recentJson = recentResp.ok ? await recentResp.json() : { result: [] };
+  const portalList = Array.isArray(recentJson?.result) ? recentJson.result : [];
+
+  const nowIso = new Date().toISOString();
+  const portalBatch = db.batch();
+  const portalByUuid = new Map();
+
+  for (const pDoc of portalList) {
+    if (!pDoc?.uuid) continue;
+    const docRecord = {
+      uuid: String(pDoc.uuid),
+      longId: String(pDoc.longId || ""),
+      internalId: String(pDoc.internalId || ""),
+      documentTypeNamePrimary: String(pDoc.documentTypeNamePrimary || pDoc.typeName || ""),
+      documentTypeVersionName: String(pDoc.typeVersionName || ""),
+      issuerId: String(pDoc.issuerId || ""),
+      issuerName: String(pDoc.issuerName || ""),
+      receiverId: String(pDoc.receiverId || ""),
+      receiverName: String(pDoc.receiverName || ""),
+      dateTimeIssued: String(pDoc.dateTimeIssued || ""),
+      dateTimeReceived: String(pDoc.dateTimeReceived || ""),
+      totalSales: Number(pDoc.totalSales || 0),
+      totalDiscount: Number(pDoc.totalDiscount || 0),
+      netAmount: Number(pDoc.netAmount || 0),
+      total: Number(pDoc.total || 0),
+      status: String(pDoc.status || "Valid").toLowerCase(),
+      publicUrl: String(pDoc.publicUrl || ""),
+      environment: activeEnv,
+      syncedAt: nowIso,
+    };
+    portalByUuid.set(docRecord.uuid, docRecord);
+    const cacheId = `${activeEnv}_${docRecord.uuid}`;
+    portalBatch.set(db.collection("eta_portal_documents").doc(cacheId), docRecord, {
+      merge: true,
+    });
+  }
+  await portalBatch.commit();
+
+  // 2. Refresh status on submitted ERP invoices + auto-archive official ETA PDFs on Valid
+  const [pendingErpSnap, validErpSnap] = await Promise.all([
+    db.collection("sales_invoices").where("etaStatus", "==", "submitted").get(),
+    db.collection("sales_invoices").where("etaStatus", "==", "valid").get(),
+  ]);
+
+  let updatedErpCount = 0;
+  let archivedPdfCount = 0;
+  const validCandidatesForPdf = [];
+  const seenCandidateIds = new Set();
+
+  for (const snap of pendingErpSnap.docs) {
+    const inv = snap.data();
+    if (inv.etaEnvironment && inv.etaEnvironment !== activeEnv) continue;
+    if (!inv.etaUuid) continue;
+
+    let liveStatus = "";
+    let validationResults = null;
+    let publicUrl = inv.etaPublicUrl || "";
+    const matchedRecent = portalByUuid.get(String(inv.etaUuid));
+
+    if (matchedRecent && matchedRecent.status !== "submitted") {
+      liveStatus = matchedRecent.status;
+      if (matchedRecent.publicUrl) publicUrl = matchedRecent.publicUrl;
+    } else {
+      try {
+        const detResp = await fetch(
+          `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(inv.etaUuid)}/details`,
+          { method: "GET", headers }
+        );
+        if (detResp.ok) {
+          const detJson = await detResp.json();
+          liveStatus = String(detJson?.status || "").toLowerCase();
+          validationResults = detJson?.validationResults || null;
+          if (detJson?.publicUrl) publicUrl = detJson.publicUrl;
+        }
+      } catch {
+        // Ignore single document transient detail error
+      }
+    }
+
+    if (liveStatus && liveStatus !== "submitted") {
+      const mappedErrors = [];
+      if (validationResults?.validationSteps) {
+        for (const step of validationResults.validationSteps) {
+          if (step.status === "Invalid" && step.error) {
+            mappedErrors.push({
+              code: step.name || "ETA_STEP_INVALID",
+              message: step.error.error || step.error.innerError?.[0]?.error || "Validation failed",
+            });
+          }
+        }
+      }
+      await snap.ref.update({
+        etaStatus: liveStatus,
+        etaPublicUrl: publicUrl || null,
+        etaPdfUrl: `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(inv.etaUuid)}/pdf`,
+        etaValidationErrors: mappedErrors,
+        etaLastSyncedAt: nowIso,
+      });
+      updatedErpCount += 1;
+      if (liveStatus === "valid" && !seenCandidateIds.has(snap.id)) {
+        seenCandidateIds.add(snap.id);
+        validCandidatesForPdf.push({
+          docId: snap.id,
+          inv: { ...inv, etaStatus: "valid", etaPublicUrl: publicUrl || inv.etaPublicUrl || null },
+        });
+      }
+    }
+  }
+
+  for (const snap of validErpSnap.docs) {
+    const inv = snap.data();
+    if (inv.etaEnvironment && inv.etaEnvironment !== activeEnv) continue;
+    if (!inv.etaUuid) continue;
+    const st = String(inv.status || "issued").toLowerCase();
+    if (st === "voided" || st === "superseded" || inv.isLatestVersion === false) continue;
+    if (inv.etaPdfArchived === true && inv.etaPdfArchivedStatus === "valid") continue;
+    if (seenCandidateIds.has(snap.id)) continue;
+    seenCandidateIds.add(snap.id);
+    validCandidatesForPdf.push({ docId: snap.id, inv });
+  }
+
+  const batchCandidates = validCandidatesForPdf.slice(0, maxPdfArchivesPerRun);
+  for (let idx = 0; idx < batchCandidates.length; idx += 1) {
+    const cand = batchCandidates[idx];
+    // Respect ETA API strict 1 req / 5s rate limit on GET /documents/{uuid}/pdf
+    if (idx > 0) await sleep(5200);
+    try {
+      await fetchAndArchiveEtaPdf({
+        db,
+        endpoints,
+        headers,
+        docId: cand.docId,
+        invData: cand.inv,
+        activeEnv,
+        effectiveEtaStatus: "valid",
+        actor,
+      });
+      archivedPdfCount += 1;
+    } catch (err) {
+      console.warn("[ETA Sync Auto-Archive] Deferred PDF for", cand.docId, err?.message || err);
+    }
+  }
+
+  await db.collection("system_config").doc("company_profile").set(
+    {
+      etaLastSyncAt: nowIso,
+      etaLastSyncByName: actor.effectiveUserName,
+    },
+    { merge: true }
+  );
+
+  const clock = buildCairoClockInfo(etaHeaderNowMs || Date.now());
+  return {
+    success: true,
+    environment: activeEnv,
+    syncedPortalCount: portalByUuid.size,
+    updatedErpCount,
+    archivedPdfCount,
+    syncedAt: nowIso,
+    etaServerNowMs: etaHeaderNowMs,
+    ...clock,
+  };
+}
+
 export const salesSyncEtaDocuments = onCall(
-  { region: "me-central1", cors: true, maxInstances: 10 },
+  { region: "me-central1", cors: true, timeoutSeconds: 120, maxInstances: 10 },
   async (request) => {
     const caller = assertErpCaller(request);
     const data = request.data || {};
@@ -728,170 +1008,58 @@ export const salesSyncEtaDocuments = onCall(
       db.collection("system_secrets").doc("eta_credentials").get(),
     ]);
     const profileData = profileSnap.exists ? profileSnap.data() : {};
+    const secretData = secretSnap.exists ? secretSnap.data() : {};
+
+    return runEtaSyncAndArchiveCore({
+      db,
+      secretData,
+      profileData,
+      actor,
+      maxPdfArchivesPerRun: 3,
+    });
+  }
+);
+
+export const scheduledEtaSyncAndArchive = onSchedule(
+  {
+    schedule: "every 15 minutes",
+    timeZone: "Africa/Cairo",
+    region: "me-central1",
+    timeoutSeconds: 120,
+    maxInstances: 1,
+  },
+  async () => {
+    const db = getFirestore();
+    const [profileSnap, secretSnap] = await Promise.all([
+      db.collection("system_config").doc("company_profile").get(),
+      db.collection("system_secrets").doc("eta_credentials").get(),
+    ]);
+    const profileData = profileSnap.exists ? profileSnap.data() : {};
     const activeEnv = profileData.etaEnvironment === "production" ? "production" : "preprod";
     const secretData = secretSnap.exists ? secretSnap.data() : {};
-    const endpoints = ETA_ENDPOINTS[activeEnv];
+    const envCred = secretData?.[activeEnv] || {};
+    if (!envCred.clientId || !envCred.clientSecret) {
+      console.log(`[ETA Auto-Sync] Skipped: ${activeEnv} credentials not configured.`);
+      return;
+    }
 
-    const tokenRes = await fetchEtaAccessToken(activeEnv, secretData);
-    const headers = { Authorization: `Bearer ${tokenRes.access_token}` };
-
-    // 1. Fetch recent documents from ETA Portal (both ERP & manual portal documents)
-    const recentResp = await fetch(
-      `${endpoints.apiUrl}/api/v1.0/documents/recent?pageSize=50&pageNo=1`,
-      { method: "GET", headers }
-    );
-    const etaHeaderNowMs = parseHttpDateMs(recentResp) || tokenRes._etaServerNowMs || null;
-    const recentJson = recentResp.ok ? await recentResp.json() : { result: [] };
-    const portalList = Array.isArray(recentJson?.result) ? recentJson.result : [];
-
-    const nowIso = new Date().toISOString();
-    const portalBatch = db.batch();
-    const portalByUuid = new Map();
-
-    for (const pDoc of portalList) {
-      if (!pDoc?.uuid) continue;
-      const docRecord = {
-        uuid: String(pDoc.uuid),
-        longId: String(pDoc.longId || ""),
-        internalId: String(pDoc.internalId || ""),
-        documentTypeNamePrimary: String(pDoc.documentTypeNamePrimary || pDoc.typeName || ""),
-        documentTypeVersionName: String(pDoc.typeVersionName || ""),
-        issuerId: String(pDoc.issuerId || ""),
-        issuerName: String(pDoc.issuerName || ""),
-        receiverId: String(pDoc.receiverId || ""),
-        receiverName: String(pDoc.receiverName || ""),
-        dateTimeIssued: String(pDoc.dateTimeIssued || ""),
-        dateTimeReceived: String(pDoc.dateTimeReceived || ""),
-        totalSales: Number(pDoc.totalSales || 0),
-        totalDiscount: Number(pDoc.totalDiscount || 0),
-        netAmount: Number(pDoc.netAmount || 0),
-        total: Number(pDoc.total || 0),
-        status: String(pDoc.status || "Valid").toLowerCase(),
-        publicUrl: String(pDoc.publicUrl || ""),
-        environment: activeEnv,
-        syncedAt: nowIso,
-      };
-      portalByUuid.set(docRecord.uuid, docRecord);
-      const cacheId = `${activeEnv}_${docRecord.uuid}`;
-      portalBatch.set(db.collection("eta_portal_documents").doc(cacheId), docRecord, {
-        merge: true,
+    try {
+      const result = await runEtaSyncAndArchiveCore({
+        db,
+        secretData,
+        profileData,
+        actor: { effectiveUserId: "system_scheduler", effectiveUserName: "ETA Auto-Sync (15m)" },
+        maxPdfArchivesPerRun: 4,
       });
+      console.log("[ETA Auto-Sync] Completed", {
+        environment: result.environment,
+        syncedPortalCount: result.syncedPortalCount,
+        updatedErpCount: result.updatedErpCount,
+        archivedPdfCount: result.archivedPdfCount,
+      });
+    } catch (err) {
+      console.error("[ETA Auto-Sync] Failed", err?.message || err);
     }
-    await portalBatch.commit();
-
-    // 2. Refresh status on submitted ERP invoices + auto-archive official ETA PDFs on Valid
-    const [pendingErpSnap, validErpSnap] = await Promise.all([
-      db.collection("sales_invoices").where("etaStatus", "==", "submitted").get(),
-      db.collection("sales_invoices").where("etaStatus", "==", "valid").get(),
-    ]);
-
-    let updatedErpCount = 0;
-    let archivedPdfCount = 0;
-    const validCandidatesForPdf = [];
-
-    for (const snap of pendingErpSnap.docs) {
-      const inv = snap.data();
-      if (inv.etaEnvironment && inv.etaEnvironment !== activeEnv) continue;
-      if (!inv.etaUuid) continue;
-
-      let liveStatus = "";
-      let validationResults = null;
-      let publicUrl = inv.etaPublicUrl || "";
-      const matchedRecent = portalByUuid.get(String(inv.etaUuid));
-
-      if (matchedRecent && matchedRecent.status !== "submitted") {
-        liveStatus = matchedRecent.status;
-        if (matchedRecent.publicUrl) publicUrl = matchedRecent.publicUrl;
-      } else {
-        try {
-          const detResp = await fetch(
-            `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(inv.etaUuid)}/details`,
-            { method: "GET", headers }
-          );
-          if (detResp.ok) {
-            const detJson = await detResp.json();
-            liveStatus = String(detJson?.status || "").toLowerCase();
-            validationResults = detJson?.validationResults || null;
-            if (detJson?.publicUrl) publicUrl = detJson.publicUrl;
-          }
-        } catch {
-          // Ignore single document transient detail error
-        }
-      }
-
-      if (liveStatus && liveStatus !== "submitted") {
-        const mappedErrors = [];
-        if (validationResults?.validationSteps) {
-          for (const step of validationResults.validationSteps) {
-            if (step.status === "Invalid" && step.error) {
-              mappedErrors.push({
-                code: step.name || "ETA_STEP_INVALID",
-                message: step.error.error || step.error.innerError?.[0]?.error || "Validation failed",
-              });
-            }
-          }
-        }
-        await snap.ref.update({
-          etaStatus: liveStatus,
-          etaPublicUrl: publicUrl || null,
-          etaPdfUrl: `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(inv.etaUuid)}/pdf`,
-          etaValidationErrors: mappedErrors,
-          etaLastSyncedAt: nowIso,
-        });
-        updatedErpCount += 1;
-        if (liveStatus === "valid") {
-          validCandidatesForPdf.push({ docId: snap.id, inv: { ...inv, etaStatus: "valid" } });
-        }
-      }
-    }
-
-    for (const snap of validErpSnap.docs) {
-      const inv = snap.data();
-      if (inv.etaEnvironment && inv.etaEnvironment !== activeEnv) continue;
-      if (!inv.etaUuid) continue;
-      const st = String(inv.status || "issued").toLowerCase();
-      if (st === "voided" || st === "superseded" || inv.isLatestVersion === false) continue;
-      if (inv.etaPdfArchived === true && inv.etaPdfArchivedStatus === "valid") continue;
-      validCandidatesForPdf.push({ docId: snap.id, inv });
-    }
-
-    for (const cand of validCandidatesForPdf.slice(0, 15)) {
-      try {
-        await fetchAndArchiveEtaPdf({
-          db,
-          endpoints,
-          headers,
-          docId: cand.docId,
-          invData: cand.inv,
-          activeEnv,
-          effectiveEtaStatus: "valid",
-          actor,
-        });
-        archivedPdfCount += 1;
-      } catch {
-        // Non-blocking: manual Archive button remains available if ETA PDF endpoint returns transient 400 NotReady
-      }
-    }
-
-    await db.collection("system_config").doc("company_profile").set(
-      {
-        etaLastSyncAt: nowIso,
-        etaLastSyncByName: actor.effectiveUserName,
-      },
-      { merge: true }
-    );
-
-    const clock = buildCairoClockInfo(etaHeaderNowMs || Date.now());
-    return {
-      success: true,
-      environment: activeEnv,
-      syncedPortalCount: portalByUuid.size,
-      updatedErpCount,
-      archivedPdfCount,
-      syncedAt: nowIso,
-      etaServerNowMs: etaHeaderNowMs,
-      ...clock,
-    };
   }
 );
 
@@ -1024,7 +1192,7 @@ export const salesVerifyEtaCodes = onCall(
 );
 
 export const salesArchiveEtaPdf = onCall(
-  { region: "me-central1", cors: true, maxInstances: 10 },
+  { region: "me-central1", cors: true, timeoutSeconds: 60, maxInstances: 10 },
   async (request) => {
     const caller = assertErpCaller(request);
     const data = request.data || {};

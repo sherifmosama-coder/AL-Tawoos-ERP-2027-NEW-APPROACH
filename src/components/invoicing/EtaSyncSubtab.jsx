@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import {
   Send,
@@ -11,7 +11,7 @@ import {
   Globe,
   Eye,
   Lock,
-  Code2,
+  MoreVertical,
   ExternalLink,
   Clock,
   Building2,
@@ -23,6 +23,7 @@ import {
   X,
   FileText,
 } from 'lucide-react';
+import AnchoredPortalPopover from './AnchoredPortalPopover';
 import { db, functions } from '../../firebase';
 import { openOrArchiveEtaPdf } from '../../utils/etaPdfArchiveClient';
 import {
@@ -103,7 +104,9 @@ export default function EtaSyncSubtab({
   const [lastSyncBanner, setLastSyncBanner] = useState(null);
   const [pushingDocId, setPushingDocId] = useState('');
   const [pushFeedback, setPushFeedback] = useState(null);
-  const [expandedJsonDocId, setExpandedJsonDocId] = useState('');
+  const [openActionMenuDocId, setOpenActionMenuDocId] = useState('');
+  const actionMenuAnchorRefs = useRef({});
+  const autoSyncTimersRef = useRef([]);
   const [barcodeSelectionsByDocId, setBarcodeSelectionsByDocId] = useState({});
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [clockSyncSource, setClockSyncSource] = useState('local'); // 'local' | 'server' | 'eta'
@@ -119,6 +122,32 @@ export default function EtaSyncSubtab({
     selectedCertificate: null,
     error: '',
   });
+
+  useEffect(() => {
+    return () => {
+      autoSyncTimersRef.current.forEach((t) => clearTimeout(t));
+      autoSyncTimersRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!openActionMenuDocId) return undefined;
+    const handleDocMouseDown = (event) => {
+      const anchorEl = actionMenuAnchorRefs.current[openActionMenuDocId];
+      if (anchorEl && anchorEl.contains(event.target)) return;
+      if (event.target.closest?.('[data-eta-action-menu="true"]')) return;
+      setOpenActionMenuDocId('');
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setOpenActionMenuDocId('');
+    };
+    document.addEventListener('mousedown', handleDocMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleDocMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openActionMenuDocId]);
 
   const checkUsbSignerHealth = useCallback(async () => {
     setUsbStatus((prev) => ({ ...prev, checking: true, error: '' }));
@@ -412,9 +441,15 @@ export default function EtaSyncSubtab({
         setPushFeedback({
           ok: true,
           message: isAr
-            ? `تم اعتماد وإرسال الفاتورة #${docItem.serialNo} إلى ETA (${resData.environment}) • UUID: ${resData.etaUuid || 'Pending'}`
-            : `Approved & pushed invoice #${docItem.serialNo} to ETA (${resData.environment}) • UUID: ${resData.etaUuid || 'Pending'}`,
+            ? `تم اعتماد وإرسال الفاتورة #${docItem.serialNo} إلى ETA (${resData.environment}) • UUID: ${resData.etaUuid || 'Pending'} — جاري التحقق وأرشفة PDF تلقائياً...`
+            : `Approved & pushed invoice #${docItem.serialNo} to ETA (${resData.environment}) • UUID: ${resData.etaUuid || 'Pending'} — auto-syncing & archiving PDF...`,
         });
+        // Automatically poll ETA after submission so status becomes Valid & PDF auto-archives
+        autoSyncTimersRef.current.forEach((t) => clearTimeout(t));
+        autoSyncTimersRef.current = [
+          setTimeout(() => handleSyncNow({ silent: true }), 6000),
+          setTimeout(() => handleSyncNow({ silent: true }), 15000),
+        ];
       } else {
         const errSummary =
           Array.isArray(resData.validationErrors) && resData.validationErrors.length > 0
@@ -834,18 +869,6 @@ export default function EtaSyncSubtab({
                     const docNeedsRevision = Boolean(
                       parentEval?.revisionDocTypes?.includes(docItem.docType)
                     );
-                    const isJsonOpen = expandedJsonDocId === docId;
-                    const previewPayload = isJsonOpen
-                      ? buildEtaDocumentPayload(docItem, {
-                          companyProfile,
-                          client,
-                          productsMap,
-                          environment: activeEnv,
-                          barcodeSelections: barcodeSelectionsByDocId?.[docId] || {},
-                          nowMs: nowTickMs,
-                          serverOffsetMs,
-                        })
-                      : null;
                     const dualItemChecks = (readiness.itemChecks || []).filter(
                       (chk) => chk.largeBarcode && chk.smallBarcode && chk.largeBarcode !== chk.smallBarcode && chk.source !== 'eta_code'
                     );
@@ -869,8 +892,7 @@ export default function EtaSyncSubtab({
                         readiness.blockers.length > 0 ||
                         (dualItemChecks.length > 0 && category !== 'valid' && category !== 'submitted') ||
                         readiness.warnings.length > 0 ||
-                        docNeedsRevision ||
-                        isJsonOpen
+                        docNeedsRevision
                     );
 
                     return (
@@ -1068,6 +1090,23 @@ export default function EtaSyncSubtab({
                                           : 'Ready for Approval'}
                               </span>
 
+                              {docItem.etaPdfArchived && (
+                                <button
+                                  type="button"
+                                  disabled={archivingPdfDocId === docId}
+                                  onClick={() => handleOpenOrArchivePdf(docItem)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-black cursor-pointer disabled:opacity-50"
+                                  title={
+                                    isAr
+                                      ? `نسخة ETA PDF محفوظة دائماً (${docItem.etaPdfFileName || ''})`
+                                      : `Permanently archived ETA PDF (${docItem.etaPdfFileName || ''})`
+                                  }
+                                >
+                                  <FileText className="w-2.5 h-2.5" />
+                                  <span>{isAr ? 'ETA PDF محفوظ ✓' : 'ETA PDF ✓'}</span>
+                                </button>
+                              )}
+
                               {docNeedsRevision && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
                                   <AlertTriangle className="w-2.5 h-2.5" />
@@ -1079,102 +1118,7 @@ export default function EtaSyncSubtab({
 
                           {/* 7. Actions */}
                           <td className="py-3 px-3 whitespace-nowrap">
-                            <div className="flex flex-wrap items-center justify-center gap-1.5">
-                              <RowCommentButton
-                                docId={docItem.orderId || docItem.id}
-                                docNumber={`SO-${docItem.orderNo || docItem.orderId}`}
-                                tab="sales_orders"
-                                module="sales"
-                              />
-
-                              <button
-                                type="button"
-                                onClick={() => onOpenPreview(docItem)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>{isAr ? 'معاينة' : 'Preview'}</span>
-                              </button>
-
-                              {canEditDocSerialDate && (
-                                <button
-                                  type="button"
-                                  onClick={() => onEditSerialDate(docItem)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold cursor-pointer"
-                                  title={
-                                    isAr
-                                      ? 'تعديل المسلسل وتاريخ الإصدار (متاح طالما لم تُعتمد بـ ETA)'
-                                      : 'Edit Serial & Date (unlocked until ETA Valid)'
-                                  }
-                                >
-                                  <Pencil className="w-3.5 h-3.5 text-amber-700" />
-                                  <span>{isAr ? 'تعديل المسلسل/التاريخ' : 'Edit Serial/Date'}</span>
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => setExpandedJsonDocId(isJsonOpen ? '' : docId)}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                                  isJsonOpen
-                                    ? 'bg-slate-900 text-white border-slate-900'
-                                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
-                                }`}
-                              >
-                                <Code2 className="w-3.5 h-3.5" />
-                                <span>{isJsonOpen ? (isAr ? 'إخفاء JSON' : 'Hide JSON') : 'ETA JSON'}</span>
-                              </button>
-
-                              {docItem.etaUuid && (
-                                <button
-                                  type="button"
-                                  disabled={archivingPdfDocId === docId}
-                                  onClick={() => handleOpenOrArchivePdf(docItem)}
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer disabled:opacity-50 ${
-                                    docItem.etaPdfArchived
-                                      ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900'
-                                      : 'border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900'
-                                  }`}
-                                  title={
-                                    docItem.etaPdfArchived
-                                      ? isAr
-                                        ? `نسخة ETA PDF محفوظة دائماً (${docItem.etaPdfFileName || ''})`
-                                        : `Permanently archived ETA PDF (${docItem.etaPdfFileName || ''})`
-                                      : isAr
-                                        ? 'تحميل وحفظ نسخة PDF الرسمية من ETA في أرشيف النظام الدائم'
-                                        : 'Download & archive official ETA PDF permanently in ERP'
-                                  }
-                                >
-                                  <FileText className={`w-3.5 h-3.5 ${archivingPdfDocId === docId ? 'animate-pulse' : ''}`} />
-                                  <span>
-                                    {archivingPdfDocId === docId
-                                      ? isAr
-                                        ? 'جاري الحفظ...'
-                                        : 'Saving...'
-                                      : docItem.etaPdfArchived
-                                        ? isAr
-                                          ? 'ETA PDF محفوظ ✓'
-                                          : 'Saved ETA PDF ✓'
-                                        : isAr
-                                          ? 'حفظ PDF من ETA'
-                                          : 'Archive ETA PDF'}
-                                  </span>
-                                </button>
-                              )}
-
-                              {(docItem.etaPublicUrl || portalMatch?.publicUrl) && (
-                                <a
-                                  href={docItem.etaPublicUrl || portalMatch?.publicUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold"
-                                  title={isAr ? 'رابط ETA المباشر (مؤقت)' : 'Direct ETA Portal link (temporary)'}
-                                >
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                  <span>ETA</span>
-                                </a>
-                              )}
-
+                            <div className="flex items-center justify-center gap-1.5">
                               {canPushThisDoc && (
                                 <button
                                   type="button"
@@ -1202,6 +1146,120 @@ export default function EtaSyncSubtab({
                                   </span>
                                 </button>
                               )}
+
+                              <RowCommentButton
+                                docId={docItem.orderId || docItem.id}
+                                docNumber={`SO-${docItem.orderNo || docItem.orderId}`}
+                                tab="sales_orders"
+                                module="sales"
+                              />
+
+                              <div className="relative inline-flex">
+                                <button
+                                  type="button"
+                                  ref={(el) => {
+                                    if (el) actionMenuAnchorRefs.current[docId] = el;
+                                    else delete actionMenuAnchorRefs.current[docId];
+                                  }}
+                                  onClick={() =>
+                                    setOpenActionMenuDocId((prev) => (prev === docId ? '' : docId))
+                                  }
+                                  className={`p-1.5 rounded-xl border transition cursor-pointer ${
+                                    openActionMenuDocId === docId
+                                      ? 'bg-slate-900 text-white border-slate-900'
+                                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                                  }`}
+                                  title={isAr ? 'المزيد من الإجراءات' : 'More Actions'}
+                                  aria-label={isAr ? 'المزيد من الإجراءات' : 'More Actions'}
+                                  aria-expanded={openActionMenuDocId === docId}
+                                >
+                                  <MoreVertical className="w-4 h-4" />
+                                </button>
+
+                                <AnchoredPortalPopover
+                                  isOpen={openActionMenuDocId === docId}
+                                  anchorRef={{ current: actionMenuAnchorRefs.current[docId] || null }}
+                                  preferredAlign="end"
+                                  preferredSide="bottom"
+                                  className="w-56 rounded-2xl bg-white border border-slate-200 shadow-xl py-1.5"
+                                >
+                                  <div data-eta-action-menu="true" className="flex flex-col">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenActionMenuDocId('');
+                                        onOpenPreview(docItem);
+                                      }}
+                                      className="w-full px-3.5 py-2 text-start text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
+                                    >
+                                      <Eye className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                      <span>{isAr ? 'معاينة المستند' : 'Preview Document'}</span>
+                                    </button>
+
+                                    {canEditDocSerialDate && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenActionMenuDocId('');
+                                          onEditSerialDate(docItem);
+                                        }}
+                                        className="w-full px-3.5 py-2 text-start text-xs font-bold text-amber-900 hover:bg-amber-50 flex items-center gap-2 cursor-pointer"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                        <span>{isAr ? 'تعديل المسلسل والتاريخ' : 'Edit Serial & Date'}</span>
+                                      </button>
+                                    )}
+
+                                    {docItem.etaUuid && (
+                                      <button
+                                        type="button"
+                                        disabled={archivingPdfDocId === docId}
+                                        onClick={() => {
+                                          setOpenActionMenuDocId('');
+                                          handleOpenOrArchivePdf(docItem);
+                                        }}
+                                        className={`w-full px-3.5 py-2 text-start text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
+                                          docItem.etaPdfArchived
+                                            ? 'text-emerald-800 hover:bg-emerald-50'
+                                            : 'text-sky-800 hover:bg-sky-50'
+                                        }`}
+                                      >
+                                        <FileText
+                                          className={`w-3.5 h-3.5 shrink-0 ${
+                                            archivingPdfDocId === docId ? 'animate-pulse' : ''
+                                          }`}
+                                        />
+                                        <span>
+                                          {archivingPdfDocId === docId
+                                            ? isAr
+                                              ? 'جاري الحفظ...'
+                                              : 'Saving PDF...'
+                                            : docItem.etaPdfArchived
+                                              ? isAr
+                                                ? 'فتح ETA PDF المؤرشف ✓'
+                                                : 'Open Saved ETA PDF ✓'
+                                              : isAr
+                                                ? 'حفظ PDF من ETA'
+                                                : 'Archive ETA PDF'}
+                                        </span>
+                                      </button>
+                                    )}
+
+                                    {(docItem.etaPublicUrl || portalMatch?.publicUrl) && (
+                                      <a
+                                        href={docItem.etaPublicUrl || portalMatch?.publicUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() => setOpenActionMenuDocId('')}
+                                        className="w-full px-3.5 py-2 text-start text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                                      >
+                                        <ExternalLink className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                        <span>{isAr ? 'فتح رابط ETA (مؤقت)' : 'Open ETA Link (Temp)'}</span>
+                                      </a>
+                                    )}
+                                  </div>
+                                </AnchoredPortalPopover>
+                              </div>
                             </div>
                           </td>
                         </tr>
@@ -1325,15 +1383,6 @@ export default function EtaSyncSubtab({
                                     </div>
                                   ))}
                                 </div>
-                              )}
-
-                              {isJsonOpen && previewPayload && (
-                                <pre
-                                  dir="ltr"
-                                  className="p-3 rounded-xl bg-slate-900 text-emerald-300 text-[10.5px] font-mono overflow-x-auto max-h-72"
-                                >
-                                  {JSON.stringify(previewPayload, null, 2)}
-                                </pre>
                               )}
                             </td>
                           </tr>
