@@ -603,6 +603,7 @@ export function isValidSplitLoadShare(candidate, existingActiveDocs = []) {
     invoiceDate = '',
     isSplitLoad = false,
     sliceIndex = null,
+    excludeDocId = '',
   } = candidate || {};
 
   const norm = normalizeSerialNumber(serialNo);
@@ -621,6 +622,7 @@ export function isValidSplitLoadShare(candidate, existingActiveDocs = []) {
   const targetSeqType = getSequenceTypeForDocType(docType);
   const matchingDocs = (existingActiveDocs || []).filter((doc) => {
     if (!doc) return false;
+    if (excludeDocId && (doc.id === excludeDocId || doc.docId === excludeDocId)) return false;
     const st = String(doc.status || 'issued').toLowerCase();
     if (st === 'voided' || st === 'superseded') return false;
     const docSeqType = doc.sequenceType || getSequenceTypeForDocType(doc.docType);

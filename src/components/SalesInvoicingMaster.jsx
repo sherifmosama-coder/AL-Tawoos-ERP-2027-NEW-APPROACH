@@ -30,6 +30,7 @@ import {
   MoreVertical,
   Send,
   WandSparkles,
+  Pencil,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
@@ -878,6 +879,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     docType,
     existingCommittedDoc = null,
     isRevisionMode = false,
+    editMetadataMode = false,
   }) => {
     const draft = getSlotDraft(order, docType);
     setPreviewContext({
@@ -891,6 +893,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         : draft.isSplitLoad,
       existingCommittedDoc,
       isRevisionMode,
+      editMetadataMode,
     });
   };
 
@@ -1640,6 +1643,14 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                         docItem.etaStatus === 'submitted' ||
                         docItem.etaStatus === 'valid' ||
                         docItem.glPosted === true;
+                      const isEtaValid =
+                        String(docItem.etaStatus || '').toLowerCase() === 'valid';
+                      const canEditSerialAndDate =
+                        !isVoided &&
+                        canIssueInvoice &&
+                        !isEtaValid &&
+                        docItem.glPosted !== true &&
+                        Boolean(parentOrder?.id);
                       const isHighlighted = highlightedOrderId === docItem.orderId;
                       const verNum = Number(docItem.version || 1);
                       const printCnt = Number(docItem.printCount || 0);
@@ -2024,6 +2035,26 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                                   ? 'تحويل إلى فاتورة ضريبية'
                                                   : 'Transform to Taxable'}
                                             </span>
+                                          </button>
+                                        )}
+
+                                        {canEditSerialAndDate && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenActionMenuDocId(null);
+                                              openSlotPreview({
+                                                order: parentOrder,
+                                                docType: docItem.docType,
+                                                existingCommittedDoc: docItem,
+                                                isRevisionMode: false,
+                                                editMetadataMode: true,
+                                              });
+                                            }}
+                                            className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-indigo-800 hover:bg-indigo-50 font-bold cursor-pointer"
+                                          >
+                                            <Pencil className="w-3.5 h-3.5 text-indigo-600" />
+                                            <span>{isAr ? 'تعديل المسلسل والتاريخ' : 'Edit Serial & Date'}</span>
                                           </button>
                                         )}
 
@@ -3018,11 +3049,24 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           productsMap={productsMap}
           ordersMap={ordersMap}
           evaluationByOrderId={evaluationByOrderId}
+          canIssueInvoice={canIssueInvoice}
           canApproveAndSubmitEta={canApproveAndSubmitEta}
           currentUser={currentUser}
           searchTerm={searchTerm}
           isAr={isAr}
           onOpenClientProfile={(target) => setProfileModalTarget(target)}
+          onEditSerialDate={(docItem) => {
+            const targetOrder = ordersMap[docItem.orderId];
+            if (targetOrder) {
+              openSlotPreview({
+                order: targetOrder,
+                docType: docItem.docType,
+                existingCommittedDoc: docItem,
+                isRevisionMode: false,
+                editMetadataMode: true,
+              });
+            }
+          }}
           onOpenPreview={(docItem) => {
             const targetOrder = ordersMap[docItem.orderId];
             if (targetOrder) {
@@ -3077,6 +3121,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           invoiceDate={previewContext.invoiceDate}
           isSplitLoad={previewContext.isSplitLoad}
           isRevisionMode={previewContext.isRevisionMode}
+          editMetadataMode={Boolean(previewContext.editMetadataMode)}
           existingCommittedDoc={previewContext.existingCommittedDoc}
           internalTransformContext={previewContext.internalTransformContext || null}
           onRequestSplitTransform={(ord) => setTransformModalOrder(ord)}

@@ -17,6 +17,7 @@ import {
   Building2,
   Hash,
   ArrowRightLeft,
+  Pencil,
 } from 'lucide-react';
 import { functions } from '../../firebase';
 import {
@@ -75,11 +76,13 @@ export default function EtaSyncSubtab({
   productsMap = {},
   ordersMap = {},
   evaluationByOrderId = {},
+  canIssueInvoice = false,
   canApproveAndSubmitEta = false,
   currentUser = {},
   searchTerm = '',
   isAr = true,
   onOpenClientProfile = null,
+  onEditSerialDate = null,
   onOpenPreview = () => {},
 }) {
   const activeEnv =
@@ -614,6 +617,13 @@ export default function EtaSyncSubtab({
                     const dualItemChecks = (readiness.itemChecks || []).filter(
                       (chk) => chk.largeBarcode && chk.smallBarcode && chk.largeBarcode !== chk.smallBarcode && chk.source !== 'eta_code'
                     );
+                    const canEditDocSerialDate = Boolean(
+                      onEditSerialDate &&
+                        canIssueInvoice &&
+                        category !== 'valid' &&
+                        String(docItem.etaStatus || '').toLowerCase() !== 'valid' &&
+                        docItem.glPosted !== true
+                    );
                     const canPushThisDoc =
                       canApproveAndSubmitEta &&
                       readiness.ready &&
@@ -853,6 +863,22 @@ export default function EtaSyncSubtab({
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>{isAr ? 'معاينة' : 'Preview'}</span>
                               </button>
+
+                              {canEditDocSerialDate && (
+                                <button
+                                  type="button"
+                                  onClick={() => onEditSerialDate(docItem)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold cursor-pointer"
+                                  title={
+                                    isAr
+                                      ? 'تعديل المسلسل وتاريخ الإصدار (متاح طالما لم تُعتمد بـ ETA)'
+                                      : 'Edit Serial & Date (unlocked until ETA Valid)'
+                                  }
+                                >
+                                  <Pencil className="w-3.5 h-3.5 text-amber-700" />
+                                  <span>{isAr ? 'تعديل المسلسل/التاريخ' : 'Edit Serial/Date'}</span>
+                                </button>
+                              )}
 
                               <button
                                 type="button"
