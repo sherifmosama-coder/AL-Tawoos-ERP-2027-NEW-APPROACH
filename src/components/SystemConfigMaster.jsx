@@ -339,7 +339,15 @@ export default function SystemConfigMaster({
     try {
       const fn = httpsCallable(functions, 'salesTestEtaConnection');
       const res = await fn({ environment: env });
-      setEtaTestResult({ env, ...res.data });
+      const data = res.data || {};
+      setEtaTestResult({
+        env,
+        ...data,
+        ok: Boolean(data.ok || data.success),
+        idUrl:
+          data.idUrl ||
+          (env === 'production' ? 'id.eta.gov.eg' : 'id.preprod.eta.gov.eg'),
+      });
     } catch (err) {
       setEtaTestResult({
         env,

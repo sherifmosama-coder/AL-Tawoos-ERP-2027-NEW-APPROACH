@@ -233,7 +233,8 @@ export default function EtaSyncSubtab({
         currentUser,
       });
       const resData = res.data || {};
-      if (resData.accepted) {
+      const isAccepted = Boolean(resData.success || resData.accepted);
+      if (isAccepted) {
         setPushFeedback({
           ok: true,
           message: isAr
@@ -241,11 +242,23 @@ export default function EtaSyncSubtab({
             : `Approved & pushed invoice #${docItem.serialNo} to ETA (${resData.environment}) • UUID: ${resData.etaUuid || 'Pending'}`,
         });
       } else {
+        const errSummary =
+          Array.isArray(resData.validationErrors) && resData.validationErrors.length > 0
+            ? resData.validationErrors
+                .map((ve) =>
+                  Array.isArray(ve.details) && ve.details.length > 0
+                    ? ve.details
+                        .map((d) => `${d.target ? `[${d.target}] ` : ''}${d.message || d.code}`.trim())
+                        .join(' | ')
+                    : ve.message || ve.code
+                )
+                .join(' | ')
+            : resData.errorMessage || '';
         setPushFeedback({
           ok: false,
           message: isAr
-            ? `رفضت منظومة ETA الفاتورة #${docItem.serialNo}: ${resData.errorMessage || 'راجع الأخطاء'}`
-            : `ETA rejected invoice #${docItem.serialNo}: ${resData.errorMessage || 'Check validation errors'}`,
+            ? `رفضت منظومة ETA الفاتورة #${docItem.serialNo}: ${errSummary || 'راجع الأخطاء'}`
+            : `ETA rejected invoice #${docItem.serialNo}: ${errSummary || 'Check validation errors'}`,
         });
       }
     } catch (err) {
@@ -549,7 +562,7 @@ export default function EtaSyncSubtab({
                   </div>
 
                   {/* UUID / Errors / Readiness Feedback */}
-                  {(docItem.etaUuid || docItem.etaLastError) && (
+                  {(docItem.etaUuid || docItem.etaLastError || (Array.isArray(docItem.etaValidationErrors) && docItem.etaValidationErrors.length > 0)) && (
                     <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
                       {docItem.etaUuid && (
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
@@ -559,6 +572,18 @@ export default function EtaSyncSubtab({
                       {docItem.etaLastError && (
                         <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200">
                           ETA Error: {docItem.etaLastError}
+                        </span>
+                      )}
+                      {Array.isArray(docItem.etaValidationErrors) && docItem.etaValidationErrors.length > 0 && (
+                        <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200">
+                          ETA Validation:{' '}
+                          {docItem.etaValidationErrors
+                            .map((ve) =>
+                              Array.isArray(ve.details) && ve.details.length > 0
+                                ? ve.details.map((d) => `${d.target || ''} ${d.message || d.code}`.trim()).join(' | ')
+                                : ve.message || ve.code
+                            )
+                            .join(' | ')}
                         </span>
                       )}
                     </div>
