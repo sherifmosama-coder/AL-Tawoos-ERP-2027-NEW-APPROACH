@@ -10,7 +10,11 @@
  *  - Bidirectional ERP <-> ETA Portal alignment classifier (ready, blocked, submitted, valid, invalid, portal_only)
  */
 
-import { DOC_TYPES, resolveEtaCashSalesCap } from './salesInvoicingEngine.js';
+import {
+  DOC_TYPES,
+  resolveEtaCashSalesCap,
+  resolveProductInvoiceCode,
+} from './salesInvoicingEngine.js';
 
 const round5 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100000) / 100000;
 const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
@@ -25,37 +29,52 @@ export function stripTaxRegDigits(raw) {
 }
 
 /**
- * Resolves ETA Item Type (`GS1` vs `EGS`) and Item Code from snapshot line & product master.
+ * Resolves ETA Item Type (`GS1` vs `EGS`) and Item Code strictly from product-level
+ * ETA Code or Barcodes (no fabricated unregistered EGS fallbacks):
+ *  1) Product-level ETA Code (`etaBarcode` / `etaEgsCode` / `etaCode`) -> always wins.
+ *  2) Both Large & Small Unit barcodes -> uses `preferredChoice` ('large'|'small') or flags `'needs_selection'`.
+ *  3) Single defined barcode (Large OR Small) -> used automatically.
+ *  4) No ETA Code and no barcodes -> `'missing'` (blocked).
  */
-export function resolveProductEtaItemCode(line = {}, prod = {}, issuerTaxDigits = '') {
-  const explicitEgs = String(
-    line?.etaEgsCode || line?.egsCode || prod?.etaEgsCode || prod?.egsCode || ''
-  ).trim();
-  if (explicitEgs) {
-    return { itemType: 'EGS', itemCode: explicitEgs, source: 'egs' };
-  }
-
-  const barcode = String(
-    line?.barcode || prod?.barcodeCase || prod?.barcodeUnit || prod?.barcode || ''
-  )
-    .trim()
-    .replace(/\s+/g, '');
-
-  if (/^\d{8,14}$/.test(barcode)) {
-    return { itemType: 'GS1', itemCode: barcode, source: 'gs1' };
-  }
-
-  // Fallback internal EGS format if product has a code and user wants preview (still flagged if not GS1/registered EGS)
-  const fallbackSku = String(line?.productCode || prod?.code || '').trim();
-  if (fallbackSku && issuerTaxDigits.length === 9) {
+export function resolveProductEtaItemCode(line = {}, prod = {}, preferredChoice = '') {
+  const codeMeta = resolveProductInvoiceCode(line, prod, preferredChoice);
+  if (codeMeta.mode === 'missing') {
     return {
-      itemType: 'EGS',
-      itemCode: `EG-${issuerTaxDigits}-${fallbackSku}`,
-      source: 'inferred_egs',
+      itemType: 'GS1',
+      itemCode: '',
+      source: 'missing',
+      blocked: true,
+      needsSelection: false,
+      largeBarcode: '',
+      smallBarcode: '',
+      selectedLevel: '',
+    };
+  }
+  if (codeMeta.needsSelection) {
+    return {
+      itemType: 'GS1',
+      itemCode: '',
+      source: 'needs_selection',
+      blocked: false,
+      needsSelection: true,
+      largeBarcode: codeMeta.largeBarcode,
+      smallBarcode: codeMeta.smallBarcode,
+      selectedLevel: '',
     };
   }
 
-  return { itemType: 'GS1', itemCode: '', source: 'missing' };
+  const code = String(codeMeta.code || '').trim();
+  const isGs1 = /^\d{8,14}$/.test(code);
+  return {
+    itemType: isGs1 ? 'GS1' : 'EGS',
+    itemCode: code,
+    source: codeMeta.mode,
+    blocked: false,
+    needsSelection: false,
+    largeBarcode: codeMeta.largeBarcode,
+    smallBarcode: codeMeta.smallBarcode,
+    selectedLevel: codeMeta.selectedLevel,
+  };
 }
 
 /**
@@ -63,7 +82,7 @@ export function resolveProductEtaItemCode(line = {}, prod = {}, issuerTaxDigits 
  */
 export function evaluateEtaReadiness(
   docItem = {},
-  { companyProfile = {}, client = null, productsMap = {} } = {}
+  { companyProfile = {}, client = null, productsMap = {}, barcodeSelections = {} } = {}
 ) {
   const isTaxDoc =
     docItem?.docType === DOC_TYPES.TAWOOS || docItem?.docType === DOC_TYPES.PL;
@@ -146,22 +165,32 @@ export function evaluateEtaReadiness(
 
   const itemChecks = lines.map((line, idx) => {
     const prod = (line.productId && productsMap?.[line.productId]) || {};
-    const codeInfo = resolveProductEtaItemCode(line, prod, issuerDigits);
+    const lineKey = String(line.lineKey || line.productId || idx);
+    const preferredChoice =
+      barcodeSelections?.[lineKey] || barcodeSelections?.[String(idx)] || line.selectedBarcodeLevel || '';
+    const codeInfo = resolveProductEtaItemCode(line, prod, preferredChoice);
     if (codeInfo.source === 'missing') {
       blockers.push({
         code: 'LINE_ITEM_CODE_MISSING',
-        messageAr: `الصنف "${line.nameAr || line.productCode || idx + 1}" يفتقد كود GS1 (باركود) أو كود EGS.`,
-        messageEn: `Item "${line.nameEn || line.productCode || idx + 1}" is missing a GS1 barcode or EGS code.`,
+        messageAr: `الصنف "${line.nameAr || line.productCode || idx + 1}" لا يملك كود ETA أو باركود (وحدة كبرى أو صغرى) في بطاقة الصنف — محظور إصداره ضريبياً.`,
+        messageEn: `Item "${line.nameEn || line.productCode || idx + 1}" has no ETA Code or Large/Small barcode — blocked for Tax Invoices.`,
       });
-    } else if (codeInfo.source === 'inferred_egs') {
-      warnings.push({
-        code: 'INFERRED_EGS_CODE',
-        messageAr: `الصنف "${line.nameAr || line.productCode}" سيستخدم كود EGS مقترح (${codeInfo.itemCode}) — تأكد من تسجيله وموافقته على البوابة.`,
-        messageEn: `Item "${line.nameEn || line.productCode}" uses inferred EGS code (${codeInfo.itemCode}) — verify it is approved on ETA Portal.`,
+    } else if (codeInfo.source === 'needs_selection') {
+      blockers.push({
+        code: 'LINE_BARCODE_SELECTION_REQUIRED',
+        lineKey,
+        productId: line.productId || '',
+        nameAr: line.nameAr || line.productCode || `Line ${idx + 1}`,
+        nameEn: line.nameEn || line.productCode || `Line ${idx + 1}`,
+        largeBarcode: codeInfo.largeBarcode,
+        smallBarcode: codeInfo.smallBarcode,
+        messageAr: `الصنف "${line.nameAr || line.productCode || idx + 1}" له باركود وحدة كبرى وصغرى — اختر أيهما سيُستخدم في ETA.`,
+        messageEn: `Item "${line.nameEn || line.productCode || idx + 1}" has both Large & Small unit barcodes — select one for ETA.`,
       });
     }
     return {
       lineIndex: idx + 1,
+      lineKey,
       name: line.nameAr || line.nameEn || '',
       ...codeInfo,
     };
@@ -195,6 +224,7 @@ export function buildEtaDocumentPayload(
     productsMap = {},
     environment = ETA_ENVIRONMENTS.PREPROD,
     forceVersion = null,
+    barcodeSelections = {},
   } = {}
 ) {
   const snapshot = docItem.modelSnapshot || {};
@@ -268,9 +298,12 @@ export function buildEtaDocumentPayload(
   let sumT4 = 0;
   let sumItemsTotal = 0;
 
-  const invoiceLines = lines.map((line) => {
+  const invoiceLines = lines.map((line, idx) => {
     const prod = (line.productId && productsMap?.[line.productId]) || {};
-    const codeInfo = resolveProductEtaItemCode(line, prod, issuerDigits);
+    const lineKey = String(line.lineKey || line.productId || idx);
+    const preferredChoice =
+      barcodeSelections?.[lineKey] || barcodeSelections?.[String(idx)] || line.selectedBarcodeLevel || '';
+    const codeInfo = resolveProductEtaItemCode(line, prod, preferredChoice);
     const totalQty = Math.max(
       1,
       Number(line.totalQty ?? Number(line.qty || 0) + Number(line.bonus || 0))
@@ -421,7 +454,7 @@ export function canonicalizeEtaDocument(node) {
 export function reconcileEtaAlignment(
   erpInvoices = [],
   portalDocs = [],
-  { companyProfile = {}, clientsMap = {}, productsMap = {} } = {}
+  { companyProfile = {}, clientsMap = {}, productsMap = {}, barcodeSelectionsByDocId = {} } = {}
 ) {
   const activeTaxDocs = (erpInvoices || []).filter((d) => {
     if (!d) return false;
@@ -451,10 +484,12 @@ export function reconcileEtaAlignment(
 
   const erpEntries = activeTaxDocs.map((docItem) => {
     const client = docItem.clientId ? clientsMap?.[docItem.clientId] || null : null;
+    const docKey = docItem.id || docItem.docId || '';
     const readiness = evaluateEtaReadiness(docItem, {
       companyProfile,
       client,
       productsMap,
+      barcodeSelections: barcodeSelectionsByDocId?.[docKey] || {},
     });
     const portalMatch =
       (docItem.etaUuid && portalByUuid.get(String(docItem.etaUuid))) ||

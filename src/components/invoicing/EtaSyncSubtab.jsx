@@ -66,6 +66,7 @@ export default function EtaSyncSubtab({
   const [pushingDocId, setPushingDocId] = useState('');
   const [pushFeedback, setPushFeedback] = useState(null);
   const [expandedJsonDocId, setExpandedJsonDocId] = useState('');
+  const [barcodeSelectionsByDocId, setBarcodeSelectionsByDocId] = useState({});
   const [usbStatus, setUsbStatus] = useState({
     checking: false,
     online: false,
@@ -156,8 +157,9 @@ export default function EtaSyncSubtab({
         companyProfile,
         clientsMap,
         productsMap,
+        barcodeSelectionsByDocId,
       }),
-    [invoices, envPortalDocs, companyProfile, clientsMap, productsMap]
+    [invoices, envPortalDocs, companyProfile, clientsMap, productsMap, barcodeSelectionsByDocId]
   );
 
   const filteredErpEntries = useMemo(() => {
@@ -196,6 +198,7 @@ export default function EtaSyncSubtab({
         client,
         productsMap,
         environment: activeEnv,
+        barcodeSelections: barcodeSelectionsByDocId?.[docId] || {},
       });
 
       let signatures = [];
@@ -451,8 +454,12 @@ export default function EtaSyncSubtab({
                     client,
                     productsMap,
                     environment: activeEnv,
+                    barcodeSelections: barcodeSelectionsByDocId?.[docId] || {},
                   })
                 : null;
+              const dualItemChecks = (readiness.itemChecks || []).filter(
+                (chk) => chk.largeBarcode && chk.smallBarcode && chk.largeBarcode !== chk.smallBarcode && chk.source !== 'eta_code'
+              );
               const canPushThisDoc =
                 canApproveAndSubmitEta &&
                 readiness.ready &&
@@ -597,6 +604,64 @@ export default function EtaSyncSubtab({
                           <span>{isAr ? b.messageAr : b.messageEn}</span>
                         </div>
                       ))}
+                    </div>
+                  )}
+
+                  {dualItemChecks.length > 0 && category !== 'valid' && category !== 'submitted' && (
+                    <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-xs space-y-1.5">
+                      <div className="font-black text-sky-950">
+                        {isAr
+                          ? 'تحديد مستوى الباركود المرسل إلى ETA:'
+                          : 'Select Barcode Level (Large vs Small Unit) for ETA:'}
+                      </div>
+                      <div className="space-y-1">
+                        {dualItemChecks.map((chk) => {
+                          const currentSel =
+                            barcodeSelectionsByDocId?.[docId]?.[chk.lineKey] || chk.selectedLevel || '';
+                          return (
+                            <div
+                              key={chk.lineKey}
+                              className="flex flex-wrap items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-sky-200"
+                            >
+                              <span className="font-bold text-slate-800">{chk.name}</span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setBarcodeSelectionsByDocId((prev) => ({
+                                      ...prev,
+                                      [docId]: { ...(prev[docId] || {}), [chk.lineKey]: 'large' },
+                                    }))
+                                  }
+                                  className={`px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer ${
+                                    currentSel === 'large'
+                                      ? 'bg-indigo-600 text-white border-indigo-700'
+                                      : 'bg-slate-50 text-slate-700 border-slate-300'
+                                  }`}
+                                >
+                                  {isAr ? `وحدة كبرى (${chk.largeBarcode})` : `Large (${chk.largeBarcode})`}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setBarcodeSelectionsByDocId((prev) => ({
+                                      ...prev,
+                                      [docId]: { ...(prev[docId] || {}), [chk.lineKey]: 'small' },
+                                    }))
+                                  }
+                                  className={`px-2 py-0.5 rounded-md border text-[11px] font-bold cursor-pointer ${
+                                    currentSel === 'small'
+                                      ? 'bg-indigo-600 text-white border-indigo-700'
+                                      : 'bg-slate-50 text-slate-700 border-slate-300'
+                                  }`}
+                                >
+                                  {isAr ? `وحدة صغرى (${chk.smallBarcode})` : `Small (${chk.smallBarcode})`}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
 

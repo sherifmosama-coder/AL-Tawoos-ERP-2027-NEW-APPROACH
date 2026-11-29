@@ -68,6 +68,7 @@ export default function InvoicePreviewModal({
   const [justCommittedDoc, setJustCommittedDoc] = useState(null);
   const [draftSerialInput, setDraftSerialInput] = useState(serialNo || '');
   const [localPrintCount, setLocalPrintCount] = useState(0);
+  const [barcodeSelections, setBarcodeSelections] = useState({});
 
   const effectiveCommittedDoc = justCommittedDoc || (!isRevisionMode ? existingCommittedDoc : null);
   const isCommittedAndLocked = Boolean(effectiveCommittedDoc && !isRevisionMode);
@@ -80,6 +81,18 @@ export default function InvoicePreviewModal({
     setIsSaving(false);
     setDraftSerialInput(serialNo || '');
     setLocalPrintCount(Number(existingCommittedDoc?.printCount || 0));
+
+    // Hydrate prior dual-barcode choices when viewing or revising a previously committed doc
+    const initialSelections = {};
+    const prevLines = existingCommittedDoc?.modelSnapshot?.lines;
+    if (Array.isArray(prevLines)) {
+      prevLines.forEach((l, idx) => {
+        if (l?.selectedBarcodeLevel === 'large' || l?.selectedBarcodeLevel === 'small') {
+          initialSelections[String(l.lineKey || l.productId || idx)] = l.selectedBarcodeLevel;
+        }
+      });
+    }
+    setBarcodeSelections(initialSelections);
 
     if (existingCommittedDoc && !isRevisionMode) {
       setPreviewLang(existingCommittedDoc.lang || (isAr ? 'ar' : 'en'));
@@ -196,6 +209,7 @@ export default function InvoicePreviewModal({
           internalTransformContext?.transformationMode ||
           existingCommittedDoc?.transformationMode ||
           null,
+        barcodeSelections,
       },
     });
   }, [
@@ -217,6 +231,7 @@ export default function InvoicePreviewModal({
     revisionReason,
     customNotes,
     internalTransformContext,
+    barcodeSelections,
   ]);
 
   const previewHtml = useMemo(() => {
@@ -235,12 +250,18 @@ export default function InvoicePreviewModal({
   const needsCashGuard = Boolean(liveModel.requiresCashSalesGuard);
   const cashGuardBlocking = !isCommittedAndLocked && needsCashGuard && !cashSales;
   const etaCapBlocking = !isCommittedAndLocked && Boolean(liveModel.exceedsEtaCashSalesCap);
+  const missingBarcodeBlocking =
+    !isCommittedAndLocked && !isDN && Boolean(liveModel.hasMissingTaxBarcodes);
+  const dualBarcodeBlocking =
+    !isCommittedAndLocked && !isDN && Boolean(liveModel.hasUnselectedDualBarcodes);
   const canCommit =
     !isCommittedAndLocked &&
     !isSaving &&
     serialValidation.allowed &&
     !cashGuardBlocking &&
-    !etaCapBlocking;
+    !etaCapBlocking &&
+    !missingBarcodeBlocking &&
+    !dualBarcodeBlocking;
 
   const attachments = [
     ...(Array.isArray(order.poAttachments) ? order.poAttachments : []),
@@ -591,6 +612,90 @@ export default function InvoicePreviewModal({
             <div className="p-2 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 text-xs font-bold flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{commitError}</span>
+            </div>
+          )}
+
+          {/* Missing Product Barcodes Blocker (Tax Invoices Only) */}
+          {missingBarcodeBlocking && (
+            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold space-y-1">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  {isAr
+                    ? 'محظور إصدار الفاتورة الضريبية: الأصناف التالية لا تحتوي على كود ETA أو باركود (وحدة كبرى أو صغرى) في بطاقة المنتج التام:'
+                    : 'Tax Invoice blocked: The following products have no ETA Code or Large/Small unit barcode defined in Finished Products:'}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 ps-6">
+                {liveModel.missingBarcodeLines.map((mb) => (
+                  <span
+                    key={mb.lineKey}
+                    className="px-2 py-0.5 rounded bg-white border border-rose-200 text-rose-800 text-[11px]"
+                  >
+                    {isAr ? mb.nameAr : mb.nameEn}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Dual Barcode Selector (Large Unit vs Small Unit Barcode for Tax Invoices) */}
+          {!isCommittedAndLocked && !isDN && liveModel.dualBarcodeLines?.length > 0 && (
+            <div
+              className={`p-2.5 rounded-xl border text-xs space-y-1.5 ${
+                dualBarcodeBlocking
+                  ? 'bg-amber-50 border-amber-300 text-amber-950'
+                  : 'bg-sky-50 border-sky-200 text-sky-950'
+              }`}
+            >
+              <div className="font-black">
+                {isAr
+                  ? 'اختر الباركود المعتمد للفاتورة ومنظومة الضرائب (لكل صنف يحتوي على باركود وحدة كبرى ووحدة صغرى):'
+                  : 'Select Barcode to use on Invoice & ETA (products with both Large & Small Unit barcodes):'}
+              </div>
+              <div className="space-y-1.5">
+                {liveModel.dualBarcodeLines.map((dl) => {
+                  const sel = barcodeSelections?.[dl.lineKey] || dl.selectedLevel || '';
+                  return (
+                    <div
+                      key={dl.lineKey}
+                      className="flex flex-wrap items-center justify-between gap-2 bg-white/90 px-2.5 py-1.5 rounded-lg border border-slate-200"
+                    >
+                      <span className="font-bold text-slate-800">
+                        {isAr ? dl.nameAr : dl.nameEn}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBarcodeSelections((prev) => ({ ...prev, [dl.lineKey]: 'large' }))
+                          }
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                            sel === 'large'
+                              ? 'bg-indigo-600 text-white border-indigo-700'
+                              : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isAr ? `الوحدة الكبرى (${dl.largeBarcode})` : `Large Unit (${dl.largeBarcode})`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBarcodeSelections((prev) => ({ ...prev, [dl.lineKey]: 'small' }))
+                          }
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                            sel === 'small'
+                              ? 'bg-indigo-600 text-white border-indigo-700'
+                              : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isAr ? `الوحدة الصغرى (${dl.smallBarcode})` : `Small Unit (${dl.smallBarcode})`}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

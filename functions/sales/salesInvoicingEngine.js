@@ -181,8 +181,41 @@ export const salesCommitInvoiceDocument = onCall(
       if (confStatus === "canceled" || confStatus === "cancelled" || ordStatus === "canceled" || ordStatus === "cancelled") {
         throw new HttpsError("failed-precondition", "Cannot issue invoice for a canceled order.");
       }
-      if (order.splitStatus === "merged_on_parent") {
-        throw new HttpsError("failed-precondition", "Split child portion merged on parent cannot be invoiced separately.");
+      const isChildMerged =
+        Boolean(order.splitParentId) &&
+        (String(order.invoiceSplitMode || order.splitStatus || "").toLowerCase() === "merged_on_parent" ||
+          String(order.billingScope || "").toLowerCase() === "covered_by_parent_invoice");
+      if (isChildMerged) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Split child portion merged on parent cannot be invoiced separately."
+        );
+      }
+
+      const isParentSplit =
+        Boolean(order.isSplitParent || (Array.isArray(order.splitChildren) && order.splitChildren.length > 0));
+      const isParentMerged =
+        String(order.invoiceSplitMode || "").toLowerCase() === "merged_on_parent" ||
+        String(order.billingScope || "").toLowerCase() === "merged_on_parent";
+      if (isParentSplit && !isParentMerged) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Split parent order with separate per-portion invoicing cannot be invoiced as a single parent document."
+        );
+      }
+
+      // Tax Invoices must have an ETA Code or Large/Small Barcode on every line item
+      if (docType === "Tawoos" || docType === "PL") {
+        const snapLines = Array.isArray(modelSnapshot?.lines) ? modelSnapshot.lines : [];
+        const missingCodeLine = snapLines.find(
+          (l) => !String(l?.barcode || l?.etaCode || "").trim()
+        );
+        if (missingCodeLine) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Tax Invoice blocked: item "${missingCodeLine.nameAr || missingCodeLine.nameEn || missingCodeLine.productCode || "Unknown"}" is missing a selected Barcode or ETA Code.`
+          );
+        }
       }
 
       const clientRef = order.clientId ? db.collection("clients").doc(String(order.clientId)) : null;

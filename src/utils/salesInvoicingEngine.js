@@ -936,6 +936,250 @@ function resolveSafeTruckName(order = {}) {
   return order.assignedVehicleId || '';
 }
 
+const ARABIC_TO_EN_UNIT_MAP = {
+  'كرتونة': 'Carton',
+  'شيكارة': 'Bag',
+  'جركن': 'Jerrycan',
+  'جالون': 'Gallon',
+  'بالتة': 'Pallet',
+  'صندوق': 'Box',
+  'بوكس': 'Box',
+  'زجاجة': 'Bottle',
+  'زجاجات': 'Bottles',
+  'برطمان': 'Jar',
+  'برطمانات': 'Jars',
+  'عبوة': 'Pack',
+  'عبوات': 'Packs',
+  'كيس': 'Pouch',
+  'أكياس': 'Pouches',
+  'علبة': 'Can',
+  'قطعة': 'Pc',
+  'قطع': 'Pcs',
+  'لتر': 'L',
+  'كجم': 'Kg',
+  'كيلو': 'Kg',
+};
+
+function resolveEnglishUnitTerm(raw, fallback = 'Carton') {
+  const s = String(raw || '').trim();
+  if (!s) return fallback;
+  if (ARABIC_TO_EN_UNIT_MAP[s]) return ARABIC_TO_EN_UNIT_MAP[s];
+  if (/[A-Za-z]/.test(s)) return s;
+  return s;
+}
+
+function findMatchingPackagingOption(line = {}, prod = {}) {
+  const opts = Array.isArray(prod?.packagingOptions) ? prod.packagingOptions : [];
+  if (opts.length === 0) return null;
+  const suffix = String(line?.packagingOptionSuffix || '').trim();
+  if (suffix && suffix.toLowerCase() !== 'any') {
+    const matched = opts.find((o) => String(o?.suffix || '').trim() === suffix);
+    if (matched) return matched;
+  }
+  return opts[0] || null;
+}
+
+/**
+ * Formats unit display strictly without internal packing option names:
+ * e.g. `كرتونة (12 زجاجة)` / `Carton (12 Bottle)`.
+ */
+export function resolveProductUnitLabels(line = {}, prod = {}) {
+  const matchedOpt = findMatchingPackagingOption(line, prod);
+  const largeAr = String(line?.largeUnitName || prod?.largeUnitName || 'كرتونة').trim();
+  const largeEn = String(
+    line?.largeUnitNameEn || prod?.largeUnitNameEn || resolveEnglishUnitTerm(largeAr, 'Carton')
+  ).trim();
+  const smallAr = String(line?.smallUnit || prod?.smallUnit || '').trim();
+  const smallEn = String(
+    line?.smallUnitEn || prod?.smallUnitEn || (smallAr ? resolveEnglishUnitTerm(smallAr, 'units') : 'units')
+  ).trim();
+  const ratio = Number(
+    matchedOpt?.packagingRatio || line?.packagingRatio || prod?.packagingRatio || line?.smallUnitsPerLargeUnit || 0
+  );
+
+  if (ratio > 0) {
+    const unitAr = smallAr ? `${largeAr} (${ratio} ${smallAr})` : `${largeAr} (${ratio})`;
+    const unitEn = `${largeEn} (${ratio} ${smallEn || 'units'})`;
+    return {
+      unitAr,
+      unitEn,
+      largeUnitName: largeAr,
+      smallUnitName: smallAr,
+      smallUnitsPerLargeUnit: ratio,
+    };
+  }
+  return {
+    unitAr: largeAr || 'كرتونة',
+    unitEn: largeEn || 'Carton',
+    largeUnitName: largeAr,
+    smallUnitName: smallAr,
+    smallUnitsPerLargeUnit: 0,
+  };
+}
+
+/**
+ * Unified Product ETA Code & Barcode Resolution (shared across System Tax Invoices & ETA API):
+ *  1) If product-level ETA Code (`etaBarcode` / `etaEgsCode` / `etaCode`) is defined -> use it.
+ *  2) If BOTH Large Unit Barcode (`barcodeCase`) & Small Unit Barcode (`barcodeUnit`) exist -> let user choose (`'large' | 'small'`).
+ *  3) If ONLY 1 barcode (`barcodeCase` OR `barcodeUnit`) exists -> use it automatically.
+ *  4) Otherwise -> blocked (`mode: 'missing'`) for Tax Invoices & ETA submissions.
+ */
+export function resolveProductInvoiceCode(line = {}, prod = {}, preferredChoice = '') {
+  const matchedOpt = findMatchingPackagingOption(line, prod);
+  const primaryOpt = Array.isArray(prod?.packagingOptions) ? prod.packagingOptions[0] : null;
+
+  const etaCode = String(
+    line?.etaCode ||
+      line?.etaBarcode ||
+      line?.etaEgsCode ||
+      matchedOpt?.etaBarcode ||
+      primaryOpt?.etaBarcode ||
+      prod?.etaBarcode ||
+      prod?.etaEgsCode ||
+      prod?.etaCode ||
+      ''
+  ).trim();
+
+  const rawLarge = String(
+    matchedOpt?.barcodeCase || primaryOpt?.barcodeCase || prod?.barcodeCase || line?.largeBarcode || ''
+  )
+    .trim()
+    .replace(/\s+/g, '');
+  const rawSmall = String(
+    matchedOpt?.barcodeUnit ||
+      primaryOpt?.barcodeUnit ||
+      prod?.barcodeUnit ||
+      (!rawLarge ? prod?.barcode : '') ||
+      line?.smallBarcode ||
+      ''
+  )
+    .trim()
+    .replace(/\s+/g, '');
+
+  const cleanInvalid = (v) => (v === '—' || v === '-' ? '' : v);
+  const largeBarcode = cleanInvalid(rawLarge);
+  const smallBarcode = cleanInvalid(rawSmall);
+
+  if (etaCode) {
+    return {
+      mode: 'eta_code',
+      code: etaCode,
+      etaCode,
+      largeBarcode,
+      smallBarcode,
+      hasDualBarcodes: false,
+      selectedLevel: 'eta_code',
+      needsSelection: false,
+      blocked: false,
+    };
+  }
+
+  if (largeBarcode && smallBarcode && largeBarcode !== smallBarcode) {
+    let choice = String(preferredChoice || line?.selectedBarcodeLevel || '')
+      .trim()
+      .toLowerCase();
+    if (choice !== 'large' && choice !== 'small' && line?.barcode) {
+      const cleanLineBc = String(line.barcode).trim().replace(/\s+/g, '');
+      if (cleanLineBc === largeBarcode) choice = 'large';
+      else if (cleanLineBc === smallBarcode) choice = 'small';
+    }
+    if (choice === 'large') {
+      return {
+        mode: 'dual_large',
+        code: largeBarcode,
+        etaCode: '',
+        largeBarcode,
+        smallBarcode,
+        hasDualBarcodes: true,
+        selectedLevel: 'large',
+        needsSelection: false,
+        blocked: false,
+      };
+    }
+    if (choice === 'small') {
+      return {
+        mode: 'dual_small',
+        code: smallBarcode,
+        etaCode: '',
+        largeBarcode,
+        smallBarcode,
+        hasDualBarcodes: true,
+        selectedLevel: 'small',
+        needsSelection: false,
+        blocked: false,
+      };
+    }
+    return {
+      mode: 'dual_unselected',
+      code: '',
+      etaCode: '',
+      largeBarcode,
+      smallBarcode,
+      hasDualBarcodes: true,
+      selectedLevel: '',
+      needsSelection: true,
+      blocked: false,
+    };
+  }
+
+  if (largeBarcode) {
+    return {
+      mode: 'single_large',
+      code: largeBarcode,
+      etaCode: '',
+      largeBarcode,
+      smallBarcode: smallBarcode === largeBarcode ? largeBarcode : '',
+      hasDualBarcodes: false,
+      selectedLevel: 'large',
+      needsSelection: false,
+      blocked: false,
+    };
+  }
+
+  if (smallBarcode) {
+    return {
+      mode: 'single_small',
+      code: smallBarcode,
+      etaCode: '',
+      largeBarcode: '',
+      smallBarcode,
+      hasDualBarcodes: false,
+      selectedLevel: 'small',
+      needsSelection: false,
+      blocked: false,
+    };
+  }
+
+  const legacySnapshotBarcode = cleanInvalid(
+    String(line?.barcode || '').trim().replace(/\s+/g, '')
+  );
+  if (legacySnapshotBarcode) {
+    return {
+      mode: 'snapshot_barcode',
+      code: legacySnapshotBarcode,
+      etaCode: '',
+      largeBarcode: '',
+      smallBarcode: '',
+      hasDualBarcodes: false,
+      selectedLevel: 'snapshot',
+      needsSelection: false,
+      blocked: false,
+    };
+  }
+
+  return {
+    mode: 'missing',
+    code: '',
+    etaCode: '',
+    largeBarcode: '',
+    smallBarcode: '',
+    hasDualBarcodes: false,
+    selectedLevel: '',
+    needsSelection: false,
+    blocked: true,
+  };
+}
+
 /**
  * Builds the complete frozen invoice / delivery-note snapshot model.
  * Implements:
@@ -971,6 +1215,7 @@ export function buildInvoiceDocumentModel({
     isInternalTaxTransformation = false,
     transformationMode = null,
     etaCashSalesCap = null,
+    barcodeSelections = {},
   } = options || {};
 
   const isDN = docType === DOC_TYPES.DELIVERY_NOTE;
@@ -1155,21 +1400,36 @@ export function buildInvoiceDocumentModel({
     const whtAmount = isWhtApplicable ? round2(netAmount * 0.01) : 0;
     const lineTotal = round2(netAmount + vatAmount - whtAmount);
 
+    const lineKey = String(line.productId || idx);
+    const preferredLevel =
+      barcodeSelections?.[lineKey] ||
+      barcodeSelections?.[String(idx)] ||
+      line.selectedBarcodeLevel ||
+      '';
+    const unitInfo = resolveProductUnitLabels(line, prod);
+    const codeMeta = resolveProductInvoiceCode(line, prod, preferredLevel);
+
     return {
       lineIndex: idx + 1,
+      lineKey,
       productId: line.productId || '',
       productCode: line.productCode || prod.code || '',
-      barcode: line.barcode || prod.barcode || '',
+      barcode: codeMeta.code,
+      etaCode: codeMeta.etaCode,
+      largeBarcode: codeMeta.largeBarcode,
+      smallBarcode: codeMeta.smallBarcode,
+      hasDualBarcodes: codeMeta.hasDualBarcodes,
+      selectedBarcodeLevel: codeMeta.selectedLevel,
+      barcodeNeedsSelection: codeMeta.needsSelection,
+      barcodeBlocked: codeMeta.blocked,
+      barcodeMode: codeMeta.mode,
       nameAr: line.productNameAr || prod.nameAr || line.productNameEn || '—',
       nameEn: line.productNameEn || prod.nameEn || line.productNameAr || '—',
-      unitAr:
-        line.packagingOptionNameAr && line.packagingOptionSuffix !== 'any'
-          ? `${line.largeUnitName || prod.largeUnitName || 'كرتونة'} (${line.packagingOptionNameAr})`
-          : line.unitAr || line.largeUnitName || prod.largeUnitName || 'كرتونة',
-      unitEn:
-        line.packagingOptionNameEn && line.packagingOptionSuffix !== 'any'
-          ? `${line.largeUnitName || 'Carton'} (${line.packagingOptionNameEn})`
-          : line.unitEn || line.largeUnitName || prod.largeUnitName || 'Carton',
+      unitAr: unitInfo.unitAr,
+      unitEn: unitInfo.unitEn,
+      largeUnitName: unitInfo.largeUnitName,
+      smallUnitName: unitInfo.smallUnitName,
+      smallUnitsPerLargeUnit: unitInfo.smallUnitsPerLargeUnit,
       isPrivateLabel: resolveLineIsPrivateLabel(line, productsMap),
       qty,
       bonus,
@@ -1226,6 +1486,30 @@ export function buildInvoiceDocumentModel({
     String(invoiceDate || order.invoiceDate || order.loadingDate || '').slice(0, 10) ||
     new Date().toISOString().slice(0, 10);
 
+  const missingBarcodeLines = computedLines
+    .filter((l) => l.barcodeBlocked)
+    .map((l) => ({
+      lineIndex: l.lineIndex,
+      lineKey: l.lineKey,
+      productId: l.productId,
+      productCode: l.productCode,
+      nameAr: l.nameAr,
+      nameEn: l.nameEn,
+    }));
+  const dualBarcodeLines = computedLines
+    .filter((l) => l.hasDualBarcodes)
+    .map((l) => ({
+      lineIndex: l.lineIndex,
+      lineKey: l.lineKey,
+      productId: l.productId,
+      nameAr: l.nameAr,
+      nameEn: l.nameEn,
+      largeBarcode: l.largeBarcode,
+      smallBarcode: l.smallBarcode,
+      selectedLevel: l.selectedBarcodeLevel,
+      needsSelection: l.barcodeNeedsSelection,
+    }));
+
   return {
     docType,
     sequenceType: getSequenceTypeForDocType(docType),
@@ -1243,6 +1527,10 @@ export function buildInvoiceDocumentModel({
     transformationMode: transformationMode || null,
     etaCashSalesCap: resolvedCap,
     exceedsEtaCashSalesCap: Boolean(isTaxInvoice && effectiveCashSales && grandTotal > resolvedCap + 0.01),
+    missingBarcodeLines,
+    dualBarcodeLines,
+    hasMissingTaxBarcodes: Boolean(isTaxInvoice && missingBarcodeLines.length > 0),
+    hasUnselectedDualBarcodes: Boolean(isTaxInvoice && dualBarcodeLines.some((d) => !d.selectedLevel)),
     revisionReason: String(revisionReason || '').trim(),
     notes: String(notes || order.externalComments || '').trim(),
     invoiceDate: effectiveInvoiceDate,
