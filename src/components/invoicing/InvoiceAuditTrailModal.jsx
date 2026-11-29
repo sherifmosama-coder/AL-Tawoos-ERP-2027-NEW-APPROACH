@@ -3,7 +3,6 @@ import {
   X,
   History,
   Printer,
-  Download,
   CheckCircle2,
   Ban,
   RefreshCw,
@@ -315,7 +314,6 @@ export default function InvoiceAuditTrailModal({
   if (!isOpen || !docItem) return null;
 
   const totalPrints = versionFamily.reduce((s, d) => s + Number(d.printCount || 0), 0);
-  const totalPdfs = versionFamily.reduce((s, d) => s + Number(d.pdfCount || 0), 0);
 
   const badgeStyle = (cat) => {
     switch (cat) {
@@ -345,14 +343,10 @@ export default function InvoiceAuditTrailModal({
           icon: <Layers className="w-4 h-4 text-slate-500" />,
         };
       case 'print':
+      case 'pdf':
         return {
           bg: 'bg-sky-50 border-sky-200 text-sky-700',
           icon: <Printer className="w-4 h-4 text-sky-600" />,
-        };
-      case 'pdf':
-        return {
-          bg: 'bg-violet-50 border-violet-200 text-violet-700',
-          icon: <Download className="w-4 h-4 text-violet-600" />,
         };
       default:
         return {
@@ -422,25 +416,6 @@ export default function InvoiceAuditTrailModal({
                   : isAr
                     ? 'لم يُطبع بعد'
                     : 'Not Printed'}
-              </span>
-            </span>
-
-            <span
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-bold ${
-                totalPdfs > 0
-                  ? 'bg-violet-50 border-violet-200 text-violet-900'
-                  : 'bg-slate-100 border-slate-200 text-slate-500'
-              }`}
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>
-                {totalPdfs > 0
-                  ? isAr
-                    ? `PDF (${totalPdfs}×)`
-                    : `PDF Saved (${totalPdfs}×)`
-                  : isAr
-                    ? 'لا يوجد تصدير PDF'
-                    : 'No PDF Export'}
               </span>
             </span>
           </div>

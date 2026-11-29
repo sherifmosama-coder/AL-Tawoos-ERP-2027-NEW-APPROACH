@@ -9,7 +9,6 @@ import {
   AlertTriangle,
   Lock,
   Printer,
-  Download,
   RefreshCw,
   Trash2,
   X,
@@ -47,7 +46,6 @@ import { makeTripDispatchDocId } from '../utils/truckDispatchUtils';
 import {
   renderInvoiceDocumentHtml,
   openInvoicePrintWindow,
-  downloadInvoicePdf,
 } from '../utils/invoicePrintBuilder';
 import {
   FULFILLMENT_STATUSES,
@@ -178,7 +176,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [taxBrandFilter, setTaxBrandFilter] = useState('all'); // 'all' | 'Tawoos' | 'PL'
   const [issuedTaxClassFilter, setIssuedTaxClassFilter] = useState('all'); // 'all' | 'named_standard' | 'cash_or_internal'
   const [issuedFulfillmentFilter, setIssuedFulfillmentFilter] = useState('all');
-  const [issuedPrintFilter, setIssuedPrintFilter] = useState('all'); // 'all' | 'not_printed' | 'printed_or_pdf'
+  const [issuedPrintFilter, setIssuedPrintFilter] = useState('all'); // 'all' | 'not_printed' | 'printed'
   const [needsRevOnlyIssued, setNeedsRevOnlyIssued] = useState(false);
   const [includeVoided, setIncludeVoided] = useState(false);
   const [copiedSkippedCode, setCopiedSkippedCode] = useState('');
@@ -527,10 +525,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         return false;
       }
 
-      const hasPrintedOrPdf =
-        Number(docItem.printCount || 0) > 0 || Number(docItem.pdfCount || 0) > 0;
-      if (issuedPrintFilter === 'not_printed' && hasPrintedOrPdf) return false;
-      if (issuedPrintFilter === 'printed_or_pdf' && !hasPrintedOrPdf) return false;
+      const hasPrinted = Number(docItem.printCount || 0) > 0;
+      if (issuedPrintFilter === 'not_printed' && hasPrinted) return false;
+      if (issuedPrintFilter === 'printed' && !hasPrinted) return false;
 
       const parentEval = evaluationByOrderId[docItem.orderId];
       const docNeedsRev =
@@ -755,7 +752,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     };
   };
 
-  const handleQuickOutputAction = async (docItem, outputType) => {
+  const handleQuickPrint = (docItem) => {
     if (!docItem) return;
     const parentOrder = ordersMap[docItem.orderId] || {};
     const client = clientsMap[docItem.clientId || parentOrder.clientId] || null;
@@ -798,30 +795,21 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       .filter(Boolean)
       .join(' - ');
 
-    if (outputType === 'pdf') {
-      try {
-        await downloadInvoicePdf(html, { filename: docTitle || 'Document' });
-      } catch (err) {
-        console.error('Direct PDF download failed, opening print dialog fallback:', err);
-        openInvoicePrintWindow(html, { documentTitle: docTitle });
-      }
-    } else {
-      openInvoicePrintWindow(html, { documentTitle: docTitle });
-    }
+    openInvoicePrintWindow(html, { documentTitle: docTitle });
 
     const docId = docItem.docId || docItem.id;
     if (docId) {
       const recordFn = httpsCallable(functions, 'salesRecordInvoiceOutputEvent');
       recordFn({
         docId,
-        outputType,
+        outputType: 'print',
         lang: model.lang || (isAr ? 'ar' : 'en'),
         currentUser: {
           id: currentUser?.id || currentUser?.uid || '',
           name: currentUser?.nameAr || currentUser?.name || '',
         },
       }).catch((err) => {
-        console.warn('Could not record print/pdf output event:', err?.message);
+        console.warn('Could not record print output event:', err?.message);
       });
     }
   };
@@ -1367,13 +1355,13 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
                   >
                     <option value="all">
-                      {isAr ? 'الطباعة / PDF: الكل' : 'Print / PDF Status: All'}
+                      {isAr ? 'الطباعة: الكل' : 'Print Status: All'}
                     </option>
                     <option value="not_printed">
-                      {isAr ? 'لم يُطبع ولم يُحفظ PDF بعد' : 'Not Printed Yet'}
+                      {isAr ? 'لم يُطبع بعد' : 'Not Printed Yet'}
                     </option>
-                    <option value="printed_or_pdf">
-                      {isAr ? 'تمت الطباعة أو حفظ PDF' : 'Printed or PDF Exported'}
+                    <option value="printed">
+                      {isAr ? 'تمت الطباعة' : 'Printed'}
                     </option>
                   </select>
 
@@ -1536,7 +1524,6 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 const isHighlighted = highlightedOrderId === docItem.orderId;
                 const verNum = Number(docItem.version || 1);
                 const printCnt = Number(docItem.printCount || 0);
-                const pdfCnt = Number(docItem.pdfCount || 0);
                 const formattedSerial = formatSerialWithPrefix(
                   docItem.serialNo,
                   docItem.docType,
@@ -1618,40 +1605,23 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                             <span>{isAr ? 'تحويل داخلي' : 'Int. Tax'}</span>
                           </span>
                         )}
-                        {/* Print & PDF Output Status Indicators */}
-                        {printCnt === 0 && pdfCnt === 0 ? (
+                        {/* Print Output Status Indicator */}
+                        {printCnt === 0 ? (
                           <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">
                             {isAr ? 'لم يُطبع' : 'Not Printed'}
                           </span>
                         ) : (
-                          <>
-                            {printCnt > 0 && (
-                              <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold"
-                                title={
-                                  docItem.lastPrintedByName
-                                    ? `${isAr ? 'آخر طباعة:' : 'Last printed:'} ${docItem.lastPrintedByName}`
-                                    : ''
-                                }
-                              >
-                                <Printer className="w-2.5 h-2.5" />
-                                <span>{isAr ? `طُبع (${printCnt})` : `Printed (${printCnt})`}</span>
-                              </span>
-                            )}
-                            {pdfCnt > 0 && (
-                              <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[10px] font-bold"
-                                title={
-                                  docItem.lastPdfByName
-                                    ? `${isAr ? 'آخر PDF:' : 'Last PDF:'} ${docItem.lastPdfByName}`
-                                    : ''
-                                }
-                              >
-                                <Download className="w-2.5 h-2.5" />
-                                <span>PDF ({pdfCnt})</span>
-                              </span>
-                            )}
-                          </>
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold"
+                            title={
+                              docItem.lastPrintedByName
+                                ? `${isAr ? 'آخر طباعة:' : 'Last printed:'} ${docItem.lastPrintedByName}`
+                                : ''
+                            }
+                          >
+                            <Printer className="w-2.5 h-2.5" />
+                            <span>{isAr ? `طُبع (${printCnt})` : `Printed (${printCnt})`}</span>
+                          </span>
                         )}
                         {docNeedsRevision && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
@@ -1888,23 +1858,12 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                               type="button"
                               onClick={() => {
                                 setOpenActionMenuDocId(null);
-                                handleQuickOutputAction(docItem, 'print');
+                                handleQuickPrint(docItem);
                               }}
                               className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
                             >
                               <Printer className="w-3.5 h-3.5 text-slate-500" />
                               <span>{isAr ? 'طباعة المستند' : 'Print Document'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenActionMenuDocId(null);
-                                handleQuickOutputAction(docItem, 'pdf');
-                              }}
-                              className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
-                            >
-                              <Download className="w-3.5 h-3.5 text-slate-500" />
-                              <span>{isAr ? 'حفظ كملف PDF' : 'Save as PDF'}</span>
                             </button>
 
                             {/* Group 2: Workflow, Revision (only when needed) & Audit */}

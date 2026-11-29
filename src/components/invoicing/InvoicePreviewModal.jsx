@@ -3,7 +3,6 @@ import { httpsCallable } from 'firebase/functions';
 import {
   X,
   Printer,
-  Download,
   Lock,
   CheckCircle2,
   AlertTriangle,
@@ -25,7 +24,6 @@ import {
 import {
   renderInvoiceDocumentHtml,
   openInvoicePrintWindow,
-  downloadInvoicePdf,
 } from '../../utils/invoicePrintBuilder';
 
 /**
@@ -69,8 +67,7 @@ export default function InvoicePreviewModal({
   const [commitError, setCommitError] = useState('');
   const [justCommittedDoc, setJustCommittedDoc] = useState(null);
   const [draftSerialInput, setDraftSerialInput] = useState(serialNo || '');
-  const [localOutputCounts, setLocalOutputCounts] = useState({ printCount: 0, pdfCount: 0 });
-  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [localPrintCount, setLocalPrintCount] = useState(0);
 
   const effectiveCommittedDoc = justCommittedDoc || (!isRevisionMode ? existingCommittedDoc : null);
   const isCommittedAndLocked = Boolean(effectiveCommittedDoc && !isRevisionMode);
@@ -82,10 +79,7 @@ export default function InvoicePreviewModal({
     setCommitError('');
     setIsSaving(false);
     setDraftSerialInput(serialNo || '');
-    setLocalOutputCounts({
-      printCount: Number(existingCommittedDoc?.printCount || 0),
-      pdfCount: Number(existingCommittedDoc?.pdfCount || 0),
-    });
+    setLocalPrintCount(Number(existingCommittedDoc?.printCount || 0));
 
     if (existingCommittedDoc && !isRevisionMode) {
       setPreviewLang(existingCommittedDoc.lang || (isAr ? 'ar' : 'en'));
@@ -316,7 +310,7 @@ export default function InvoicePreviewModal({
     }
   };
 
-  const handlePrintOrPdf = async (outputType) => {
+  const handlePrintDocument = () => {
     if (!isCommittedAndLocked || !previewHtml) return;
     const clientLabel = String(
       effectiveCommittedDoc?.clientName || client?.tradeNameAr || client?.name || order?.clientName || ''
@@ -325,39 +319,22 @@ export default function InvoicePreviewModal({
       .filter(Boolean)
       .join(' - ');
 
-    if (outputType === 'pdf') {
-      if (isDownloadingPdf) return;
-      setIsDownloadingPdf(true);
-      try {
-        await downloadInvoicePdf(previewHtml, { filename: docTitle || 'Document' });
-      } catch (err) {
-        console.error('Direct PDF download failed, opening print dialog fallback:', err);
-        openInvoicePrintWindow(previewHtml, { documentTitle: docTitle });
-      } finally {
-        setIsDownloadingPdf(false);
-      }
-    } else {
-      openInvoicePrintWindow(previewHtml, { documentTitle: docTitle });
-    }
-
-    setLocalOutputCounts((prev) => ({
-      printCount: outputType === 'print' ? prev.printCount + 1 : prev.printCount,
-      pdfCount: outputType === 'pdf' ? prev.pdfCount + 1 : prev.pdfCount,
-    }));
+    openInvoicePrintWindow(previewHtml, { documentTitle: docTitle });
+    setLocalPrintCount((c) => c + 1);
 
     const targetDocId = effectiveCommittedDoc?.docId || effectiveCommittedDoc?.id;
     if (targetDocId) {
       const recordFn = httpsCallable(functions, 'salesRecordInvoiceOutputEvent');
       recordFn({
         docId: targetDocId,
-        outputType,
+        outputType: 'print',
         lang: previewLang,
         currentUser: {
           id: currentUser?.id || currentUser?.uid || '',
           name: currentUser?.nameAr || currentUser?.name || '',
         },
       }).catch((err) => {
-        console.warn('Could not record print/pdf output event:', err?.message);
+        console.warn('Could not record print output event:', err?.message);
       });
     }
   };
@@ -424,18 +401,12 @@ export default function InvoicePreviewModal({
                 v{liveModel.version}
               </span>
             )}
-            {isCommittedAndLocked && (localOutputCounts.printCount > 0 || localOutputCounts.pdfCount > 0) && (
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">
-                {localOutputCounts.printCount > 0 && (
-                  <span>
-                    {isAr ? `طباعة: ${localOutputCounts.printCount}` : `Printed: ${localOutputCounts.printCount}`}
-                  </span>
-                )}
-                {localOutputCounts.pdfCount > 0 && (
-                  <span>
-                    {isAr ? `PDF: ${localOutputCounts.pdfCount}` : `PDF: ${localOutputCounts.pdfCount}`}
-                  </span>
-                )}
+            {isCommittedAndLocked && localPrintCount > 0 && (
+              <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">
+                <Printer className="w-3 h-3" />
+                <span>
+                  {isAr ? `طباعة: ${localPrintCount}` : `Printed: ${localPrintCount}`}
+                </span>
               </span>
             )}
             {isCommittedAndLocked ? (
@@ -670,8 +641,8 @@ export default function InvoicePreviewModal({
                 <CheckCircle2 className="w-4 h-4" />
                 <span>
                   {isAr
-                    ? `تم اعتماد المستند #${effectiveSerial} (v${liveModel.version}) — الطباعة وحفظ PDF متاحان الآن.`
-                    : `Document #${effectiveSerial} (v${liveModel.version}) committed — Print & Save as PDF unlocked.`}
+                    ? `تم اعتماد المستند #${effectiveSerial}${Number(liveModel.version || 1) > 1 ? ` (v${liveModel.version})` : ''} — الطباعة متاحة الآن.`
+                    : `Document #${effectiveSerial}${Number(liveModel.version || 1) > 1 ? ` (v${liveModel.version})` : ''} committed — Print unlocked.`}
                 </span>
               </span>
             ) : (
@@ -724,12 +695,12 @@ export default function InvoicePreviewModal({
             <button
               type="button"
               disabled={!isCommittedAndLocked}
-              onClick={() => handlePrintOrPdf('print')}
+              onClick={handlePrintDocument}
               title={
                 isCommittedAndLocked
                   ? isAr
-                    ? 'طباعة المستند'
-                    : 'Print Document'
+                    ? 'طباعة المستند (أو حفظ كـ PDF من نافذة الطباعة)'
+                    : 'Print Document (or Save as PDF via Print dialog)'
                   : isAr
                     ? 'قم باعتماد المستند أولاً لفتح الطباعة'
                     : 'Commit invoice first to unlock printing'
@@ -742,35 +713,6 @@ export default function InvoicePreviewModal({
             >
               <Printer className="w-3.5 h-3.5" />
               <span>{isAr ? 'طباعة' : 'Print'}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={!isCommittedAndLocked || isDownloadingPdf}
-              onClick={() => handlePrintOrPdf('pdf')}
-              title={
-                isCommittedAndLocked
-                  ? isAr
-                    ? 'تحميل كملف PDF مباشرة'
-                    : 'Auto-Download as PDF'
-                  : isAr
-                    ? 'قم باعتماد المستند أولاً لفتح التحميل كـ PDF'
-                    : 'Commit invoice first to unlock PDF download'
-              }
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition ${
-                isCommittedAndLocked && !isDownloadingPdf
-                  ? 'bg-slate-800 hover:bg-slate-900 text-white shadow-sm cursor-pointer'
-                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-              }`}
-            >
-              {isDownloadingPdf ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              <span>
-                {isDownloadingPdf ? (isAr ? 'جاري التجهيز...' : 'Generating PDF...') : 'PDF'}
-              </span>
             </button>
           </div>
         </div>
