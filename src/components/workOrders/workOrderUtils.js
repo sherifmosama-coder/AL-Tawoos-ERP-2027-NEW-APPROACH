@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { isBannedDefaultPackingLabel } from '../../utils/packingOptionUtils';
 
 // Lightweight Client-Side Image Compression Helper (<80KB Web-Ready Payloads)
 export const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.75) => {
@@ -99,7 +100,10 @@ export function exportShiftAnalyticsToExcel({
       const ordersData = analyticsFilteredOrders.map((ord) => ({
         [isAr ? 'رقم الأمر' : 'Order #']: ord.orderNumber,
         [isAr ? 'اسم المنتج' : 'Product']: ord.productNameAr,
-        [isAr ? 'خيار التعبئة' : 'Packaging Option']: ord.packagingOptionNameAr || '—',
+        [isAr ? 'خيار التعبئة' : 'Packaging Option']:
+          ord.packagingOptionNameAr && !isBannedDefaultPackingLabel(ord.packagingOptionNameAr)
+            ? ord.packagingOptionNameAr
+            : '—',
         [isAr ? 'خط الإنتاج' : 'Line']: ord.productionLine || '—',
         [isAr ? 'الأولوية' : 'Priority']: ord.priority || '—',
         [isAr ? 'الحالة' : 'Status']: ord.status,

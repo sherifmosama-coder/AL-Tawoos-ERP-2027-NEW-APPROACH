@@ -40,6 +40,7 @@ import { PricingStrategyBadge } from './PricingStrategiesModal';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster';
 import { DEFAULT_PRICING_STRATEGIES } from '../utils/pricingEngine';
 import { normalizeLocationUrl } from '../utils/locationUtils';
+import { isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
 import {
   CLIENT_SETTLEMENT_MODES,
   VAT_MODE_LABELS,
@@ -947,9 +948,17 @@ export default function ClientProfileModal({
                                           <span className="font-mono text-[10px] text-slate-400">({line.productCode})</span>
                                         )}
                                       </div>
-                                      <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-bold">
-                                        {isAr ? line.packagingOptionNameAr : line.packagingOptionNameEn}
-                                      </span>
+                                      {(() => {
+                                        const pkgDisp = isAr
+                                          ? line.packagingOptionNameAr
+                                          : (line.packagingOptionNameEn || line.packagingOptionNameAr);
+                                        if (!pkgDisp || isBannedDefaultPackingLabel(pkgDisp)) return null;
+                                        return (
+                                          <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-bold">
+                                            {pkgDisp}
+                                          </span>
+                                        );
+                                      })()}
                                     </td>
                                     <td className="py-2 px-3 text-center font-mono font-bold text-slate-800">
                                       <span>{line.qty.toLocaleString()}</span>

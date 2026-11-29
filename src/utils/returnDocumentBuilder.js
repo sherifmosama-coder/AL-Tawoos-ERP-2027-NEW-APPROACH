@@ -13,6 +13,7 @@
 
 import { buildReturnInspectionMatrix } from './truckDispatchUtils.js';
 import { roundQty } from './fgStockEngine.js';
+import { isBannedDefaultPackingLabel } from './packingOptionUtils.js';
 
 const ORDER_TYPE_SHORT_AR = {
   supply: { label: 'توريد', bg: '#e0f2fe', color: '#0369a1', border: '#bae6fd' },
@@ -75,7 +76,10 @@ export function buildReturnDocumentModel({
     return {
       colKey: col.colKey,
       productName: col.shortNameAr || col.nameAr || col.productCode,
-      optionName: col.optionNameAr || col.optionCode,
+      optionName:
+        col.hasMultiplePackingOptions === false || isBannedDefaultPackingLabel(col.optionNameAr)
+          ? ''
+          : (col.optionNameAr || ''),
       expectedExtras,
       expectedClientReturns,
       expectedTotal,
@@ -141,7 +145,10 @@ export function buildReturnDocumentModel({
       const items = columns
         .map((c) => ({
           productName: c.shortNameAr || c.nameAr || c.productCode,
-          optionName: c.optionNameAr || c.optionCode,
+          optionName:
+            c.hasMultiplePackingOptions === false || isBannedDefaultPackingLabel(c.optionNameAr)
+              ? ''
+              : (c.optionNameAr || ''),
           qty: Number(cr.quantitiesByCol?.[c.colKey] || 0),
         }))
         .filter((it) => it.qty > 0);
@@ -229,7 +236,7 @@ export function renderReturnDocumentHtml(model, qrAssets = {}) {
           <tr class="${r.isDiscrepant ? 'row-discrepancy' : ''}">
             <td class="item-col">
               <strong>${escapeHtml(r.productName)}</strong>
-              <span class="col-opt">(${escapeHtml(r.optionName)})</span>
+              ${r.optionName && !isBannedDefaultPackingLabel(r.optionName) ? `<span class="col-opt">(${escapeHtml(r.optionName)})</span>` : ''}
             </td>
             <td class="num">${fmtNum(r.expectedExtras)}</td>
             <td class="num">${fmtNum(r.expectedClientReturns)}</td>

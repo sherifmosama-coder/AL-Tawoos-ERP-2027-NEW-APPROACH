@@ -20,6 +20,10 @@
  * NOTE: Strictly Units ONLY (Cartons & Small Base Units). Weight/Tons are intentionally excluded.
  */
 
+import {
+  resolveDisplayPackingOptionLabel,
+} from './packingOptionUtils.js';
+
 const OUTBOUND_ORDER_TYPES = new Set(['supply', 'replacement_old', 'exchange']);
 const RETURN_ORDER_TYPES = new Set(['return_deduct', 'return_no_deduct']);
 const DISPATCHED_FULFILLMENT_STATUSES = new Set(['shipped', 'delivered', 'paid']);
@@ -84,13 +88,32 @@ function createEmptyOptionBucket(opt, sku, isAnyPool = false) {
   const ratio = Math.max(1, Number(opt?.packagingRatio) || Number(sku?.packagingRatio) || 1);
   const suffix = isAnyPool ? 'ANY' : String(opt?.suffix || 'A').trim().toUpperCase();
   const code = sku.code || sku.id || '';
+  const optCode = isAnyPool ? `${code}-ANY` : (opt?.optionCode || (code ? `${code}-${suffix}` : suffix));
+  const cleanNameAr = resolveDisplayPackingOptionLabel({
+    product: sku,
+    suffix,
+    code: optCode,
+    rawNameAr: opt?.nameAr,
+    rawNameEn: opt?.nameEn,
+    isAr: true,
+    isAnyPool,
+  });
+  const cleanNameEn = resolveDisplayPackingOptionLabel({
+    product: sku,
+    suffix,
+    code: optCode,
+    rawNameAr: opt?.nameAr,
+    rawNameEn: opt?.nameEn,
+    isAr: false,
+    isAnyPool,
+  });
   return {
     id: isAnyPool ? 'OPT-ANY' : (opt?.id || `OPT-${suffix}`),
     suffix,
     isAnyPool,
-    optionCode: isAnyPool ? `${code}-ANY` : (opt?.optionCode || (code ? `${code}-${suffix}` : suffix)),
-    nameAr: isAnyPool ? 'تعبئة غير محددة (أي تعبئة - Any)' : (opt?.nameAr || (suffix === 'A' ? 'التصميم القياسي المعتمد' : `تعبئة ${suffix}`)),
-    nameEn: isAnyPool ? 'Unspecified Packing (Any)' : (opt?.nameEn || (suffix === 'A' ? 'Standard Design' : `Option ${suffix}`)),
+    optionCode: optCode,
+    nameAr: cleanNameAr,
+    nameEn: cleanNameEn,
     imageFile: isAnyPool ? '' : (opt?.imageFile || ''),
     packagingRatio: ratio,
     isActive: opt?.isActive !== false,
@@ -1359,8 +1382,8 @@ export function buildLoadingPlanFgForecast({
         code: sku.code,
         optionCode: opt.optionCode,
         suffix: opt.suffix,
-        nameAr: `${sku.nameAr} — ${opt.nameAr}`,
-        nameEn: `${sku.nameEn || sku.nameAr} — ${opt.nameEn || opt.nameAr}`,
+        nameAr: opt.nameAr ? `${sku.nameAr} — ${opt.nameAr}` : sku.nameAr,
+        nameEn: opt.nameEn ? `${sku.nameEn || sku.nameAr} — ${opt.nameEn}` : (sku.nameEn || sku.nameAr),
         largeUnitName: sku.largeUnitName,
         smallUnit: sku.smallUnit,
         packagingRatio: opt.packagingRatio,

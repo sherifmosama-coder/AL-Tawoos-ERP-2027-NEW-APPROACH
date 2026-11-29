@@ -28,6 +28,7 @@ import NotificationControlCenter from './NotificationControlCenter';
 import SystemRestoreHub from './SystemRestoreHub';
 import AuditLogsHub from './AuditLogsHub';
 import DatabaseInspectorHub from './admin/DatabaseInspectorHub';
+import { sanitizePackingOptionNameForSave } from '../utils/packingOptionUtils';
 import BackupRestoreHub from './admin/BackupRestoreHub';
 import FactoryResetHub from './admin/FactoryResetHub';
 import PeacockLoader from './PeacockLoader';
@@ -1517,7 +1518,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
           if (!newRow.largeUnitName) newRow.largeUnitName = 'كرتونة';
           if (!newRow.packagingRatio) newRow.packagingRatio = '12';
           if (!newRow.opt_suffix) newRow.opt_suffix = 'A';
-          if (!newRow.opt_nameAr) newRow.opt_nameAr = 'التصميم القياسي المعتمد';
+          newRow.opt_nameAr = sanitizePackingOptionNameForSave(newRow.opt_nameAr);
           if (!newRow.opt_packagingRatio) newRow.opt_packagingRatio = newRow.packagingRatio || '12';
 
           // Auto-calculate expiry date if production date is present but expiry is missing
@@ -2161,8 +2162,8 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
             id: `OPT-${String(grouped[prodCode].packagingOptions.length + 1).padStart(2, '0')}`,
             suffix,
             optionCode: `${prodCode}-${suffix}`,
-            nameAr: row.opt_nameAr || (suffix === 'A' ? 'التصميم القياسي المعتمد' : `خيار تعبئة (${suffix})`),
-            nameEn: row.opt_nameEn || (suffix === 'A' ? 'Standard Certified Design' : `Packaging Option (${suffix})`),
+            nameAr: sanitizePackingOptionNameForSave(row.opt_nameAr),
+            nameEn: sanitizePackingOptionNameForSave(row.opt_nameEn),
             barcodeUnit: row.opt_barcodeUnit || primaryBarcodeUnit,
             barcodeCase: row.opt_barcodeCase || primaryBarcodeCase,
             etaBarcode: row.opt_etaBarcode || primaryEtaBarcode,

@@ -58,6 +58,11 @@ import {
 } from '../../utils/salesOrderUtils';
 import ClientProfileModal from '../ClientProfileModal';
 import { normalizeLocationUrl } from '../../utils/locationUtils';
+import {
+  hasMultiplePackingOptions,
+  resolveDisplayPackingOptionLabel,
+  sanitizePackingOptionNameForSave,
+} from '../../utils/packingOptionUtils';
 import { SEGMENT_ICON_MAP, PRESET_DEFAULT_SEGMENTS } from '../ClientSegmentsMaster';
 import {
   DEFAULT_PRICING_STRATEGIES,
@@ -862,7 +867,8 @@ export function SalesOrderEditorModal({
 
     const opts = prod.packagingOptions || [];
     const primaryOpt = opts[0] || {};
-    const defaultSuffix = opts.length > 1 ? 'any' : (primaryOpt.suffix || 'A');
+    const hasMulti = hasMultiplePackingOptions(prod);
+    const defaultSuffix = hasMulti ? 'any' : (primaryOpt.suffix || 'A');
     const effectiveSuffix =
       requestedSuffix && (requestedSuffix === 'any' || opts.some((o) => o.suffix === requestedSuffix))
         ? requestedSuffix
@@ -882,14 +888,16 @@ export function SalesOrderEditorModal({
         productNameAr: prod.nameAr,
         productNameEn: prod.nameEn || prod.nameAr,
         packagingOptionSuffix: effectiveSuffix,
-        packagingOptionNameAr:
-          effectiveSuffix === 'any'
-            ? 'أي تعبئة (Any)'
-            : matchedOpt.nameAr || `تعبئة ${effectiveSuffix}`,
-        packagingOptionNameEn:
-          effectiveSuffix === 'any'
-            ? 'Any Packing'
-            : matchedOpt.nameEn || matchedOpt.nameAr || `Option ${effectiveSuffix}`,
+        packagingOptionNameAr: hasMulti
+          ? (effectiveSuffix === 'any'
+              ? 'أي تعبئة (Any)'
+              : sanitizePackingOptionNameForSave(matchedOpt.nameAr) || `تعبئة ${effectiveSuffix}`)
+          : '',
+        packagingOptionNameEn: hasMulti
+          ? (effectiveSuffix === 'any'
+              ? 'Any Packing'
+              : sanitizePackingOptionNameForSave(matchedOpt.nameEn) || sanitizePackingOptionNameForSave(matchedOpt.nameAr) || `Pack ${effectiveSuffix}`)
+          : '',
         isPrivateLabel: isProductPrivateLabel(prod),
         vatRate: prod.vatRate || '14%',
         smallUnit: prod.smallUnit || 'زجاجة',
@@ -1077,15 +1085,22 @@ export function SalesOrderEditorModal({
       if (field === 'packagingOptionSuffix') {
         const prod = products.find((p) => p.id === existing.productId);
         const opts = prod?.packagingOptions || [];
+        const hasMulti = hasMultiplePackingOptions(prod);
         const primaryOpt = opts[0] || {};
         const matchedOpt = value === 'any' ? primaryOpt : opts.find((o) => o.suffix === value) || primaryOpt;
         target = {
           ...existing,
           packagingOptionSuffix: value || 'any',
-          packagingOptionNameAr:
-            value === 'any' ? 'أي تعبئة (Any)' : matchedOpt.nameAr || `تعبئة ${value}`,
-          packagingOptionNameEn:
-            value === 'any' ? 'Any Packing' : matchedOpt.nameEn || matchedOpt.nameAr || `Option ${value}`,
+          packagingOptionNameAr: hasMulti
+            ? (value === 'any'
+                ? 'أي تعبئة (Any)'
+                : sanitizePackingOptionNameForSave(matchedOpt.nameAr) || `تعبئة ${value}`)
+            : '',
+          packagingOptionNameEn: hasMulti
+            ? (value === 'any'
+                ? 'Any Packing'
+                : sanitizePackingOptionNameForSave(matchedOpt.nameEn) || sanitizePackingOptionNameForSave(matchedOpt.nameAr) || `Pack ${value}`)
+            : '',
           packagingRatio: Number(matchedOpt.packagingRatio || primaryOpt.packagingRatio || prod?.packagingRatio || existing.packagingRatio || 12),
           largeUnitWeightKg: Number(matchedOpt.largeUnitWeightKg || primaryOpt.largeUnitWeightKg || prod?.weight || existing.largeUnitWeightKg || 0),
         };
@@ -2942,7 +2957,14 @@ export function SalesOrderEditorModal({
                                         <option value="any">{isAr ? 'أي تعبئة (Any Packing)' : 'Any Packing'}</option>
                                         {packingOpts.map((opt) => (
                                           <option key={opt.suffix} value={opt.suffix}>
-                                            {isAr ? (opt.nameAr || `تعبئة ${opt.suffix}`) : (opt.nameEn || opt.nameAr || `Option ${opt.suffix}`)} ({opt.optionCode || `${catalogProd.code}-${opt.suffix}`}) — 1×{opt.packagingRatio || catalogProd.packagingRatio}
+                                            {resolveDisplayPackingOptionLabel({
+                                              product: catalogProd,
+                                              suffix: opt.suffix,
+                                              code: opt.optionCode,
+                                              rawNameAr: opt.nameAr,
+                                              rawNameEn: opt.nameEn,
+                                              isAr,
+                                            }) || (isAr ? `تعبئة ${opt.suffix}` : `Pack ${opt.suffix}`)} ({opt.optionCode || `${catalogProd.code}-${opt.suffix}`}) — 1×{opt.packagingRatio || catalogProd.packagingRatio}
                                           </option>
                                         ))}
                                       </select>

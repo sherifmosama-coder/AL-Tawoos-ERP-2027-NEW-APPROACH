@@ -13,6 +13,10 @@ import {
 import { db } from '../firebase';
 import PeacockLoader from './PeacockLoader';
 import {
+  resolveDisplayPackingOptionLabel,
+  isBannedDefaultPackingLabel,
+} from '../utils/packingOptionUtils';
+import {
   AlertOctagon,
   RotateCcw,
   CheckCircle2,
@@ -241,8 +245,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
         id: 'OPT-01',
         suffix: 'A',
         optionCode: `${activeProduct.code || activeProduct.id}-A`,
-        nameAr: 'التصميم القياسي المعتمد',
-        nameEn: 'Standard Certified Design',
+        nameAr: '',
+        nameEn: '',
         packagingRatio: Number(activeProduct.packagingRatio || activeProduct.unitsPerCase || 12),
         isActive: true,
       },
@@ -425,8 +429,19 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       productNameAr: productDoc?.nameAr || productDoc?.name || '',
       productNameEn: productDoc?.nameEn || '',
       packagingOptionSuffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
-      packagingOptionNameAr: activePackagingOption?.nameAr || (selectedPackagingOptionSuffix === 'A' ? 'التصميم القياسي' : `خيار ${selectedPackagingOptionSuffix}`),
-      packagingOptionNameEn: activePackagingOption?.nameEn || `Option ${selectedPackagingOptionSuffix}`,
+      packagingOptionNameAr: resolveDisplayPackingOptionLabel({
+        product: productDoc,
+        suffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
+        rawNameAr: activePackagingOption?.nameAr,
+        isAr: true,
+      }),
+      packagingOptionNameEn: resolveDisplayPackingOptionLabel({
+        product: productDoc,
+        suffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
+        rawNameAr: activePackagingOption?.nameAr,
+        rawNameEn: activePackagingOption?.nameEn,
+        isAr: false,
+      }),
       packagingOptionCode: activePackagingOption?.optionCode || `${productDoc?.code || selectedProductId}-${activePackagingOption?.suffix || 'A'}`,
       packagingRatio,
       smallUnit: productDoc?.smallUnit || 'عبوة',
@@ -694,8 +709,19 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
         productNameAr: productDoc?.nameAr || productDoc?.name || '',
         productNameEn: productDoc?.nameEn || '',
         packagingOptionSuffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
-        packagingOptionNameAr: activePackagingOption?.nameAr || (selectedPackagingOptionSuffix === 'A' ? 'التصميم القياسي' : `خيار ${selectedPackagingOptionSuffix}`),
-        packagingOptionNameEn: activePackagingOption?.nameEn || `Option ${selectedPackagingOptionSuffix}`,
+        packagingOptionNameAr: resolveDisplayPackingOptionLabel({
+          product: productDoc,
+          suffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
+          rawNameAr: activePackagingOption?.nameAr,
+          isAr: true,
+        }),
+        packagingOptionNameEn: resolveDisplayPackingOptionLabel({
+          product: productDoc,
+          suffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
+          rawNameAr: activePackagingOption?.nameAr,
+          rawNameEn: activePackagingOption?.nameEn,
+          isAr: false,
+        }),
         packagingOptionCode: activePackagingOption?.optionCode || `${productDoc?.code || selectedProductId}-${activePackagingOption?.suffix || 'A'}`,
         packagingRatio,
         smallUnit: productDoc?.smallUnit || 'عبوة',
@@ -1528,7 +1554,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                                 </div>
                                 <div className="font-mono text-[10px] text-slate-500 font-semibold">
                                   {item.packagingOptionCode || item.productCode}
-                                  {item.packagingOptionNameAr && item.packagingOptionSuffix !== 'A' && (
+                                  {item.packagingOptionNameAr && item.packagingOptionSuffix !== 'A' && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
                                     <span className="ms-1.5 text-slate-600 font-sans">
                                       • {item.packagingOptionNameAr}
                                     </span>
@@ -1869,10 +1895,9 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                           <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
                             <span>{item.productNameAr}</span>
                             <span className="font-mono text-[10px] text-slate-500">[{item.packagingOptionCode || item.productCode}]</span>
-                            {item.packagingOptionSuffix && (
+                            {item.packagingOptionNameAr && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
                               <span className="px-1.5 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded text-[10px] font-bold">
-                                {isAr ? `خيار (${item.packagingOptionSuffix})` : `Option (${item.packagingOptionSuffix})`}
-                                {item.packagingOptionNameAr && item.packagingOptionSuffix !== 'A' ? ` - ${item.packagingOptionNameAr}` : ''}
+                                {item.packagingOptionNameAr}
                               </span>
                             )}
                           </div>
@@ -2950,10 +2975,9 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-black text-slate-900 text-sm">{item.productNameAr}</span>
                           <span className="font-mono text-xs text-slate-500">[{item.packagingOptionCode || item.productCode}]</span>
-                          {item.packagingOptionSuffix && (
+                          {item.packagingOptionNameAr && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
                             <span className="px-1.5 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded text-[10px] font-bold font-mono">
-                              {isAr ? `خيار (${item.packagingOptionSuffix})` : `Option (${item.packagingOptionSuffix})`}
-                              {item.packagingOptionNameAr && item.packagingOptionSuffix !== 'A' ? ` - ${item.packagingOptionNameAr}` : ''}
+                              {item.packagingOptionNameAr}
                             </span>
                           )}
                         </div>

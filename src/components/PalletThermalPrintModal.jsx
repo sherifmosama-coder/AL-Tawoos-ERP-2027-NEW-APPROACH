@@ -36,6 +36,10 @@ import {
   saveStoredPalletThermalConfig,
   PALLET_THERMAL_PRESETS,
 } from '../utils/thermalLabelGenerator';
+import {
+  hasMultiplePackingOptions,
+  resolveDisplayPackingOptionLabel,
+} from '../utils/packingOptionUtils';
 
 /**
  * Pallet Shrink Machine Resolver
@@ -76,19 +80,22 @@ export const resolvePalletPackagingOptionInfo = (pallet, order, finishedProducts
   const prod = Array.isArray(finishedProducts)
     ? finishedProducts.find((fp) => fp.id === prodId || fp.code === prodCode || fp.id === prodCode)
     : null;
-  const hasMultiplePackaging = Array.isArray(prod?.packagingOptions) && prod.packagingOptions.length > 1;
+  const hasMultiplePackaging = hasMultiplePackingOptions(prod);
   const suffix = pallet?.packagingOptionSuffix || order?.packagingOptionSuffix || 'A';
   const opt = (prod?.packagingOptions || []).find((o) => o.suffix === suffix || o.code === suffix);
-  const rawName = opt?.nameAr || pallet?.packagingOptionNameAr || order?.packagingOptionNameAr || suffix;
-
-  let displayName = String(rawName || '')
-    .replace(/^خيار\s*[:\-_]?\s*/i, '')
-    .replace(/^option\s*[:\-_]?\s*/i, '')
-    .trim();
-  if (!displayName) displayName = suffix;
+  const displayName = hasMultiplePackaging
+    ? resolveDisplayPackingOptionLabel({
+        product: prod,
+        suffix,
+        code: opt?.optionCode,
+        rawNameAr: opt?.nameAr || pallet?.packagingOptionNameAr || order?.packagingOptionNameAr,
+        isAr: true,
+        stripPrefix: true,
+      })
+    : '';
 
   return {
-    hasMultiplePackaging,
+    hasMultiplePackaging: Boolean(hasMultiplePackaging && displayName),
     suffix,
     displayName,
   };

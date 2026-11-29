@@ -19,6 +19,7 @@ import {
   detectPostDispatchPlanChanges,
 } from '../../utils/truckDispatchUtils.js';
 import { ORDER_TYPE_META, fmtCtn } from './truckDispatchConstants.js';
+import { isBannedDefaultPackingLabel } from '../../utils/packingOptionUtils.js';
 import LabourEffortRosterEditor from './LabourEffortRosterEditor.jsx';
 import TruckNameBadge from '../TruckNameBadge.jsx';
 
@@ -111,6 +112,7 @@ export default function TruckDispatchModal({
         productCode: meta.productCode,
         optionSuffix: meta.optionSuffix,
         optionCode: meta.optionCode,
+        hasMultiplePackingOptions: meta.hasMultiplePackingOptions,
         packagingRatio: meta.packagingRatio,
         nameAr: meta.nameAr,
         nameEn: meta.nameEn,
@@ -649,6 +651,11 @@ export default function TruckDispatchModal({
                   </th>
                   {columns.map((col) => {
                     const availShelf = getAvailableOnShelfForCol(col);
+                    const rawOptDisp = isAr ? col.optionNameAr : (col.optionNameEn || col.optionNameAr);
+                    const optDisp =
+                      col.hasMultiplePackingOptions === false || isBannedDefaultPackingLabel(rawOptDisp)
+                        ? ''
+                        : rawOptDisp;
                     return (
                       <th key={col.colKey} className="py-2 px-2.5 text-center min-w-[130px] border-e border-slate-200/70 align-top">
                         <div className="flex flex-col items-center gap-1">
@@ -662,9 +669,11 @@ export default function TruckDispatchModal({
                           <span className="font-extrabold text-slate-900 leading-tight text-[11px] line-clamp-2">
                             {isAr ? col.shortNameAr : col.shortNameEn}
                           </span>
-                          <span className="px-1.5 py-0.2 rounded bg-white border border-slate-200 text-[10px] font-bold text-indigo-800">
-                            {isAr ? col.optionNameAr : col.optionNameEn}
-                          </span>
+                          {optDisp && (
+                            <span className="px-1.5 py-0.2 rounded bg-white border border-slate-200 text-[10px] font-bold text-indigo-800">
+                              {optDisp}
+                            </span>
+                          )}
                           <span className="text-[9px] font-mono text-slate-400">
                             {col.optionCode} • {isAr ? 'متاح:' : 'Shelf:'} {fmtCtn(availShelf)}
                           </span>

@@ -13,6 +13,11 @@ import {
 import { isFractionalUnit, resolveItemAllowFractions } from '../utils/stockResolver';
 import { buildFgStockMatrix } from '../utils/fgStockEngine';
 import {
+  sanitizePackingOptionNameForSave,
+  hasMultiplePackingOptions,
+  resolveDisplayPackingOptionLabel,
+} from '../utils/packingOptionUtils';
+import {
   Plus,
   Search,
   Package,
@@ -185,8 +190,8 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
         id: 'OPT-01',
         suffix: 'A',
         optionCode: '',
-        nameAr: 'التصميم القياسي المعتمد',
-        nameEn: 'Standard Certified Design',
+        nameAr: '',
+        nameEn: '',
         barcodeUnit: '',
         barcodeCase: '',
         etaBarcode: '',
@@ -450,8 +455,8 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
           id: 'OPT-01',
           suffix: 'A',
           optionCode: `${nextCode}-A`,
-          nameAr: 'التصميم القياسي المعتمد',
-          nameEn: 'Standard Certified Design',
+          nameAr: '',
+          nameEn: '',
           barcodeUnit: '',
           barcodeCase: '',
           etaBarcode: '',
@@ -500,6 +505,8 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       packagingOptions: product.packagingOptions?.length
         ? product.packagingOptions.map((opt) => ({
             ...opt,
+            nameAr: sanitizePackingOptionNameForSave(opt.nameAr),
+            nameEn: sanitizePackingOptionNameForSave(opt.nameEn),
             openingWarehouse: opt.openingWarehouse || defaultWh,
             openingQtySmall: Number(opt.openingQtySmall || 0) > 0 ? opt.openingQtySmall : '',
             openingQtyLarge: Number(opt.openingQtyLarge || 0) > 0 ? opt.openingQtyLarge : '',
@@ -512,8 +519,8 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
               id: 'OPT-01',
               suffix: 'A',
               optionCode: `${product.code}-A`,
-              nameAr: 'التصميم القياسي المعتمد',
-              nameEn: 'Standard Certified Design',
+              nameAr: '',
+              nameEn: '',
               barcodeUnit: '',
               barcodeCase: '',
               etaBarcode: '',
@@ -670,8 +677,8 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
     if (!primaryOption || !primaryOption.barcodeUnit || !primaryOption.barcodeUnit.trim()) {
       alert(
         isAr
-          ? 'باركود العبوة الصغرى (EAN-13) إلزامي للعبوة والتصميم القياسي الأساسي (Option A).'
-          : 'Small unit barcode (EAN-13) is mandatory for standard packaging option (Option A).'
+          ? 'باركود العبوة الصغرى (EAN-13) إلزامي للعبوة الأساسية (Option A).'
+          : 'Small unit barcode (EAN-13) is mandatory for primary packaging option (Option A).'
       );
       return;
     }
@@ -707,8 +714,8 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
             id: opt.id || `OPT-${String(idx + 1).padStart(2, '0')}`,
             suffix: optSuffix,
             optionCode: opt.optionCode || `${targetCode}-${optSuffix}`,
-            nameAr: (opt.nameAr || `تصميم (${optSuffix})`).trim(),
-            nameEn: (opt.nameEn || `Option (${optSuffix})`).trim(),
+            nameAr: sanitizePackingOptionNameForSave(opt.nameAr),
+            nameEn: sanitizePackingOptionNameForSave(opt.nameEn),
             barcodeUnit: (opt.barcodeUnit || '').trim(),
             barcodeCase: (opt.barcodeCase || '').trim(),
             etaBarcode: (opt.etaBarcode || '').trim(),
@@ -1085,7 +1092,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                   className="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer"
                                 >
                                   <Barcode className="h-3 w-3 text-indigo-600" />
-                                  <span>{product.packagingOptions.length} {isAr ? 'خيارات وتصميمات' : 'Options'}</span>
+                                  <span>
+                                    {hasMultiplePackingOptions(product)
+                                      ? `${product.packagingOptions.length} ${isAr ? 'خيارات وتصميمات' : 'Options'}`
+                                      : (isAr ? 'خيار واحد (بدون تمييز)' : 'Single Option')}
+                                  </span>
                                 </button>
                               ) : (
                                 <span className="text-slate-400 italic text-[11px]">{isAr ? 'خيار واحد افتراضي' : 'Single Option'}</span>
@@ -1201,7 +1212,19 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                               <span className="font-mono font-bold text-slate-900 bg-white border border-slate-300 px-2 py-0.5 rounded text-xs">
                                                 {opt.optionCode}
                                               </span>
-                                              <div className="font-semibold text-slate-800 text-[11px] mt-0.5">{opt.nameAr}</div>
+                                              {(() => {
+                                                const cleanOptLabel = resolveDisplayPackingOptionLabel({
+                                                  product,
+                                                  suffix: opt.suffix,
+                                                  code: opt.optionCode,
+                                                  rawNameAr: opt.nameAr,
+                                                  rawNameEn: opt.nameEn,
+                                                  isAr,
+                                                });
+                                                return cleanOptLabel ? (
+                                                  <div className="font-semibold text-slate-800 text-[11px] mt-0.5">{cleanOptLabel}</div>
+                                                ) : null;
+                                              })()}
                                             </div>
                                           </div>
 
@@ -1899,7 +1922,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </span>
                             {isOptionA && (
                               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                {isAr ? 'العبوة القياسية الأساسية (Option A)' : 'Standard Primary Option (A)'}
+                                {isAr ? 'العبوة الأساسية (Option A)' : 'Primary Option (A)'}
                               </span>
                             )}
                           </div>
@@ -1919,11 +1942,19 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                         {/* Top row: Name, Unit Barcode, Case Barcode */}
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                           <div className="sm:col-span-4">
-                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'اسم التصميم / الخيار: *' : 'Artwork Name: *'}</label>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                              {isAr
+                                ? `اسم التصميم / الخيار${formData.packagingOptions.length > 1 ? ': *' : ' (يُتجاهل للخيار الواحد):'}`
+                                : `Artwork Name${formData.packagingOptions.length > 1 ? ': *' : ' (Ignored if single option):'}`}
+                            </label>
                             <input
                               type="text"
-                              required
-                              placeholder={isAr ? 'مثال: تصميم استيكر 2026' : 'e.g. New Label 2026'}
+                              required={formData.packagingOptions.length > 1}
+                              placeholder={
+                                formData.packagingOptions.length > 1
+                                  ? (isAr ? 'مثال: تصميم استيكر 2026' : 'e.g. New Label 2026')
+                                  : (isAr ? 'غير مطلوب مع خيار واحد' : 'Optional for single option')
+                              }
                               value={opt.nameAr}
                               onChange={(e) => handlePackagingOptionChange(optIdx, 'nameAr', e.target.value)}
                               className="w-full p-1.5 border border-slate-300 rounded-lg font-semibold"

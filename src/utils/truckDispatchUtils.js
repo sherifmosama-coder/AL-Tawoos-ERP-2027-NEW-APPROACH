@@ -6,6 +6,11 @@
  */
 
 import { formatDateStr, roundQty } from './fgStockEngine.js';
+import {
+  hasMultiplePackingOptions,
+  resolveDisplayPackingOptionLabel,
+  isBannedDefaultPackingLabel,
+} from './packingOptionUtils.js';
 
 export const OUTBOUND_PHYSICAL_TYPES = new Set(['supply', 'replacement_old', 'exchange']);
 export const RETURN_PHYSICAL_TYPES = new Set(['return_deduct', 'return_no_deduct']);
@@ -164,18 +169,37 @@ export function resolveProductAndOption(products = [], rawProductIdOrCode, suffi
 
   const suffix = isAny ? 'ANY' : String(resolvedOpt?.suffix || 'A').trim().toUpperCase();
   const colKey = `${code}::${suffix}`;
-  const optLabelAr = resolvedOpt?.nameAr || (isAny ? 'أي تعبئة' : `تعبئة ${suffix}`);
-  const optLabelEn = resolvedOpt?.nameEn || (isAny ? 'Any Packing' : `Pack ${suffix}`);
+  const optCode = resolvedOpt?.optionCode || `${code}-${suffix}`;
+  const multiOpts = hasMultiplePackingOptions(prod);
+  const optLabelAr = resolveDisplayPackingOptionLabel({
+    product: prod,
+    suffix,
+    code: optCode,
+    rawNameAr: resolvedOpt?.nameAr,
+    rawNameEn: resolvedOpt?.nameEn,
+    isAr: true,
+    isAnyPool: isAny,
+  });
+  const optLabelEn = resolveDisplayPackingOptionLabel({
+    product: prod,
+    suffix,
+    code: optCode,
+    rawNameAr: resolvedOpt?.nameAr,
+    rawNameEn: resolvedOpt?.nameEn,
+    isAr: false,
+    isAnyPool: isAny,
+  });
 
   return {
     product: prod,
     productId: prod?.id || code,
     productCode: code,
     optionSuffix: suffix,
-    optionCode: resolvedOpt?.optionCode || `${code}-${suffix}`,
+    optionCode: optCode,
+    hasMultiplePackingOptions: multiOpts,
     packagingRatio: Math.max(1, Number(resolvedOpt?.packagingRatio || prod?.packagingRatio || 1)),
-    nameAr: prod ? `${prod.nameAr || prod.shortName || code}${rawOpts.length > 1 || isAny ? ` — ${optLabelAr}` : ''}` : code,
-    nameEn: prod ? `${prod.nameEn || prod.nameAr || code}${rawOpts.length > 1 || isAny ? ` — ${optLabelEn}` : ''}` : code,
+    nameAr: prod ? `${prod.nameAr || prod.shortName || code}${optLabelAr ? ` — ${optLabelAr}` : ''}` : code,
+    nameEn: prod ? `${prod.nameEn || prod.nameAr || code}${optLabelEn ? ` — ${optLabelEn}` : ''}` : code,
     shortNameAr: prod?.nameAr || prod?.shortName || code,
     shortNameEn: prod?.nameEn || prod?.nameAr || code,
     optionNameAr: optLabelAr,
@@ -435,6 +459,7 @@ export function buildTripDispatchMatrix({
         productCode: meta.productCode,
         optionSuffix: meta.optionSuffix,
         optionCode: meta.optionCode,
+        hasMultiplePackingOptions: meta.hasMultiplePackingOptions,
         packagingRatio: meta.packagingRatio,
         nameAr: meta.nameAr,
         nameEn: meta.nameEn,
@@ -548,6 +573,7 @@ export function buildReturnInspectionMatrix({
         productCode: meta.productCode,
         optionSuffix: meta.optionSuffix,
         optionCode: meta.optionCode,
+        hasMultiplePackingOptions: meta.hasMultiplePackingOptions,
         nameAr: meta.nameAr,
         nameEn: meta.nameEn,
         shortNameAr: meta.shortNameAr,
@@ -1046,16 +1072,22 @@ export function detectPostDispatchPlanChanges({ trip, finishedProducts = [] } = 
   });
   const colLabelByKey = {};
   liveCols.forEach((c) => {
+    const arOpt = c.hasMultiplePackingOptions && c.optionNameAr ? ` (${c.optionNameAr})` : '';
+    const enOpt = c.hasMultiplePackingOptions && c.optionNameEn ? ` (${c.optionNameEn})` : '';
     colLabelByKey[c.colKey] = {
-      ar: `${c.shortNameAr || c.nameAr || c.productCode} (${c.optionNameAr || c.optionCode})`,
-      en: `${c.shortNameEn || c.nameEn || c.productCode} (${c.optionNameEn || c.optionCode})`,
+      ar: `${c.shortNameAr || c.nameAr || c.productCode}${arOpt}`,
+      en: `${c.shortNameEn || c.nameEn || c.productCode}${enOpt}`,
     };
   });
   (dispatchDoc.columns || []).forEach((c) => {
     if (!colLabelByKey[c.colKey]) {
+      const legacyOpt =
+        c.hasMultiplePackingOptions !== false && c.optionNameAr && !isBannedDefaultPackingLabel(c.optionNameAr)
+          ? ` (${c.optionNameAr})`
+          : '';
       colLabelByKey[c.colKey] = {
-        ar: `${c.nameAr || c.productCode} (${c.optionCode || c.optionSuffix || ''})`,
-        en: `${c.nameEn || c.productCode} (${c.optionCode || c.optionSuffix || ''})`,
+        ar: `${c.nameAr || c.productCode}${legacyOpt}`,
+        en: `${c.nameEn || c.productCode}${legacyOpt}`,
       };
     }
   });

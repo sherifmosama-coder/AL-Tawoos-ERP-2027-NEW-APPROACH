@@ -111,6 +111,7 @@ import {
   dispatchWorkflowEvent
 } from '../utils/notificationEngine';
 import { normalizeLocationUrl } from '../utils/locationUtils';
+import { resolveDisplayPackingOptionLabel } from '../utils/packingOptionUtils';
 import { SEGMENT_ICON_MAP, PRESET_DEFAULT_SEGMENTS } from './ClientSegmentsMaster';
 import { RowCommentButton, useRecordComments } from './comments';
 import {
@@ -3229,17 +3230,28 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                                         {line.productCode}
                                                       </span>
                                                       <span>{isAr ? line.productNameAr : (line.productNameEn || line.productNameAr)}</span>
-                                                      {line.packagingOptionSuffix && (
-                                                        <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${
-                                                          line.packagingOptionSuffix === 'any'
-                                                            ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
-                                                            : 'bg-slate-100 text-slate-700 border-slate-300'
-                                                        }`}>
-                                                          {line.packagingOptionSuffix === 'any'
-                                                            ? (isAr ? 'أي تعبئة (Any)' : 'Any Packing')
-                                                            : (isAr ? (line.packagingOptionNameAr || line.packagingOptionSuffix) : (line.packagingOptionNameEn || line.packagingOptionNameAr || line.packagingOptionSuffix))}
-                                                        </span>
-                                                      )}
+                                                      {(() => {
+                                                        const catalogProd = products.find(
+                                                          (p) => p.id === line.productId || p.code === line.productCode
+                                                        );
+                                                        const packLabel = resolveDisplayPackingOptionLabel({
+                                                          product: catalogProd,
+                                                          suffix: line.packagingOptionSuffix,
+                                                          rawNameAr: line.packagingOptionNameAr,
+                                                          rawNameEn: line.packagingOptionNameEn,
+                                                          isAr,
+                                                        });
+                                                        if (!packLabel) return null;
+                                                        return (
+                                                          <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${
+                                                            line.packagingOptionSuffix === 'any'
+                                                              ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                                                              : 'bg-slate-100 text-slate-700 border-slate-300'
+                                                          }`}>
+                                                            {packLabel}
+                                                          </span>
+                                                        );
+                                                      })()}
                                                       {line.isPrivateLabel && (
                                                         <span className="text-[9px] font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200">
                                                           {isAr ? 'علامة خاصة' : 'PL'}

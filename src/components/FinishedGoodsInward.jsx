@@ -46,6 +46,10 @@ import {
   createNotification
 } from '../utils/notificationEngine';
 import { RowCommentButton } from './comments';
+import {
+  resolveDisplayPackingOptionLabel,
+  isBannedDefaultPackingLabel,
+} from '../utils/packingOptionUtils';
 
 export default function FinishedGoodsInward({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -1057,7 +1061,13 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
           const catalogOpt = catalogProd?.packagingOptions?.find(
             (o) => o.suffix === firstP?.packagingOptionSuffix || o.code === firstP?.packagingOptionCode
           );
-          const optionNameAr = catalogOpt?.nameAr || firstP?.packagingOptionNameAr || optKey;
+          const optionNameAr = resolveDisplayPackingOptionLabel({
+            product: catalogProd,
+            suffix: firstP?.packagingOptionSuffix,
+            code: firstP?.packagingOptionCode,
+            rawNameAr: catalogOpt?.nameAr || firstP?.packagingOptionNameAr,
+            isAr: true,
+          });
           const ratio = Number(firstP?.packagingRatio || catalogOpt?.piecesPerCarton || 12);
           const totalLarge = palletsInOption.reduce((s, p) => s + (Number(p.qtyLarge) || 0), 0);
           const totalSmall = palletsInOption.reduce((s, p) => s + (Number(p.qtySmall) || 0), 0);
@@ -1575,12 +1585,14 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                         />
                       )}
                     </div>
-                    <div
-                      className="text-[10px] text-slate-500 font-semibold line-clamp-1"
-                      title={item.packagingOptionNameAr}
-                    >
-                      {item.packagingOptionNameAr || '—'}
-                    </div>
+                    {item.packagingOptionNameAr && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
+                      <div
+                        className="text-[10px] text-slate-500 font-semibold line-clamp-1"
+                        title={item.packagingOptionNameAr}
+                      >
+                        {item.packagingOptionNameAr}
+                      </div>
+                    )}
 
                     {/* Quantity of Large Units Shown Prominently From Outside */}
                     <div className="flex items-center justify-between gap-1 text-xs pt-0.5">
@@ -1917,9 +1929,11 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                     {/* Option Subheader */}
                                     <div className="flex items-center justify-between text-xs px-1">
                                       <div className="flex items-center gap-1.5">
-                                        <span className="font-bold text-slate-800">
-                                          {optGroup.optionNameAr}
-                                        </span>
+                                        {optGroup.optionNameAr && !isBannedDefaultPackingLabel(optGroup.optionNameAr) && (
+                                          <span className="font-bold text-slate-800">
+                                            {optGroup.optionNameAr}
+                                          </span>
+                                        )}
                                         <span className="px-1.5 py-0.2 bg-slate-100 text-slate-500 rounded text-[10px] font-mono">
                                           (1 كرتونة = {optGroup.ratio} عبوة)
                                         </span>
@@ -2103,7 +2117,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     </h3>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5">
                       <span className="font-bold text-slate-800">{respondingPallet.productNameAr}</span>
-                      {respondingPallet.packagingOptionNameAr && (
+                      {respondingPallet.packagingOptionNameAr && !isBannedDefaultPackingLabel(respondingPallet.packagingOptionNameAr) && (
                         <span className="text-slate-500">• {respondingPallet.packagingOptionNameAr}</span>
                       )}
                     </div>

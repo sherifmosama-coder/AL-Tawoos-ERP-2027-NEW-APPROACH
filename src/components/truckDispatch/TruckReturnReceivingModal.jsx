@@ -22,6 +22,7 @@ import {
 import { db, functions } from '../../firebase.js';
 import { httpsCallable } from 'firebase/functions';
 import { formatDateStr, roundQty } from '../../utils/fgStockEngine.js';
+import { isBannedDefaultPackingLabel } from '../../utils/packingOptionUtils.js';
 import {
   buildTripDispatchMatrix,
   buildReturnInspectionMatrix,
@@ -258,17 +259,22 @@ export default function TruckReturnReceivingModal({
       const v = Number(cell.variance || 0);
       const liveExp = liveExpectedByCol[c.colKey];
       const liveDelta = liveExp ? roundQty(Number(cell.accountantExpectedTotal || 0) - Number(liveExp.liveExpectedTotal || 0)) : 0;
+      const rawColOpt = isAr ? c.optionNameAr : (c.optionNameEn || c.optionNameAr);
+      const colOptSuffix =
+        c.hasMultiplePackingOptions !== false && rawColOpt && !isBannedDefaultPackingLabel(rawColOpt)
+          ? ` (${rawColOpt})`
+          : '';
       if (Math.abs(v) > 1e-4) {
         items.push(
           isAr
-            ? `${c.shortNameAr} (${c.optionNameAr}): متوقع ${fmtCtn(cell.accountantExpectedTotal)} / مستلم ${fmtCtn(cell.whReceivedTotal)} (فرق ${v > 0 ? '+' : ''}${fmtCtn(v)})`
-            : `${c.shortNameEn} (${c.optionNameEn}): Exp ${fmtCtn(cell.accountantExpectedTotal)} / Rec ${fmtCtn(cell.whReceivedTotal)} (Δ ${v > 0 ? '+' : ''}${fmtCtn(v)})`
+            ? `${c.shortNameAr}${colOptSuffix}: متوقع ${fmtCtn(cell.accountantExpectedTotal)} / مستلم ${fmtCtn(cell.whReceivedTotal)} (فرق ${v > 0 ? '+' : ''}${fmtCtn(v)})`
+            : `${c.shortNameEn}${colOptSuffix}: Exp ${fmtCtn(cell.accountantExpectedTotal)} / Rec ${fmtCtn(cell.whReceivedTotal)} (Δ ${v > 0 ? '+' : ''}${fmtCtn(v)})`
         );
       } else if (Math.abs(liveDelta) > 1e-4) {
         items.push(
           isAr
-            ? `${c.shortNameAr} (${c.optionNameAr}): مسجل ${fmtCtn(cell.accountantExpectedTotal)} / أوامر ${fmtCtn(liveExp.liveExpectedTotal)} (فرق ${liveDelta > 0 ? '+' : ''}${fmtCtn(liveDelta)})`
-            : `${c.shortNameEn} (${c.optionNameEn}): Entered ${fmtCtn(cell.accountantExpectedTotal)} / Orders ${fmtCtn(liveExp.liveExpectedTotal)} (Δ ${liveDelta > 0 ? '+' : ''}${fmtCtn(liveDelta)})`
+            ? `${c.shortNameAr}${colOptSuffix}: مسجل ${fmtCtn(cell.accountantExpectedTotal)} / أوامر ${fmtCtn(liveExp.liveExpectedTotal)} (فرق ${liveDelta > 0 ? '+' : ''}${fmtCtn(liveDelta)})`
+            : `${c.shortNameEn}${colOptSuffix}: Entered ${fmtCtn(cell.accountantExpectedTotal)} / Orders ${fmtCtn(liveExp.liveExpectedTotal)} (Δ ${liveDelta > 0 ? '+' : ''}${fmtCtn(liveDelta)})`
         );
       }
     });
@@ -1409,13 +1415,20 @@ export default function TruckReturnReceivingModal({
                   <th className="py-2.5 px-3 text-start font-black text-slate-800 sticky start-0 bg-slate-100 z-10 min-w-[230px] border-e border-slate-200">
                     {isAr ? 'بند المرتجع / نوع أمر البيع' : 'Return Stream / Order Type'}
                   </th>
-                  {columns.map((col) => (
-                    <th key={col.colKey} className="py-2 px-2.5 text-center min-w-[130px] border-e border-slate-200/70">
-                      <div className="font-extrabold text-slate-900 text-[11px]">{isAr ? col.shortNameAr : col.shortNameEn}</div>
-                      <div className="text-[10px] font-bold text-indigo-700">{isAr ? col.optionNameAr : col.optionNameEn}</div>
-                      <div className="text-[9px] font-mono text-slate-400">{col.optionCode}</div>
-                    </th>
-                  ))}
+                  {columns.map((col) => {
+                    const rawOptDisp = isAr ? col.optionNameAr : (col.optionNameEn || col.optionNameAr);
+                    const optDisp =
+                      col.hasMultiplePackingOptions === false || isBannedDefaultPackingLabel(rawOptDisp)
+                        ? ''
+                        : rawOptDisp;
+                    return (
+                      <th key={col.colKey} className="py-2 px-2.5 text-center min-w-[130px] border-e border-slate-200/70">
+                        <div className="font-extrabold text-slate-900 text-[11px]">{isAr ? col.shortNameAr : col.shortNameEn}</div>
+                        {optDisp && <div className="text-[10px] font-bold text-indigo-700">{optDisp}</div>}
+                        <div className="text-[9px] font-mono text-slate-400">{col.optionCode}</div>
+                      </th>
+                    );
+                  })}
                   <th className="py-2.5 px-3 text-center font-black text-slate-800 min-w-[100px]">
                     {isAr ? 'الإجمالي' : 'Total'}
                   </th>
