@@ -7,8 +7,6 @@ import {
   Search,
   Filter,
   AlertTriangle,
-  CheckCircle2,
-  Clock,
   Lock,
   Printer,
   RefreshCw,
@@ -22,18 +20,19 @@ import {
   Split,
   Ban,
   Eye,
-  Truck,
-  ChevronDown,
   ShieldAlert,
   ArrowRightLeft,
+  Calendar,
+  Hash,
+  ClipboardList,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import PeacockLoader from './PeacockLoader';
 import ClientProfileModal from './ClientProfileModal';
-import TruckNameBadge from './TruckNameBadge';
 import InvoicePreviewModal from './invoicing/InvoicePreviewModal';
 import InternalTaxTransformModal from './invoicing/InternalTaxTransformModal';
+import InvoiceLogisticsChip from './invoicing/InvoiceLogisticsChip';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
@@ -41,12 +40,10 @@ import { compareOrdersBySerialAsc } from '../utils/salesOrderUtils';
 import { makeTripDispatchDocId } from '../utils/truckDispatchUtils';
 import {
   FULFILLMENT_STATUSES,
-  SALES_FULFILLMENT_STYLE_MAP,
   VAT_MODES,
   resolveOrderSerial,
   resolveBranchDisplayName,
   renderVatAbbrChip,
-  resolveVehicleDisplayName,
 } from './salesOrders/salesOrderConstants';
 import {
   DOC_TYPES,
@@ -55,28 +52,31 @@ import {
   isValidSplitLoadShare,
   getSequenceTypeForDocType,
   isOrderInternallyTransformed,
+  getMonthDateRange,
+  extractInvoiceSubtotalBreakdown,
+  sortIssuedInvoicesNewestFirst,
+  aggregateTaxableScorecards,
 } from '../utils/salesInvoicingEngine';
 
-const STATUS_FILTERS = [
+const PENDING_STATUS_FILTERS = [
   { id: 'ready_to_invoice', labelAr: 'جاهز للفوترة', labelEn: 'Ready to Invoice' },
   { id: 'pending', labelAr: 'غير مفوتر', labelEn: 'Uninvoiced' },
   { id: 'partial', labelAr: 'جزئي', labelEn: 'Partial' },
   { id: 'needs_revision', labelAr: 'يحتاج مراجعة', labelEn: 'Needs Revision' },
-  { id: 'invoiced', labelAr: 'مفوتر بالكامل', labelEn: 'Invoiced' },
   { id: 'all', labelAr: 'الكل', labelEn: 'All' },
 ];
 
 const DOC_BADGE_META = {
   [DOC_TYPES.TAWOOS]: {
     prefix: 'INV',
-    labelAr: 'فاتورة ضريبية (طاووس)',
-    labelEn: 'Tax Invoice (Tawoos)',
+    labelAr: 'ضريبية (طاووس)',
+    labelEn: 'Tax (Tawoos)',
     chipClasses: 'bg-blue-50 text-blue-900 border-blue-200',
   },
   [DOC_TYPES.PL]: {
     prefix: 'PL',
-    labelAr: 'فاتورة ضريبية (علامة خاصة)',
-    labelEn: 'Tax Invoice (Private Label)',
+    labelAr: 'ضريبية (علامة خاصة)',
+    labelEn: 'Tax (Private Label)',
     chipClasses: 'bg-purple-50 text-purple-900 border-purple-200',
   },
   [DOC_TYPES.DELIVERY_NOTE]: {
@@ -96,10 +96,16 @@ function parseHighlightFromHash() {
   return params.get('highlight') || params.get('orderId') || '';
 }
 
+const fmtMoney = (n) =>
+  Number(n || 0).toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
 export default function SalesInvoicingMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
-  const { companyProfile } = useCompanyProfile();
+  useCompanyProfile();
 
   const isGeneralAdmin =
     currentUser?.isGeneralAdmin ||
@@ -124,21 +130,41 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [pricingStrategies, setPricingStrategies] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Filters & search state
+  // Top Dual Sub-Views ('issued' | 'pending') & Issued Child Subtabs ('tax' | 'dn' - NO 'all')
+  const [activeSubView, setActiveSubView] = useState('issued');
+  const [issuedSubTab, setIssuedSubTab] = useState('tax'); // 'tax' | 'dn'
+
+  // Shared Search & Global Search
   const [searchTerm, setSearchTerm] = useState('');
   const [globalSearch, setGlobalSearch] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('ready_to_invoice');
-  const [filtersExpanded, setFiltersExpanded] = useState(false);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [docTypeFilter, setDocTypeFilter] = useState('all');
-  const [vatModeFilter, setVatModeFilter] = useState('all');
-  const [fulfillmentFilter, setFulfillmentFilter] = useState('all');
-  const [internalTaxFilter, setInternalTaxFilter] = useState('all'); // 'all' | 'internal_only' | 'standard_only'
+
+  // Issued View Filter Bar (Collapsed by default; Current Month active by default)
+  const currentMonthRange = useMemo(() => getMonthDateRange(0), []);
+  const prevMonthRange = useMemo(() => getMonthDateRange(-1), []);
+  const [issuedFiltersExpanded, setIssuedFiltersExpanded] = useState(false);
+  const [periodPreset, setPeriodPreset] = useState('current_month'); // 'current_month' | 'prev_month' | 'all' | 'custom'
+  const [issuedDateFrom, setIssuedDateFrom] = useState(() => getMonthDateRange(0).from);
+  const [issuedDateTo, setIssuedDateTo] = useState(() => getMonthDateRange(0).to);
+  const [taxBrandFilter, setTaxBrandFilter] = useState('all'); // 'all' | 'Tawoos' | 'PL'
+  const [cashSalesFilter, setCashSalesFilter] = useState('all'); // 'all' | 'cash_only' | 'named_only'
+  const [issuedInternalTaxFilter, setIssuedInternalTaxFilter] = useState('all'); // 'all' | 'internal_only' | 'standard_only'
+  const [needsRevOnlyIssued, setNeedsRevOnlyIssued] = useState(false);
+  const [includeVoided, setIncludeVoided] = useState(false);
+
+  // Pending Issuance View Filters (Collapsed by default)
+  const [pendingStatusFilter, setPendingStatusFilter] = useState('ready_to_invoice');
+  const [pendingFiltersExpanded, setPendingFiltersExpanded] = useState(false);
+  const [pendingDateFrom, setPendingDateFrom] = useState('');
+  const [pendingDateTo, setPendingDateTo] = useState('');
+  const [pendingDocTypeFilter, setPendingDocTypeFilter] = useState('all');
+  const [pendingVatModeFilter, setPendingVatModeFilter] = useState('all');
+  const [pendingFulfillmentFilter, setPendingFulfillmentFilter] = useState('all');
+  const [pendingInternalTaxFilter, setPendingInternalTaxFilter] = useState('all');
 
   // Deep-link highlight
   const [highlightedOrderId, setHighlightedOrderId] = useState(() => parseHighlightFromHash());
   const cardRefs = useRef({});
+  const handledDeepLinkRef = useRef('');
 
   // Draft serial & date inputs keyed by `${orderId}::${docType}`
   const [slotDrafts, setSlotDrafts] = useState({});
@@ -194,32 +220,15 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     return () => unsubs.forEach((u) => u && u());
   }, []);
 
-  // Hash navigation listener for #sales_invoicing?highlight=<orderId>
-  useEffect(() => {
-    const syncHash = () => {
-      const target = parseHighlightFromHash();
-      if (target) {
-        setHighlightedOrderId(target);
-        setGlobalSearch(true);
-        setStatusFilter('all');
-      }
-    };
-    window.addEventListener('hashchange', syncHash);
-    return () => window.removeEventListener('hashchange', syncHash);
-  }, []);
-
-  // Scroll to highlighted order card when available
-  useEffect(() => {
-    if (!highlightedOrderId || loading) return;
-    const el = cardRefs.current[highlightedOrderId];
-    if (el && typeof el.scrollIntoView === 'function') {
-      setTimeout(() => {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 150);
-    }
-  }, [highlightedOrderId, loading, orders.length]);
-
   // Fast lookup maps
+  const ordersMap = useMemo(() => {
+    const m = {};
+    orders.forEach((o) => {
+      if (o?.id) m[o.id] = o;
+    });
+    return m;
+  }, [orders]);
+
   const clientsMap = useMemo(() => {
     const m = {};
     clients.forEach((c) => {
@@ -274,7 +283,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   // Sequence Health & Gap Audit
   const sequenceAudit = useMemo(() => auditInvoiceSequences(activeInvoices), [activeInvoices]);
 
-  // Evaluate every eligible order
+  // Evaluate every eligible order once (used by Pending Queue AND Needs Revision detection on Issued cards)
   const evaluatedOrders = useMemo(() => {
     return orders
       .map((order) => {
@@ -291,18 +300,27 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       });
   }, [orders, invoicesByOrderId, productsMap]);
 
-  // Dashboard counts
-  const statusCounts = useMemo(() => {
+  const evaluationByOrderId = useMemo(() => {
+    const m = {};
+    evaluatedOrders.forEach((e) => {
+      m[e.order.id] = e.evaluation;
+    });
+    return m;
+  }, [evaluatedOrders]);
+
+  // Pending View Status Counts
+  const pendingStatusCounts = useMemo(() => {
     const counts = {
       ready_to_invoice: 0,
       all: evaluatedOrders.length,
       pending: 0,
       partial: 0,
       needs_revision: 0,
-      invoiced: 0,
     };
     evaluatedOrders.forEach(({ order, evaluation }) => {
-      const isActiveFulfillment = Boolean(order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet');
+      const isActiveFulfillment = Boolean(
+        order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet'
+      );
       if (
         evaluation.status === 'needs_revision' ||
         (isActiveFulfillment && evaluation.status !== 'invoiced')
@@ -314,17 +332,219 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     return counts;
   }, [evaluatedOrders]);
 
-  const hasHiddenActiveFilters = Boolean(
-    dateFrom ||
-      dateTo ||
-      docTypeFilter !== 'all' ||
-      vatModeFilter !== 'all' ||
-      fulfillmentFilter !== 'all' ||
-      internalTaxFilter !== 'all'
+  // Issued Documents Counts (Tax vs DN active non-voided non-superseded)
+  const issuedSubCounts = useMemo(() => {
+    let tax = 0;
+    let dn = 0;
+    activeInvoices.forEach((d) => {
+      if (d.docType === DOC_TYPES.DELIVERY_NOTE) dn += 1;
+      else tax += 1;
+    });
+    return { tax, dn };
+  }, [activeInvoices]);
+
+  // Hash navigation listener for #sales_invoicing?highlight=<orderId>
+  useEffect(() => {
+    const syncHash = () => {
+      const target = parseHighlightFromHash();
+      if (target) {
+        handledDeepLinkRef.current = '';
+        setHighlightedOrderId(target);
+      }
+    };
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
+  // Smart deep-link routing: jump directly to Issued Tax/DN OR Pending Order based on order status
+  useEffect(() => {
+    if (!highlightedOrderId || loading) return;
+    if (handledDeepLinkRef.current === highlightedOrderId) return;
+    handledDeepLinkRef.current = highlightedOrderId;
+
+    const targetEval = evaluationByOrderId[highlightedOrderId];
+    const orderActiveDocs = activeInvoices.filter((d) => d.orderId === highlightedOrderId);
+
+    setGlobalSearch(true);
+
+    if (orderActiveDocs.length > 0 && !targetEval?.needsRevision) {
+      const hasTax = orderActiveDocs.some((d) => d.docType !== DOC_TYPES.DELIVERY_NOTE);
+      setActiveSubView('issued');
+      setIssuedSubTab(hasTax ? 'tax' : 'dn');
+      setPeriodPreset('all');
+      setIssuedDateFrom('');
+      setIssuedDateTo('');
+    } else {
+      setActiveSubView('pending');
+      setPendingStatusFilter('all');
+    }
+
+    setTimeout(() => {
+      const el = cardRefs.current[highlightedOrderId];
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 180);
+  }, [highlightedOrderId, loading, evaluationByOrderId, activeInvoices]);
+
+  // Quick Period selector handler
+  const applyPeriodPreset = (preset) => {
+    setPeriodPreset(preset);
+    if (preset === 'current_month') {
+      const r = getMonthDateRange(0);
+      setIssuedDateFrom(r.from);
+      setIssuedDateTo(r.to);
+    } else if (preset === 'prev_month') {
+      const r = getMonthDateRange(-1);
+      setIssuedDateFrom(r.from);
+      setIssuedDateTo(r.to);
+    } else if (preset === 'all') {
+      setIssuedDateFrom('');
+      setIssuedDateTo('');
+    }
+  };
+
+  // Filtered Issued Documents (strictly Tax OR Delivery Notes, ordered strictly Serial DESC)
+  const filteredIssuedDocs = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    const list = invoices.filter((docItem) => {
+      if (!docItem) return false;
+      const st = String(docItem.status || 'issued').toLowerCase();
+      if (st === 'superseded') return false;
+      if (st === 'voided') {
+        if (!includeVoided) return false;
+      } else if (docItem.isLatestVersion === false) {
+        return false;
+      }
+
+      const isDNDoc = docItem.docType === DOC_TYPES.DELIVERY_NOTE;
+      if (issuedSubTab === 'tax' && isDNDoc) return false;
+      if (issuedSubTab === 'dn' && !isDNDoc) return false;
+
+      if (highlightedOrderId && globalSearch && docItem.orderId === highlightedOrderId) {
+        return true;
+      }
+
+      // Period filter (bypassed when Global Search is ON and user didn't force custom non-month)
+      if (!globalSearch && !q) {
+        const iDate = String(docItem.invoiceDate || '').slice(0, 10);
+        if (issuedDateFrom && (!iDate || iDate < issuedDateFrom)) return false;
+        if (issuedDateTo && (!iDate || iDate > issuedDateTo)) return false;
+      } else if (periodPreset === 'custom') {
+        const iDate = String(docItem.invoiceDate || '').slice(0, 10);
+        if (issuedDateFrom && (!iDate || iDate < issuedDateFrom)) return false;
+        if (issuedDateTo && (!iDate || iDate > issuedDateTo)) return false;
+      }
+
+      if (issuedSubTab === 'tax') {
+        if (taxBrandFilter !== 'all' && docItem.docType !== taxBrandFilter) return false;
+        if (cashSalesFilter === 'cash_only' && !docItem.cashSales) return false;
+        if (cashSalesFilter === 'named_only' && docItem.cashSales) return false;
+        if (issuedInternalTaxFilter === 'internal_only' && !docItem.isInternalTaxTransformation) {
+          return false;
+        }
+        if (issuedInternalTaxFilter === 'standard_only' && docItem.isInternalTaxTransformation) {
+          return false;
+        }
+      }
+
+      const parentOrder = ordersMap[docItem.orderId] || {};
+      const parentEval = evaluationByOrderId[docItem.orderId];
+      const docNeedsRev =
+        st === 'issued' &&
+        Boolean(parentEval?.revisionDocTypes?.includes(docItem.docType));
+
+      if (needsRevOnlyIssued && !docNeedsRev) return false;
+
+      if (q) {
+        const client = clientsMap[docItem.clientId];
+        const hay = [
+          docItem.serialNo,
+          docItem.orderNo,
+          docItem.orderId,
+          docItem.poNumber,
+          docItem.clientName,
+          client?.tradeNameAr,
+          client?.name,
+          docItem.branchName,
+          parentOrder?.poTawoos,
+          parentOrder?.poPrivateLabel,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      return true;
+    });
+
+    return sortIssuedInvoicesNewestFirst(list);
+  }, [
+    invoices,
+    includeVoided,
+    issuedSubTab,
+    highlightedOrderId,
+    globalSearch,
+    searchTerm,
+    issuedDateFrom,
+    issuedDateTo,
+    periodPreset,
+    taxBrandFilter,
+    cashSalesFilter,
+    issuedInternalTaxFilter,
+    needsRevOnlyIssued,
+    ordersMap,
+    evaluationByOrderId,
+    clientsMap,
+  ]);
+
+  // Scorecards strictly across non-voided, non-superseded filtered docs inside Filter Bar
+  const taxScorecards = useMemo(
+    () => aggregateTaxableScorecards(filteredIssuedDocs),
+    [filteredIssuedDocs]
   );
 
-  // Queue vs Global filtering
-  const filteredEntries = useMemo(() => {
+  const dnScorecards = useMemo(() => {
+    let count = 0;
+    let totalCartons = 0;
+    let totalValue = 0;
+    filteredIssuedDocs.forEach((doc) => {
+      if (doc.docType !== DOC_TYPES.DELIVERY_NOTE) return;
+      const st = String(doc.status || 'issued').toLowerCase();
+      if (st === 'voided' || st === 'superseded' || doc.isLatestVersion === false) return;
+      count += 1;
+      totalCartons +=
+        Number(doc.totals?.totalQty || 0) + Number(doc.totals?.totalBonus || 0);
+      totalValue += Number(doc.totals?.grandTotal || 0);
+    });
+    return {
+      count,
+      totalCartons,
+      totalValue: Math.round((totalValue + Number.EPSILON) * 100) / 100,
+    };
+  }, [filteredIssuedDocs]);
+
+  const hasIssuedSecondaryFilters = Boolean(
+    taxBrandFilter !== 'all' ||
+      cashSalesFilter !== 'all' ||
+      issuedInternalTaxFilter !== 'all' ||
+      needsRevOnlyIssued ||
+      includeVoided ||
+      periodPreset !== 'current_month'
+  );
+
+  // Filtered Pending Issuance Orders Queue
+  const hasPendingHiddenFilters = Boolean(
+    pendingDateFrom ||
+      pendingDateTo ||
+      pendingDocTypeFilter !== 'all' ||
+      pendingVatModeFilter !== 'all' ||
+      pendingFulfillmentFilter !== 'all' ||
+      pendingInternalTaxFilter !== 'all'
+  );
+
+  const filteredPendingEntries = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     const cutoffDate = (() => {
       const d = new Date();
@@ -333,56 +553,67 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     })();
 
     return evaluatedOrders.filter(({ order, evaluation }) => {
-      // Status pill filter (Needs Revision is always considered Ready to Invoice)
-      if (statusFilter === 'ready_to_invoice') {
-        const isActiveFulfillment = Boolean(order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet');
+      if (pendingStatusFilter === 'ready_to_invoice') {
+        const isActiveFulfillment = Boolean(
+          order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet'
+        );
         const isReady =
           evaluation.status === 'needs_revision' ||
           (isActiveFulfillment && evaluation.status !== 'invoiced');
         if (!isReady) return false;
-      } else if (statusFilter !== 'all' && evaluation.status !== statusFilter) {
+      } else if (pendingStatusFilter !== 'all' && evaluation.status !== pendingStatusFilter) {
         return false;
       }
 
-      // Default Working Queue scope (when Global Search is OFF and no explicit search/date filter)
-      if (!globalSearch && !q && !dateFrom && !dateTo) {
+      if (!globalSearch && !q && !pendingDateFrom && !pendingDateTo) {
         const oDate = String(order.loadingDate || order.invoiceDate || '').slice(0, 10);
-        const isPendingOrActionable =
+        const isActionable =
           evaluation.status === 'pending' ||
           evaluation.status === 'partial' ||
           evaluation.status === 'needs_revision';
         const isRecent = oDate >= cutoffDate;
         const isPreparingOrOut =
           order.fulfillmentStatus === 'prepare' || order.fulfillmentStatus === 'shipped';
-        if (!isPendingOrActionable && !isRecent && !isPreparingOrOut) {
+        if (!isActionable && !isRecent && !isPreparingOrOut) {
           return false;
         }
       }
 
-      if (dateFrom) {
+      if (pendingDateFrom) {
         const oDate = String(order.invoiceDate || order.loadingDate || '').slice(0, 10);
-        if (oDate < dateFrom) return false;
+        if (oDate < pendingDateFrom) return false;
       }
-      if (dateTo) {
+      if (pendingDateTo) {
         const oDate = String(order.invoiceDate || order.loadingDate || '').slice(0, 10);
-        if (oDate > dateTo) return false;
+        if (oDate > pendingDateTo) return false;
       }
-      if (vatModeFilter !== 'all' && (order.vatMode || 'none') !== vatModeFilter) return false;
-      if (fulfillmentFilter === 'not_pending') {
+      if (pendingVatModeFilter !== 'all' && (order.vatMode || 'none') !== pendingVatModeFilter) {
+        return false;
+      }
+      if (pendingFulfillmentFilter === 'not_pending') {
         if (!order.fulfillmentStatus || order.fulfillmentStatus === 'not_yet') return false;
-      } else if (fulfillmentFilter !== 'all' && (order.fulfillmentStatus || 'not_yet') !== fulfillmentFilter) {
+      } else if (
+        pendingFulfillmentFilter !== 'all' &&
+        (order.fulfillmentStatus || 'not_yet') !== pendingFulfillmentFilter
+      ) {
         return false;
       }
-      if (docTypeFilter !== 'all') {
+      if (pendingDocTypeFilter !== 'all') {
         const n = evaluation.needs;
-        if (docTypeFilter === DOC_TYPES.TAWOOS && !n.needsTawoos) return false;
-        if (docTypeFilter === DOC_TYPES.PL && !n.needsPL) return false;
-        if (docTypeFilter === DOC_TYPES.DELIVERY_NOTE && !n.needsDN) return false;
+        if (pendingDocTypeFilter === DOC_TYPES.TAWOOS && !n.needsTawoos) return false;
+        if (pendingDocTypeFilter === DOC_TYPES.PL && !n.needsPL) return false;
+        if (pendingDocTypeFilter === DOC_TYPES.DELIVERY_NOTE && !n.needsDN) return false;
       }
-      if (internalTaxFilter === 'internal_only' && !isOrderInternallyTransformed(order)) {
+      if (
+        pendingInternalTaxFilter === 'internal_only' &&
+        !isOrderInternallyTransformed(order)
+      ) {
         return false;
       }
-      if (internalTaxFilter === 'standard_only' && isOrderInternallyTransformed(order)) {
+      if (
+        pendingInternalTaxFilter === 'standard_only' &&
+        isOrderInternallyTransformed(order)
+      ) {
         return false;
       }
 
@@ -410,15 +641,15 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     });
   }, [
     evaluatedOrders,
-    statusFilter,
+    pendingStatusFilter,
     globalSearch,
     searchTerm,
-    dateFrom,
-    dateTo,
-    vatModeFilter,
-    fulfillmentFilter,
-    docTypeFilter,
-    internalTaxFilter,
+    pendingDateFrom,
+    pendingDateTo,
+    pendingVatModeFilter,
+    pendingFulfillmentFilter,
+    pendingDocTypeFilter,
+    pendingInternalTaxFilter,
     orders,
     clientsMap,
   ]);
@@ -427,9 +658,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     const key = `${order.id}::${docType}`;
     const existing = slotDrafts[key];
     const seqType = getSequenceTypeForDocType(docType);
-    const defaultSerial = String(
-      sequenceAudit[seqType]?.suggestedNextSerial || 1
-    );
+    const defaultSerial = String(sequenceAudit[seqType]?.suggestedNextSerial || 1);
     const defaultDate =
       String(order.invoiceDate || order.loadingDate || '').slice(0, 10) ||
       formatDateKey(new Date());
@@ -464,7 +693,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       docType,
       serialNo: existingCommittedDoc?.serialNo || draft.serialNo,
       invoiceDate: existingCommittedDoc?.invoiceDate || draft.invoiceDate,
-      isSplitLoad: existingCommittedDoc ? Boolean(existingCommittedDoc.isSplitLoad) : draft.isSplitLoad,
+      isSplitLoad: existingCommittedDoc
+        ? Boolean(existingCommittedDoc.isSplitLoad)
+        : draft.isSplitLoad,
       existingCommittedDoc,
       isRevisionMode,
     });
@@ -474,7 +705,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     if (!voidModalDoc?.docId && !voidModalDoc?.id) return;
     if (voidReason.trim().length < 3) {
       setVoidError(
-        isAr ? 'يرجى إدخال سبب الإلغاء (3 أحرف على الأقل).' : 'Please enter a void reason (min 3 characters).'
+        isAr
+          ? 'يرجى إدخال سبب الإلغاء (3 أحرف على الأقل).'
+          : 'Please enter a void reason (min 3 characters).'
       );
       return;
     }
@@ -503,16 +736,74 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   if (loading) {
     return (
       <div className="py-16 flex justify-center">
-        <PeacockLoader label={isAr ? 'جاري تحميل سجل الفواتير وأوامر البيع...' : 'Loading Sales Invoicing...'} />
+        <PeacockLoader
+          label={isAr ? 'جاري تحميل الفواتير وإذون التسليم...' : 'Loading Sales Invoicing...'}
+        />
       </div>
     );
   }
 
   return (
     <div className="space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* 1. Sequence Health & Trackers Bar (Tax Sequence vs Delivery Note Sequence) */}
+      {/* 1. Top Dual Sub-Views + Independent Sequence Health Trackers */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 relative">
-        <div className="flex flex-wrap items-center gap-2.5">
+        {/* Two Dedicated Top Sub-Views: Issued Documents | Pending Issuance */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveSubView('issued')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
+              activeSubView === 'issued'
+                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <Receipt className="w-4 h-4" />
+            <span>{isAr ? 'المستندات الصادرة (فواتير وإذون)' : 'Issued Documents'}</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                activeSubView === 'issued' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'
+              }`}
+            >
+              {issuedSubCounts.tax + issuedSubCounts.dn}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubView('pending')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
+              activeSubView === 'pending'
+                ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
+                : pendingStatusCounts.needs_revision >= 1
+                  ? 'bg-rose-50 text-rose-900 border-rose-300 hover:bg-rose-100'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <ClipboardList className="w-4 h-4" />
+            <span>{isAr ? 'أوامر بانتظار الإصدار' : 'Pending Issuance'}</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                activeSubView === 'pending'
+                  ? 'bg-white/20 text-white'
+                  : pendingStatusCounts.ready_to_invoice > 0
+                    ? 'bg-amber-100 text-amber-900'
+                    : 'bg-slate-200 text-slate-800'
+              }`}
+            >
+              {pendingStatusCounts.ready_to_invoice}
+            </span>
+            {pendingStatusCounts.needs_revision >= 1 && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
+                <span>{pendingStatusCounts.needs_revision}</span>
+                <span>{isAr ? 'مراجعة' : 'Revise'}</span>
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Sequence Health Trackers */}
+        <div className="flex flex-wrap items-center gap-2">
           {/* Tax Sequence Tracker Pill + History Popover */}
           <div className="relative">
             <button
@@ -524,18 +815,24 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
               }`}
             >
-              <Receipt className="w-4 h-4 text-indigo-600 shrink-0" />
-              <span>{isAr ? 'التسلسل الضريبي (طاووس + خاصة):' : 'Tax Sequence:'}</span>
+              <Receipt className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span>{isAr ? 'التسلسل الضريبي:' : 'Tax Seq:'}</span>
               <span className="font-mono font-black text-indigo-700">
                 #{sequenceAudit.tax.maxSerial || 0}
               </span>
               <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-black">
-                {isAr ? `التالي #${sequenceAudit.tax.suggestedNextSerial}` : `Next #${sequenceAudit.tax.suggestedNextSerial}`}
+                {isAr
+                  ? `التالي #${sequenceAudit.tax.suggestedNextSerial}`
+                  : `Next #${sequenceAudit.tax.suggestedNextSerial}`}
               </span>
               {sequenceAudit.tax.gaps.length > 0 && (
                 <span
                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black"
-                  title={isAr ? 'فجوات تسلسل غير معطّلة (تتجاهل القفزات ≥ 100)' : 'Non-blocking gaps (jumps ≥ 100 ignored)'}
+                  title={
+                    isAr
+                      ? 'فجوات تسلسل غير معطّلة (تتجاهل القفزات ≥ 100)'
+                      : 'Non-blocking gaps (jumps ≥ 100 ignored)'
+                  }
                 >
                   <AlertTriangle className="w-3 h-3" />
                   <span>{sequenceAudit.tax.gaps.length}</span>
@@ -546,12 +843,16 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
             {historyPopover === 'tax' && (
               <SequenceHistoryPopover
-                title={isAr ? 'سجل آخر الفواتير الضريبية (طاووس + خاصة)' : 'Recent Tax Invoices (Tawoos + PL)'}
+                title={
+                  isAr
+                    ? 'سجل آخر الفواتير الضريبية (طاووس + خاصة)'
+                    : 'Recent Tax Invoices (Tawoos + PL)'
+                }
                 audit={sequenceAudit.tax}
                 isAr={isAr}
                 onClose={() => setHistoryPopover(null)}
                 onSelectDoc={(docItem) => {
-                  const targetOrder = orders.find((o) => o.id === docItem.orderId);
+                  const targetOrder = ordersMap[docItem.orderId];
                   setHistoryPopover(null);
                   if (targetOrder) {
                     openSlotPreview({
@@ -577,18 +878,24 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
               }`}
             >
-              <FileCheck className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>{isAr ? 'تسلسل إذون التسليم:' : 'DN Sequence:'}</span>
+              <FileCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>{isAr ? 'تسلسل الإذون:' : 'DN Seq:'}</span>
               <span className="font-mono font-black text-amber-800">
                 #{sequenceAudit.dn.maxSerial || 0}
               </span>
               <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-black">
-                {isAr ? `التالي #${sequenceAudit.dn.suggestedNextSerial}` : `Next #${sequenceAudit.dn.suggestedNextSerial}`}
+                {isAr
+                  ? `التالي #${sequenceAudit.dn.suggestedNextSerial}`
+                  : `Next #${sequenceAudit.dn.suggestedNextSerial}`}
               </span>
               {sequenceAudit.dn.gaps.length > 0 && (
                 <span
                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black"
-                  title={isAr ? 'فجوات تسلسل غير معطّلة (تتجاهل القفزات ≥ 100)' : 'Non-blocking gaps (jumps ≥ 100 ignored)'}
+                  title={
+                    isAr
+                      ? 'فجوات تسلسل غير معطّلة (تتجاهل القفزات ≥ 100)'
+                      : 'Non-blocking gaps (jumps ≥ 100 ignored)'
+                  }
                 >
                   <AlertTriangle className="w-3 h-3" />
                   <span>{sequenceAudit.dn.gaps.length}</span>
@@ -599,12 +906,16 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
             {historyPopover === 'dn' && (
               <SequenceHistoryPopover
-                title={isAr ? 'سجل آخر إذون التسليم (Delivery Notes)' : 'Recent Delivery Notes'}
+                title={
+                  isAr
+                    ? 'سجل آخر إذون التسليم (Delivery Notes)'
+                    : 'Recent Delivery Notes'
+                }
                 audit={sequenceAudit.dn}
                 isAr={isAr}
                 onClose={() => setHistoryPopover(null)}
                 onSelectDoc={(docItem) => {
-                  const targetOrder = orders.find((o) => o.id === docItem.orderId);
+                  const targetOrder = ordersMap[docItem.orderId];
                   setHistoryPopover(null);
                   if (targetOrder) {
                     openSlotPreview({
@@ -619,702 +930,1320 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             )}
           </div>
         </div>
+      </div>
 
-        {/* Status Quick Summary */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {STATUS_FILTERS.map((st) => {
-            const active = statusFilter === st.id;
-            const cnt = statusCounts[st.id] || 0;
-            const isUrgentNeedsRev = st.id === 'needs_revision' && cnt >= 1;
-            return (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => setStatusFilter(st.id)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                  isUrgentNeedsRev
-                    ? active
-                      ? 'bg-rose-600 text-white border-rose-700 ring-2 ring-rose-400/50 shadow-sm animate-pulse'
-                      : 'bg-rose-100 text-rose-950 border-rose-400 ring-2 ring-rose-300/60 hover:bg-rose-200 animate-pulse'
-                    : active
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {isUrgentNeedsRev && (
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-80" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600" />
-                  </span>
-                )}
-                <span>{isAr ? st.labelAr : st.labelEn}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                    active || isUrgentNeedsRev
-                      ? isUrgentNeedsRev && !active
-                        ? 'bg-rose-600 text-white font-black'
-                        : 'bg-white/20 text-white'
-                      : 'bg-slate-100 text-slate-700'
+      {/* ===================================================================== */}
+      {/* SUB-VIEW A: ISSUED DOCUMENTS (STRICTLY TAX SUBTAB VS DN SUBTAB)       */}
+      {/* ===================================================================== */}
+      {activeSubView === 'issued' && (
+        <div className="space-y-4">
+          {/* Children Subtabs + Compact Search & Filters Bar */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {/* Two Children Subtabs: Tax | Delivery Notes (no 'All' toggle) */}
+              <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIssuedSubTab('tax')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
+                    issuedSubTab === 'tax'
+                      ? 'bg-white text-indigo-900 shadow-xs border border-indigo-200'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {cnt}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+                  <Receipt className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>{isAr ? 'الفواتير الضريبية (طاووس / خاصة)' : 'Tax Invoices'}</span>
+                  <span className="px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-700 font-mono text-[10px]">
+                    {issuedSubCounts.tax}
+                  </span>
+                </button>
 
-      {/* 2. Search Bar, Global Search Toggle & Filter Toggler (Collapsed by default) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={
-                isAr
-                  ? 'بحث برقم الأمر، اسم العميل، مسلسل الفاتورة أو الإذن، أو PO...'
-                  : 'Search order #, client, invoice/DN serial, PO...'
-              }
-              className="w-full ps-9 pe-8 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-indigo-400 focus:outline-none"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => setSearchTerm('')}
-                className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setIssuedSubTab('dn')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
+                    issuedSubTab === 'dn'
+                      ? 'bg-white text-amber-900 shadow-xs border border-amber-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FileCheck className="w-3.5 h-3.5 text-amber-600" />
+                  <span>{isAr ? 'إذون التسليم' : 'Delivery Notes'}</span>
+                  <span className="px-1.5 py-0.2 rounded-full bg-amber-50 text-amber-800 font-mono text-[10px]">
+                    {issuedSubCounts.dn}
+                  </span>
+                </button>
+              </div>
 
-          <button
-            type="button"
-            onClick={() => setGlobalSearch((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-              globalSearch
-                ? 'bg-sky-600 text-white border-sky-700 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-            title={
-              isAr
-                ? 'عند التفعيل يبحث في جميع أوامر البيع التاريخية، وإلا يركز على قائمة العمل الحالية وآخر 30 يوماً'
-                : 'Search across all historical orders vs active working queue'
-            }
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>{isAr ? 'بحث شامل (الكل)' : 'Global Search'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFiltersExpanded((v) => !v)}
-            className={`relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-              filtersExpanded || hasHiddenActiveFilters
-                ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-            title={isAr ? 'إظهار / إخفاء الفلاتر المتقدمة' : 'Toggle advanced filters'}
-          >
-            <Filter className="w-3.5 h-3.5" />
-            <span>{isAr ? 'فلاتر' : 'Filters'}</span>
-            {hasHiddenActiveFilters && (
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            )}
-          </button>
-
-          {(highlightedOrderId || hasHiddenActiveFilters || searchTerm) && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchTerm('');
-                setDateFrom('');
-                setDateTo('');
-                setDocTypeFilter('all');
-                setVatModeFilter('all');
-                setFulfillmentFilter('all');
-                setInternalTaxFilter('all');
-                setStatusFilter('ready_to_invoice');
-                setGlobalSearch(false);
-                setHighlightedOrderId('');
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
-            </button>
-          )}
-        </div>
-
-        {/* Collapsible Advanced Filters */}
-        {filtersExpanded && (
-          <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                {isAr ? 'من تاريخ' : 'Date From'}
-              </label>
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                {isAr ? 'إلى تاريخ' : 'Date To'}
-              </label>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                {isAr ? 'نوع المستند المطلوب' : 'Required Document'}
-              </label>
-              <select
-                value={docTypeFilter}
-                onChange={(e) => setDocTypeFilter(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
-              >
-                <option value="all">{isAr ? 'كل المستندات' : 'All Documents'}</option>
-                <option value={DOC_TYPES.TAWOOS}>{isAr ? 'فاتورة طاووس' : 'Tawoos Tax'}</option>
-                <option value={DOC_TYPES.PL}>{isAr ? 'فاتورة علامة خاصة' : 'Private Label Tax'}</option>
-                <option value={DOC_TYPES.DELIVERY_NOTE}>{isAr ? 'إذن تسليم' : 'Delivery Note'}</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                {isAr ? 'المعاملة الضريبية' : 'VAT Mode'}
-              </label>
-              <select
-                value={vatModeFilter}
-                onChange={(e) => setVatModeFilter(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
-              >
-                <option value="all">{isAr ? 'الكل' : 'All Modes'}</option>
-                {VAT_MODES.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {isAr ? v.labelAr : v.labelEn}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                {isAr ? 'حالة التنفيذ' : 'Fulfillment Status'}
-              </label>
-              <select
-                value={fulfillmentFilter}
-                onChange={(e) => setFulfillmentFilter(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
-              >
-                <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
-                <option value="not_pending">{isAr ? 'غير معلق (جاري التجهيز فأعلى)' : 'Active (Exclude Pending)'}</option>
-                {FULFILLMENT_STATUSES.map((fs) => (
-                  <option key={fs.id} value={fs.id}>
-                    {isAr ? fs.labelAr : fs.labelEn}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                {isAr ? 'التحويل الضريبي الداخلي' : 'Internal Tax Filter'}
-              </label>
-              <select
-                value={internalTaxFilter}
-                onChange={(e) => setInternalTaxFilter(e.target.value)}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
-              >
-                <option value="all">{isAr ? 'الكل' : 'All Orders'}</option>
-                <option value="internal_only">{isAr ? 'محوّل ضريبياً داخلياً فقط' : 'Internal Tax Only'}</option>
-                <option value="standard_only">{isAr ? 'طلبات قياسية فقط' : 'Standard Orders Only'}</option>
-              </select>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* 3. Order Invoicing Cards Grid */}
-      {filteredEntries.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
-          <Receipt className="w-10 h-10 text-slate-300 mx-auto" />
-          <div className="text-sm font-black text-slate-700">
-            {isAr ? 'لا توجد أوامر مطابقة لنطاق البحث الحالي' : 'No matching sales orders found'}
-          </div>
-          {!globalSearch && (
-            <button
-              type="button"
-              onClick={() => setGlobalSearch(true)}
-              className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold hover:bg-sky-100 cursor-pointer"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span>{isAr ? 'تفعيل البحث الشامل لعرض جميع الأوامر' : 'Enable Global Search'}</span>
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {filteredEntries.map(({ order, evaluation }) => {
-            const client = clientsMap[order.clientId] || null;
-            const branchObj =
-              (client?.branches || []).find((b) => (b.id || 'br_main') === order.branchId) || null;
-            const branchLabel = resolveBranchDisplayName(
-              branchObj || order.branchName,
-              isAr
-            );
-            const orderSerial = resolveOrderSerial(order, orders);
-            const ffObj =
-              FULFILLMENT_STATUSES.find((f) => f.id === (order.fulfillmentStatus || 'not_yet')) ||
-              FULFILLMENT_STATUSES[0];
-            const ffStyle =
-              SALES_FULFILLMENT_STYLE_MAP[ffObj.id] || SALES_FULFILLMENT_STYLE_MAP.not_yet;
-
-            const loNum = Number(order.loadingOrderNumber || 0);
-            const tripId =
-              order.fgWarehouseDispatchId ||
-              (loNum > 0
-                ? makeTripDispatchDocId(order.loadingDate || order.invoiceDate, loNum)
-                : '');
-            const dispatchDoc = tripId ? truckDispatchesMap[tripId] : null;
-            const isDispatched = Boolean(
-              order.fgWarehouseDispatched || dispatchDoc?.latestDispatchDocNumber
-            );
-            const vehicleObj =
-              vehiclesMap[order.assignedVehicleId || dispatchDoc?.vehicleId] || null;
-            const isHighlighted = highlightedOrderId === order.id;
-
-            // Slots to render on card (required + Transformation Case existing DN)
-            const slotDocTypes = [];
-            if (evaluation.needs.needsTawoos) slotDocTypes.push(DOC_TYPES.TAWOOS);
-            if (evaluation.needs.needsPL) slotDocTypes.push(DOC_TYPES.PL);
-            if (evaluation.needs.needsDN) slotDocTypes.push(DOC_TYPES.DELIVERY_NOTE);
-            // Edge-case fallback if active doc exists for another type
-            Object.keys(evaluation.activeDocsByType || {}).forEach((dt) => {
-              if (!slotDocTypes.includes(dt)) slotDocTypes.push(dt);
-            });
-
-            return (
-              <div
-                key={order.id}
-                id={`inv-order-card-${order.id}`}
-                ref={(el) => {
-                  if (el) cardRefs.current[order.id] = el;
-                }}
-                className={`bg-white rounded-2xl border transition p-3.5 space-y-3 shadow-2xs ${
-                  ffStyle.startBorderClasses
-                } ${
-                  isHighlighted
-                    ? 'border-indigo-500 ring-2 ring-indigo-500/30 shadow-md'
-                    : evaluation.needsRevision
-                      ? 'border-amber-300'
-                      : 'border-slate-200'
-                }`}
-              >
-                {/* Card Top Meta Row */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono font-black text-sm text-slate-900">
-                      #{orderSerial}
-                    </span>
-                    <span className="text-[11px] font-mono text-slate-500">
-                      {order.loadingDate || order.invoiceDate || '—'}
-                    </span>
-                    <span
-                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${ffStyle.badgeClasses}`}
+              {/* Search + Global Search + Collapsed Filter Bar Toggler */}
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={
+                      isAr
+                        ? 'بحث بمسلسل المستند، رقم الأمر، العميل، أو PO...'
+                        : 'Search serial #, order #, client, PO...'
+                    }
+                    className="w-full ps-9 pe-8 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-indigo-400 focus:outline-none"
+                  />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm('')}
+                      className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
                     >
-                      {isAr ? ffObj.labelAr : ffObj.labelEn}
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setGlobalSearch((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    globalSearch
+                      ? 'bg-sky-600 text-white border-sky-700 shadow-2xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                  title={
+                    isAr
+                      ? 'البحث عبر كل الفترات التاريخية متجاهلاً نطاق الشهر'
+                      : 'Search across all historical dates'
+                  }
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'بحث شامل' : 'Global Search'}</span>
+                </button>
+
+                {/* Filter Bar Toggler (Period selectors + Scorecards hidden inside until toggled) */}
+                <button
+                  type="button"
+                  onClick={() => setIssuedFiltersExpanded((v) => !v)}
+                  className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    issuedFiltersExpanded || hasIssuedSecondaryFilters
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                  title={
+                    isAr
+                      ? 'إظهار الفلاتر والفترة الشهرية وبطاقات الإجماليات'
+                      : 'Toggle Filters, Month Presets & Tax Scorecards'
+                  }
+                >
+                  <Filter className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'الفلاتر والإجماليات' : 'Filters & Totals'}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                      issuedFiltersExpanded || hasIssuedSecondaryFilters
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {periodPreset === 'current_month'
+                      ? currentMonthRange.monthKey
+                      : periodPreset === 'prev_month'
+                        ? prevMonthRange.monthKey
+                        : periodPreset === 'all'
+                          ? isAr
+                            ? 'الكل'
+                            : 'All'
+                          : isAr
+                            ? 'مخصص'
+                            : 'Custom'}
+                  </span>
+                </button>
+
+                {(highlightedOrderId || hasIssuedSecondaryFilters || searchTerm) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setGlobalSearch(false);
+                      applyPeriodPreset('current_month');
+                      setTaxBrandFilter('all');
+                      setCashSalesFilter('all');
+                      setIssuedInternalTaxFilter('all');
+                      setNeedsRevOnlyIssued(false);
+                      setIncludeVoided(false);
+                      setHighlightedOrderId('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* EXPANDED FILTER BAR (Period Presets + Secondary Filters + Financial Scorecards) */}
+            {issuedFiltersExpanded && (
+              <div className="pt-3 border-t border-slate-200 space-y-3">
+                {/* Row 1: Quick Period Selectors + Custom Date Range */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-black text-slate-600 inline-flex items-center gap-1 me-1">
+                      <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>{isAr ? 'الفترة:' : 'Period:'}</span>
                     </span>
-                    {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
-                    {isOrderInternallyTransformed(order) && (
-                      <span
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-900 border border-indigo-300"
-                        title={order.internalTaxTransformation?.reason || ''}
-                      >
-                        <ArrowRightLeft className="w-3 h-3" />
-                        <span>
-                          {isAr
-                            ? `تحويل ضريبي داخلي${order.internalTaxTransformation?.mode === 'partial' ? ' (جزئي)' : order.internalTaxTransformation?.mode === 'split' ? ` (${order.internalTaxTransformation?.sliceCount || 0} فواتير)` : ''}`
-                            : `Internal Tax${order.internalTaxTransformation?.mode === 'partial' ? ' (Partial)' : order.internalTaxTransformation?.mode === 'split' ? ` (${order.internalTaxTransformation?.sliceCount || 0} Slices)` : ''}`}
-                        </span>
-                      </span>
-                    )}
-                    {evaluation.needs.isTransformationCase && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
-                        {isAr ? 'حالة تحوّل (إذن + ضريبية)' : 'Transformation Case'}
-                      </span>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => applyPeriodPreset('current_month')}
+                      className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
+                        periodPreset === 'current_month'
+                          ? 'bg-indigo-600 text-white border-indigo-700'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isAr
+                        ? `الشهر الحالي (${currentMonthRange.monthKey})`
+                        : `Current Month (${currentMonthRange.monthKey})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyPeriodPreset('prev_month')}
+                      className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
+                        periodPreset === 'prev_month'
+                          ? 'bg-indigo-600 text-white border-indigo-700'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isAr
+                        ? `الشهر السابق (${prevMonthRange.monthKey})`
+                        : `Previous Month (${prevMonthRange.monthKey})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyPeriodPreset('all')}
+                      className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
+                        periodPreset === 'all'
+                          ? 'bg-indigo-600 text-white border-indigo-700'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isAr ? 'كل الفترات' : 'All Dates'}
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    {canIssueInvoice &&
-                      ((order.vatMode || 'none') === 'none' || isOrderInternallyTransformed(order)) && (
-                        <button
-                          type="button"
-                          onClick={() => setTransformModalOrder(order)}
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 transition cursor-pointer"
-                          title={
-                            isAr
-                              ? 'تحويل ضريبي داخلي شامل الضريبة أو تقسيم/اعتماد جزئي ضمن حد 25 ألف'
-                              : 'Internal Tax Transformation (VAT-inclusive or ≤25k split/partial)'
-                          }
-                        >
-                          <ArrowRightLeft className="w-3 h-3" />
-                          <span>
-                            {isOrderInternallyTransformed(order)
-                              ? isAr
-                                ? 'إدارة الشرائح الضريبية'
-                                : 'Manage Tax Slices'
-                              : isAr
-                                ? 'تحويل ضريبي داخلي'
-                                : 'Transform to Taxable'}
-                          </span>
-                        </button>
-                      )}
-                    {isDispatched && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        <CheckCircle2 className="w-3 h-3" />
-                        <span>{isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓'}</span>
-                      </span>
-                    )}
-                    <RowCommentButton
-                      docId={order.id}
-                      docNumber={`SO-${orderSerial}`}
-                      tab="sales_orders"
-                      module="sales"
+                    <input
+                      type="date"
+                      value={issuedDateFrom}
+                      onChange={(e) => {
+                        setPeriodPreset('custom');
+                        setIssuedDateFrom(e.target.value);
+                      }}
+                      className="px-2 py-1 rounded-lg border border-slate-200 font-mono text-[11px] bg-white"
+                    />
+                    <span className="text-slate-400 font-bold">→</span>
+                    <input
+                      type="date"
+                      value={issuedDateTo}
+                      onChange={(e) => {
+                        setPeriodPreset('custom');
+                        setIssuedDateTo(e.target.value);
+                      }}
+                      className="px-2 py-1 rounded-lg border border-slate-200 font-mono text-[11px] bg-white"
                     />
                   </div>
                 </div>
 
-                {/* Client / Branch + Logistics Summary Row */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setProfileModalTarget({
-                        client,
-                        clientId: order.clientId,
-                        focusBranchId: order.branchId,
-                        focusBranchName: order.branchName,
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 text-start group cursor-pointer"
-                  >
-                    <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
-                    <span className="font-black text-xs text-slate-900 group-hover:text-indigo-700 group-hover:underline">
-                      {client?.tradeNameAr || client?.name || order.clientName || '—'}
-                    </span>
-                    {branchLabel && (
-                      <span className="text-[11px] font-semibold text-slate-500">
-                        ({branchLabel})
-                      </span>
-                    )}
-                  </button>
+                {/* Row 2: Secondary Dropdown & Toggle Filters */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
+                  {issuedSubTab === 'tax' && (
+                    <>
+                      <select
+                        value={taxBrandFilter}
+                        onChange={(e) => setTaxBrandFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
+                      >
+                        <option value="all">
+                          {isAr ? 'النوع الضريبي: الكل (طاووس + خاصة)' : 'Tax Brand: All (Tawoos + PL)'}
+                        </option>
+                        <option value={DOC_TYPES.TAWOOS}>
+                          {isAr ? 'طاووس فقط (INV)' : 'Tawoos Only (INV)'}
+                        </option>
+                        <option value={DOC_TYPES.PL}>
+                          {isAr ? 'علامة خاصة فقط (PL)' : 'Private Label Only (PL)'}
+                        </option>
+                      </select>
 
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    {loNum > 0 && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 font-bold border border-slate-200">
-                        <Truck className="w-3 h-3 text-slate-500 rtl:-scale-x-100" />
-                        <span>{isAr ? `تحميل #${loNum}` : `Trip #${loNum}`}</span>
-                      </span>
-                    )}
-                    {(vehicleObj || order.assignedVehicleName) && (
-                      <TruckNameBadge
-                        vehicle={vehicleObj}
-                        name={resolveVehicleDisplayName(vehicleObj, order.assignedVehicleName)}
-                        plate={vehicleObj?.plateNumber || order.assignedVehiclePlate}
-                        isAr={isAr}
-                        className="text-[11px] bg-slate-50 px-2 py-0.5 rounded-md border border-slate-200"
-                      />
-                    )}
-                    <span className="font-mono font-black text-slate-900">
-                      {Number(order.grandTotal || 0).toLocaleString('en-US', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}{' '}
-                      EGP
-                    </span>
-                  </div>
+                      <select
+                        value={cashSalesFilter}
+                        onChange={(e) => setCashSalesFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
+                      >
+                        <option value="all">
+                          {isAr ? 'هوية المشتري: الكل' : 'Buyer Mode: All'}
+                        </option>
+                        <option value="cash_only">
+                          {isAr ? 'بيع نقدي فقط' : 'Cash Sales Only'}
+                        </option>
+                        <option value="named_only">
+                          {isAr ? 'مسجل ببطاقة ضريبية فقط' : 'Named Tax Buyer Only'}
+                        </option>
+                      </select>
+
+                      <select
+                        value={issuedInternalTaxFilter}
+                        onChange={(e) => setIssuedInternalTaxFilter(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
+                      >
+                        <option value="all">
+                          {isAr ? 'التحويل الضريبي: الكل' : 'Internal Tax: All'}
+                        </option>
+                        <option value="internal_only">
+                          {isAr ? 'محوّل ضريبياً داخلياً فقط' : 'Internal Tax Only'}
+                        </option>
+                        <option value="standard_only">
+                          {isAr ? 'فواتير قياسية فقط' : 'Standard Invoices Only'}
+                        </option>
+                      </select>
+                    </>
+                  )}
+
+                  <label
+                    className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer ${
+                      needsRevOnlyIssued
+                        ? 'bg-amber-50 border-amber-300 text-amber-900'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={needsRevOnlyIssued}
+                      onChange={(e) => setNeedsRevOnlyIssued(e.target.checked)}
+                      className="accent-amber-600"
+                    />
+                    <span>{isAr ? 'يحتاج مراجعة فقط' : 'Needs Revision Only'}</span>
+                  </label>
+
+                  <label
+                    className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer ${
+                      includeVoided
+                        ? 'bg-rose-50 border-rose-300 text-rose-900'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={includeVoided}
+                      onChange={(e) => setIncludeVoided(e.target.checked)}
+                      className="accent-rose-600"
+                    />
+                    <span>{isAr ? 'عرض الملغاة (Voided)' : 'Include Voided'}</span>
+                  </label>
                 </div>
 
-                {/* Needs Revision Banner */}
-                {evaluation.needsRevision && (
-                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 font-bold">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>
-                        {isAr
-                          ? 'تغيّرت بيانات أو كميات الأمر بعد إصدار الفاتورة — يُرجى مراجعة وإصدار نسخة محدّثة (v2+).'
-                          : 'Order lines or totals changed after invoicing — issue a revised document version.'}
-                      </span>
-                    </div>
-                    {canIssueInvoice && evaluation.revisionDocTypes?.[0] && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const dt = evaluation.revisionDocTypes[0];
-                          const docObj = evaluation.activeDocsByType?.[dt] || null;
-                          openSlotPreview({
-                            order,
-                            docType: dt,
-                            existingCommittedDoc: docObj,
-                            isRevisionMode: true,
-                          });
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] cursor-pointer"
-                      >
-                        {isAr ? 'معاينة وإصدار مراجعة' : 'Preview & Revise'}
-                      </button>
-                    )}
+                {/* Row 3: Financial Scorecards inside the Filter Bar */}
+                {issuedSubTab === 'tax' ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
+                    <ScorecardTile
+                      label={isAr ? 'صافي 14%' : 'Sub-total (14%)'}
+                      value={`${fmtMoney(taxScorecards.subtotal14)} EGP`}
+                      tone="slate"
+                    />
+                    <ScorecardTile
+                      label={isAr ? 'صافي معفى 0%' : 'Sub-total (0%)'}
+                      value={`${fmtMoney(taxScorecards.subtotal0)} EGP`}
+                      tone="slate"
+                    />
+                    <ScorecardTile
+                      label={isAr ? 'ضريبة القيمة المضافة' : 'VAT (+14%)'}
+                      value={`${fmtMoney(taxScorecards.vatTotal)} EGP`}
+                      tone="emerald"
+                    />
+                    <ScorecardTile
+                      label={isAr ? 'خصم أ.ت.ص (1%)' : 'WHT (-1%)'}
+                      value={`${fmtMoney(taxScorecards.whtTotal)} EGP`}
+                      tone="amber"
+                    />
+                    <ScorecardTile
+                      label={isAr ? 'الإجمالي النهائي' : 'Total'}
+                      value={`${fmtMoney(taxScorecards.grandTotal)} EGP`}
+                      tone="indigo"
+                    />
+                    <ScorecardTile
+                      label={isAr ? 'عدد الفواتير الضريبية' : 'Taxable Invoices'}
+                      value={String(taxScorecards.taxableCount)}
+                      tone="blue"
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                    <ScorecardTile
+                      label={isAr ? 'عدد إذون التسليم' : 'Delivery Notes Count'}
+                      value={String(dnScorecards.count)}
+                      tone="amber"
+                    />
+                    <ScorecardTile
+                      label={isAr ? 'إجمالي الكراتين' : 'Total Cartons'}
+                      value={dnScorecards.totalCartons.toLocaleString()}
+                      tone="slate"
+                    />
+                    <ScorecardTile
+                      label={isAr ? 'إجمالي قيمة الإذون' : 'Total DN Value'}
+                      value={`${fmtMoney(dnScorecards.totalValue)} EGP`}
+                      tone="indigo"
+                    />
                   </div>
                 )}
+              </div>
+            )}
+          </div>
 
-                {/* Document Slot Rows (supports single doc + multi-slice committed docs) */}
-                <div className="space-y-2">
-                  {slotDocTypes.flatMap((dt) => {
-                    const committedList = (evaluation.activeDocsListByType?.[dt] || []).slice().sort(
-                      (a, b) => Number(a.sliceIndex || 0) - Number(b.sliceIndex || 0)
-                    );
-                    if (committedList.length > 0) {
-                      return committedList.map((committedDoc, slIdx) => ({
-                        rowKey: `${dt}::${committedDoc.docId || committedDoc.id || slIdx}`,
-                        dt,
-                        committedDoc,
-                        sliceCount: committedList.length,
-                      }));
-                    }
-                    return [{ rowKey: `${dt}::draft`, dt, committedDoc: null, sliceCount: 0 }];
-                  }).map(({ rowKey, dt, committedDoc, sliceCount }) => {
-                    const meta = DOC_BADGE_META[dt] || DOC_BADGE_META[DOC_TYPES.TAWOOS];
-                    const draft = getSlotDraft(order, dt);
-                    const slotNeedsRev = evaluation.revisionDocTypes?.includes(dt);
-                    const poVal =
-                      dt === DOC_TYPES.TAWOOS
-                        ? order.poTawoos
-                        : dt === DOC_TYPES.PL
-                          ? order.poPrivateLabel
-                          : order.poTawoos || order.poPrivateLabel;
+          {/* Issued Documents List (Ordered Strictly by Sequence Descending) */}
+          {filteredIssuedDocs.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+              <Receipt className="w-10 h-10 text-slate-300 mx-auto" />
+              <div className="text-sm font-black text-slate-700">
+                {issuedSubTab === 'tax'
+                  ? isAr
+                    ? 'لا توجد فواتير ضريبية مصدرة في النطاق المحدد'
+                    : 'No issued tax invoices match the current filters'
+                  : isAr
+                    ? 'لا توجد إذون تسليم مصدرة في النطاق المحدد'
+                    : 'No issued delivery notes match the current filters'}
+              </div>
+              {pendingStatusCounts.ready_to_invoice > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSubView('pending')}
+                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer shadow-xs"
+                >
+                  <ClipboardList className="w-3.5 h-3.5" />
+                  <span>
+                    {isAr
+                      ? `عرض ${pendingStatusCounts.ready_to_invoice} أمر جاهز للإصدار`
+                      : `View ${pendingStatusCounts.ready_to_invoice} Order(s) Ready to Invoice`}
+                  </span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {filteredIssuedDocs.map((docItem) => {
+                const meta = DOC_BADGE_META[docItem.docType] || DOC_BADGE_META[DOC_TYPES.TAWOOS];
+                const isDN = docItem.docType === DOC_TYPES.DELIVERY_NOTE;
+                const isVoided = String(docItem.status || '').toLowerCase() === 'voided';
+                const parentOrder = ordersMap[docItem.orderId] || {};
+                const client = clientsMap[docItem.clientId || parentOrder.clientId] || null;
+                const branchObj =
+                  (client?.branches || []).find(
+                    (b) => (b.id || 'br_main') === (docItem.branchId || parentOrder.branchId)
+                  ) || null;
+                const branchLabel = resolveBranchDisplayName(
+                  branchObj || docItem.branchName || parentOrder.branchName,
+                  isAr
+                );
+                const parentEval = evaluationByOrderId[docItem.orderId];
+                const docNeedsRevision =
+                  !isVoided &&
+                  Boolean(parentEval?.revisionDocTypes?.includes(docItem.docType));
+                const breakdown = extractInvoiceSubtotalBreakdown(docItem);
 
-                    const liveCheck = committedDoc
-                      ? { allowed: true }
-                      : isValidSplitLoadShare(
-                          {
-                            docType: dt,
-                            serialNo: draft.serialNo,
-                            orderId: order.id,
-                            clientId: order.clientId,
-                            invoiceDate: draft.invoiceDate,
-                            isSplitLoad: draft.isSplitLoad,
-                          },
-                          activeInvoices
-                        );
+                const loNum = Number(parentOrder.loadingOrderNumber || 0);
+                const tripId =
+                  parentOrder.fgWarehouseDispatchId ||
+                  (loNum > 0
+                    ? makeTripDispatchDocId(
+                        parentOrder.loadingDate || parentOrder.invoiceDate,
+                        loNum
+                      )
+                    : '');
+                const dispatchDoc = tripId ? truckDispatchesMap[tripId] : null;
+                const vehicleObj =
+                  vehiclesMap[parentOrder.assignedVehicleId || dispatchDoc?.vehicleId] || null;
+                const etaLocked =
+                  docItem.etaStatus === 'submitted' ||
+                  docItem.etaStatus === 'valid' ||
+                  docItem.glPosted === true;
+                const isHighlighted = highlightedOrderId === docItem.orderId;
 
-                    const etaLocked =
-                      committedDoc?.etaStatus === 'submitted' ||
-                      committedDoc?.etaStatus === 'valid' ||
-                      committedDoc?.glPosted === true;
+                return (
+                  <div
+                    key={docItem.docId || docItem.id}
+                    ref={(el) => {
+                      if (el && docItem.orderId && !cardRefs.current[docItem.orderId]) {
+                        cardRefs.current[docItem.orderId] = el;
+                      }
+                    }}
+                    className={`bg-white rounded-2xl border p-3.5 space-y-3 shadow-2xs transition ${
+                      isVoided
+                        ? 'border-rose-200 bg-rose-50/20 opacity-80'
+                        : isHighlighted
+                          ? 'border-indigo-500 ring-2 ring-indigo-500/30 shadow-md'
+                          : docNeedsRevision
+                            ? 'border-amber-400 ring-1 ring-amber-300/60'
+                            : isDN
+                              ? 'border-slate-200 border-s-[4px] border-s-amber-400'
+                              : docItem.docType === DOC_TYPES.PL
+                                ? 'border-slate-200 border-s-[4px] border-s-purple-500'
+                                : 'border-slate-200 border-s-[4px] border-s-indigo-500'
+                    }`}
+                  >
+                    {/* Card Row 1: Serial, Version, Type Badge, Date & Flags */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono font-black text-base text-slate-900">
+                          {meta.prefix}-{docItem.serialNo}
+                        </span>
+                        <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                          v{docItem.version || 1}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-[10.5px] font-black ${meta.chipClasses}`}
+                        >
+                          {isAr ? meta.labelAr : meta.labelEn}
+                        </span>
+                        {docItem.sliceIndex && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 font-mono text-[10px] font-black">
+                            {isAr ? `شريحة ${docItem.sliceIndex}` : `Slice ${docItem.sliceIndex}`}
+                            {docItem.sliceTotal ? `/${docItem.sliceTotal}` : ''}
+                          </span>
+                        )}
+                        <span className="text-[11px] font-mono font-bold text-slate-500">
+                          {docItem.invoiceDate}
+                        </span>
+                      </div>
 
-                    return (
-                      <div
-                        key={rowKey}
-                        className={`p-2.5 rounded-xl border text-xs space-y-2 ${
-                          slotNeedsRev
-                            ? 'bg-amber-50/70 border-amber-300'
-                            : committedDoc
-                              ? 'bg-emerald-50/40 border-emerald-200'
-                              : 'bg-slate-50/80 border-slate-200'
-                        }`}
+                      <div className="flex items-center gap-1.5">
+                        {isVoided && (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-black">
+                            VOIDED
+                          </span>
+                        )}
+                        {docItem.cashSales && (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-slate-300 text-[10px] font-bold">
+                            {isAr ? 'بيع نقدي' : 'Cash Sales'}
+                          </span>
+                        )}
+                        {docItem.isInternalTaxTransformation && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black">
+                            <ArrowRightLeft className="w-2.5 h-2.5" />
+                            <span>{isAr ? 'تحويل داخلي' : 'Int. Tax'}</span>
+                          </span>
+                        )}
+                        {docNeedsRevision && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
+                            <AlertTriangle className="w-2.5 h-2.5" />
+                            <span>{isAr ? 'يحتاج مراجعة' : 'Needs Revision'}</span>
+                          </span>
+                        )}
+                        <RowCommentButton
+                          docId={docItem.orderId || docItem.id}
+                          docNumber={`SO-${docItem.orderNo || docItem.orderId}`}
+                          tab="sales_orders"
+                          module="sales"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Card Row 2: Buyer Name (Clickable Profile) + Single Clean Logistics Chip */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProfileModalTarget({
+                            client,
+                            clientId: docItem.clientId || parentOrder.clientId,
+                            focusBranchId: docItem.branchId || parentOrder.branchId,
+                            focusBranchName: docItem.branchName || parentOrder.branchName,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 text-start group cursor-pointer min-w-0"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className={`px-2 py-0.5 rounded-md border text-[11px] font-black ${meta.chipClasses}`}
-                            >
-                              {isAr ? meta.labelAr : meta.labelEn}
-                              {committedDoc?.sliceIndex && sliceCount > 1
-                                ? ` (${committedDoc.sliceIndex}/${committedDoc.sliceTotal || sliceCount})`
-                                : ''}
-                            </span>
-                            {poVal && (
-                              <span className="font-mono text-[10.5px] font-bold text-slate-600 bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                                PO: {poVal}
-                              </span>
-                            )}
-                          </div>
+                        <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                        <span className="font-black text-xs text-slate-900 group-hover:text-indigo-700 group-hover:underline truncate">
+                          {docItem.cashSales
+                            ? isAr
+                              ? `بيع نقدي (${client?.tradeNameAr || client?.name || docItem.clientName || '—'})`
+                              : `Cash Sales (${client?.tradeNameEn || client?.name || docItem.clientName || '—'})`
+                            : client?.tradeNameAr || client?.name || docItem.clientName || '—'}
+                        </span>
+                        {!docItem.cashSales && branchLabel && (
+                          <span className="text-[11px] font-semibold text-slate-500 shrink-0">
+                            ({branchLabel})
+                          </span>
+                        )}
+                      </button>
 
-                          {committedDoc ? (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono font-black">
-                                <Lock className="w-3 h-3" />
-                                <span>
-                                  {meta.prefix}-{committedDoc.serialNo} (v{committedDoc.version || 1})
-                                </span>
-                              </span>
-                              {committedDoc.cashSales && (
-                                <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 text-[10px] font-bold">
-                                  {isAr ? 'بيع نقدي' : 'Cash Sales'}
-                                </span>
-                              )}
-                              {committedDoc.isSplitLoad && (
-                                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold">
-                                  {isAr ? 'تحميل مجزأ' : 'Split-Load'}
-                                </span>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openSlotPreview({
-                                    order,
-                                    docType: dt,
-                                    existingCommittedDoc: committedDoc,
-                                    isRevisionMode: false,
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] cursor-pointer"
-                              >
-                                <Printer className="w-3 h-3" />
-                                <span>{isAr ? 'معاينة / طباعة' : 'Preview / Print'}</span>
-                              </button>
-                              {canIssueInvoice && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openSlotPreview({
-                                      order,
-                                      docType: dt,
-                                      existingCommittedDoc: committedDoc,
-                                      isRevisionMode: true,
-                                    })
-                                  }
-                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border font-bold text-[11px] cursor-pointer ${
-                                    slotNeedsRev
-                                      ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
-                                      : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
-                                  }`}
-                                >
-                                  <RefreshCw className="w-3 h-3" />
-                                  <span>
-                                    {isAr
-                                      ? `مراجعة (v${Number(committedDoc.version || 1) + 1})`
-                                      : `Revise (v${Number(committedDoc.version || 1) + 1})`}
-                                  </span>
-                                </button>
-                              )}
-                              {canVoidInvoice && !etaLocked && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setVoidModalDoc(committedDoc);
-                                    setVoidReason('');
-                                    setVoidError('');
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer"
-                                  title={isAr ? 'إلغاء (Void) المستند' : 'Void Invoice Document'}
-                                >
-                                  <Ban className="w-3 h-3" />
-                                  <span>{isAr ? 'إلغاء' : 'Void'}</span>
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <input
-                                type="text"
-                                value={draft.serialNo}
-                                onChange={(e) => updateSlotDraft(order.id, dt, { serialNo: e.target.value })}
-                                placeholder="#"
-                                className={`w-24 px-2 py-1 rounded-lg border font-mono font-black text-xs text-center ${
-                                  liveCheck.allowed
-                                    ? 'border-slate-300 bg-white text-slate-900'
-                                    : 'border-rose-400 bg-rose-50 text-rose-900'
-                                }`}
-                                title={isAr ? 'رقم مسلسل المستند' : 'Document Serial #'}
-                              />
-                              <input
-                                type="date"
-                                value={draft.invoiceDate}
-                                onChange={(e) =>
-                                  updateSlotDraft(order.id, dt, { invoiceDate: e.target.value })
-                                }
-                                className="px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-[11px] text-slate-800"
-                              />
-                              {canIssueInvoice && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openSlotPreview({
-                                      order,
-                                      docType: dt,
-                                      existingCommittedDoc: null,
-                                      isRevisionMode: false,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] cursor-pointer shadow-2xs"
-                                >
-                                  <Eye className="w-3 h-3" />
-                                  <span>{isAr ? 'معاينة واعتماد' : 'Preview & Commit'}</span>
-                                </button>
-                              )}
+                      {/* Minimal Single Logistics Chip (all truck/trip/driver/rep/dispatch inside popover) */}
+                      <InvoiceLogisticsChip
+                        order={parentOrder}
+                        vehicleObj={vehicleObj}
+                        dispatchDoc={dispatchDoc}
+                        poNumber={docItem.poNumber}
+                        isAr={isAr}
+                      />
+                    </div>
+
+                    {/* Card Row 3: Financial Breakdown (Tax Invoices show Sub-total, VAT, WHT, Total) */}
+                    {!isDN ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50/80 border border-slate-200/80 rounded-xl p-2.5 text-xs">
+                        <div>
+                          <div className="text-[10px] font-bold text-slate-500">
+                            {isAr ? 'الصافي قبل الضريبة' : 'Sub-total'}
+                          </div>
+                          <div className="font-mono font-black text-slate-900">
+                            {fmtMoney(breakdown.netTotal)}
+                          </div>
+                          {breakdown.subtotal14 > 0 && breakdown.subtotal0 > 0 && (
+                            <div className="text-[9.5px] font-mono text-slate-500">
+                              14%: {fmtMoney(breakdown.subtotal14)} • 0%: {fmtMoney(breakdown.subtotal0)}
                             </div>
                           )}
                         </div>
 
-                        {/* Contextual Split-Load Share OR Duplicate Serial Block on uncommitted slot */}
-                        {!committedDoc && (!liveCheck.allowed || draft.isSplitLoad) && (
-                          <div
-                            className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border ${
-                              liveCheck.allowed
-                                ? 'bg-sky-50 border-sky-200 text-sky-900'
-                                : 'bg-rose-50 border-rose-200 text-rose-700'
+                        <div>
+                          <div className="text-[10px] font-bold text-emerald-700">
+                            {isAr ? 'ضريبة القيمة المضافة' : 'VAT (+14%)'}
+                          </div>
+                          <div className="font-mono font-black text-emerald-800">
+                            {fmtMoney(breakdown.vatTotal)}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-[10px] font-bold text-amber-700">
+                            {isAr ? 'خصم أ.ت.ص (1%)' : 'WHT (-1%)'}
+                          </div>
+                          <div className="font-mono font-black text-amber-800">
+                            {breakdown.whtTotal > 0 ? `-${fmtMoney(breakdown.whtTotal)}` : '0.00'}
+                          </div>
+                        </div>
+
+                        <div className="sm:text-end">
+                          <div className="text-[10px] font-bold text-indigo-700">
+                            {isAr ? 'الإجمالي النهائي' : 'Total (EGP)'}
+                          </div>
+                          <div className="font-mono font-black text-indigo-950 text-sm">
+                            {fmtMoney(breakdown.grandTotal)}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50/40 border border-amber-200/70 rounded-xl px-3 py-2 text-xs">
+                        <div className="flex items-center gap-3 text-slate-700 font-bold">
+                          <span>
+                            {isAr ? 'الكمية:' : 'Qty:'}{' '}
+                            <strong className="font-mono text-slate-900">
+                              {Number(docItem.totals?.totalQty || 0)}
+                            </strong>
+                            {Number(docItem.totals?.totalBonus || 0) > 0 && (
+                              <span className="text-emerald-700 font-mono ms-1">
+                                (+{docItem.totals.totalBonus})
+                              </span>
+                            )}
+                          </span>
+                          {docItem.hideBonus && (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                              {isAr ? 'إخفاء البونص' : 'Bonus Hidden'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono font-black text-slate-900">
+                          {fmtMoney(breakdown.grandTotal)} EGP
+                        </div>
+                      </div>
+                    )}
+
+                    {isVoided && docItem.voidReason && (
+                      <div className="text-[11px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
+                        <strong>{isAr ? 'سبب الإلغاء:' : 'Void Reason:'}</strong> {docItem.voidReason}
+                      </div>
+                    )}
+
+                    {/* Card Row 4: Source Order Link & Preview / Revise / Void Actions */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveSubView('pending');
+                          setPendingStatusFilter('all');
+                          setGlobalSearch(true);
+                          setHighlightedOrderId(docItem.orderId);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-[11px] cursor-pointer"
+                        title={isAr ? 'عرض أمر البيع في قائمة الأوامر' : 'Inspect source Sales Order'}
+                      >
+                        <Hash className="w-3 h-3" />
+                        <span>SO-{docItem.orderNo || docItem.orderId}</span>
+                      </button>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openSlotPreview({
+                              order: parentOrder,
+                              docType: docItem.docType,
+                              existingCommittedDoc: docItem,
+                              isRevisionMode: false,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          <Printer className="w-3 h-3" />
+                          <span>{isAr ? 'معاينة / طباعة' : 'Preview / Print'}</span>
+                        </button>
+
+                        {!isVoided && canIssueInvoice && parentOrder?.id && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSlotPreview({
+                                order: parentOrder,
+                                docType: docItem.docType,
+                                existingCommittedDoc: docItem,
+                                isRevisionMode: true,
+                              })
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border font-bold text-[11px] cursor-pointer ${
+                              docNeedsRevision
+                                ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
+                                : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
                             }`}
                           >
-                            <div className="flex items-center gap-1.5">
-                              {liveCheck.allowed ? (
-                                <Split className="w-3.5 h-3.5 shrink-0 text-sky-600" />
-                              ) : (
-                                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                              <span>{isAr ? liveCheck.reasonAr : liveCheck.reason}</span>
-                            </div>
+                            <RefreshCw className="w-3 h-3" />
+                            <span>
+                              {isAr
+                                ? `مراجعة (v${Number(docItem.version || 1) + 1})`
+                                : `Revise (v${Number(docItem.version || 1) + 1})`}
+                            </span>
+                          </button>
+                        )}
 
-                            {(liveCheck.canShareAsSplitLoad || draft.isSplitLoad) && (
-                              <label className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white border border-sky-300 text-sky-900 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={draft.isSplitLoad}
-                                  onChange={(e) =>
-                                    updateSlotDraft(order.id, dt, { isSplitLoad: e.target.checked })
-                                  }
-                                  className="accent-sky-600"
-                                />
-                                <span>
-                                  {liveCheck.conflictingDoc
-                                    ? isAr
-                                      ? `مشاركة المسلسل مع أمر #${liveCheck.conflictingDoc.orderNo || liveCheck.conflictingDoc.orderId}`
-                                      : `Share serial with Order #${liveCheck.conflictingDoc.orderNo || liveCheck.conflictingDoc.orderId}`
-                                    : isAr
-                                      ? 'مشاركة المسلسل (تحميل مجزأ)'
-                                      : 'Share serial (Split-Load)'}
-                                </span>
-                              </label>
-                            )}
-                          </div>
+                        {!isVoided && canVoidInvoice && !etaLocked && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVoidModalDoc(docItem);
+                              setVoidReason('');
+                              setVoidError('');
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer"
+                          >
+                            <Ban className="w-3 h-3" />
+                            <span>{isAr ? 'إلغاء' : 'Void'}</span>
+                          </button>
                         )}
                       </div>
-                    );
-                  })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SUB-VIEW B: PENDING ISSUANCE (ORDERS QUEUE)                           */}
+      {/* ===================================================================== */}
+      {activeSubView === 'pending' && (
+        <div className="space-y-4">
+          {/* Status Quick Pills + Search + Collapsed Filter Bar */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {PENDING_STATUS_FILTERS.map((st) => {
+                  const active = pendingStatusFilter === st.id;
+                  const cnt = pendingStatusCounts[st.id] || 0;
+                  const isUrgentNeedsRev = st.id === 'needs_revision' && cnt >= 1;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setPendingStatusFilter(st.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                        isUrgentNeedsRev
+                          ? active
+                            ? 'bg-rose-600 text-white border-rose-700 ring-2 ring-rose-400/50 shadow-sm animate-pulse'
+                            : 'bg-rose-100 text-rose-950 border-rose-400 ring-2 ring-rose-300/60 hover:bg-rose-200 animate-pulse'
+                          : active
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {isUrgentNeedsRev && (
+                        <span className="relative flex h-2 w-2">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-80" />
+                          <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600" />
+                        </span>
+                      )}
+                      <span>{isAr ? st.labelAr : st.labelEn}</span>
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                          active || isUrgentNeedsRev
+                            ? isUrgentNeedsRev && !active
+                              ? 'bg-rose-600 text-white font-black'
+                              : 'bg-white/20 text-white'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {cnt}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? 'بحث برقم الأمر، اسم العميل، مسلسل الفاتورة أو الإذن، أو PO...'
+                      : 'Search order #, client, invoice/DN serial, PO...'
+                  }
+                  className="w-full ps-9 pe-8 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-indigo-400 focus:outline-none"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setGlobalSearch((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                  globalSearch
+                    ? 'bg-sky-600 text-white border-sky-700 shadow-2xs'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{isAr ? 'بحث شامل (الكل)' : 'Global Search'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPendingFiltersExpanded((v) => !v)}
+                className={`relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                  pendingFiltersExpanded || hasPendingHiddenFilters
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>{isAr ? 'فلاتر' : 'Filters'}</span>
+                {hasPendingHiddenFilters && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                )}
+              </button>
+
+              {(highlightedOrderId || hasPendingHiddenFilters || searchTerm) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setPendingDateFrom('');
+                    setPendingDateTo('');
+                    setPendingDocTypeFilter('all');
+                    setPendingVatModeFilter('all');
+                    setPendingFulfillmentFilter('all');
+                    setPendingInternalTaxFilter('all');
+                    setPendingStatusFilter('ready_to_invoice');
+                    setGlobalSearch(false);
+                    setHighlightedOrderId('');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                </button>
+              )}
+            </div>
+
+            {pendingFiltersExpanded && (
+              <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isAr ? 'من تاريخ' : 'Date From'}
+                  </label>
+                  <input
+                    type="date"
+                    value={pendingDateFrom}
+                    onChange={(e) => setPendingDateFrom(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isAr ? 'إلى تاريخ' : 'Date To'}
+                  </label>
+                  <input
+                    type="date"
+                    value={pendingDateTo}
+                    onChange={(e) => setPendingDateTo(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isAr ? 'نوع المستند المطلوب' : 'Required Document'}
+                  </label>
+                  <select
+                    value={pendingDocTypeFilter}
+                    onChange={(e) => setPendingDocTypeFilter(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
+                  >
+                    <option value="all">{isAr ? 'كل المستندات' : 'All Documents'}</option>
+                    <option value={DOC_TYPES.TAWOOS}>
+                      {isAr ? 'فاتورة طاووس' : 'Tawoos Tax'}
+                    </option>
+                    <option value={DOC_TYPES.PL}>
+                      {isAr ? 'فاتورة علامة خاصة' : 'Private Label Tax'}
+                    </option>
+                    <option value={DOC_TYPES.DELIVERY_NOTE}>
+                      {isAr ? 'إذن تسليم' : 'Delivery Note'}
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isAr ? 'المعاملة الضريبية' : 'VAT Mode'}
+                  </label>
+                  <select
+                    value={pendingVatModeFilter}
+                    onChange={(e) => setPendingVatModeFilter(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
+                  >
+                    <option value="all">{isAr ? 'الكل' : 'All Modes'}</option>
+                    {VAT_MODES.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {isAr ? v.labelAr : v.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isAr ? 'حالة التنفيذ' : 'Fulfillment Status'}
+                  </label>
+                  <select
+                    value={pendingFulfillmentFilter}
+                    onChange={(e) => setPendingFulfillmentFilter(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
+                  >
+                    <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
+                    <option value="not_pending">
+                      {isAr ? 'غير معلق (جاري التجهيز فأعلى)' : 'Active (Exclude Pending)'}
+                    </option>
+                    {FULFILLMENT_STATUSES.map((fs) => (
+                      <option key={fs.id} value={fs.id}>
+                        {isAr ? fs.labelAr : fs.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isAr ? 'التحويل الضريبي الداخلي' : 'Internal Tax Filter'}
+                  </label>
+                  <select
+                    value={pendingInternalTaxFilter}
+                    onChange={(e) => setPendingInternalTaxFilter(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold text-xs bg-white"
+                  >
+                    <option value="all">{isAr ? 'الكل' : 'All Orders'}</option>
+                    <option value="internal_only">
+                      {isAr ? 'محوّل ضريبياً داخلياً فقط' : 'Internal Tax Only'}
+                    </option>
+                    <option value="standard_only">
+                      {isAr ? 'طلبات قياسية فقط' : 'Standard Orders Only'}
+                    </option>
+                  </select>
                 </div>
               </div>
-            );
-          })}
+            )}
+          </div>
+
+          {/* Pending Issuance Order Cards */}
+          {filteredPendingEntries.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+              <ClipboardList className="w-10 h-10 text-slate-300 mx-auto" />
+              <div className="text-sm font-black text-slate-700">
+                {isAr
+                  ? 'لا توجد أوامر بانتظار الإصدار مطابقة للفلاتر الحالية'
+                  : 'No orders pending issuance match the active filters'}
+              </div>
+              {!globalSearch && (
+                <button
+                  type="button"
+                  onClick={() => setGlobalSearch(true)}
+                  className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold hover:bg-sky-100 cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'تفعيل البحث الشامل' : 'Enable Global Search'}</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {filteredPendingEntries.map(({ order, evaluation }) => {
+                const client = clientsMap[order.clientId] || null;
+                const branchObj =
+                  (client?.branches || []).find(
+                    (b) => (b.id || 'br_main') === order.branchId
+                  ) || null;
+                const branchLabel = resolveBranchDisplayName(
+                  branchObj || order.branchName,
+                  isAr
+                );
+                const orderSerial = resolveOrderSerial(order, orders);
+                const loNum = Number(order.loadingOrderNumber || 0);
+                const tripId =
+                  order.fgWarehouseDispatchId ||
+                  (loNum > 0
+                    ? makeTripDispatchDocId(order.loadingDate || order.invoiceDate, loNum)
+                    : '');
+                const dispatchDoc = tripId ? truckDispatchesMap[tripId] : null;
+                const vehicleObj =
+                  vehiclesMap[order.assignedVehicleId || dispatchDoc?.vehicleId] || null;
+                const isHighlighted = highlightedOrderId === order.id;
+
+                const slotDocTypes = [];
+                if (evaluation.needs.needsTawoos) slotDocTypes.push(DOC_TYPES.TAWOOS);
+                if (evaluation.needs.needsPL) slotDocTypes.push(DOC_TYPES.PL);
+                if (evaluation.needs.needsDN) slotDocTypes.push(DOC_TYPES.DELIVERY_NOTE);
+                Object.keys(evaluation.activeDocsByType || {}).forEach((dt) => {
+                  if (!slotDocTypes.includes(dt)) slotDocTypes.push(dt);
+                });
+
+                return (
+                  <div
+                    key={order.id}
+                    id={`inv-order-card-${order.id}`}
+                    ref={(el) => {
+                      if (el) cardRefs.current[order.id] = el;
+                    }}
+                    className={`bg-white rounded-2xl border transition p-3.5 space-y-3 shadow-2xs ${
+                      isHighlighted
+                        ? 'border-indigo-500 ring-2 ring-indigo-500/30 shadow-md'
+                        : evaluation.needsRevision
+                          ? 'border-amber-400'
+                          : 'border-slate-200'
+                    }`}
+                  >
+                    {/* Header Row */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono font-black text-sm text-slate-900">
+                          SO-#{orderSerial}
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-500">
+                          {order.invoiceDate || order.loadingDate || '—'}
+                        </span>
+                        {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
+                        {isOrderInternallyTransformed(order) && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-900 border border-indigo-300">
+                            <ArrowRightLeft className="w-3 h-3" />
+                            <span>
+                              {isAr ? 'تحويل ضريبي داخلي' : 'Internal Tax'}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {canIssueInvoice &&
+                          ((order.vatMode || 'none') === 'none' ||
+                            isOrderInternallyTransformed(order)) && (
+                            <button
+                              type="button"
+                              onClick={() => setTransformModalOrder(order)}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 transition cursor-pointer"
+                            >
+                              <ArrowRightLeft className="w-3 h-3" />
+                              <span>
+                                {isOrderInternallyTransformed(order)
+                                  ? isAr
+                                    ? 'إدارة الشرائح الضريبية'
+                                    : 'Manage Slices'
+                                  : isAr
+                                    ? 'تحويل ضريبي داخلي'
+                                    : 'Transform to Taxable'}
+                              </span>
+                            </button>
+                          )}
+                        <RowCommentButton
+                          docId={order.id}
+                          docNumber={`SO-${orderSerial}`}
+                          tab="sales_orders"
+                          module="sales"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Client + Single Clutter-Free Logistics Chip + Total */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setProfileModalTarget({
+                            client,
+                            clientId: order.clientId,
+                            focusBranchId: order.branchId,
+                            focusBranchName: order.branchName,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 text-start group cursor-pointer"
+                      >
+                        <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
+                        <span className="font-black text-xs text-slate-900 group-hover:text-indigo-700 group-hover:underline">
+                          {client?.tradeNameAr || client?.name || order.clientName || '—'}
+                        </span>
+                        {branchLabel && (
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            ({branchLabel})
+                          </span>
+                        )}
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <InvoiceLogisticsChip
+                          order={order}
+                          vehicleObj={vehicleObj}
+                          dispatchDoc={dispatchDoc}
+                          isAr={isAr}
+                        />
+                        <span className="font-mono font-black text-xs text-slate-900">
+                          {fmtMoney(order.grandTotal || 0)} EGP
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Needs Revision Banner */}
+                    {evaluation.needsRevision && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 font-bold">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>
+                            {isAr
+                              ? 'تغيّرت بيانات الأمر بعد الإصدار — يُرجى إصدار مراجعة (v2+).'
+                              : 'Order changed after invoicing — issue a revised version (v2+).'}
+                          </span>
+                        </div>
+                        {canIssueInvoice && evaluation.revisionDocTypes?.[0] && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const dt = evaluation.revisionDocTypes[0];
+                              const docObj = evaluation.activeDocsByType?.[dt] || null;
+                              openSlotPreview({
+                                order,
+                                docType: dt,
+                                existingCommittedDoc: docObj,
+                                isRevisionMode: true,
+                              });
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] cursor-pointer"
+                          >
+                            {isAr ? 'معاينة وإصدار مراجعة' : 'Preview & Revise'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Document Slots */}
+                    <div className="space-y-2">
+                      {slotDocTypes
+                        .flatMap((dt) => {
+                          const committedList = (
+                            evaluation.activeDocsListByType?.[dt] || []
+                          )
+                            .slice()
+                            .sort(
+                              (a, b) => Number(a.sliceIndex || 0) - Number(b.sliceIndex || 0)
+                            );
+                          if (committedList.length > 0) {
+                            return committedList.map((committedDoc, slIdx) => ({
+                              rowKey: `${dt}::${committedDoc.docId || committedDoc.id || slIdx}`,
+                              dt,
+                              committedDoc,
+                              sliceCount: committedList.length,
+                            }));
+                          }
+                          return [{ rowKey: `${dt}::draft`, dt, committedDoc: null, sliceCount: 0 }];
+                        })
+                        .map(({ rowKey, dt, committedDoc, sliceCount }) => {
+                          const meta = DOC_BADGE_META[dt] || DOC_BADGE_META[DOC_TYPES.TAWOOS];
+                          const draft = getSlotDraft(order, dt);
+                          const slotNeedsRev = evaluation.revisionDocTypes?.includes(dt);
+                          const liveCheck = committedDoc
+                            ? { allowed: true }
+                            : isValidSplitLoadShare(
+                                {
+                                  docType: dt,
+                                  serialNo: draft.serialNo,
+                                  orderId: order.id,
+                                  clientId: order.clientId,
+                                  invoiceDate: draft.invoiceDate,
+                                  isSplitLoad: draft.isSplitLoad,
+                                },
+                                activeInvoices
+                              );
+
+                          return (
+                            <div
+                              key={rowKey}
+                              className={`p-2.5 rounded-xl border text-xs space-y-2 ${
+                                slotNeedsRev
+                                  ? 'bg-amber-50/70 border-amber-300'
+                                  : committedDoc
+                                    ? 'bg-emerald-50/40 border-emerald-200'
+                                    : 'bg-slate-50/80 border-slate-200'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md border text-[11px] font-black ${meta.chipClasses}`}
+                                >
+                                  {isAr ? meta.labelAr : meta.labelEn}
+                                  {committedDoc?.sliceIndex && sliceCount > 1
+                                    ? ` (${committedDoc.sliceIndex}/${committedDoc.sliceTotal || sliceCount})`
+                                    : ''}
+                                </span>
+
+                                {committedDoc ? (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono font-black">
+                                      <Lock className="w-3 h-3" />
+                                      <span>
+                                        {meta.prefix}-{committedDoc.serialNo} (v{committedDoc.version || 1})
+                                      </span>
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openSlotPreview({
+                                          order,
+                                          docType: dt,
+                                          existingCommittedDoc: committedDoc,
+                                          isRevisionMode: false,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] cursor-pointer"
+                                    >
+                                      <Printer className="w-3 h-3" />
+                                      <span>{isAr ? 'معاينة' : 'Preview'}</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <input
+                                      type="text"
+                                      value={draft.serialNo}
+                                      onChange={(e) =>
+                                        updateSlotDraft(order.id, dt, {
+                                          serialNo: e.target.value,
+                                        })
+                                      }
+                                      placeholder="#"
+                                      className={`w-24 px-2 py-1 rounded-lg border font-mono font-black text-xs text-center ${
+                                        liveCheck.allowed
+                                          ? 'border-slate-300 bg-white text-slate-900'
+                                          : 'border-rose-400 bg-rose-50 text-rose-900'
+                                      }`}
+                                    />
+                                    <input
+                                      type="date"
+                                      value={draft.invoiceDate}
+                                      onChange={(e) =>
+                                        updateSlotDraft(order.id, dt, {
+                                          invoiceDate: e.target.value,
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded-lg border border-slate-300 bg-white font-mono text-[11px] text-slate-800"
+                                    />
+                                    {canIssueInvoice && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          openSlotPreview({
+                                            order,
+                                            docType: dt,
+                                            existingCommittedDoc: null,
+                                            isRevisionMode: false,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] cursor-pointer shadow-2xs"
+                                      >
+                                        <Eye className="w-3 h-3" />
+                                        <span>{isAr ? 'معاينة واعتماد' : 'Preview & Commit'}</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+
+                              {!committedDoc && (!liveCheck.allowed || draft.isSplitLoad) && (
+                                <div
+                                  className={`flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold px-2.5 py-1.5 rounded-lg border ${
+                                    liveCheck.allowed
+                                      ? 'bg-sky-50 border-sky-200 text-sky-900'
+                                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-1.5">
+                                    {liveCheck.allowed ? (
+                                      <Split className="w-3.5 h-3.5 shrink-0 text-sky-600" />
+                                    ) : (
+                                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                    <span>{isAr ? liveCheck.reasonAr : liveCheck.reason}</span>
+                                  </div>
+                                  {(liveCheck.canShareAsSplitLoad || draft.isSplitLoad) && (
+                                    <label className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white border border-sky-300 text-sky-900 cursor-pointer">
+                                      <input
+                                        type="checkbox"
+                                        checked={draft.isSplitLoad}
+                                        onChange={(e) =>
+                                          updateSlotDraft(order.id, dt, {
+                                            isSplitLoad: e.target.checked,
+                                          })
+                                        }
+                                        className="accent-sky-600"
+                                      />
+                                      <span>
+                                        {liveCheck.conflictingDoc
+                                          ? isAr
+                                            ? `مشاركة المسلسل مع أمر #${liveCheck.conflictingDoc.orderNo || liveCheck.conflictingDoc.orderId}`
+                                            : `Share serial with Order #${liveCheck.conflictingDoc.orderNo || liveCheck.conflictingDoc.orderId}`
+                                          : isAr
+                                            ? 'مشاركة المسلسل (تحميل مجزأ)'
+                                            : 'Share serial (Split-Load)'}
+                                      </span>
+                                    </label>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1372,7 +2301,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       {/* Void Confirmation Modal */}
       {voidModalDoc && (
         <div
-          className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[85] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !isVoiding && setVoidModalDoc(null)}
         >
           <div
@@ -1384,7 +2313,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               <div className="flex items-center gap-2 text-rose-700 font-black text-sm">
                 <Ban className="w-5 h-5" />
                 <span>
-                  {isAr ? 'إلغاء مستند فاتورة / إذن تسليم (Void)' : 'Void Invoice Document'}
+                  {isAr
+                    ? 'إلغاء مستند فاتورة / إذن تسليم (Void)'
+                    : 'Void Invoice Document'}
                 </span>
               </div>
               <button
@@ -1412,13 +2343,19 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                {isAr ? 'سبب الإلغاء (إلزامي للتدقيق):' : 'Void Reason (Mandatory for Audit Trail):'}
+                {isAr
+                  ? 'سبب الإلغاء (إلزامي للتدقيق):'
+                  : 'Void Reason (Mandatory for Audit Trail):'}
               </label>
               <textarea
                 rows={3}
                 value={voidReason}
                 onChange={(e) => setVoidReason(e.target.value)}
-                placeholder={isAr ? 'مثال: خطأ في اختيار العميل أو تكرار الإدخال...' : 'Reason for voiding document...'}
+                placeholder={
+                  isAr
+                    ? 'مثال: خطأ في اختيار العميل أو تكرار الإدخال...'
+                    : 'Reason for voiding document...'
+                }
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-medium text-slate-800 focus:border-rose-400 focus:outline-none"
               />
             </div>
@@ -1444,7 +2381,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 onClick={handleConfirmVoid}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-700 text-white cursor-pointer"
               >
-                {isVoiding ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                {isVoiding ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
                 <span>{isAr ? 'تأكيد إلغاء المستند' : 'Confirm Void'}</span>
               </button>
             </div>
@@ -1473,9 +2414,23 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   );
 }
 
-/**
- * Clickable Sequence History & Gap Details Popover (viewport-aware).
- */
+function ScorecardTile({ label, value, tone = 'slate' }) {
+  const toneClasses = {
+    slate: 'bg-slate-50 border-slate-200 text-slate-900',
+    emerald: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+    amber: 'bg-amber-50 border-amber-200 text-amber-900',
+    indigo: 'bg-indigo-50 border-indigo-200 text-indigo-950',
+    blue: 'bg-sky-50 border-sky-200 text-sky-900',
+  }[tone] || 'bg-slate-50 border-slate-200 text-slate-900';
+
+  return (
+    <div className={`rounded-xl border px-3 py-2 ${toneClasses}`}>
+      <div className="text-[10.5px] font-bold opacity-80 truncate">{label}</div>
+      <div className="font-mono font-black text-xs sm:text-sm mt-0.5 truncate">{value}</div>
+    </div>
+  );
+}
+
 function SequenceHistoryPopover({ title, audit, isAr, onClose, onSelectDoc }) {
   return (
     <div className="absolute top-full mt-2 start-0 z-40 w-[340px] max-w-[90vw] bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
@@ -1490,7 +2445,6 @@ function SequenceHistoryPopover({ title, audit, isAr, onClose, onSelectDoc }) {
         </button>
       </div>
 
-      {/* Gaps Section (ignoring >= 100 jumps) */}
       {audit.gaps?.length > 0 && (
         <div className="px-3 py-2 bg-amber-50 border-b border-amber-200 text-[11px] text-amber-900 space-y-1">
           <div className="font-black flex items-center gap-1">
@@ -1514,11 +2468,12 @@ function SequenceHistoryPopover({ title, audit, isAr, onClose, onSelectDoc }) {
         </div>
       )}
 
-      {/* Recent Committed History */}
       <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
         {audit.recentHistory?.length === 0 ? (
           <div className="p-4 text-center text-xs text-slate-400 font-bold">
-            {isAr ? 'لا توجد مستندات مصدرة في هذا التسلسل بعد' : 'No committed documents in this sequence yet'}
+            {isAr
+              ? 'لا توجد مستندات مصدرة في هذا التسلسل بعد'
+              : 'No committed documents in this sequence yet'}
           </div>
         ) : (
           audit.recentHistory.map((docItem) => {

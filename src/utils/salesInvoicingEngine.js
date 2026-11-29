@@ -1347,3 +1347,136 @@ export function validateTransformationSlices({
     hasLineOverflow,
   };
 }
+
+/**
+ * Returns { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', monthKey: 'YYYY-MM' }
+ * for `offsetMonths = 0` (current month) or `-1` (previous month).
+ */
+export function getMonthDateRange(offsetMonths = 0, referenceDate = new Date()) {
+  const ref = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+  const year = ref.getFullYear();
+  const month = ref.getMonth() + Number(offsetMonths || 0);
+  const start = new Date(year, month, 1);
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const from = `${start.getFullYear()}-${pad2(start.getMonth() + 1)}-01`;
+  const to = `${end.getFullYear()}-${pad2(end.getMonth() + 1)}-${pad2(end.getDate())}`;
+  return {
+    from,
+    to,
+    monthKey: from.slice(0, 7),
+  };
+}
+
+/**
+ * Extracts exact 14% / 0% pre-tax subtotals, VAT, WHT, and Grand Total
+ * cleanly from both newly committed and legacy `sales_invoices` records.
+ */
+export function extractInvoiceSubtotalBreakdown(doc = {}) {
+  const totals = doc?.totals || {};
+  const snapTotals = doc?.modelSnapshot?.totals || {};
+  const snapGroups = doc?.modelSnapshot?.groups || {};
+  const vatTotal = round2(totals.vatTotal ?? snapTotals.vatTotal ?? 0);
+  const whtTotal = round2(totals.whtTotal ?? snapTotals.whtTotal ?? 0);
+  const grandTotal = round2(totals.grandTotal ?? snapTotals.grandTotal ?? 0);
+  const netTotal = round2(totals.netTotal ?? snapTotals.netPreTaxTotal ?? 0);
+
+  let subtotal14 =
+    totals.subtotal14 ?? snapTotals.subtotal14 ?? snapGroups.vat14?.subtotal;
+  let subtotal0 =
+    totals.subtotal0 ?? snapTotals.subtotal0 ?? snapGroups.vat0?.subtotal;
+
+  if (subtotal14 === undefined || subtotal0 === undefined) {
+    const snapLines = Array.isArray(doc?.modelSnapshot?.lines)
+      ? doc.modelSnapshot.lines
+      : [];
+    if (snapLines.length > 0) {
+      subtotal14 = snapLines
+        .filter((l) => Number(l.vatRate || 0) > 0)
+        .reduce((s, l) => s + Number(l.netAmount || 0), 0);
+      subtotal0 = snapLines
+        .filter((l) => Number(l.vatRate || 0) === 0)
+        .reduce((s, l) => s + Number(l.netAmount || 0), 0);
+    } else if (vatTotal > 0) {
+      subtotal14 = netTotal;
+      subtotal0 = 0;
+    } else {
+      subtotal14 = 0;
+      subtotal0 = netTotal;
+    }
+  }
+
+  return {
+    subtotal14: round2(subtotal14),
+    subtotal0: round2(subtotal0),
+    netTotal: round2(
+      totals.netTotal ?? snapTotals.netPreTaxTotal ?? Number(subtotal14 || 0) + Number(subtotal0 || 0)
+    ),
+    vatTotal,
+    whtTotal,
+    grandTotal,
+  };
+}
+
+/**
+ * Orders issued documents strictly by sequence DESC (newest serial on top),
+ * breaking ties by invoiceDate DESC, version DESC, then createdAt DESC.
+ */
+export function sortIssuedInvoicesNewestFirst(docs = []) {
+  return [...(docs || [])].sort((a, b) => {
+    const na =
+      Number(a?.serialNumberNumeric) ||
+      normalizeSerialNumber(a?.serialNo).numeric ||
+      0;
+    const nb =
+      Number(b?.serialNumberNumeric) ||
+      normalizeSerialNumber(b?.serialNo).numeric ||
+      0;
+    if (nb !== na) return nb - na;
+    const da = String(a?.invoiceDate || '');
+    const db = String(b?.invoiceDate || '');
+    if (db !== da) return db.localeCompare(da);
+    const va = Number(a?.version || 1);
+    const vb = Number(b?.version || 1);
+    if (vb !== va) return vb - va;
+    return String(b?.createdAt || '').localeCompare(String(a?.createdAt || ''));
+  });
+}
+
+/**
+ * Aggregates financial scorecards strictly across active (non-voided,
+ * non-superseded) Taxable Invoices (`Tawoos` + `PL`).
+ */
+export function aggregateTaxableScorecards(docs = []) {
+  let subtotal14 = 0;
+  let subtotal0 = 0;
+  let vatTotal = 0;
+  let whtTotal = 0;
+  let grandTotal = 0;
+  let taxableCount = 0;
+
+  (docs || []).forEach((doc) => {
+    if (!doc) return;
+    if (doc.docType !== DOC_TYPES.TAWOOS && doc.docType !== DOC_TYPES.PL) return;
+    const st = String(doc.status || 'issued').toLowerCase();
+    if (st === 'voided' || st === 'superseded' || doc.isLatestVersion === false) return;
+
+    const bd = extractInvoiceSubtotalBreakdown(doc);
+    subtotal14 += bd.subtotal14;
+    subtotal0 += bd.subtotal0;
+    vatTotal += bd.vatTotal;
+    whtTotal += bd.whtTotal;
+    grandTotal += bd.grandTotal;
+    taxableCount += 1;
+  });
+
+  return {
+    subtotal14: round2(subtotal14),
+    subtotal0: round2(subtotal0),
+    netTotal: round2(subtotal14 + subtotal0),
+    vatTotal: round2(vatTotal),
+    whtTotal: round2(whtTotal),
+    grandTotal: round2(grandTotal),
+    taxableCount,
+  };
+}

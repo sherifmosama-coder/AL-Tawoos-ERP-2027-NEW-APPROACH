@@ -287,6 +287,16 @@ export const salesCommitInvoiceDocument = onCall(
         totalQty: Number(modelSnapshot?.totals?.totalQty || 0),
         totalBonus: Number(modelSnapshot?.totals?.totalBonus || 0),
         grossSubtotal: Number(modelSnapshot?.totals?.grossSubtotal || 0),
+        subtotal14: Number(
+          modelSnapshot?.totals?.subtotal14 ??
+            modelSnapshot?.groups?.vat14?.subtotal ??
+            0
+        ),
+        subtotal0: Number(
+          modelSnapshot?.totals?.subtotal0 ??
+            modelSnapshot?.groups?.vat0?.subtotal ??
+            0
+        ),
         netTotal: Number(modelSnapshot?.totals?.netPreTaxTotal || 0),
         vatTotal: Number(modelSnapshot?.totals?.vatTotal || 0),
         whtTotal: Number(modelSnapshot?.totals?.whtTotal || 0),
