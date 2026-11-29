@@ -10,7 +10,7 @@
  *    vs Delivery Note (operational dispatch/signatures, disclaimer, optional Hide Bonus)
  */
 
-import { DOC_TYPES } from './salesInvoicingEngine.js';
+import { DOC_TYPES, formatSerialWithPrefix } from './salesInvoicingEngine.js';
 
 const escapeHtml = (val) => {
   if (val === null || val === undefined) return '';
@@ -64,6 +64,13 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
   const buyer = m.buyer || {};
   const buyerName = isAr ? buyer.nameAr || buyer.nameEn || '—' : buyer.nameEn || buyer.nameAr || '—';
 
+  const formattedSerial = formatSerialWithPrefix(m.serialNo || '', docType, profile);
+  const serialDisplayText = formattedSerial
+    ? /^[A-Za-z]/.test(formattedSerial)
+      ? formattedSerial
+      : `#${formattedSerial}`
+    : '—';
+
   const labels = {
     docTitle: isDN
       ? isAr
@@ -76,7 +83,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
         : isAr
           ? 'فاتورة ضريبية'
           : 'TAX INVOICE',
-    serialPrefix: isDN ? 'DN-' : isPL ? 'PL-' : 'INV-',
+    serialDisplay: serialDisplayText,
     date: isAr ? 'التاريخ' : 'Invoice Date',
     orderRef: isAr ? 'أمر بيع #' : 'Sales Order #',
     tripRef: isAr ? 'تحميل #' : 'Trip #',
@@ -639,7 +646,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       <div class="doc-badge-col">
         ${!isDN ? `<h1 class="doc-type-title">${escapeHtml(labels.docTitle)}</h1>` : ''}
         <div class="serial-pill">
-          <span class="ltr-num">${escapeHtml(labels.serialPrefix)}${escapeHtml(m.serialNo || '—')}</span>
+          <span class="ltr-num">${escapeHtml(labels.serialDisplay)}</span>
           ${Number(m.version || 1) > 1 ? `<span class="version-chip">${escapeHtml(labels.versionLabel)}</span>` : ''}
         </div>
         <div class="tag-row">
