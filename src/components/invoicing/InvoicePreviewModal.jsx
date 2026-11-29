@@ -25,6 +25,7 @@ import {
 import {
   renderInvoiceDocumentHtml,
   openInvoicePrintWindow,
+  downloadInvoicePdf,
 } from '../../utils/invoicePrintBuilder';
 
 /**
@@ -69,6 +70,7 @@ export default function InvoicePreviewModal({
   const [justCommittedDoc, setJustCommittedDoc] = useState(null);
   const [draftSerialInput, setDraftSerialInput] = useState(serialNo || '');
   const [localOutputCounts, setLocalOutputCounts] = useState({ printCount: 0, pdfCount: 0 });
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
   const effectiveCommittedDoc = justCommittedDoc || (!isRevisionMode ? existingCommittedDoc : null);
   const isCommittedAndLocked = Boolean(effectiveCommittedDoc && !isRevisionMode);
@@ -314,7 +316,7 @@ export default function InvoicePreviewModal({
     }
   };
 
-  const handlePrintOrPdf = (outputType) => {
+  const handlePrintOrPdf = async (outputType) => {
     if (!isCommittedAndLocked || !previewHtml) return;
     const clientLabel = String(
       effectiveCommittedDoc?.clientName || client?.tradeNameAr || client?.name || order?.clientName || ''
@@ -323,7 +325,20 @@ export default function InvoicePreviewModal({
       .filter(Boolean)
       .join(' - ');
 
-    openInvoicePrintWindow(previewHtml, { documentTitle: docTitle });
+    if (outputType === 'pdf') {
+      if (isDownloadingPdf) return;
+      setIsDownloadingPdf(true);
+      try {
+        await downloadInvoicePdf(previewHtml, { filename: docTitle || 'Document' });
+      } catch (err) {
+        console.error('Direct PDF download failed, opening print dialog fallback:', err);
+        openInvoicePrintWindow(previewHtml, { documentTitle: docTitle });
+      } finally {
+        setIsDownloadingPdf(false);
+      }
+    } else {
+      openInvoicePrintWindow(previewHtml, { documentTitle: docTitle });
+    }
 
     setLocalOutputCounts((prev) => ({
       printCount: outputType === 'print' ? prev.printCount + 1 : prev.printCount,
@@ -731,25 +746,31 @@ export default function InvoicePreviewModal({
 
             <button
               type="button"
-              disabled={!isCommittedAndLocked}
+              disabled={!isCommittedAndLocked || isDownloadingPdf}
               onClick={() => handlePrintOrPdf('pdf')}
               title={
                 isCommittedAndLocked
                   ? isAr
-                    ? 'حفظ كملف PDF'
-                    : 'Save as PDF'
+                    ? 'تحميل كملف PDF مباشرة'
+                    : 'Auto-Download as PDF'
                   : isAr
-                    ? 'قم باعتماد المستند أولاً لفتح الحفظ كـ PDF'
-                    : 'Commit invoice first to unlock Save as PDF'
+                    ? 'قم باعتماد المستند أولاً لفتح التحميل كـ PDF'
+                    : 'Commit invoice first to unlock PDF download'
               }
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black transition ${
-                isCommittedAndLocked
+                isCommittedAndLocked && !isDownloadingPdf
                   ? 'bg-slate-800 hover:bg-slate-900 text-white shadow-sm cursor-pointer'
                   : 'bg-slate-200 text-slate-400 cursor-not-allowed'
               }`}
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>{isAr ? 'PDF' : 'Save PDF'}</span>
+              {isDownloadingPdf ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {isDownloadingPdf ? (isAr ? 'جاري التجهيز...' : 'Generating PDF...') : 'PDF'}
+              </span>
             </button>
           </div>
         </div>

@@ -10,6 +10,7 @@ import {
   Hash,
 } from 'lucide-react';
 import TruckNameBadge from '../TruckNameBadge';
+import AnchoredPortalPopover from './AnchoredPortalPopover';
 import {
   FULFILLMENT_STATUSES,
   SALES_FULFILLMENT_STYLE_MAP,
@@ -31,11 +32,16 @@ export default function InvoiceLogisticsChip({
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
+  const buttonRef = useRef(null);
 
   useEffect(() => {
     if (!open) return;
     const handleClickOutside = (e) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+      if (
+        wrapRef.current &&
+        !wrapRef.current.contains(e.target) &&
+        !e.target?.closest?.('[data-anchored-popover="true"]')
+      ) {
         setOpen(false);
       }
     };
@@ -75,6 +81,7 @@ export default function InvoiceLogisticsChip({
   return (
     <div ref={wrapRef} className="relative inline-block">
       <button
+        ref={buttonRef}
         type="button"
         onClick={(e) => {
           e.stopPropagation();
@@ -103,11 +110,17 @@ export default function InvoiceLogisticsChip({
         <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
-      {open && (
+      <AnchoredPortalPopover
+        isOpen={open}
+        anchorRef={buttonRef}
+        preferredAlign="auto"
+        preferredSide="bottom"
+        dir={isAr ? 'rtl' : 'ltr'}
+        zIndexClass="z-[95]"
+      >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute top-full mt-1.5 end-0 z-50 w-72 max-w-[88vw] bg-white rounded-2xl border border-slate-200 shadow-2xl p-3 space-y-2.5 text-xs"
-          dir={isAr ? 'rtl' : 'ltr'}
+          className="w-72 max-w-[92vw] bg-white rounded-2xl border border-slate-200 shadow-2xl p-3 space-y-2.5 text-xs"
         >
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
             <span className="font-black text-slate-900 flex items-center gap-1.5">
@@ -250,7 +263,7 @@ export default function InvoiceLogisticsChip({
             )}
           </div>
         </div>
-      )}
+      </AnchoredPortalPopover>
     </div>
   );
 }

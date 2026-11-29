@@ -38,6 +38,7 @@ import InvoicePreviewModal from './invoicing/InvoicePreviewModal';
 import InternalTaxTransformModal from './invoicing/InternalTaxTransformModal';
 import InvoiceAuditTrailModal from './invoicing/InvoiceAuditTrailModal';
 import InvoiceLogisticsChip from './invoicing/InvoiceLogisticsChip';
+import AnchoredPortalPopover from './invoicing/AnchoredPortalPopover';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
@@ -46,6 +47,7 @@ import { makeTripDispatchDocId } from '../utils/truckDispatchUtils';
 import {
   renderInvoiceDocumentHtml,
   openInvoicePrintWindow,
+  downloadInvoicePdf,
 } from '../utils/invoicePrintBuilder';
 import {
   FULFILLMENT_STATUSES,
@@ -202,6 +204,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   // Popovers & Modals
   const [historyPopover, setHistoryPopover] = useState(null); // 'tax' | 'dn' | 'tax_gaps' | 'dn_gaps' | null
   const [openActionMenuDocId, setOpenActionMenuDocId] = useState(null);
+  const taxSeqAnchorRef = useRef(null);
+  const dnSeqAnchorRef = useRef(null);
+  const actionMenuAnchorRefs = useRef({});
   const [previewContext, setPreviewContext] = useState(null);
   const [transformModalOrder, setTransformModalOrder] = useState(null);
   const [auditModalDoc, setAuditModalDoc] = useState(null);
@@ -212,18 +217,28 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [profileModalTarget, setProfileModalTarget] = useState(null);
 
   useEffect(() => {
-    if (!openActionMenuDocId) return undefined;
-    const closeMenu = () => setOpenActionMenuDocId(null);
-    const onKey = (e) => {
-      if (e.key === 'Escape') closeMenu();
+    if (!openActionMenuDocId && !historyPopover) return undefined;
+    const handleOutside = (e) => {
+      if (e?.target?.closest?.('[data-anchored-popover="true"]')) return;
+      if (e?.target?.closest?.('[data-popover-trigger="true"]')) return;
+      setOpenActionMenuDocId(null);
+      if (historyPopover === 'tax' || historyPopover === 'dn') {
+        setHistoryPopover(null);
+      }
     };
-    window.addEventListener('mousedown', closeMenu);
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setOpenActionMenuDocId(null);
+        setHistoryPopover(null);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
     window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('mousedown', closeMenu);
+      window.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('keydown', onKey);
     };
-  }, [openActionMenuDocId]);
+  }, [openActionMenuDocId, historyPopover]);
 
   useEffect(() => {
     let loadedOrders = false;
@@ -740,7 +755,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     };
   };
 
-  const handleQuickOutputAction = (docItem, outputType) => {
+  const handleQuickOutputAction = async (docItem, outputType) => {
     if (!docItem) return;
     const parentOrder = ordersMap[docItem.orderId] || {};
     const client = clientsMap[docItem.clientId || parentOrder.clientId] || null;
@@ -783,7 +798,16 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       .filter(Boolean)
       .join(' - ');
 
-    openInvoicePrintWindow(html, { documentTitle: docTitle });
+    if (outputType === 'pdf') {
+      try {
+        await downloadInvoicePdf(html, { filename: docTitle || 'Document' });
+      } catch (err) {
+        console.error('Direct PDF download failed, opening print dialog fallback:', err);
+        openInvoicePrintWindow(html, { documentTitle: docTitle });
+      }
+    } else {
+      openInvoicePrintWindow(html, { documentTitle: docTitle });
+    }
 
     const docId = docItem.docId || docItem.id;
     if (docId) {
@@ -959,6 +983,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           {/* Tax Sequence Tracker Pill + History Popover */}
           <div className="relative">
             <button
+              ref={taxSeqAnchorRef}
+              data-popover-trigger="true"
               type="button"
               onClick={() => setHistoryPopover((p) => (p === 'tax' ? null : 'tax'))}
               className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
@@ -989,35 +1015,37 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               <History className="w-3.5 h-3.5 text-slate-400" />
             </button>
 
-            {historyPopover === 'tax' && (
-              <SequenceHistoryPopover
-                title={
-                  isAr
-                    ? 'سجل آخر الفواتير الضريبية (طاووس + خاصة)'
-                    : 'Recent Tax Invoices (Tawoos + PL)'
+            <SequenceHistoryPopover
+              isOpen={historyPopover === 'tax'}
+              anchorRef={taxSeqAnchorRef}
+              title={
+                isAr
+                  ? 'سجل آخر الفواتير الضريبية (طاووس + خاصة)'
+                  : 'Recent Tax Invoices (Tawoos + PL)'
+              }
+              audit={sequenceAudit.tax}
+              isAr={isAr}
+              onClose={() => setHistoryPopover(null)}
+              onSelectDoc={(docItem) => {
+                const targetOrder = ordersMap[docItem.orderId];
+                setHistoryPopover(null);
+                if (targetOrder) {
+                  openSlotPreview({
+                    order: targetOrder,
+                    docType: docItem.docType,
+                    existingCommittedDoc: docItem,
+                    isRevisionMode: false,
+                  });
                 }
-                audit={sequenceAudit.tax}
-                isAr={isAr}
-                onClose={() => setHistoryPopover(null)}
-                onSelectDoc={(docItem) => {
-                  const targetOrder = ordersMap[docItem.orderId];
-                  setHistoryPopover(null);
-                  if (targetOrder) {
-                    openSlotPreview({
-                      order: targetOrder,
-                      docType: docItem.docType,
-                      existingCommittedDoc: docItem,
-                      isRevisionMode: false,
-                    });
-                  }
-                }}
-              />
-            )}
+              }}
+            />
           </div>
 
           {/* Delivery Note Sequence Tracker Pill + History Popover */}
           <div className="relative">
             <button
+              ref={dnSeqAnchorRef}
+              data-popover-trigger="true"
               type="button"
               onClick={() => setHistoryPopover((p) => (p === 'dn' ? null : 'dn'))}
               className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
@@ -1048,30 +1076,30 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               <History className="w-3.5 h-3.5 text-slate-400" />
             </button>
 
-            {historyPopover === 'dn' && (
-              <SequenceHistoryPopover
-                title={
-                  isAr
-                    ? 'سجل آخر إذون التسليم (Delivery Notes)'
-                    : 'Recent Delivery Notes'
+            <SequenceHistoryPopover
+              isOpen={historyPopover === 'dn'}
+              anchorRef={dnSeqAnchorRef}
+              title={
+                isAr
+                  ? 'سجل آخر إذون التسليم (Delivery Notes)'
+                  : 'Recent Delivery Notes'
+              }
+              audit={sequenceAudit.dn}
+              isAr={isAr}
+              onClose={() => setHistoryPopover(null)}
+              onSelectDoc={(docItem) => {
+                const targetOrder = ordersMap[docItem.orderId];
+                setHistoryPopover(null);
+                if (targetOrder) {
+                  openSlotPreview({
+                    order: targetOrder,
+                    docType: docItem.docType,
+                    existingCommittedDoc: docItem,
+                    isRevisionMode: false,
+                  });
                 }
-                audit={sequenceAudit.dn}
-                isAr={isAr}
-                onClose={() => setHistoryPopover(null)}
-                onSelectDoc={(docItem) => {
-                  const targetOrder = ordersMap[docItem.orderId];
-                  setHistoryPopover(null);
-                  if (targetOrder) {
-                    openSlotPreview({
-                      order: targetOrder,
-                      docType: docItem.docType,
-                      existingCommittedDoc: docItem,
-                      isRevisionMode: false,
-                    });
-                  }
-                }}
-              />
-            )}
+              }}
+            />
           </div>
         </div>
       </div>
@@ -1797,27 +1825,45 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       </div>
 
                       <div className="relative" onMouseDown={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenActionMenuDocId((prev) =>
-                              prev === (docItem.docId || docItem.id)
-                                ? null
-                                : docItem.docId || docItem.id
-                            )
+                        {(() => {
+                          const docKey = docItem.docId || docItem.id;
+                          if (!actionMenuAnchorRefs.current[docKey]) {
+                            actionMenuAnchorRefs.current[docKey] = { current: null };
                           }
-                          className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition cursor-pointer ${
-                            openActionMenuDocId === (docItem.docId || docItem.id)
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                          }`}
-                          title={isAr ? 'خيارات وإجراءات المستند' : 'Document Actions'}
-                        >
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
+                          const anchorRefObj = actionMenuAnchorRefs.current[docKey];
+                          const isMenuOpen = openActionMenuDocId === docKey;
+                          return (
+                            <>
+                              <button
+                                ref={(el) => {
+                                  anchorRefObj.current = el;
+                                }}
+                                data-popover-trigger="true"
+                                type="button"
+                                onClick={() =>
+                                  setOpenActionMenuDocId((prev) =>
+                                    prev === docKey ? null : docKey
+                                  )
+                                }
+                                className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition cursor-pointer ${
+                                  isMenuOpen
+                                    ? 'bg-slate-900 text-white border-slate-900'
+                                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                                }`}
+                                title={isAr ? 'خيارات وإجراءات المستند' : 'Document Actions'}
+                              >
+                                <MoreVertical className="w-4 h-4" />
+                              </button>
 
-                        {openActionMenuDocId === (docItem.docId || docItem.id) && (
-                          <div className="absolute bottom-full mb-1.5 end-0 z-40 w-56 bg-white rounded-xl border border-slate-200 shadow-xl py-1.5 text-xs">
+                              <AnchoredPortalPopover
+                                isOpen={isMenuOpen}
+                                anchorRef={anchorRefObj}
+                                preferredAlign="auto"
+                                preferredSide="top"
+                                dir={isAr ? 'rtl' : 'ltr'}
+                                zIndexClass="z-[95]"
+                              >
+                                <div className="w-56 max-w-[90vw] bg-white rounded-xl border border-slate-200 shadow-xl py-1.5 text-xs">
                             {/* Group 1: View & Output */}
                             <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
                               {isAr ? 'المعاينة والإخراج' : 'Document & Output'}
@@ -1943,8 +1989,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                 </button>
                               </>
                             )}
-                          </div>
-                        )}
+                                </div>
+                              </AnchoredPortalPopover>
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -2935,9 +2984,17 @@ function ScorecardTile({ label, value, tone = 'slate' }) {
   );
 }
 
-function SequenceHistoryPopover({ title, audit, isAr, onClose, onSelectDoc }) {
+function SequenceHistoryPopover({ isOpen, anchorRef, title, audit, isAr, onClose, onSelectDoc }) {
   return (
-    <div className="absolute top-full mt-2 start-0 z-40 w-[340px] max-w-[90vw] bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+    <AnchoredPortalPopover
+      isOpen={isOpen}
+      anchorRef={anchorRef}
+      preferredAlign="auto"
+      preferredSide="bottom"
+      dir={isAr ? 'rtl' : 'ltr'}
+      zIndexClass="z-[95]"
+    >
+      <div className="w-[340px] max-w-[92vw] bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
       <div className="px-3 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
         <span className="text-xs font-black text-slate-800">{title}</span>
         <button
@@ -3017,6 +3074,7 @@ function SequenceHistoryPopover({ title, audit, isAr, onClose, onSelectDoc }) {
           })
         )}
       </div>
-    </div>
+      </div>
+    </AnchoredPortalPopover>
   );
 }

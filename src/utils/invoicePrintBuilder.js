@@ -867,3 +867,123 @@ export function openInvoicePrintWindow(html, { documentTitle = '' } = {}) {
 
   return null;
 }
+
+/**
+ * Generates and directly downloads an A4 PDF file from invoice/DN HTML without opening
+ * the browser Print Dialog (uses lazy-loaded `html2canvas` + `jspdf` inside an isolated iframe).
+ */
+export async function downloadInvoicePdf(html, { filename = 'document' } = {}) {
+  if (typeof document === 'undefined' || !document.body || !html) {
+    throw new Error('Cannot generate PDF outside browser DOM.');
+  }
+
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+    import('html2canvas'),
+    import('jspdf'),
+  ]);
+
+  const cleanFileName =
+    String(filename || 'document')
+      .replace(/[\\/:*?"<>|]+/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim() || 'document';
+  const finalName = cleanFileName.toLowerCase().endsWith('.pdf')
+    ? cleanFileName
+    : `${cleanFileName}.pdf`;
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.left = '-12000px';
+  iframe.style.top = '0';
+  iframe.style.width = '794px';
+  iframe.style.height = '1123px';
+  iframe.style.border = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+
+  try {
+    const frameDoc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (!frameDoc) throw new Error('Unable to create offscreen PDF frame.');
+
+    frameDoc.open();
+    frameDoc.write(html);
+    frameDoc.close();
+
+    // Wait for fonts & any logo images to finish rendering
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    if (frameDoc.fonts?.ready) {
+      await Promise.race([
+        frameDoc.fonts.ready,
+        new Promise((resolve) => setTimeout(resolve, 1000)),
+      ]);
+    }
+    const imgs = Array.from(frameDoc.querySelectorAll('img'));
+    await Promise.all(
+      imgs.map((img) =>
+        img.complete
+          ? Promise.resolve()
+          : new Promise((resolve) => {
+              img.onload = resolve;
+              img.onerror = resolve;
+              setTimeout(resolve, 1200);
+            })
+      )
+    );
+
+    const sheetEl = frameDoc.getElementById('print-sheet') || frameDoc.body;
+    // Strip outer border/shadow/margin so the PDF page looks crisp edge-to-edge
+    if (sheetEl && sheetEl.style) {
+      sheetEl.style.margin = '0 auto';
+      sheetEl.style.boxShadow = 'none';
+      sheetEl.style.border = 'none';
+    }
+
+    const canvas = await html2canvas(sheetEl, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: '#ffffff',
+      logging: false,
+      windowWidth: 794,
+    });
+
+    const imgData = canvas.toDataURL('image/png');
+    const pdf = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4',
+      compress: true,
+    });
+
+    const pageW = 210;
+    const pageH = 297;
+    const margin = 6;
+    const contentW = pageW - margin * 2;
+    const contentH = pageH - margin * 2;
+    const totalImgH = (canvas.height * contentW) / canvas.width;
+
+    if (totalImgH <= contentH + 2) {
+      const scaledH = Math.min(totalImgH, contentH);
+      pdf.addImage(imgData, 'PNG', margin, margin, contentW, scaledH, undefined, 'FAST');
+    } else {
+      let remainingH = totalImgH;
+      let offsetY = margin;
+      pdf.addImage(imgData, 'PNG', margin, offsetY, contentW, totalImgH, undefined, 'FAST');
+      remainingH -= contentH;
+      while (remainingH > 1) {
+        offsetY -= contentH;
+        pdf.addPage();
+        pdf.addImage(imgData, 'PNG', margin, offsetY, contentW, totalImgH, undefined, 'FAST');
+        remainingH -= contentH;
+      }
+    }
+
+    pdf.save(finalName);
+    return finalName;
+  } finally {
+    try {
+      iframe.remove();
+    } catch {
+      // ignore
+    }
+  }
+}
