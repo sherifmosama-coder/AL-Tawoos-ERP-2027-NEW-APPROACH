@@ -29,7 +29,7 @@ import {
   Copy,
   MoreVertical,
   Send,
-  ListChecks,
+  WandSparkles,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
@@ -1572,480 +1572,534 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              {filteredIssuedDocs.map((docItem) => {
-                const meta = DOC_BADGE_META[docItem.docType] || DOC_BADGE_META[DOC_TYPES.TAWOOS];
-                const isDN = docItem.docType === DOC_TYPES.DELIVERY_NOTE;
-                const isVoided = String(docItem.status || '').toLowerCase() === 'voided';
-                const parentOrder = ordersMap[docItem.orderId] || {};
-                const client = clientsMap[docItem.clientId || parentOrder.clientId] || null;
-                const branchObj =
-                  (client?.branches || []).find(
-                    (b) => (b.id || 'br_main') === (docItem.branchId || parentOrder.branchId)
-                  ) || null;
-                const branchLabel = resolveBranchDisplayName(
-                  branchObj || docItem.branchName || parentOrder.branchName,
-                  isAr
-                );
-                const parentEval = evaluationByOrderId[docItem.orderId];
-                const docNeedsRevision =
-                  !isVoided &&
-                  Boolean(parentEval?.revisionDocTypes?.includes(docItem.docType));
-                const breakdown = extractInvoiceSubtotalBreakdown(docItem);
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-black text-[11px]">
+                      <th className="py-2.5 px-3 text-start whitespace-nowrap">
+                        {isAr ? 'المسلسل والنوع' : 'Serial & Type'}
+                      </th>
+                      <th className="py-2.5 px-3 text-start whitespace-nowrap">
+                        {isAr ? 'العميل والأمر واللوجستيات' : 'Client, Order & Ref'}
+                      </th>
+                      <th className="py-2.5 px-3 text-start whitespace-nowrap">
+                        {isTaxIssuedView
+                          ? isAr
+                            ? 'الصافي والضرائب'
+                            : 'Tax Breakdown'
+                          : isAr
+                            ? 'الكمية والبونص'
+                            : 'Quantity'}
+                      </th>
+                      <th className="py-2.5 px-3 text-end whitespace-nowrap">
+                        {isAr ? 'الإجمالي (ج.م)' : 'Total (EGP)'}
+                      </th>
+                      <th className="py-2.5 px-3 text-start whitespace-nowrap">
+                        {isAr ? 'الحالة والطباعة' : 'Status & Print'}
+                      </th>
+                      <th className="py-2.5 px-3 text-center whitespace-nowrap">
+                        {isAr ? 'إجراءات' : 'Actions'}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredIssuedDocs.map((docItem) => {
+                      const meta = DOC_BADGE_META[docItem.docType] || DOC_BADGE_META[DOC_TYPES.TAWOOS];
+                      const isDN = docItem.docType === DOC_TYPES.DELIVERY_NOTE;
+                      const isVoided = String(docItem.status || '').toLowerCase() === 'voided';
+                      const parentOrder = ordersMap[docItem.orderId] || {};
+                      const client = clientsMap[docItem.clientId || parentOrder.clientId] || null;
+                      const branchObj =
+                        (client?.branches || []).find(
+                          (b) => (b.id || 'br_main') === (docItem.branchId || parentOrder.branchId)
+                        ) || null;
+                      const branchLabel = resolveBranchDisplayName(
+                        branchObj || docItem.branchName || parentOrder.branchName,
+                        isAr
+                      );
+                      const parentEval = evaluationByOrderId[docItem.orderId];
+                      const docNeedsRevision =
+                        !isVoided &&
+                        Boolean(parentEval?.revisionDocTypes?.includes(docItem.docType));
+                      const breakdown = extractInvoiceSubtotalBreakdown(docItem);
 
-                const loNum = Number(parentOrder.loadingOrderNumber || 0);
-                const tripId =
-                  parentOrder.fgWarehouseDispatchId ||
-                  (loNum > 0
-                    ? makeTripDispatchDocId(
-                        parentOrder.loadingDate || parentOrder.invoiceDate,
-                        loNum
-                      )
-                    : '');
-                const dispatchDoc = tripId ? truckDispatchesMap[tripId] : null;
-                const vehicleObj =
-                  vehiclesMap[parentOrder.assignedVehicleId || dispatchDoc?.vehicleId] || null;
-                const etaLocked =
-                  docItem.etaStatus === 'submitted' ||
-                  docItem.etaStatus === 'valid' ||
-                  docItem.glPosted === true;
-                const isHighlighted = highlightedOrderId === docItem.orderId;
-                const verNum = Number(docItem.version || 1);
-                const printCnt = Number(docItem.printCount || 0);
-                const formattedSerial = formatSerialWithPrefix(
-                  docItem.serialNo,
-                  docItem.docType,
-                  companyProfile
-                );
-                const orderTaxDocs = (invoicesByOrderId[docItem.orderId] || []).filter(
-                  (d) =>
-                    d.docType !== DOC_TYPES.DELIVERY_NOTE &&
-                    String(d.status || 'issued').toLowerCase() !== 'voided' &&
-                    String(d.status || 'issued').toLowerCase() !== 'superseded' &&
-                    d.isLatestVersion !== false
-                );
-                const isDnAlreadyTaxTransformed = isDN && (orderTaxDocs.length > 0 || isOrderInternallyTransformed(parentOrder));
+                      const loNum = Number(parentOrder.loadingOrderNumber || 0);
+                      const tripId =
+                        parentOrder.fgWarehouseDispatchId ||
+                        (loNum > 0
+                          ? makeTripDispatchDocId(
+                              parentOrder.loadingDate || parentOrder.invoiceDate,
+                              loNum
+                            )
+                          : '');
+                      const dispatchDoc = tripId ? truckDispatchesMap[tripId] : null;
+                      const vehicleObj =
+                        vehiclesMap[parentOrder.assignedVehicleId || dispatchDoc?.vehicleId] || null;
+                      const etaLocked =
+                        docItem.etaStatus === 'submitted' ||
+                        docItem.etaStatus === 'valid' ||
+                        docItem.glPosted === true;
+                      const isHighlighted = highlightedOrderId === docItem.orderId;
+                      const verNum = Number(docItem.version || 1);
+                      const printCnt = Number(docItem.printCount || 0);
+                      const formattedSerial = formatSerialWithPrefix(
+                        docItem.serialNo,
+                        docItem.docType,
+                        companyProfile
+                      );
+                      const orderTaxDocs = (invoicesByOrderId[docItem.orderId] || []).filter(
+                        (d) =>
+                          d.docType !== DOC_TYPES.DELIVERY_NOTE &&
+                          String(d.status || 'issued').toLowerCase() !== 'voided' &&
+                          String(d.status || 'issued').toLowerCase() !== 'superseded' &&
+                          d.isLatestVersion !== false
+                      );
+                      const isDnAlreadyTaxTransformed =
+                        isDN && (orderTaxDocs.length > 0 || isOrderInternallyTransformed(parentOrder));
 
-                return (
-                  <div
-                    key={docItem.docId || docItem.id}
-                    ref={(el) => {
-                      if (el && docItem.orderId && !cardRefs.current[docItem.orderId]) {
-                        cardRefs.current[docItem.orderId] = el;
-                      }
-                    }}
-                    className={`bg-white rounded-2xl border p-3.5 space-y-3 shadow-2xs transition ${
-                      isVoided
-                        ? 'border-rose-200 bg-rose-50/20 opacity-80'
-                        : isHighlighted
-                          ? 'border-indigo-500 ring-2 ring-indigo-500/30 shadow-md'
-                          : docNeedsRevision
-                            ? 'border-amber-400 ring-1 ring-amber-300/60'
-                            : isDN
-                              ? 'border-slate-200 border-s-[4px] border-s-amber-400'
-                              : docItem.docType === DOC_TYPES.PL
-                                ? 'border-slate-200 border-s-[4px] border-s-purple-500'
-                                : 'border-slate-200 border-s-[4px] border-s-indigo-500'
-                    }`}
-                  >
-                    {/* Card Row 1: Serial, Version (>v1 only), Type Badge, Date & Usage Flags */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono font-black text-base text-slate-900">
-                          #{formattedSerial}
-                        </span>
-                        {verNum > 1 && (
-                          <span className="text-[10.5px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
-                            v{verNum}
-                          </span>
-                        )}
-                        <span
-                          className={`px-2 py-0.5 rounded-md border text-[10.5px] font-black ${meta.chipClasses}`}
-                        >
-                          {isAr ? meta.labelAr : meta.labelEn}
-                        </span>
-                        {renderFulfillmentPill(resolveOrderEffectiveFulfillmentStatus(parentOrder, orders), isAr)}
-                        {docItem.sliceIndex && (
-                          <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 font-mono text-[10px] font-black">
-                            {isAr ? `شريحة ${docItem.sliceIndex}` : `Slice ${docItem.sliceIndex}`}
-                            {docItem.sliceTotal ? `/${docItem.sliceTotal}` : ''}
-                          </span>
-                        )}
-                        <span className="text-[11px] font-mono font-bold text-slate-500">
-                          {docItem.invoiceDate}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1">
-                        {isVoided && (
-                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-black">
-                            VOIDED
-                          </span>
-                        )}
-                        {docItem.cashSales && (
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-slate-300 text-[10px] font-bold">
-                            {isAr ? 'بيع نقدي' : 'Cash Sales'}
-                          </span>
-                        )}
-                        {docItem.isInternalTaxTransformation && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black">
-                            <ArrowRightLeft className="w-2.5 h-2.5" />
-                            <span>{isAr ? 'تحويل داخلي' : 'Int. Tax'}</span>
-                          </span>
-                        )}
-                        {/* Print Output Status Indicator */}
-                        {printCnt === 0 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">
-                            {isAr ? 'لم يُطبع' : 'Not Printed'}
-                          </span>
-                        ) : (
-                          <span
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold"
-                            title={
-                              docItem.lastPrintedByName
-                                ? `${isAr ? 'آخر طباعة:' : 'Last printed:'} ${docItem.lastPrintedByName}`
-                                : ''
-                            }
-                          >
-                            <Printer className="w-2.5 h-2.5" />
-                            <span>{isAr ? `طُبع (${printCnt})` : `Printed (${printCnt})`}</span>
-                          </span>
-                        )}
-                        {docNeedsRevision && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
-                            <AlertTriangle className="w-2.5 h-2.5" />
-                            <span>{isAr ? 'يحتاج مراجعة' : 'Needs Revision'}</span>
-                          </span>
-                        )}
-                        <RowCommentButton
-                          docId={docItem.orderId || docItem.id}
-                          docNumber={`SO-${docItem.orderNo || docItem.orderId}`}
-                          tab="sales_orders"
-                          module="sales"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Card Row 2: Buyer Name (Clickable Profile) + Single Clean Logistics Chip */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setProfileModalTarget({
-                            client,
-                            clientId: docItem.clientId || parentOrder.clientId,
-                            focusBranchId: docItem.branchId || parentOrder.branchId,
-                            focusBranchName: docItem.branchName || parentOrder.branchName,
-                          })
-                        }
-                        className="inline-flex items-center gap-1.5 text-start group cursor-pointer min-w-0"
-                      >
-                        <Building2 className="w-4 h-4 text-indigo-600 shrink-0" />
-                        <span className="font-black text-xs text-slate-900 group-hover:text-indigo-700 group-hover:underline truncate">
-                          {docItem.cashSales
-                            ? isAr
-                              ? `بيع نقدي (${client?.tradeNameAr || client?.name || docItem.clientName || '—'})`
-                              : `Cash Sales (${client?.tradeNameEn || client?.name || docItem.clientName || '—'})`
-                            : client?.tradeNameAr || client?.name || docItem.clientName || '—'}
-                        </span>
-                        {!docItem.cashSales && branchLabel && (
-                          <span className="text-[11px] font-semibold text-slate-500 shrink-0">
-                            ({branchLabel})
-                          </span>
-                        )}
-                      </button>
-
-                      {/* Minimal Single Logistics Chip (all truck/trip/driver/rep/dispatch inside popover) */}
-                      <InvoiceLogisticsChip
-                        order={parentOrder}
-                        vehicleObj={vehicleObj}
-                        dispatchDoc={dispatchDoc}
-                        poNumber={docItem.poNumber}
-                        isAr={isAr}
-                      />
-                    </div>
-
-                    {/* Card Row 3: Financial Breakdown (Tax Invoices show Sub-total, VAT, WHT, Total) */}
-                    {!isDN ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50/80 border border-slate-200/80 rounded-xl p-2.5 text-xs">
-                        <div>
-                          <div className="text-[10px] font-bold text-slate-500">
-                            {isAr ? 'الصافي قبل الضريبة' : 'Sub-total'}
-                          </div>
-                          <div className="font-mono font-black text-slate-900">
-                            {fmtMoney(breakdown.netTotal)}
-                          </div>
-                          {breakdown.subtotal14 > 0 && breakdown.subtotal0 > 0 && (
-                            <div className="text-[9.5px] font-mono text-slate-500">
-                              14%: {fmtMoney(breakdown.subtotal14)} • 0%: {fmtMoney(breakdown.subtotal0)}
-                            </div>
-                          )}
-                        </div>
-
-                        <div>
-                          <div className="text-[10px] font-bold text-emerald-700">
-                            {isAr ? 'ضريبة القيمة المضافة' : 'VAT (+14%)'}
-                          </div>
-                          <div className="font-mono font-black text-emerald-800">
-                            {fmtMoney(breakdown.vatTotal)}
-                          </div>
-                        </div>
-
-                        <div>
-                          <div className="text-[10px] font-bold text-amber-700">
-                            {isAr ? 'خصم أ.ت.ص (1%)' : 'WHT (-1%)'}
-                          </div>
-                          <div className="font-mono font-black text-amber-800">
-                            {breakdown.whtTotal > 0 ? `-${fmtMoney(breakdown.whtTotal)}` : '0.00'}
-                          </div>
-                        </div>
-
-                        <div className="sm:text-end">
-                          <div className="text-[10px] font-bold text-indigo-700">
-                            {isAr ? 'الإجمالي النهائي' : 'Total (EGP)'}
-                          </div>
-                          <div className="font-mono font-black text-indigo-950 text-sm">
-                            {fmtMoney(breakdown.grandTotal)}
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50/40 border border-amber-200/70 rounded-xl px-3 py-2 text-xs">
-                        <div className="flex items-center gap-3 text-slate-700 font-bold">
-                          <span>
-                            {isAr ? 'الكمية:' : 'Qty:'}{' '}
-                            <strong className="font-mono text-slate-900">
-                              {Number(docItem.totals?.totalQty || 0)}
-                            </strong>
-                            {Number(docItem.totals?.totalBonus || 0) > 0 && (
-                              <span className="text-emerald-700 font-mono ms-1">
-                                (+{docItem.totals.totalBonus})
-                              </span>
-                            )}
-                          </span>
-                          {docItem.hideBonus && (
-                            <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-                              {isAr ? 'إخفاء البونص' : 'Bonus Hidden'}
-                            </span>
-                          )}
-                        </div>
-                        <div className="font-mono font-black text-slate-900">
-                          {fmtMoney(breakdown.grandTotal)} EGP
-                        </div>
-                      </div>
-                    )}
-
-                    {isVoided && docItem.voidReason && (
-                      <div className="text-[11px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
-                        <strong>{isAr ? 'سبب الإلغاء:' : 'Void Reason:'}</strong> {docItem.voidReason}
-                      </div>
-                    )}
-
-                    {/* Card Row 4: Source Order Link, DN Transform CTA & Preview / Print / PDF / Audit / Revise / Void */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (typeof window !== 'undefined' && docItem.orderId) {
-                              window.location.hash = `#sales_orders?highlight=${encodeURIComponent(docItem.orderId)}`;
+                      return (
+                        <tr
+                          key={docItem.docId || docItem.id}
+                          ref={(el) => {
+                            if (el && docItem.orderId && !cardRefs.current[docItem.orderId]) {
+                              cardRefs.current[docItem.orderId] = el;
                             }
                           }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-[11px] cursor-pointer"
-                          title={isAr ? 'فتح أمر البيع في تبويب أوامر البيع' : 'Open source Sales Order'}
+                          className={`transition align-top ${
+                            isVoided
+                              ? 'bg-rose-50/35 opacity-80'
+                              : isHighlighted
+                                ? 'bg-indigo-50/60 ring-2 ring-inset ring-indigo-400'
+                                : docNeedsRevision
+                                  ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                                  : 'hover:bg-slate-50/80'
+                          }`}
                         >
-                          <Hash className="w-3 h-3" />
-                          <span>SO-{docItem.orderNo || docItem.orderId}</span>
-                        </button>
-
-                        {isDN && !isVoided && isDnAlreadyTaxTransformed && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveSubTab('tax_issued');
-                              setGlobalSearch(true);
-                              setPeriodPreset('all');
-                              setIssuedDateFrom('');
-                              setIssuedDateTo('');
-                              setHighlightedOrderId(docItem.orderId);
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10.5px] cursor-pointer"
-                            title={isAr ? 'عرض الفاتورة الضريبية المحولة' : 'View Transformed Tax Invoices'}
+                          {/* 1. Serial, Date, Doc Type & Tax Modes */}
+                          <td
+                            className={`py-3 px-3 whitespace-nowrap border-s-[4px] ${
+                              isVoided
+                                ? 'border-s-rose-400'
+                                : isDN
+                                  ? 'border-s-amber-400'
+                                  : docItem.docType === DOC_TYPES.PL
+                                    ? 'border-s-purple-500'
+                                    : 'border-s-indigo-500'
+                            }`}
                           >
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>
-                              {isAr
-                                ? `تم التحويل ضريبياً (${orderTaxDocs.length || 1})`
-                                : `Tax Transformed (${orderTaxDocs.length || 1})`}
-                            </span>
-                          </button>
-                        )}
-                      </div>
+                            <div className="flex flex-col gap-1 items-start">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono font-black text-sm text-slate-900">
+                                  #{formattedSerial}
+                                </span>
+                                {verNum > 1 && (
+                                  <span className="text-[10px] font-black px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                    v{verNum}
+                                  </span>
+                                )}
+                                {isVoided && (
+                                  <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[9.5px] font-black">
+                                    VOIDED
+                                  </span>
+                                )}
+                              </div>
 
-                      <div className="relative" onMouseDown={(e) => e.stopPropagation()}>
-                        {(() => {
-                          const docKey = docItem.docId || docItem.id;
-                          if (!actionMenuAnchorRefs.current[docKey]) {
-                            actionMenuAnchorRefs.current[docKey] = { current: null };
-                          }
-                          const anchorRefObj = actionMenuAnchorRefs.current[docKey];
-                          const isMenuOpen = openActionMenuDocId === docKey;
-                          return (
-                            <>
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span
+                                  className={`px-2 py-0.2 rounded-md border text-[10px] font-black ${meta.chipClasses}`}
+                                >
+                                  {isAr ? meta.labelAr : meta.labelEn}
+                                </span>
+                                {docItem.sliceIndex && (
+                                  <span className="px-1.5 py-0.2 rounded bg-sky-50 text-sky-900 border border-sky-200 font-mono text-[10px] font-black">
+                                    {isAr ? `شريحة ${docItem.sliceIndex}` : `Slice ${docItem.sliceIndex}`}
+                                    {docItem.sliceTotal ? `/${docItem.sliceTotal}` : ''}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                                <span className="font-mono font-bold text-slate-500">
+                                  {docItem.invoiceDate}
+                                </span>
+                                {docItem.cashSales && (
+                                  <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 border border-slate-300 text-[9.5px] font-bold">
+                                    {isAr ? 'نقدي' : 'Cash'}
+                                  </span>
+                                )}
+                                {docItem.isInternalTaxTransformation && (
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 text-[9.5px] font-black">
+                                    <ArrowRightLeft className="w-2.5 h-2.5" />
+                                    <span>{isAr ? 'تحويل داخلي' : 'Int. Tax'}</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* 2. Client Profile, Source Order Link, Logistics Chip & Comments */}
+                          <td className="py-3 px-3 min-w-[230px] max-w-[340px]">
+                            <div className="flex flex-col gap-1.5 items-start">
                               <button
-                                ref={(el) => {
-                                  anchorRefObj.current = el;
-                                }}
-                                data-popover-trigger="true"
                                 type="button"
                                 onClick={() =>
-                                  setOpenActionMenuDocId((prev) =>
-                                    prev === docKey ? null : docKey
-                                  )
+                                  setProfileModalTarget({
+                                    client,
+                                    clientId: docItem.clientId || parentOrder.clientId,
+                                    focusBranchId: docItem.branchId || parentOrder.branchId,
+                                    focusBranchName: docItem.branchName || parentOrder.branchName,
+                                  })
                                 }
-                                className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition cursor-pointer ${
-                                  isMenuOpen
-                                    ? 'bg-slate-900 text-white border-slate-900'
-                                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                                }`}
-                                title={isAr ? 'خيارات وإجراءات المستند' : 'Document Actions'}
+                                className="inline-flex items-center gap-1.5 text-start group cursor-pointer max-w-full"
                               >
-                                <MoreVertical className="w-4 h-4" />
-                              </button>
-
-                              <AnchoredPortalPopover
-                                isOpen={isMenuOpen}
-                                anchorRef={anchorRefObj}
-                                preferredAlign="auto"
-                                preferredSide="top"
-                                dir={isAr ? 'rtl' : 'ltr'}
-                                zIndexClass="z-[95]"
-                              >
-                                <div className="w-56 max-w-[90vw] bg-white rounded-xl border border-slate-200 shadow-xl py-1.5 text-xs">
-                            {/* Group 1: View & Output */}
-                            <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                              {isAr ? 'المعاينة والإخراج' : 'Document & Output'}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenActionMenuDocId(null);
-                                openSlotPreview({
-                                  order: parentOrder,
-                                  docType: docItem.docType,
-                                  existingCommittedDoc: docItem,
-                                  isRevisionMode: false,
-                                });
-                              }}
-                              className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-slate-500" />
-                              <span>{isAr ? 'معاينة المستند' : 'Preview Document'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenActionMenuDocId(null);
-                                handleQuickPrint(docItem);
-                              }}
-                              className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
-                            >
-                              <Printer className="w-3.5 h-3.5 text-slate-500" />
-                              <span>{isAr ? 'طباعة المستند' : 'Print Document'}</span>
-                            </button>
-
-                            {/* Group 2: Workflow, Revision (only when needed) & Audit */}
-                            <div className="my-1 border-t border-slate-100" />
-                            <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                              {isAr ? 'الإجراءات والتدقيق' : 'Workflow & Audit'}
-                            </div>
-
-                            {isDN && !isVoided && canIssueInvoice && parentOrder?.id && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenActionMenuDocId(null);
-                                  setTransformModalOrder(parentOrder);
-                                }}
-                                className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-800 hover:bg-slate-50 font-bold cursor-pointer"
-                              >
-                                <ArrowRightLeft className="w-3.5 h-3.5 text-indigo-600" />
-                                <span>
-                                  {isDnAlreadyTaxTransformed
+                                <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                <span className="font-black text-xs text-slate-900 group-hover:text-indigo-700 group-hover:underline truncate">
+                                  {docItem.cashSales
                                     ? isAr
-                                      ? 'إدارة الشرائح الضريبية'
-                                      : 'Manage Tax Slices'
-                                    : isAr
-                                      ? 'تحويل إلى فاتورة ضريبية'
-                                      : 'Transform to Taxable'}
+                                      ? `بيع نقدي (${client?.tradeNameAr || client?.name || docItem.clientName || '—'})`
+                                      : `Cash Sales (${client?.tradeNameEn || client?.name || docItem.clientName || '—'})`
+                                    : client?.tradeNameAr || client?.name || docItem.clientName || '—'}
                                 </span>
+                                {!docItem.cashSales && branchLabel && (
+                                  <span className="text-[10.5px] font-semibold text-slate-500 shrink-0">
+                                    ({branchLabel})
+                                  </span>
+                                )}
                               </button>
-                            )}
 
-                            {!isVoided && docNeedsRevision && canIssueInvoice && parentOrder?.id && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenActionMenuDocId(null);
-                                  openSlotPreview({
-                                    order: parentOrder,
-                                    docType: docItem.docType,
-                                    existingCommittedDoc: docItem,
-                                    isRevisionMode: true,
-                                  });
-                                }}
-                                className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-amber-800 bg-amber-50/60 hover:bg-amber-100 font-bold cursor-pointer"
-                              >
-                                <RefreshCw className="w-3.5 h-3.5 text-amber-600" />
-                                <span>
-                                  {isAr
-                                    ? `إصدار مراجعة مطلوبة (v${Number(docItem.version || 1) + 1})`
-                                    : `Revise Document (v${Number(docItem.version || 1) + 1})`}
-                                </span>
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenActionMenuDocId(null);
-                                setAuditModalDoc(docItem);
-                              }}
-                              className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
-                            >
-                              <History className="w-3.5 h-3.5 text-slate-500" />
-                              <span>{isAr ? 'سجل التدقيق الكامل' : 'Audit Trail'}</span>
-                            </button>
-
-                            {/* Group 3: Void */}
-                            {!isVoided && canVoidInvoice && !etaLocked && (
-                              <>
-                                <div className="my-1 border-t border-slate-100" />
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setOpenActionMenuDocId(null);
-                                    setVoidModalDoc(docItem);
-                                    setVoidReason('');
-                                    setVoidError('');
+                                    if (typeof window !== 'undefined' && docItem.orderId) {
+                                      window.location.hash = `#sales_orders?highlight=${encodeURIComponent(docItem.orderId)}`;
+                                    }
                                   }}
-                                  className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-rose-600 hover:bg-rose-50 font-semibold cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-[10.5px] cursor-pointer"
+                                  title={isAr ? 'فتح أمر البيع في تبويب أوامر البيع' : 'Open source Sales Order'}
                                 >
-                                  <Ban className="w-3.5 h-3.5" />
-                                  <span>{isAr ? 'إلغاء المستند (Void)' : 'Void Document'}</span>
+                                  <Hash className="w-2.5 h-2.5" />
+                                  <span>SO-{docItem.orderNo || docItem.orderId}</span>
                                 </button>
-                              </>
-                            )}
+
+                                <InvoiceLogisticsChip
+                                  order={parentOrder}
+                                  vehicleObj={vehicleObj}
+                                  dispatchDoc={dispatchDoc}
+                                  poNumber={docItem.poNumber}
+                                  isAr={isAr}
+                                />
+
+                                <RowCommentButton
+                                  docId={docItem.orderId || docItem.id}
+                                  docNumber={`SO-${docItem.orderNo || docItem.orderId}`}
+                                  tab="sales_orders"
+                                  module="sales"
+                                />
+                              </div>
+
+                              {isDN && !isVoided && isDnAlreadyTaxTransformed && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveSubTab('tax_issued');
+                                    setGlobalSearch(true);
+                                    setPeriodPreset('all');
+                                    setIssuedDateFrom('');
+                                    setIssuedDateTo('');
+                                    setHighlightedOrderId(docItem.orderId);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10px] cursor-pointer"
+                                  title={isAr ? 'عرض الفاتورة الضريبية المحولة' : 'View Transformed Tax Invoices'}
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>
+                                    {isAr
+                                      ? `تم التحويل ضريبياً (${orderTaxDocs.length || 1})`
+                                      : `Tax Transformed (${orderTaxDocs.length || 1})`}
+                                  </span>
+                                </button>
+                              )}
+
+                              {isVoided && docItem.voidReason && (
+                                <div className="text-[10.5px] font-semibold text-rose-800 bg-rose-50 border border-rose-200 rounded-md px-2 py-0.5">
+                                  <strong>{isAr ? 'سبب الإلغاء:' : 'Void:'}</strong> {docItem.voidReason}
                                 </div>
-                              </AnchoredPortalPopover>
-                            </>
-                          );
-                        })()}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                              )}
+                            </div>
+                          </td>
+
+                          {/* 3. Tax Breakdown (Tax View) OR Quantity & Bonus (DN View) */}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            {!isDN ? (
+                              <div className="space-y-0.5 text-[11px]">
+                                <div className="flex items-center justify-between gap-3">
+                                  <span className="text-slate-500 font-semibold">
+                                    {isAr ? 'الصافي:' : 'Net:'}
+                                  </span>
+                                  <span className="font-mono font-bold text-slate-900">
+                                    {fmtMoney(breakdown.netTotal)}
+                                  </span>
+                                </div>
+                                {breakdown.subtotal14 > 0 && breakdown.subtotal0 > 0 && (
+                                  <div className="text-[9.5px] font-mono text-slate-400">
+                                    14%: {fmtMoney(breakdown.subtotal14)} • 0%: {fmtMoney(breakdown.subtotal0)}
+                                  </div>
+                                )}
+                                <div className="flex items-center justify-between gap-3">
+                                  <span className="text-emerald-700 font-semibold">
+                                    {isAr ? 'ق.م (14%):' : 'VAT:'}
+                                  </span>
+                                  <span className="font-mono font-bold text-emerald-800">
+                                    {fmtMoney(breakdown.vatTotal)}
+                                  </span>
+                                </div>
+                                {breakdown.whtTotal > 0 && (
+                                  <div className="flex items-center justify-between gap-3">
+                                    <span className="text-amber-700 font-semibold">
+                                      {isAr ? 'أ.ت.ص (1%):' : 'WHT:'}
+                                    </span>
+                                    <span className="font-mono font-bold text-amber-800">
+                                      -{fmtMoney(breakdown.whtTotal)}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="flex flex-col gap-1 items-start">
+                                <div className="font-bold text-slate-800">
+                                  <span className="font-mono text-sm text-slate-900">
+                                    {Number(docItem.totals?.totalQty || 0)}
+                                  </span>
+                                  {Number(docItem.totals?.totalBonus || 0) > 0 && (
+                                    <span className="text-emerald-700 font-mono text-[11px] ms-1">
+                                      (+{docItem.totals.totalBonus})
+                                    </span>
+                                  )}
+                                </div>
+                                {docItem.hideBonus && (
+                                  <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                    {isAr ? 'إخفاء البونص' : 'Bonus Hidden'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+
+                          {/* 4. Grand Total */}
+                          <td className="py-3 px-3 text-end whitespace-nowrap">
+                            <div className="font-mono font-black text-sm text-indigo-950">
+                              {fmtMoney(breakdown.grandTotal)}
+                            </div>
+                            <div className="text-[9.5px] font-bold text-slate-400">EGP</div>
+                          </td>
+
+                          {/* 5. Fulfillment, Print Status & Revision State */}
+                          <td className="py-3 px-3 whitespace-nowrap">
+                            <div className="flex flex-col gap-1.5 items-start">
+                              {renderFulfillmentPill(
+                                resolveOrderEffectiveFulfillmentStatus(parentOrder, orders),
+                                isAr
+                              )}
+                              {printCnt === 0 ? (
+                                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">
+                                  {isAr ? 'لم يُطبع' : 'Not Printed'}
+                                </span>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold"
+                                  title={
+                                    docItem.lastPrintedByName
+                                      ? `${isAr ? 'آخر طباعة:' : 'Last printed:'} ${docItem.lastPrintedByName}`
+                                      : ''
+                                  }
+                                >
+                                  <Printer className="w-2.5 h-2.5" />
+                                  <span>{isAr ? `طُبع (${printCnt})` : `Printed (${printCnt})`}</span>
+                                </span>
+                              )}
+                              {docNeedsRevision && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
+                                  <AlertTriangle className="w-2.5 h-2.5" />
+                                  <span>{isAr ? 'يحتاج مراجعة' : 'Needs Revision'}</span>
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* 6. 3-Dots Action Menu */}
+                          <td
+                            className="py-3 px-3 text-center whitespace-nowrap"
+                            onMouseDown={(e) => e.stopPropagation()}
+                          >
+                            <div className="relative inline-block">
+                              {(() => {
+                                const docKey = docItem.docId || docItem.id;
+                                if (!actionMenuAnchorRefs.current[docKey]) {
+                                  actionMenuAnchorRefs.current[docKey] = { current: null };
+                                }
+                                const anchorRefObj = actionMenuAnchorRefs.current[docKey];
+                                const isMenuOpen = openActionMenuDocId === docKey;
+                                return (
+                                  <>
+                                    <button
+                                      ref={(el) => {
+                                        anchorRefObj.current = el;
+                                      }}
+                                      data-popover-trigger="true"
+                                      type="button"
+                                      onClick={() =>
+                                        setOpenActionMenuDocId((prev) =>
+                                          prev === docKey ? null : docKey
+                                        )
+                                      }
+                                      className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition cursor-pointer ${
+                                        isMenuOpen
+                                          ? 'bg-slate-900 text-white border-slate-900'
+                                          : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                                      }`}
+                                      title={isAr ? 'خيارات وإجراءات المستند' : 'Document Actions'}
+                                    >
+                                      <MoreVertical className="w-4 h-4" />
+                                    </button>
+
+                                    <AnchoredPortalPopover
+                                      isOpen={isMenuOpen}
+                                      anchorRef={anchorRefObj}
+                                      preferredAlign="auto"
+                                      preferredSide="top"
+                                      dir={isAr ? 'rtl' : 'ltr'}
+                                      zIndexClass="z-[95]"
+                                    >
+                                      <div className="w-56 max-w-[90vw] bg-white rounded-xl border border-slate-200 shadow-xl py-1.5 text-xs text-start">
+                                        {/* Group 1: View & Output */}
+                                        <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                                          {isAr ? 'المعاينة والإخراج' : 'Document & Output'}
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenActionMenuDocId(null);
+                                            openSlotPreview({
+                                              order: parentOrder,
+                                              docType: docItem.docType,
+                                              existingCommittedDoc: docItem,
+                                              isRevisionMode: false,
+                                            });
+                                          }}
+                                          className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                                        >
+                                          <Eye className="w-3.5 h-3.5 text-slate-500" />
+                                          <span>{isAr ? 'معاينة المستند' : 'Preview Document'}</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenActionMenuDocId(null);
+                                            handleQuickPrint(docItem);
+                                          }}
+                                          className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                                        >
+                                          <Printer className="w-3.5 h-3.5 text-slate-500" />
+                                          <span>{isAr ? 'طباعة المستند' : 'Print Document'}</span>
+                                        </button>
+
+                                        {/* Group 2: Workflow, Revision (only when needed) & Audit */}
+                                        <div className="my-1 border-t border-slate-100" />
+                                        <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                                          {isAr ? 'الإجراءات والتدقيق' : 'Workflow & Audit'}
+                                        </div>
+
+                                        {isDN && !isVoided && canIssueInvoice && parentOrder?.id && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenActionMenuDocId(null);
+                                              setTransformModalOrder(parentOrder);
+                                            }}
+                                            className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-800 hover:bg-slate-50 font-bold cursor-pointer"
+                                          >
+                                            <ArrowRightLeft className="w-3.5 h-3.5 text-indigo-600" />
+                                            <span>
+                                              {isDnAlreadyTaxTransformed
+                                                ? isAr
+                                                  ? 'إدارة الشرائح الضريبية'
+                                                  : 'Manage Tax Slices'
+                                                : isAr
+                                                  ? 'تحويل إلى فاتورة ضريبية'
+                                                  : 'Transform to Taxable'}
+                                            </span>
+                                          </button>
+                                        )}
+
+                                        {!isVoided && docNeedsRevision && canIssueInvoice && parentOrder?.id && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenActionMenuDocId(null);
+                                              openSlotPreview({
+                                                order: parentOrder,
+                                                docType: docItem.docType,
+                                                existingCommittedDoc: docItem,
+                                                isRevisionMode: true,
+                                              });
+                                            }}
+                                            className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-amber-800 bg-amber-50/60 hover:bg-amber-100 font-bold cursor-pointer"
+                                          >
+                                            <RefreshCw className="w-3.5 h-3.5 text-amber-600" />
+                                            <span>
+                                              {isAr
+                                                ? `إصدار مراجعة مطلوبة (v${Number(docItem.version || 1) + 1})`
+                                                : `Revise Document (v${Number(docItem.version || 1) + 1})`}
+                                            </span>
+                                          </button>
+                                        )}
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenActionMenuDocId(null);
+                                            setAuditModalDoc(docItem);
+                                          }}
+                                          className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                                        >
+                                          <History className="w-3.5 h-3.5 text-slate-500" />
+                                          <span>{isAr ? 'سجل التدقيق الكامل' : 'Audit Trail'}</span>
+                                        </button>
+
+                                        {/* Group 3: Void */}
+                                        {!isVoided && canVoidInvoice && !etaLocked && (
+                                          <>
+                                            <div className="my-1 border-t border-slate-100" />
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setOpenActionMenuDocId(null);
+                                                setVoidModalDoc(docItem);
+                                                setVoidReason('');
+                                                setVoidError('');
+                                              }}
+                                              className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-rose-600 hover:bg-rose-50 font-semibold cursor-pointer"
+                                            >
+                                              <Ban className="w-3.5 h-3.5" />
+                                              <span>{isAr ? 'إلغاء المستند (Void)' : 'Void Document'}</span>
+                                            </button>
+                                          </>
+                                        )}
+                                      </div>
+                                    </AnchoredPortalPopover>
+                                  </>
+                                );
+                              })()}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -2358,28 +2412,28 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   <button
                     type="button"
                     onClick={() => setBatchPlacerSeq('tax')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-black transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-black transition cursor-pointer"
                     title={
                       isAr
-                        ? 'وضع أرقام مسلسلات سريعة للفواتير الضريبية الجاهزة'
-                        : 'Batch place serials on Ready-to-Invoice Tax Documents'
+                        ? 'الوضع التسلسلي السريع للفواتير الضريبية الجاهزة'
+                        : 'Quick Batch Serial Placer for Ready Tax Invoices'
                     }
                   >
-                    <ListChecks className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>{isAr ? 'وضع تسلسلي سريع (ضريبية)' : 'Batch Serials: Tax'}</span>
+                    <WandSparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>{isAr ? 'ضرائب سريع' : 'Quick Tax'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setBatchPlacerSeq('dn')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-black transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-black transition cursor-pointer"
                     title={
                       isAr
-                        ? 'وضع أرقام مسلسلات سريعة لإذون التسليم الجاهزة'
-                        : 'Batch place serials on Ready-to-Invoice Delivery Notes'
+                        ? 'الوضع التسلسلي السريع لإذون التسليم الجاهزة'
+                        : 'Quick Batch Serial Placer for Ready Delivery Notes'
                     }
                   >
-                    <ListChecks className="w-3.5 h-3.5 text-amber-600" />
-                    <span>{isAr ? 'وضع تسلسلي سريع (إذون تسليم)' : 'Batch Serials: DN'}</span>
+                    <WandSparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>{isAr ? 'إذون سريع' : 'Quick DN'}</span>
                   </button>
                 </div>
               )}
