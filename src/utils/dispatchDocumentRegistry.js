@@ -10,6 +10,7 @@
  */
 
 import { getDocPrintStatus } from './truckDispatchUtils.js';
+import { formatCairoDateKey } from './cairoTime.js';
 
 /**
  * Formats an integer sequence into an intact unique Dispatch Document number.
@@ -30,7 +31,7 @@ export function toIsoDateOnly(value) {
   if (match) return match[1];
   const dt = new Date(str);
   if (Number.isNaN(dt.getTime())) return '';
-  return dt.toISOString().slice(0, 10);
+  return formatCairoDateKey(dt);
 }
 
 /**

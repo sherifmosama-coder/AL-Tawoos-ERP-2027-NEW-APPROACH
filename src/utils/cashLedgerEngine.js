@@ -21,6 +21,7 @@ import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase.js';
 import { createActionRequired, completeActionRequired } from './notificationEngine.js';
 import { buildAccountsCSVString, UPLOADED_CHART_OF_ACCOUNTS_ROWS } from './preconfiguredChartOfAccounts.js';
+import { getCairoTodayDateKey } from './cairoTime.js';
 
 async function callFinanceCallable(functionName, payload = {}) {
   try {
@@ -2942,7 +2943,7 @@ export function buildGrnJournalEntry({
     sourceDocId: grnId,
     docLabelAr,
     docLabelEn,
-    entryDate: receiptDate || new Date().toISOString().split('T')[0],
+    entryDate: receiptDate || getCairoTodayDateKey(),
     descriptionAr: descAr,
     descriptionEn: descEn,
     referenceNumber: taxInvoiceNumber || supplierDeliveryNote || poId || grnId,
@@ -3000,7 +3001,7 @@ export function buildGrnReversalJournalEntry(originalEntry, reason = '', current
     sourceDocId: originalEntry.sourceDocId || originalEntry.id,
     docLabelAr: 'قيد عكسي / إلغاء مستند',
     docLabelEn: 'Reversal Journal Entry',
-    entryDate: new Date().toISOString().split('T')[0],
+    entryDate: getCairoTodayDateKey(),
     descriptionAr: `قيد عكسي لإلغاء ${originalEntry.docLabelAr || 'المستند'} (${originalEntry.sourceDocId || originalEntry.id}) - السبب: ${reason || 'إلغاء إداري'}`,
     descriptionEn: `Reversal of ${originalEntry.id} - Reason: ${reason || 'Admin cancellation'}`,
     referenceNumber: originalEntry.referenceNumber || originalEntry.id,

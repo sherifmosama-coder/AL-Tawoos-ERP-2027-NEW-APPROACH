@@ -23,6 +23,7 @@
 import {
   resolveDisplayPackingOptionLabel,
 } from './packingOptionUtils.js';
+import { formatCairoDateKey, getCairoTodayDateKey } from './cairoTime.js';
 
 const OUTBOUND_ORDER_TYPES = new Set(['supply', 'replacement_old', 'exchange']);
 const RETURN_ORDER_TYPES = new Set(['return_deduct', 'return_no_deduct']);
@@ -75,7 +76,7 @@ export function formatDateStr(val) {
   }
   const ms = parseTimestampMs(val, 0);
   if (!ms) return '';
-  return new Date(ms).toISOString().slice(0, 10);
+  return formatCairoDateKey(new Date(ms));
 }
 
 function resolveActorName(val, fallback = 'System') {
@@ -1326,7 +1327,7 @@ export function buildLoadingPlanFgForecast({
   targetPlanningDate = '',
   todayStr = '',
 } = {}) {
-  const effToday = formatDateStr(todayStr) || new Date().toISOString().slice(0, 10);
+  const effToday = formatDateStr(todayStr) || getCairoTodayDateKey();
   const effTarget = formatDateStr(targetPlanningDate) || effToday;
   const prevDayStr = shiftDateStr(effTarget, -1);
   const isFutureTarget = effTarget > effToday;
@@ -1708,7 +1709,7 @@ export function buildOrderTripAvailabilityMap({
   stagedAssignments = {},
   todayStr = '',
 } = {}) {
-  const effToday = formatDateStr(todayStr) || new Date().toISOString().slice(0, 10);
+  const effToday = formatDateStr(todayStr) || getCairoTodayDateKey();
 
   const liveMatrix = buildFgStockMatrix({
     finishedProducts,

@@ -64,6 +64,7 @@ import {
   salesRecordInvoiceOutputEvent,
 } from "./sales/salesInvoicingEngine.js";
 import {
+  salesGetEtaClockStatus,
   salesSaveEtaCredentials,
   salesSwitchEtaEnvironment,
   salesTestEtaConnection,
@@ -120,6 +121,7 @@ export {
   salesCommitInvoiceDocument,
   salesVoidInvoiceDocument,
   salesRecordInvoiceOutputEvent,
+  salesGetEtaClockStatus,
   salesSaveEtaCredentials,
   salesSwitchEtaEnvironment,
   salesTestEtaConnection,

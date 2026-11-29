@@ -31,6 +31,7 @@ import {
   formatSerialWithPrefix,
 } from '../../utils/salesInvoicingEngine';
 import { resolveBranchDisplayName } from '../salesOrders/salesOrderConstants';
+import { formatCairoDateTime } from '../../utils/cairoTime';
 import InvoiceQuantitiesChip from './InvoiceQuantitiesChip';
 import { RowCommentButton } from '../comments';
 
@@ -95,6 +96,9 @@ export default function EtaSyncSubtab({
   const [pushFeedback, setPushFeedback] = useState(null);
   const [expandedJsonDocId, setExpandedJsonDocId] = useState('');
   const [barcodeSelectionsByDocId, setBarcodeSelectionsByDocId] = useState({});
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
+  const [clockSyncSource, setClockSyncSource] = useState('local'); // 'local' | 'server' | 'eta'
+  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
   const [usbStatus, setUsbStatus] = useState({
     checking: false,
     online: false,
@@ -132,6 +136,36 @@ export default function EtaSyncSubtab({
   }, [isAr]);
 
   useEffect(() => {
+    const timer = setInterval(() => setNowTickMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const syncServerClock = useCallback(async () => {
+    try {
+      const fn = httpsCallable(functions, 'salesGetEtaClockStatus');
+      const t0 = Date.now();
+      const res = await fn({});
+      const rtt = Date.now() - t0;
+      const d = res.data || {};
+      if (Number.isFinite(Number(d.serverNowMs))) {
+        setServerOffsetMs(Number(d.serverNowMs) - (t0 + Math.round(rtt / 2)));
+        setClockSyncSource('server');
+      }
+    } catch {
+      // Fall back cleanly to browser Africa/Cairo Intl timezone
+    }
+  }, []);
+
+  useEffect(() => {
+    syncServerClock();
+  }, [syncServerClock]);
+
+  const cairoClockDisplay = useMemo(
+    () => formatCairoDateTime(nowTickMs, serverOffsetMs),
+    [nowTickMs, serverOffsetMs]
+  );
+
+  useEffect(() => {
     if (isProd) {
       checkUsbSignerHealth();
     }
@@ -145,6 +179,11 @@ export default function EtaSyncSubtab({
         const fn = httpsCallable(functions, 'salesSyncEtaDocuments');
         const res = await fn({ currentUser });
         const d = res.data || {};
+        const authMs = Number(d.etaServerNowMs || d.serverNowMs || 0);
+        if (authMs > 0) {
+          setServerOffsetMs(authMs - Date.now());
+          setClockSyncSource(d.etaServerNowMs ? 'eta' : 'server');
+        }
         setLastSyncBanner({
           ok: true,
           message: isAr
@@ -186,8 +225,10 @@ export default function EtaSyncSubtab({
         clientsMap,
         productsMap,
         barcodeSelectionsByDocId,
+        nowMs: nowTickMs,
+        serverOffsetMs,
       }),
-    [invoices, envPortalDocs, companyProfile, clientsMap, productsMap, barcodeSelectionsByDocId]
+    [invoices, envPortalDocs, companyProfile, clientsMap, productsMap, barcodeSelectionsByDocId, nowTickMs, serverOffsetMs]
   );
 
   const filteredErpEntries = useMemo(() => {
@@ -229,6 +270,7 @@ export default function EtaSyncSubtab({
         productsMap,
         environment: activeEnv,
         barcodeSelections: barcodeSelectionsByDocId?.[docId] || {},
+        serverOffsetMs,
       });
 
       let signatures = [];
@@ -266,6 +308,11 @@ export default function EtaSyncSubtab({
         currentUser,
       });
       const resData = res.data || {};
+      const authMs = Number(resData.etaServerNowMs || resData.serverNowMs || 0);
+      if (authMs > 0) {
+        setServerOffsetMs(authMs - Date.now());
+        setClockSyncSource(resData.etaServerNowMs ? 'eta' : 'server');
+      }
       const isAccepted = Boolean(resData.success || resData.accepted);
       if (isAccepted) {
         setPushFeedback({
@@ -332,6 +379,24 @@ export default function EtaSyncSubtab({
             <span className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 font-mono text-[11px] font-bold text-slate-700">
               RIN: {companyProfile?.taxCardNumber || '—'} • Activity: {companyProfile?.etaActivityCode || '1079'} • Br:{' '}
               {companyProfile?.etaBranchCode ?? '0'}
+            </span>
+
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border font-mono text-[11px] font-bold ${
+                Math.abs(serverOffsetMs) > 30000
+                  ? 'bg-amber-50 border-amber-300 text-amber-900'
+                  : 'bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+              title={
+                isAr
+                  ? `توقيت القاهرة المعتمد (Africa/Cairo) • مصدر الساعة: ${clockSyncSource === 'eta' ? 'بوابة ETA' : clockSyncSource === 'server' ? 'الخادم' : 'المتصفح'} • فرق التوقيت: ${Math.round(serverOffsetMs / 1000)}ث`
+                  : `Cairo Time (Africa/Cairo) • Source: ${clockSyncSource} • Offset: ${Math.round(serverOffsetMs / 1000)}s`
+              }
+            >
+              <Clock className="w-3.5 h-3.5 text-indigo-600" />
+              <span>
+                {isAr ? 'القاهرة:' : 'Cairo:'} {cairoClockDisplay.cairoDateTime}
+              </span>
             </span>
 
             {canApproveAndSubmitEta ? (
@@ -542,6 +607,8 @@ export default function EtaSyncSubtab({
                           productsMap,
                           environment: activeEnv,
                           barcodeSelections: barcodeSelectionsByDocId?.[docId] || {},
+                          nowMs: nowTickMs,
+                          serverOffsetMs,
                         })
                       : null;
                     const dualItemChecks = (readiness.itemChecks || []).filter(

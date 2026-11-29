@@ -17,6 +17,10 @@ import {
   resolveProductInvoiceCode,
   sortIssuedInvoicesNewestFirst,
 } from './salesInvoicingEngine.js';
+import {
+  buildEtaDateTimeIssued,
+  getCairoTodayDateKey,
+} from './cairoTime.js';
 
 const round5 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100000) / 100000;
 const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
@@ -84,7 +88,14 @@ export function resolveProductEtaItemCode(line = {}, prod = {}, preferredChoice 
  */
 export function evaluateEtaReadiness(
   docItem = {},
-  { companyProfile = {}, client = null, productsMap = {}, barcodeSelections = {} } = {}
+  {
+    companyProfile = {},
+    client = null,
+    productsMap = {},
+    barcodeSelections = {},
+    nowMs = Date.now(),
+    serverOffsetMs = 0,
+  } = {}
 ) {
   const isTaxDoc =
     docItem?.docType === DOC_TYPES.TAWOOS || docItem?.docType === DOC_TYPES.PL;
@@ -208,6 +219,16 @@ export function evaluateEtaReadiness(
     });
   }
 
+  const todayCairo = getCairoTodayDateKey(nowMs, serverOffsetMs);
+  const rawInvoiceDate = String(docItem.invoiceDate || '').slice(0, 10);
+  if (rawInvoiceDate && rawInvoiceDate > todayCairo) {
+    blockers.push({
+      code: 'FUTURE_INVOICE_DATE',
+      messageAr: `تاريخ الفاتورة (${rawInvoiceDate}) لم يحن بعد بتوقيت القاهرة (اليوم: ${todayCairo}) — بوابة ETA ترفض الفواتير المستقبلية. انتظر حلول التاريخ أو عدّل التاريخ لليوم.`,
+      messageEn: `Invoice date (${rawInvoiceDate}) is ahead of Cairo time (Today: ${todayCairo}) — ETA rejects future-dated documents.`,
+    });
+  }
+
   return {
     applicable: true,
     ready: blockers.length === 0,
@@ -229,6 +250,8 @@ export function buildEtaDocumentPayload(
     environment = ETA_ENVIRONMENTS.PREPROD,
     forceVersion = null,
     barcodeSelections = {},
+    nowMs = Date.now(),
+    serverOffsetMs = 0,
   } = {}
 ) {
   const snapshot = docItem.modelSnapshot || {};
@@ -386,14 +409,12 @@ export function buildEtaDocumentPayload(
     taxTotals.push({ taxType: 'T4', amount: round5(sumT4) });
   }
 
-  // Format dateTimeIssued cleanly in UTC ISO (YYYY-MM-DDTHH:mm:ssZ) within permitted window
-  const rawDateStr = String(docItem.invoiceDate || '').slice(0, 10);
-  const nowUtc = new Date();
-  const todayUtc = nowUtc.toISOString().slice(0, 10);
-  const dateTimeIssued =
-    !rawDateStr || rawDateStr === todayUtc
-      ? new Date(Date.now() - 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
-      : `${rawDateStr}T10:00:00Z`;
+  // Format dateTimeIssued strictly aligned with Africa/Cairo business day & synchronized ETA UTC clock
+  const dateTimeIssued = buildEtaDateTimeIssued(docItem.invoiceDate, {
+    nowMs,
+    serverOffsetMs,
+    safetyMarginSeconds: 120,
+  });
 
   const documentTypeVersion =
     forceVersion ||
@@ -465,7 +486,14 @@ export function canonicalizeEtaDocument(node) {
 export function reconcileEtaAlignment(
   erpInvoices = [],
   portalDocs = [],
-  { companyProfile = {}, clientsMap = {}, productsMap = {}, barcodeSelectionsByDocId = {} } = {}
+  {
+    companyProfile = {},
+    clientsMap = {},
+    productsMap = {},
+    barcodeSelectionsByDocId = {},
+    nowMs = Date.now(),
+    serverOffsetMs = 0,
+  } = {}
 ) {
   const activeTaxDocs = sortIssuedInvoicesNewestFirst(
     (erpInvoices || []).filter((d) => {
@@ -514,6 +542,8 @@ export function reconcileEtaAlignment(
       client,
       productsMap,
       barcodeSelections: barcodeSelectionsByDocId?.[docKey] || {},
+      nowMs,
+      serverOffsetMs,
     });
     const portalMatch =
       (docItem.etaUuid && portalByUuid.get(String(docItem.etaUuid))) ||

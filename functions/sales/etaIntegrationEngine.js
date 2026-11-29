@@ -18,6 +18,45 @@ import {
   writeAuditLogInTx,
 } from "../shared/serverAuthAndAudit.js";
 
+const CAIRO_TZ = "Africa/Cairo";
+const cairoDateFmt = new Intl.DateTimeFormat("en-CA", {
+  timeZone: CAIRO_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const cairoTimeFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: CAIRO_TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+function buildCairoClockInfo(nowMs = Date.now()) {
+  const dt = new Date(Number(nowMs || Date.now()));
+  const cairoDate = cairoDateFmt.format(dt);
+  const rawTime = cairoTimeFmt.format(dt);
+  const cairoTime = rawTime.startsWith("24:") ? `00:${rawTime.slice(3)}` : rawTime;
+  return {
+    serverNowMs: dt.getTime(),
+    cairoDate,
+    cairoTime,
+    cairoDateTime: `${cairoDate} ${cairoTime}`,
+  };
+}
+
+function parseHttpDateMs(resp) {
+  try {
+    const raw = resp?.headers?.get?.("date");
+    if (!raw) return null;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
 const ETA_ENDPOINTS = {
   preprod: {
     idUrl: "https://id.preprod.eta.gov.eg/connect/token",
@@ -99,7 +138,8 @@ async function requestTokenPair(idUrl, clientId, secret) {
     err.status = resp.status;
     throw err;
   }
-  return json;
+  const etaServerNowMs = parseHttpDateMs(resp);
+  return { ...json, _etaServerNowMs: etaServerNowMs };
 }
 
 async function fetchEtaAccessToken(env, credDoc) {
@@ -125,6 +165,14 @@ async function fetchEtaAccessToken(env, credDoc) {
     throw new HttpsError("unavailable", err1.message || "Failed authenticating with ETA Identity Service.");
   }
 }
+
+export const salesGetEtaClockStatus = onCall(
+  { region: "me-central1", cors: true, maxInstances: 20 },
+  async (request) => {
+    assertErpCaller(request);
+    return buildCairoClockInfo(Date.now());
+  }
+);
 
 export const salesSaveEtaCredentials = onCall(
   { region: "me-central1", cors: true, maxInstances: 10 },
@@ -319,6 +367,7 @@ export const salesTestEtaConnection = onCall(
     const secretSnap = await db.collection("system_secrets").doc("eta_credentials").get();
     const secretData = secretSnap.exists ? secretSnap.data() : {};
     const tokenRes = await fetchEtaAccessToken(targetEnv, secretData);
+    const clock = buildCairoClockInfo(tokenRes._etaServerNowMs || Date.now());
 
     return {
       success: true,
@@ -326,6 +375,8 @@ export const salesTestEtaConnection = onCall(
       expiresIn: Number(tokenRes.expires_in || 3600),
       tokenType: tokenRes.token_type || "Bearer",
       testedAt: new Date().toISOString(),
+      etaServerNowMs: tokenRes._etaServerNowMs || null,
+      ...clock,
     };
   }
 );
@@ -396,6 +447,26 @@ export const salesSubmitInvoiceToEta = onCall(
     }
 
     const tokenRes = await fetchEtaAccessToken(activeEnv, secretData);
+    const authoritativeNowMs = Number(tokenRes._etaServerNowMs || Date.now());
+    const cairoClock = buildCairoClockInfo(authoritativeNowMs);
+    const invDateOnly = String(invData.invoiceDate || "").slice(0, 10);
+
+    if (invDateOnly && invDateOnly > cairoClock.cairoDate) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Invoice date (${invDateOnly}) is in the future relative to Cairo/ETA Portal date (${cairoClock.cairoDate}). ETA Portal rejects future-dated documents.`
+      );
+    }
+
+    // For unsigned Pre-Prod submissions, guarantee dateTimeIssued never exceeds ETA server UTC
+    if (signatures.length === 0) {
+      const issuedMs = Date.parse(etaDocument.dateTimeIssued || "");
+      const safeLimitMs = authoritativeNowMs - 120 * 1000;
+      if (!Number.isFinite(issuedMs) || issuedMs > authoritativeNowMs - 30 * 1000) {
+        etaDocument.dateTimeIssued = new Date(safeLimitMs).toISOString().replace(/\.\d{3}Z$/, "Z");
+      }
+    }
+
     const submitResp = await fetch(`${endpoints.apiUrl}/api/v1.0/documentsubmissions`, {
       method: "POST",
       headers: {
@@ -520,6 +591,8 @@ export const salesSubmitInvoiceToEta = onCall(
       etaUuid: accepted?.uuid || null,
       etaLongId: accepted?.longId || null,
       validationErrors,
+      etaServerNowMs: tokenRes._etaServerNowMs || null,
+      ...cairoClock,
     };
   }
 );
@@ -549,6 +622,7 @@ export const salesSyncEtaDocuments = onCall(
       `${endpoints.apiUrl}/api/v1.0/documents/recent?pageSize=50&pageNo=1`,
       { method: "GET", headers }
     );
+    const etaHeaderNowMs = parseHttpDateMs(recentResp) || tokenRes._etaServerNowMs || null;
     const recentJson = recentResp.ok ? await recentResp.json() : { result: [] };
     const portalList = Array.isArray(recentJson?.result) ? recentJson.result : [];
 
@@ -655,12 +729,15 @@ export const salesSyncEtaDocuments = onCall(
       { merge: true }
     );
 
+    const clock = buildCairoClockInfo(etaHeaderNowMs || Date.now());
     return {
       success: true,
       environment: activeEnv,
       syncedPortalCount: portalByUuid.size,
       updatedErpCount,
       syncedAt: nowIso,
+      etaServerNowMs: etaHeaderNowMs,
+      ...clock,
     };
   }
 );

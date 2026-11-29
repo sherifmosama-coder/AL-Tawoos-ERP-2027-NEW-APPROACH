@@ -15,6 +15,7 @@
 import { isProductPrivateLabel } from './pricingEngine.js';
 import { tafqeetArabic } from './tafqeet.js';
 import { parseOrderSerialParts } from './salesOrderUtils.js';
+import { getCairoTodayDateKey } from './cairoTime.js';
 
 export const DOC_TYPES = {
   TAWOOS: 'Tawoos',
@@ -1484,7 +1485,7 @@ export function buildInvoiceDocumentModel({
   const normSerial = normalizeSerialNumber(serialNo);
   const effectiveInvoiceDate =
     String(invoiceDate || order.invoiceDate || order.loadingDate || '').slice(0, 10) ||
-    new Date().toISOString().slice(0, 10);
+    getCairoTodayDateKey();
 
   const missingBarcodeLines = computedLines
     .filter((l) => l.barcodeBlocked)

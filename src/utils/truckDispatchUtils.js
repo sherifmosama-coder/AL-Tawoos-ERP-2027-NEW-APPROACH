@@ -6,6 +6,7 @@
  */
 
 import { formatDateStr, roundQty } from './fgStockEngine.js';
+import { getCairoTodayDateKey } from './cairoTime.js';
 import {
   hasMultiplePackingOptions,
   resolveDisplayPackingOptionLabel,
@@ -221,7 +222,7 @@ export function buildTripsCatalog({
   orders = [],
   vehicles = [],
   truckDispatches = [],
-  todayStr = new Date().toISOString().slice(0, 10),
+  todayStr = getCairoTodayDateKey(),
 } = {}) {
   const dispatchById = {};
   (truckDispatches || []).forEach((td) => {

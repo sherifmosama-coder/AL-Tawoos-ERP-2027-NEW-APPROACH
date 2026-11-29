@@ -84,6 +84,8 @@ import {
   evaluateOrderInvoicingStatus,
   extractDocsFromOrderInvoicing
 } from '../utils/salesInvoicingEngine.js';
+import { formatDateKey } from '../utils/pricingEngine.js';
+import { getCairoTodayDateKey } from '../utils/cairoTime.js';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster.jsx';
 
 const ORDER_TYPES = [
@@ -369,14 +371,6 @@ function resolveClientOperationalProfile(targetBranch, clientObj, isAr = true) {
     branchNotes,
     combinedNotes
   };
-}
-
-function formatDateKey(dateObj) {
-  const d = new Date(dateObj);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
 }
 
 function addDays(dateObj, days) {
@@ -3510,7 +3504,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         if (ord?.fgWarehouseDispatchId) return ord.fgWarehouseDispatchId;
         const loNum = Number(loadingOrderNumber || ord?.loadingOrderNumber || 0);
         if (loNum > 0) {
-          const loDate = String(ord?.loadingDate || ord?.invoiceDate || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+          const loDate = String(ord?.loadingDate || ord?.invoiceDate || '').slice(0, 10) || getCairoTodayDateKey();
           return makeTripDispatchDocId(loDate, loNum);
         }
         return '';
