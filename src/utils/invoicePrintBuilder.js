@@ -374,26 +374,28 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       margin: 0;
     }
     .serial-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+      display: inline-block;
       background: #ffffff;
       border: 1.5px solid ${accentBorder};
       color: #0f172a;
-      padding: 4px 12px;
+      padding: 5px 12px;
       border-radius: 8px;
-      font-size: 16px;
+      font-size: 15px;
       font-weight: 900;
+      line-height: 1.35;
       font-variant-numeric: tabular-nums;
     }
     .version-chip {
+      display: inline-block;
       font-size: 10px;
       font-weight: 800;
       background: #f1f5f9;
       color: #334155;
       border: 1px solid #cbd5e1;
       padding: 1px 6px;
+      margin-inline-start: 6px;
       border-radius: 999px;
+      vertical-align: middle;
     }
     .tag-row {
       display: flex;
@@ -402,9 +404,11 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       justify-content: flex-end;
     }
     .mini-chip {
+      display: inline-block;
       font-size: 10px;
       font-weight: 700;
-      padding: 2px 7px;
+      padding: 3px 8px;
+      line-height: 1.35;
       border-radius: 5px;
       background: #ffffff;
       border: 1px solid #cbd5e1;
@@ -443,7 +447,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     }
     .lbl { color: #64748b; font-weight: 600; font-size: 10.5px; }
     .val { color: #0f172a; font-weight: 800; }
-    .ltr-num { direction: ltr; unicode-bidi: embed; font-variant-numeric: tabular-nums; display: inline-block; }
+    .ltr-num { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; display: inline-block; }
 
     .table-wrap {
       border: 1px solid #cbd5e1;
@@ -754,7 +758,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
 
     <div class="doc-footer">
       <span>${escapeHtml(labels.deepLinkHint)}: <strong class="ltr-num">${escapeHtml(m.qrDeepLink || `#sales_invoicing?highlight=${m.orderId || ''}`)}</strong></span>
-      <span>${escapeHtml(labels.versionLabel)} • ${escapeHtml(m.sourceOrderFingerprint || '')}</span>
+      <span>${Number(m.version || 1) > 1 ? `${escapeHtml(labels.versionLabel)} • ` : ''}${escapeHtml(m.sourceOrderFingerprint || '')}</span>
     </div>
   </div>
 
@@ -931,12 +935,57 @@ export async function downloadInvoicePdf(html, { filename = 'document' } = {}) {
     );
 
     const sheetEl = frameDoc.getElementById('print-sheet') || frameDoc.body;
-    // Strip outer border/shadow/margin so the PDF page looks crisp edge-to-edge
-    if (sheetEl && sheetEl.style) {
-      sheetEl.style.margin = '0 auto';
-      sheetEl.style.boxShadow = 'none';
-      sheetEl.style.border = 'none';
-    }
+
+    // Inject PDF-safe CSS overrides to prevent html2canvas RTL/bidi overlap, pill clipping, and extra blank pages
+    const pdfStyle = frameDoc.createElement('style');
+    pdfStyle.textContent = `
+      html, body {
+        background: #ffffff !important;
+        font-family: 'Tahoma', 'Arial', system-ui, sans-serif !important;
+      }
+      .sheet {
+        width: 190mm !important;
+        min-height: auto !important;
+        margin: 0 !important;
+        padding: 8mm 9mm !important;
+        border: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        zoom: 1 !important;
+      }
+      .ltr-num {
+        direction: ltr !important;
+        unicode-bidi: normal !important;
+        display: inline !important;
+        letter-spacing: 0 !important;
+      }
+      .serial-pill {
+        display: inline-block !important;
+        padding: 5px 12px !important;
+        line-height: 1.4 !important;
+      }
+      .mini-chip {
+        display: inline-block !important;
+        padding: 3px 8px !important;
+        line-height: 1.4 !important;
+      }
+      .doc-footer {
+        display: table !important;
+        width: 100% !important;
+      }
+      .doc-footer > span:first-child {
+        display: table-cell !important;
+        text-align: start !important;
+      }
+      .doc-footer > span:last-child {
+        display: table-cell !important;
+        text-align: end !important;
+      }
+    `;
+    frameDoc.head.appendChild(pdfStyle);
+
+    // Allow layout & font metrics to settle after style injection
+    await new Promise((resolve) => setTimeout(resolve, 120));
 
     const canvas = await html2canvas(sheetEl, {
       scale: 2,
@@ -956,20 +1005,24 @@ export async function downloadInvoicePdf(html, { filename = 'document' } = {}) {
 
     const pageW = 210;
     const pageH = 297;
-    const margin = 6;
+    const margin = 8;
     const contentW = pageW - margin * 2;
     const contentH = pageH - margin * 2;
     const totalImgH = (canvas.height * contentW) / canvas.width;
 
-    if (totalImgH <= contentH + 2) {
-      const scaledH = Math.min(totalImgH, contentH);
-      pdf.addImage(imgData, 'PNG', margin, margin, contentW, scaledH, undefined, 'FAST');
+    // Fit cleanly on 1 A4 page unless genuinely multi-page (> 15% over A4 height)
+    if (totalImgH <= contentH * 1.15) {
+      const ratio = totalImgH > contentH ? contentH / totalImgH : 1;
+      const drawW = contentW * ratio;
+      const drawH = totalImgH * ratio;
+      const offsetX = margin + (contentW - drawW) / 2;
+      pdf.addImage(imgData, 'PNG', offsetX, margin, drawW, drawH, undefined, 'FAST');
     } else {
       let remainingH = totalImgH;
       let offsetY = margin;
       pdf.addImage(imgData, 'PNG', margin, offsetY, contentW, totalImgH, undefined, 'FAST');
       remainingH -= contentH;
-      while (remainingH > 1) {
+      while (remainingH > 5) {
         offsetY -= contentH;
         pdf.addPage();
         pdf.addImage(imgData, 'PNG', margin, offsetY, contentW, totalImgH, undefined, 'FAST');
