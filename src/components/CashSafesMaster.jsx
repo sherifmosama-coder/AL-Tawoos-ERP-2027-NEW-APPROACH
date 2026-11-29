@@ -1019,17 +1019,17 @@ export default function CashSafesMaster({
                     <ArrowLeftRight className="h-5 w-5" />
                   </div>
                   <div>
-                    <h4 className="font-extrabold text-sm text-amber-950 flex items-center gap-2">
-                      <span>{isAr ? 'تحويلات نقدية واردة بانتظار استلامك واعتمادك' : 'Incoming Transfers Awaiting Receipt Confirmation'}</span>
+                    <h4
+                      className="font-extrabold text-sm text-amber-950 flex items-center gap-2"
+                      title={isAr
+                        ? 'تم خصم النقدية من الخزينة المصدر وبانتظار عد الفئات وتأكيد الاستلام لإيداعها في رصيد هذه الخزينة'
+                        : 'Cash has been dispatched from source vault. Verify note counts and confirm receipt to credit this vault.'}
+                    >
+                      <span>{isAr ? 'تحويلات نقدية واردة بانتظار الاعتماد' : 'Incoming Transfers Awaiting Confirmation'}</span>
                       <span className="px-2 py-0.5 rounded-full text-xs font-mono font-bold bg-amber-200/80 text-amber-900 border border-amber-300">
                         {pendingIncomingTransfers.length}
                       </span>
                     </h4>
-                    <p className="text-xs text-amber-800/90 font-medium">
-                      {isAr
-                        ? 'تم خصم النقدية من الخزينة المصدر وبانتظار عد الفئات وتأكيد الاستلام لإيداعها في رصيد هذه الخزينة'
-                        : 'Cash has been dispatched from source vault. Verify note counts and confirm receipt to credit this vault.'}
-                    </p>
                   </div>
                 </div>
               </div>
@@ -1157,13 +1157,13 @@ export default function CashSafesMaster({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Coins className={`h-5 w-5 ${safeTheme.breakdownIcon}`} />
-                <h4 className="font-extrabold text-sm text-slate-800">
-                  {isAr ? 'جرد الفئات النقدية الحالية بالخزينة (Banknote Breakdown)' : 'Current Banknote Breakdown in Vault'}
+                <h4
+                  className="font-extrabold text-sm text-slate-800"
+                  title={isAr ? 'تحديث لحظي مع كل حركة' : 'Real-time ledger balance'}
+                >
+                  {isAr ? 'جرد الفئات النقدية الحالية' : 'Current Banknote Breakdown'}
                 </h4>
               </div>
-              <span className="text-xs text-slate-400 font-medium">
-                {isAr ? 'تحديث لحظي مع كل حركة' : 'Real-time ledger balance'}
-              </span>
             </div>
 
             <div className="grid grid-cols-4 md:grid-cols-8 gap-2.5">
@@ -2069,14 +2069,19 @@ export default function CashSafesMaster({
                 </div>
               )}
 
-              <p className="text-xs text-slate-500 leading-relaxed">
-                {transferHandshakeModal.mode === 'confirm'
+              <p
+                className="text-xs text-slate-600 font-medium"
+                title={transferHandshakeModal.mode === 'confirm'
                   ? (isAr
                       ? 'بالضغط على تأكيد الاستلام، سيتم إيداع المبلغ والفئات فوراً في رصيد هذه الخزينة واعتماد السند وإغلاق المهمة المطلوبة.'
                       : 'By confirming, funds and banknotes will be credited to this vault immediately and the required action completed.')
                   : (isAr
                       ? 'بالضغط على رفض، سيتم إعادة المبلغ والفئات فوراً إلى رصيد الخزينة المصدر وتسجيل سبب الرفض.'
                       : 'By rejecting, funds and banknotes will be refunded back to the source vault immediately.')}
+              >
+                {transferHandshakeModal.mode === 'confirm'
+                  ? (isAr ? 'سيتم إيداع الفئات فوراً بهذه الخزينة.' : 'Notes will be credited immediately.')
+                  : (isAr ? 'سيتم رد الفئات للخزينة المصدر.' : 'Notes will be refunded to source.')}
               </p>
             </div>
 

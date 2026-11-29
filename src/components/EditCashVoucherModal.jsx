@@ -356,14 +356,16 @@ export default function EditCashVoucherModal({
             <div className="inline-flex p-3 bg-rose-50 text-rose-600 rounded-full border border-rose-200">
               <ShieldAlert className="h-10 w-10" />
             </div>
-            <h4 className="text-base font-extrabold text-slate-900">
-              {isAr ? 'غير مصرح لك بتعديل بيانات السندات' : 'Access Restricted: Permission Required'}
+            <h4
+              className="text-base font-extrabold text-slate-900"
+              title={
+                isAr
+                  ? 'تعديل السندات المالية بعد ترحيلها يتطلب صلاحيات رقابية خاصة (المدير العام، مدير الخزانة، أو المدير المالي).'
+                  : 'Editing posted financial vouchers requires audit privileges (General Admin, Treasury Manager, or Financial Manager).'
+              }
+            >
+              {isAr ? 'صلاحية رقابية مطلوبة للتعديل' : 'Audit Permission Required'}
             </h4>
-            <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-              {isAr
-                ? 'تعديل السندات المالية بعد ترحيلها يتطلب صلاحيات رقابية خاصة (المدير العام، مدير الخزانة، أو المدير المالي) لضمان النزاهة المحاسبية وتتبع الأثر المالي.'
-                : 'Editing posted financial vouchers requires audit privileges (General Admin, Treasury Manager, or Financial Manager) to maintain accounting integrity.'}
-            </p>
             <button
               type="button"
               onClick={onClose}

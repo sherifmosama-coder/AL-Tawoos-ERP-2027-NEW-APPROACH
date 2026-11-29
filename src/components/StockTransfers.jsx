@@ -1643,12 +1643,16 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                   <ArrowLeftRight className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    {isAr ? 'تحرير إذن تحويل مخزني جديد (TRN)' : 'Create Stock Transfer (TRN)'}
+                  <h3
+                    className="text-sm font-extrabold text-slate-900"
+                    title={
+                      isAr
+                        ? 'نقل الخامات ومستلزمات الإنتاج مع التحقق من عهدة المستودعات'
+                        : 'Inter-warehouse movement with designated custodian verification'
+                    }
+                  >
+                    {isAr ? 'تحويل مخزني جديد (TRN)' : 'New Stock Transfer (TRN)'}
                   </h3>
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    {isAr ? 'نقل الخامات ومستلزمات الإنتاج مع التحقق من عهدة المستودعات' : 'Inter-warehouse movement with designated custodian verification'}
-                  </span>
                 </div>
               </div>
               <button

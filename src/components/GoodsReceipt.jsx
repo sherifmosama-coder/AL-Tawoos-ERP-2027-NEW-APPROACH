@@ -2656,25 +2656,27 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                   {docType === 'return' ? <ArrowUpRight className="h-6 w-6" /> : <ArrowDownLeft className="h-6 w-6" />}
                 </div>
                 <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
+                  <h3
+                    className="font-black text-base text-slate-900"
+                    title={
+                      isAr
+                        ? 'الاستلام الفعلي، تعيين تنوعات الخامات الإلزامية، الشدة، والضرائب'
+                        : 'Actual counted receiving, mandatory variant mapping, packaging ratios, and taxation'
+                    }
+                  >
                     {docType === 'return'
                       ? modalMode === 'view_readonly'
-                        ? (isAr ? `معاينة إذن مرتجع خامات للمورد (${viewingReceipt?.id})` : `Inspect Supplier Return (${viewingReceipt?.id})`)
+                        ? (isAr ? `مرتجع للمورد (${viewingReceipt?.id})` : `Supplier Return (${viewingReceipt?.id})`)
                         : modalMode === 'edit'
-                        ? (isAr ? `تعديل إذن مرتجع خامات للمورد (${editingGrn?.id})` : `Edit Supplier Return (${editingGrn?.id})`)
-                        : (isAr ? 'إذن مرتجع خامات ومستلزمات إنتاج للمورد (RTV)' : 'New Supplier Return Note (RTV)')
+                        ? (isAr ? `تعديل مرتجع (${editingGrn?.id})` : `Edit Return (${editingGrn?.id})`)
+                        : (isAr ? 'إذن مرتجع للمورد (RTV)' : 'New Supplier Return (RTV)')
                       : modalMode === 'view_readonly'
-                      ? (isAr ? `معاينة إذن استلام خامات (${viewingReceipt?.id})` : `Inspect Goods Receipt (${viewingReceipt?.id})`)
+                      ? (isAr ? `إذن استلام (${viewingReceipt?.id})` : `Goods Receipt (${viewingReceipt?.id})`)
                       : modalMode === 'edit'
-                      ? (isAr ? `تعديل إذن استلام خامات (${editingGrn?.id})` : `Edit Goods Receipt (${editingGrn?.id})`)
-                      : (isAr ? 'إذن استلام وتوريد خامات ومستلزمات إنتاج (GRN)' : 'New Goods Receipt Note (GRN)')
+                      ? (isAr ? `تعديل استلام (${editingGrn?.id})` : `Edit Receipt (${editingGrn?.id})`)
+                      : (isAr ? 'إذن استلام خامات (GRN)' : 'New Goods Receipt (GRN)')
                     }
                   </h3>
-                  <p className="text-xs text-slate-500 mt-0.5 font-medium">
-                    {isAr
-                      ? 'الاستلام الفعلي، تعيين تنوعات الخامات الإلزامية، الشدة، والضرائب'
-                      : 'Actual counted receiving, mandatory variant mapping, packaging ratios, and taxation'}
-                  </p>
                 </div>
               </div>
 
@@ -3560,9 +3562,12 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
               {!isReadOnly && (
                 <div className="p-3 border-2 border-dashed border-purple-200 rounded-xl bg-purple-50/30 text-center space-y-1.5">
-                  <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-1.5 bg-white border border-purple-300 rounded-lg text-xs font-bold text-purple-700 hover:bg-purple-50 transition shadow-2xs">
-                    <UploadCloud className="h-4 w-4 text-purple-600" />
-                    <span>{isAr ? 'اختيار ورفع ملفات (فاتورة المورد / إذن الاستلام / صور الفحص)' : 'Upload Invoices / Delivery Notes / Photos'}</span>
+                  <label
+                    className="inline-flex items-center gap-2 px-3 py-2 bg-white border border-purple-300 rounded-xl text-xs font-bold text-purple-900 hover:bg-purple-50 cursor-pointer transition"
+                    title={isAr ? 'يدعم صور الفواتير وإيصالات الاستلام ووثائق PDF' : 'Supports PDF & Images synced to General Ledger'}
+                  >
+                    <UploadCloud className="h-4 w-4" />
+                    <span>{isAr ? 'رفع مرفقات' : 'Upload Attachments'}</span>
                     <input
                       type="file"
                       multiple
@@ -3571,9 +3576,6 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                       className="hidden"
                     />
                   </label>
-                  <p className="text-[10px] text-slate-500">
-                    {isAr ? 'يدعم صور الفواتير وإيصالات الاستلام ووثائق PDF - ترتبط مباشرة بسجل الأستاذ العام لأغراض المراجعة' : 'Supports PDF & Images - automatically synced to the General Ledger for audit drill-down'}
-                  </p>
                 </div>
               )}
 

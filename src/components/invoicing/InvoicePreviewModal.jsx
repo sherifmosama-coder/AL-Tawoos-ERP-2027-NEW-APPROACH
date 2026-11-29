@@ -663,8 +663,8 @@ export default function InvoicePreviewModal({
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
                   {isAr
-                    ? `تنبيه تخطي مسلسل: الرقم #${effectiveSerial} يتخطى (${serialSkipCheck.skippedRangeLabel}) قبل التالي المتوقع #${serialSkipCheck.expectedNextFormatted}.`
-                    : `Skipped Serial Alert: #${effectiveSerial} skips (${serialSkipCheck.skippedRangeLabel}) ahead of expected #${serialSkipCheck.expectedNextFormatted}.`}
+                    ? `تخطي مسلسل #${effectiveSerial} (يتخطى ${serialSkipCheck.skippedRangeLabel} — التالي #${serialSkipCheck.expectedNextFormatted})`
+                    : `Skipped serial #${effectiveSerial} (skips ${serialSkipCheck.skippedRangeLabel} ahead of #${serialSkipCheck.expectedNextFormatted})`}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -700,8 +700,8 @@ export default function InvoicePreviewModal({
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
                   {isAr
-                    ? `تنبيه مزامنة التاريخ: تغيير تاريخ الفاتورة إلى (${effectiveDate}) سيعدّل تاريخ الفاتورة على أمر البيع الرئيسي أيضاً (كان ${originalOrderInvoiceDate || 'غير محدد'}).`
-                    : `Order Date Sync Alert: Changing Invoice Date to ${effectiveDate} will also update the Sales Order's Invoice Date (was ${originalOrderInvoiceDate || 'unset'}).`}
+                    ? `تعديل التاريخ إلى ${effectiveDate} سيُحدّث أمر البيع (كان ${originalOrderInvoiceDate || '—'})`
+                    : `Changing date to ${effectiveDate} updates Sales Order date (was ${originalOrderInvoiceDate || 'unset'})`}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -737,8 +737,8 @@ export default function InvoicePreviewModal({
                 <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>
                   {isAr
-                    ? `إجمالي الفاتورة (${Number(liveModel.totals?.grandTotal || 0).toLocaleString()} ج.م) يتجاوز الحد الأقصى للفاتورة النقدية في منظومة ETA (${Number(liveModel.etaCashSalesCap || 25000).toLocaleString()} ج.م). يجب التقسيم أو الاعتماد الجزئي بالكميات.`
-                    : `Invoice total (${Number(liveModel.totals?.grandTotal || 0).toLocaleString()} EGP) exceeds ETA Cash Sales cap (${Number(liveModel.etaCashSalesCap || 25000).toLocaleString()} EGP). Split into multiple ≤25k invoices or endorse partially.`}
+                    ? `الإجمالي (${Number(liveModel.totals?.grandTotal || 0).toLocaleString()} ج.م) يتجاوز حد الفاتورة النقدية ETA (${Number(liveModel.etaCashSalesCap || 25000).toLocaleString()} ج.م)`
+                    : `Total (${Number(liveModel.totals?.grandTotal || 0).toLocaleString()} EGP) exceeds ETA Cash Cap (${Number(liveModel.etaCashSalesCap || 25000).toLocaleString()} EGP)`}
                 </span>
               </div>
               {typeof onRequestSplitTransform === 'function' && (
@@ -771,8 +771,8 @@ export default function InvoicePreviewModal({
                 <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>
                   {isAr
-                    ? 'محظور إصدار الفاتورة الضريبية: الأصناف التالية لا تحتوي على كود ETA أو باركود (وحدة كبرى أو صغرى) في بطاقة المنتج التام:'
-                    : 'Tax Invoice blocked: The following products have no ETA Code or Large/Small unit barcode defined in Finished Products:'}
+                    ? 'مطلوب كود ETA أو باركود للفاتورة الضريبية:'
+                    : 'ETA Code or Barcode required for Tax Invoice:'}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5 ps-6">
@@ -797,10 +797,15 @@ export default function InvoicePreviewModal({
                   : 'bg-sky-50 border-sky-200 text-sky-950'
               }`}
             >
-              <div className="font-black">
-                {isAr
-                  ? 'اختر الباركود المعتمد للفاتورة ومنظومة الضرائب (لكل صنف يحتوي على باركود وحدة كبرى ووحدة صغرى):'
-                  : 'Select Barcode to use on Invoice & ETA (products with both Large & Small Unit barcodes):'}
+              <div
+                className="font-black"
+                title={
+                  isAr
+                    ? 'اختر الباركود المعتمد للفاتورة ومنظومة الضرائب لكل صنف يحتوي على باركود وحدة كبرى ووحدة صغرى'
+                    : 'Select Barcode to use on Invoice & ETA for products with both Large & Small Unit barcodes'
+                }
+              >
+                {isAr ? 'تحديد الباركود المعتمد للفاتورة:' : 'Select Invoice & ETA Barcode:'}
               </div>
               <div className="space-y-1.5">
                 {liveModel.dualBarcodeLines.map((dl) => {

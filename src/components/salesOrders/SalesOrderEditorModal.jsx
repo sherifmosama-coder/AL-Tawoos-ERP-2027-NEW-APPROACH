@@ -1785,14 +1785,16 @@ export function SalesOrderEditorModal({
               <div className="w-8 h-8 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0">
                 <Lock className="w-4 h-4" />
               </div>
-              <div className="text-xs text-violet-950 space-y-0.5">
-                <p className="font-extrabold">
-                  {isAr ? 'أمر أب مقسم (مرجعي فقط — مقفل ضد التعديل)' : 'Split Parent Reference (Immutable Structural Lock)'}
-                </p>
-                <p className="text-[11px] text-violet-800">
-                  {isAr
+              <div
+                className="text-xs text-violet-950 flex items-center"
+                title={
+                  isAr
                     ? 'تم تقسيم هذا الطلب إلى شحنات فرعية. لتعديل الأصناف أو الكميات أو التسليم، يرجى التعديل في الشحنات الفرعية المقسمة.'
-                    : 'This order has been split into child portions. Edit individual split child orders for dispatch or quantity adjustments.'}
+                    : 'This order has been split into child portions. Edit individual split child orders for dispatch or quantity adjustments.'
+                }
+              >
+                <p className="font-extrabold">
+                  {isAr ? 'أمر أب مقسم (مرجعي فقط — مقفل ضد التعديل)' : 'Split Parent Reference (Locked)'}
                 </p>
               </div>
             </div>
@@ -1805,20 +1807,15 @@ export function SalesOrderEditorModal({
                 ? 'bg-gradient-to-r from-amber-50 via-rose-50/60 to-amber-50 border-amber-300'
                 : 'bg-slate-100 border-slate-300'
             }`}>
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-center gap-2.5">
                 <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
                   adjustmentMode ? 'bg-amber-600 text-white' : 'bg-slate-700 text-white'
                 }`}>
                   {adjustmentMode ? <PackageMinus className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                 </div>
-                <div className="space-y-0.5">
-                  <p className="font-extrabold text-xs text-slate-900">
-                    {adjustmentMode
-                      ? (isAr ? 'وضع مزامنة الكميات المستلمة فعلياً (مرتجع جزئي من العميل)' : 'Post-Dispatch Actual Received Qty Sync Mode Active')
-                      : (isAr ? 'تم إقفال تعديل الأصناف والكميات والضريبة بعد خروج الشحنة' : 'Products, Quantities & Tax Treatment Locked (Post-Dispatch)')}
-                  </p>
-                  <p className="text-[11px] text-slate-600 leading-snug">
-                    {adjustmentMode
+                <div
+                  title={
+                    adjustmentMode
                       ? (isAr
                           ? 'أدخل الكميات التي استلمها العميل فعلياً (من 0 حتى الكمية المنصرفة). عند الحفظ سيتم حساب المرتجع للمخزن وتعديل إجمالي الفاتورة.'
                           : 'Adjust Qty / Bonus down to what the client actually accepted (0 to dispatched). Saving updates warehouse return estimate & adjusted invoice.')
@@ -1828,7 +1825,13 @@ export function SalesOrderEditorModal({
                           : 'Order is Out for Delivery or later. You can edit comments/PO attachments, or enable Partial Client Rejection Sync.')
                       : (isAr
                           ? 'أمر البيع في مرحلة (جاري التوصيل / تم التسليم / مدفوع). تعديل الكميات يتطلب صلاحية مزامنة المرتجع بعد التحميل.'
-                          : 'Order is Out for Delivery or later. Modifying quantities requires post-dispatch adjustment permission (canAdjustDispatchedQuantities).')}
+                          : 'Order is Out for Delivery or later. Modifying quantities requires post-dispatch adjustment permission (canAdjustDispatchedQuantities).')
+                  }
+                >
+                  <p className="font-extrabold text-xs text-slate-900">
+                    {adjustmentMode
+                      ? (isAr ? 'وضع مزامنة المستلم فعلياً (مرتجع جزئي)' : 'Actual Received Qty Sync (Partial Return)')
+                      : (isAr ? 'مقفل بعد خروج الشحنة (الأصناف والكميات والضريبة)' : 'Post-Dispatch Lock (Items, Qty & Tax)')}
                   </p>
                 </div>
               </div>

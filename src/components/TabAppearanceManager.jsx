@@ -198,18 +198,18 @@ export default function TabAppearanceManager({
               <Palette className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <span>{isAr ? 'تخصيص مظهر ومسميات وترتيب التبويبات' : 'Tab Styling, Icons, Sorting & Color Manager'}</span>
-                <span className="text-[10px] bg-indigo-50 text-indigo-700 font-bold px-2 py-0.5 rounded-full border border-indigo-200 flex items-center gap-1">
-                  <Cloud className="h-3 w-3" />
-                  <span>{isAr ? 'مزامنة سحابية عامة' : 'Global Cloud Sync'}</span>
-                </span>
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5 max-w-2xl">
-                {isAr
+              <h3
+                className="text-base font-bold text-slate-900 flex items-center gap-2"
+                title={isAr
                   ? 'تحكم مركزي سحابي ينعكس فورياً على كافة مستخدمي النظام: مسميات التبويبات (عربي/إنجليزي)، اختيار الأيقونات، ترتيب تسلسل التبويبات داخل كل وحدة، وتعيين الألوان والتوهج المائي عبر التطبيق بالكامل.'
                   : 'Central global configuration synced via Cloud Firestore across all users: tab display names (AR/EN), modern icons, tab ordering sequence within modules, and dynamic watercolor glow colors throughout the ERP.'}
-              </p>
+              >
+                <span>{isAr ? 'مظهر ومسميات وترتيب التبويبات' : 'Tab Appearance & Order'}</span>
+                <span className="text-[10px] bg-indigo-50 text-indigo-700 font-bold px-2 py-0.5 rounded-full border border-indigo-200 flex items-center gap-1">
+                  <Cloud className="h-3 w-3" />
+                  <span>{isAr ? 'مزامنة سحابية' : 'Cloud Sync'}</span>
+                </span>
+              </h3>
             </div>
           </div>
 

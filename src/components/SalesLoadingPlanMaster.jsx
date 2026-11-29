@@ -4276,18 +4276,23 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-black text-slate-900">
-                  {isAr ? 'لوحة شاحنات الأسطول وحالة التشغيل' : 'Trucks Fleet Operational Dashboard'}
+                <h3
+                  className="text-sm font-black text-slate-900"
+                  title={
+                    isAr
+                      ? `متابعة حالة جاهزية الشاحنات وكشف التعارضات التشغيلية ليوم ${targetPlanningDate}`
+                      : `Monitor fleet readiness and detect dispatch conflicts for ${targetPlanningDate}`
+                  }
+                >
+                  {isAr ? 'لوحة شاحنات الأسطول' : 'Trucks Fleet Dashboard'}
                 </h3>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                   {truckFleetAnalysis.length} {isAr ? 'شاحنة' : 'trucks'}
                 </span>
+                <span className="text-[10px] font-mono font-semibold text-slate-400">
+                  {targetPlanningDate}
+                </span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                {isAr
-                  ? `متابعة حالة جاهزية الشاحنات وكشف التعارضات التشغيلية ليوم ${targetPlanningDate}`
-                  : `Monitor fleet readiness and detect dispatch conflicts for ${targetPlanningDate}`}
-              </p>
             </div>
           </div>
 
@@ -4411,8 +4416,15 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                 <AlertTriangle className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-black text-rose-900 flex items-center gap-1.5 flex-wrap">
-                  <span>{isAr ? 'وضع معالجة التعارض:' : 'Conflict Fix Filter Active:'}</span>
+                <div
+                  className="text-xs font-black text-rose-900 flex items-center gap-1.5 flex-wrap"
+                  title={
+                    isAr
+                      ? 'يتم عرض كافة الطلبات المرتبطة بهذه الرحلة (بجميع حالات التنفيذ) لتتمكن من توحيد حالتها يدوياً.'
+                      : 'Showing all orders linked to this Trip # across all fulfillment statuses for manual resolution.'
+                  }
+                >
+                  <span>{isAr ? 'معالجة التعارض:' : 'Conflict Fix:'}</span>
                   <span className="font-mono px-2 py-0.5 rounded-md bg-white border border-rose-300 text-rose-800">
                     {isAr ? `تحميل #${loFilter.loNumber}` : `Trip #${loFilter.loNumber}`}
                   </span>
@@ -4427,11 +4439,6 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                     />
                   )}
                 </div>
-                <p className="text-[11px] text-rose-700 font-medium mt-0.5">
-                  {isAr
-                    ? 'يتم عرض كافة الطلبات المرتبطة بهذه الرحلة (بجميع حالات التنفيذ) لتتمكن من توحيد حالتها يدوياً.'
-                    : 'Showing all orders linked to this Trip # across all fulfillment statuses for manual resolution.'}
-                </p>
               </div>
             </div>
             <button
@@ -4455,10 +4462,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         <div className="p-16 text-center text-slate-400 space-y-2 bg-white rounded-3xl border border-slate-200">
           <Truck className="w-12 h-12 text-slate-300 mx-auto" />
           <p className="text-sm font-bold text-slate-600">
-            {isAr ? 'لا توجد أوامر بيع مطابقة لمعايير البحث والنطاق المحدد' : 'No sales orders match the active criteria'}
-          </p>
-          <p className="text-xs text-slate-400">
-            {isAr ? 'جرّب توسيع نطاق التاريخ أو إلغاء تفعيل الفلاتر' : 'Try expanding the date scope or clearing active filters'}
+            {isAr ? 'لا توجد أوامر بيع مطابقة' : 'No matching sales orders'}
           </p>
         </div>
       ) : (
@@ -6127,14 +6131,18 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
                           {/* Misalignment Warning Alert & 1-Click Align Button */}
                           {tm.isMisaligned && (
-                            <div className="mt-3 p-2 rounded-xl bg-rose-900/80 border border-rose-600 text-rose-100 text-[11px] space-y-1.5">
+                            <div
+                              className="mt-3 p-2 rounded-xl bg-rose-900/80 border border-rose-600 text-rose-100 text-[11px] space-y-1.5"
+                              title={
+                                isAr
+                                  ? 'أوامر مختلفة بنفس رقم الرحلة لنفس اليوم مسندة لشاحنات وسائقين متباينين.'
+                                  : 'Different orders in this Trip # on this date have conflicting trucks/drivers.'
+                              }
+                            >
                               <div className="flex items-center gap-1 font-bold">
                                 <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                                <span>{isAr ? `تعارض في تحميل #${tm.loadingOrderNumber} بتاريخ (${tm.loadingDate})!` : `Truck/Driver Conflict in Trip #${tm.loadingOrderNumber} on ${tm.loadingDate}!`}</span>
+                                <span>{isAr ? `تعارض شاحنة/سائق في تحميل #${tm.loadingOrderNumber} (${tm.loadingDate})` : `Truck/Driver Conflict — Trip #${tm.loadingOrderNumber} (${tm.loadingDate})`}</span>
                               </div>
-                              <p className="text-[10px] text-rose-200">
-                                {isAr ? 'أوامر مختلفة بنفس رقم الرحلة لنفس اليوم مسندة لشاحنات وسائقين متباينين.' : 'Different orders in this Trip # on this date have conflicting trucks/drivers.'}
-                              </p>
                               <button
                                 type="button"
                                 onClick={() => handleAlignTruckOrders(tm.compoundKey, tm.loadingOrderNumber, tm.loadingDate, tm.primaryVehicleId, tm.primaryDriverId)}
@@ -6283,10 +6291,17 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
             {/* Modal Body */}
             <div className="p-6 space-y-4 text-xs">
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p
+                className="text-xs text-slate-600 leading-relaxed"
+                title={
+                  isAr
+                    ? 'يمكنك اختيار تحديث تاريخ التحميل، أو تاريخ الفاتورة، أو المتابعة بالتاريخ الحالي دون تعديل.'
+                    : 'Choose to update loading date, invoice date, or keep current dates.'
+                }
+              >
                 {isAr
-                  ? 'تم رصد اختلاف بين تاريخ التحميل المستهدف المعتمد للخطة وبين تواريخ هذا الطلب المسجلة. يمكنك اختيار تحديث تاريخ التحميل، أو تاريخ الفاتورة، أو المتابعة بالتاريخ الحالي دون تعديل.'
-                  : 'A mismatch was detected between the plan target loading date and this order dates. You can choose to update the loading date, invoice date, or proceed with current dates.'}
+                  ? 'تاريخ هذا الطلب يختلف عن تاريخ التحميل المستهدف.'
+                  : 'Order dates differ from the target loading date.'}
               </p>
 
               {/* Date Comparison & Options Box */}

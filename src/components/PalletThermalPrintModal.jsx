@@ -417,19 +417,21 @@ export default function PalletThermalPrintModal({
                 <Printer className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                  <span>{isAr ? 'طباعة استيكر الباليتة (رول حراري)' : 'Pallet Thermal Label Print'}</span>
+                <h3
+                  className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                  title={
+                    isAr
+                      ? 'رول حراري مباشر • معاينة فعلية • غير مضغوط وواضح الخطوط'
+                      : 'Direct thermal roll • Real-scale preview • Spacious & crisp layout'
+                  }
+                >
+                  <span>{isAr ? 'ملصق الباليتة الحراري' : 'Pallet Thermal Label'}</span>
                   {items.length > 1 && (
                     <span className="px-2 py-0.5 bg-indigo-100 text-indigo-900 rounded-full font-mono text-xs font-black">
-                      {items.length} {isAr ? 'ملصقات' : 'labels'}
+                      {items.length} {isAr ? 'ملصق' : 'labels'}
                     </span>
                   )}
                 </h3>
-                <p className="text-xs text-slate-400">
-                  {isAr
-                    ? 'رول حراري مباشر • معاينة فعلية • غير مضغوط وواضح الخطوط'
-                    : 'Direct thermal roll • Real-scale preview • Spacious & crisp layout'}
-                </p>
               </div>
             </div>
 

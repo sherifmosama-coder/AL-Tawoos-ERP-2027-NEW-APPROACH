@@ -299,14 +299,14 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-sm text-slate-900">
-                {isAr ? 'المعتمدون العموميون للصرف (General Payment Authorizers)' : 'General Payment Authorizers'}
-              </h3>
-              <p className="text-xs text-slate-500">
-                {isAr
+              <h3
+                className="font-extrabold text-sm text-slate-900"
+                title={isAr
                   ? 'المستخدمون المفوضون باعتماد وصرف السندات المعلقة عبر كافة خزائن الشركة (المستوى الثاني في هرمية الصرف)'
                   : 'Users authorized to approve pending payment vouchers across all company safes (Tier 2 Authority)'}
-              </p>
+              >
+                {isAr ? 'المعتمدون العموميون للصرف' : 'General Payment Authorizers'}
+              </h3>
             </div>
           </div>
 

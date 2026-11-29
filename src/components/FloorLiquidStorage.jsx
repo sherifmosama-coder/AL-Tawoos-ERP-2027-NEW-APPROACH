@@ -1296,17 +1296,19 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               <Activity className="h-6 w-6" />
             </div>
             <div>
-              <h2 className="font-extrabold text-base sm:text-lg text-slate-900 flex items-center gap-2">
-                <span>{isAr ? 'خزانات وتدفق السوائل بصالة الإنتاج (Bulk Liquid Storage)' : 'Production Floor Liquid Storage Hub'}</span>
+              <h2
+                className="font-extrabold text-base sm:text-lg text-slate-900 flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'المحاكاة الرقمية المباشرة لمناسيب خزانات الصالة، وتتبع التانكات النشطة وخاماتها الأولية، ومسار استهلاكها بالمنتج التام.'
+                    : 'Real-time visual monitoring of floor vessels, active tank composition, R-material genealogy, and consumption flow.'
+                }
+              >
+                <span>{isAr ? 'خزانات السوائل بالصالة' : 'Floor Liquid Storage'}</span>
                 <span className="text-[11px] font-mono font-bold bg-cyan-100 text-cyan-800 px-2 py-0.5 rounded-full">
-                  {isAr ? 'تغذية مستمرة (Continuous Top-up)' : 'Continuous Top-up'}
+                  {isAr ? 'تغذية مستمرة' : 'Continuous Top-up'}
                 </span>
               </h2>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {isAr
-                  ? 'المحاكاة الرقمية المباشرة لمناسيب خزانات الصالة، وتتبع التانكات النشطة وخاماتها الأولية، ومسار استهلاكها بالمنتج التام.'
-                  : 'Real-time visual monitoring of floor vessels, active tank composition, R-material genealogy, and consumption flow.'}
-              </p>
             </div>
           </div>
 
@@ -1485,21 +1487,23 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               <Zap className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-sm font-black flex items-center gap-2">
+              <div
+                className="text-sm font-black flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'التدفق المباشر نشط عبر خط الأنابيب العلوي. فور اكتمال الضخ في تبويب #liquid_tanks سينضم التانك تلقائياً لطبقات الخليط النشط.'
+                    : 'Active fluid cascade flowing via overhead pipe. Once completed in #liquid_tanks, this tank will automatically enter the floor blend.'
+                }
+              >
                 <span>
                   {isPumpingActive
-                    ? (isAr ? `جاري ضخ تانك #${activePumpingTank.tankNumber} إلى خزانات الصالة الآن` : `LIVE PUMPING: Tank #${activePumpingTank.tankNumber} entering floor vessel`)
-                    : (isAr ? `طلمبة الرفع متوقفة مؤقتاً لتانك #${activePumpingTank.tankNumber}` : `PUMP PAUSED: Tank #${activePumpingTank.tankNumber}`)}
+                    ? (isAr ? `جاري ضخ تانك #${activePumpingTank.tankNumber} للصالة` : `Pumping Tank #${activePumpingTank.tankNumber}`)
+                    : (isAr ? `الضخ متوقف مؤقتاً — تانك #${activePumpingTank.tankNumber}` : `Pump Paused — Tank #${activePumpingTank.tankNumber}`)}
                 </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-800 text-emerald-100">
                   {activePumpingTank.transferQuantity || activePumpingTank.batchYieldQty || 1000} L
                 </span>
               </div>
-              <p className="text-[11px] opacity-80 mt-0.5">
-                {isAr
-                  ? 'التدفق المباشر نشط عبر خط الأنابيب العلوي. فور اكتمال الضخ في تبويب #liquid_tanks سينضم التانك تلقائياً لطبقات الخليط النشط.'
-                  : 'Active fluid cascade flowing via overhead pipe. Once completed in #liquid_tanks, this tank will automatically enter the floor blend.'}
-              </p>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -2219,17 +2223,19 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               <Layers className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                <span>{isAr ? 'التانكات النشطة حالياً داخل الخزان (Active Tanks in Vessel)' : 'Active Tanks Co-existing in Vessel'}</span>
+              <h3
+                className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'تفاصيل كل تانك مساهم في الخليط، حجمه المتبقي، نتائج الفحص المعملي، وأرقام تشغيلات الخامات الأولية (R-Materials LOTs).'
+                    : 'Breakdown of each contributing tank, remaining volume, lab test results, and raw material (R-material) LOT numbers.'
+                }
+              >
+                <span>{isAr ? 'التانكات النشطة بالخزان' : 'Active Tanks'}</span>
                 <span className="text-xs font-mono font-bold bg-indigo-100 text-indigo-900 px-2 py-0.5 rounded-full">
-                  {activeTanksList.length} / {calculatedMaxTanks} {isAr ? 'تانكات كحد أقصى' : 'tanks max'}
+                  {activeTanksList.length} / {calculatedMaxTanks}
                 </span>
               </h3>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {isAr
-                  ? 'تفاصيل كل تانك مساهم في الخليط، حجمه المتبقي، نتائج الفحص المعملي، وأرقام تشغيلات الخامات الأولية (R-Materials LOTs).'
-                  : 'Breakdown of each contributing tank, remaining volume, lab test results, and raw material (R-material) LOT numbers.'}
-              </p>
             </div>
           </div>
         </div>
@@ -2421,14 +2427,16 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
               <TrendingUp className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                <span>{isAr ? 'سجل مصير وتصريف التانكات (Lifecycle Outflow & Destination)' : 'Tank Outflow & Consumption Tracking'}</span>
+              <h3
+                className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'بيان شامل بمصير كل تانك: الكمية المعبأة بالمنتج التام مع أرقام أوامر التشغيل والباليتات، ونسب الهالك/التفريغ.'
+                    : 'Detailed audit trail of where each tank ended up: Finished Goods Work Orders, Pallet Passports, or Scrap/Drain.'
+                }
+              >
+                <span>{isAr ? 'سجل تصريف التانكات' : 'Tank Outflow Tracking'}</span>
               </h3>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {isAr
-                  ? 'بيان شامل بمصير كل تانك: الكمية المعبأة بالمنتج التام مع أرقام أوامر التشغيل والباليتات، ونسب الهالك/التفريغ.'
-                  : 'Detailed audit trail of where each tank ended up: Finished Goods Work Orders, Pallet Passports, or Scrap/Drain.'}
-              </p>
             </div>
           </div>
 

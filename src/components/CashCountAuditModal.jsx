@@ -80,12 +80,12 @@ export default function CashCountAuditModal({ safe, currentUser, isOpen, onClose
           <div className="flex items-center gap-2.5">
             <Scale className="h-6 w-6 text-indigo-300" />
             <div>
-              <h3 className="text-base font-extrabold">
-                {isAr ? 'جرد الخزينة الفعلي وتظبيط الرصيد' : 'Physical Safe Audit & Ledger Adjustment'}
+              <h3
+                className="text-base font-extrabold"
+                title={`${safeDisplayName} — ${isAr ? 'مطابقة النقدية الفعلية مع السجلات الدفترية' : 'Reconciling physical banknotes with ledger books'}`}
+              >
+                {isAr ? 'جرد الخزينة الفعلي' : 'Physical Safe Audit'} ({safeDisplayName})
               </h3>
-              <p className="text-xs text-indigo-200">
-                {safeDisplayName} — {isAr ? 'مطابقة النقدية الفعلية مع السجلات الدفترية' : 'Reconciling physical banknotes with ledger books'}
-              </p>
             </div>
           </div>
           <button
@@ -204,16 +204,15 @@ export default function CashCountAuditModal({ safe, currentUser, isOpen, onClose
               isSurplus ? 'bg-blue-50 border-blue-200 text-blue-900' : 'bg-rose-50 border-rose-200 text-rose-900'
             }`}>
               <AlertTriangle className={`h-4 w-4 shrink-0 mt-0.5 ${isSurplus ? 'text-blue-600' : 'text-rose-600'}`} />
-              <div>
-                <p className="font-extrabold mb-0.5">
+              <div
+                title={isAr
+                  ? `سيقوم النظام تلقائياً بإصدار سند تسوية وتظبيط رصيد (${isSurplus ? 'سند زيادة في الخزينة' : 'سند عجز في الخزينة'}) بقيمة الفارق، وتعديل أرصدة وفئات الخزينة لتطابق هذا الجرد الفعلي.`
+                  : `The system will automatically record an adjustment voucher (${isSurplus ? 'Cash Surplus' : 'Cash Deficit'}) for the difference and update the safe balances to match this physical count.`}
+              >
+                <p className="font-extrabold">
                   {isSurplus
-                    ? (isAr ? `تنبيه زيادة نقدية: يوجد فائض بمقدار ${variance.toLocaleString()} ج.م عن الدفاتر.` : `Cash Surplus Alert: Found excess of ${variance.toLocaleString()} EGP over book records.`)
-                    : (isAr ? `تنبيه عجز نقدي: يوجد نقص بمقدار ${Math.abs(variance).toLocaleString()} ج.م عن الدفاتر.` : `Cash Deficit Alert: Found shortage of ${Math.abs(variance).toLocaleString()} EGP under book records.`)}
-                </p>
-                <p className="text-[11px] font-normal leading-relaxed opacity-90">
-                  {isAr
-                    ? `سيقوم النظام تلقائياً بإصدار سند تسوية وتظبيط رصيد (${isSurplus ? 'سند زيادة في الخزينة' : 'سند عجز في الخزينة'}) بقيمة الفارق، وتعديل أرصدة وفئات الخزينة لتطابق هذا الجرد الفعلي.`
-                    : `The system will automatically record an adjustment voucher (${isSurplus ? 'Cash Surplus' : 'Cash Deficit'}) for the difference and update the safe balances to match this physical count.`}
+                    ? (isAr ? `تنبيه زيادة نقدية: فائض ${variance.toLocaleString()} ج.م (سيتم إصدار سند تسوية).` : `Cash Surplus: +${variance.toLocaleString()} EGP (adjustment voucher will be issued).`)
+                    : (isAr ? `تنبيه عجز نقدي: نقص ${Math.abs(variance).toLocaleString()} ج.م (سيتم إصدار سند تسوية).` : `Cash Deficit: -${Math.abs(variance).toLocaleString()} EGP (adjustment voucher will be issued).`)}
                 </p>
               </div>
             </div>

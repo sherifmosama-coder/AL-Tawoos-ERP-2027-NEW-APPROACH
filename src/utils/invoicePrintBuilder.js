@@ -87,9 +87,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     date: isAr ? 'التاريخ' : 'Invoice Date',
     orderRef: isAr ? 'أمر بيع #' : 'Sales Order #',
     tripRef: isAr ? 'تحميل #' : 'Trip #',
-    poRef: isAr ? 'أمر توريد العميل (PO)' : 'Customer PO #',
-    sellerBox: isAr ? 'بيانات البائع (المُصدِر)' : 'Seller Details',
-    buyerBox: isAr ? 'بيانات المشتري (العميل)' : 'Buyer Details',
+    poRef: isAr ? 'PO العميل #' : 'Customer PO #',
+    sellerBox: isAr ? 'بيانات البائع' : 'Seller',
+    buyerBox: isAr ? 'بيانات المشتري' : 'Buyer',
     taxReg: isAr ? 'التسجيل الضريبي' : 'VAT Reg #',
     crNum: isAr ? 'السجل التجاري' : 'Commercial Reg #',
     branch: isAr ? 'الفرع' : 'Branch',
@@ -101,36 +101,36 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     bonus: isAr ? 'البونص' : 'Bonus',
     unitPrice: isAr ? 'سعر الوحدة' : 'Unit Price',
     total: isAr ? 'الإجمالي' : 'Total',
-    promoDiscount: isAr ? 'خصم ترويجي' : 'Promotional Discount',
-    contractDiscount: isAr ? 'خصم التعاقد / الفاتورة' : 'Contract / Invoice Discount',
+    promoDiscount: isAr ? 'خصم ترويجي' : 'Promo Discount',
+    contractDiscount: isAr ? 'خصم تعاقد' : 'Contract Discount',
     manualDiscount: isAr ? 'خصم إضافي' : 'Additional Discount',
-    sub14: isAr ? 'المجموع الفرعي (أصناف خاضعة لضريبة 14%)' : 'Subtotal (14% VAT Items)',
-    sub0: isAr ? 'المجموع الفرعي (أصناف معفاة / 0%)' : 'Subtotal (0% VAT Exempt Items)',
-    grossTotal: isAr ? 'الإجمالي قبل الخصومات' : 'Gross Before Discounts',
+    sub14: isAr ? 'خاضع 14%' : 'Taxable (14% VAT)',
+    sub0: isAr ? 'معفى 0%' : 'Exempt (0% VAT)',
+    grossTotal: isAr ? 'الإجمالي قبل الخصم' : 'Gross Total',
     netPreTax: isAr ? 'الصافي قبل الضريبة' : 'Net Before Tax',
-    vat14: isAr ? 'ضريبة القيمة المضافة (14%)' : 'VAT (14%)',
-    wht1: isAr ? 'خصم ضريبة أ.ت.ص (1%)' : 'Withholding Tax (1%)',
+    vat14: isAr ? 'ضريبة ق.م (14%)' : 'VAT (14%)',
+    wht1: isAr ? 'خصم أ.ت.ص (1%)' : 'WHT (1%)',
     grandTotal: isAr ? 'الإجمالي المستحق (ج.م)' : 'Grand Total (EGP)',
-    notes: isAr ? 'ملاحظات المستند' : 'Document Notes',
+    notes: isAr ? 'ملاحظات' : 'Notes',
     truck: isAr ? 'السيارة' : 'Truck',
     driver: isAr ? 'السائق' : 'Driver',
     salesRep: isAr ? 'المندوب' : 'Sales Rep',
-    receiver: isAr ? 'توقيع المستلم' : 'Receiver Signature',
+    receiver: isAr ? 'المستلم' : 'Receiver',
     storekeeper: isDN
       ? isAr
-        ? 'أمين المخزن / المحاسب'
-        : 'Warehouse / Accountant'
+        ? 'المخزن / الحسابات'
+        : 'Warehouse / Accounting'
       : isAr
-        ? 'المحاسب / الاعتماد'
-        : 'Accountant / Authorized Signatory',
+        ? 'الحسابات / الاعتماد'
+        : 'Authorized Signatory',
     dnDisclaimer: isAr
-      ? 'تم إصدار هذا الإذن بناءً على طلب العميل لإثبات التسليم ولا يُعتد به كفاتورة ضريبية.'
-      : 'This delivery note was issued to confirm delivery and does not serve as a tax invoice.',
-    voidWatermark: isAr ? 'مستند ملغي — VOID' : 'VOIDED DOCUMENT',
-    deepLinkHint: isAr ? 'مرجع النظام' : 'System Ref',
+      ? 'إذن تسليم بضاعة — ليس فاتورة ضريبية'
+      : 'Delivery Note — Not a Tax Invoice',
+    voidWatermark: isAr ? 'ملغي — VOID' : 'VOIDED DOCUMENT',
+    deepLinkHint: isAr ? 'مرجع' : 'Ref',
     versionLabel: `v${Number(m.version || 1)}`,
     cashSalesTag: isAr ? 'بيع نقدي' : 'Cash Sales',
-    splitLoadTag: isAr ? 'تحميل مجزأ مشترك' : 'Split-Load Shared',
+    splitLoadTag: isAr ? 'تحميل مجزأ' : 'Split-Load',
   };
 
   const lines = Array.isArray(m.lines) ? m.lines : [];

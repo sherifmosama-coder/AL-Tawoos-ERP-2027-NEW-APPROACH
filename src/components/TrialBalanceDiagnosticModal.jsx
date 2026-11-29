@@ -307,8 +307,15 @@ export default function TrialBalanceDiagnosticModal({
               <Scale className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-sm sm:text-base flex items-center gap-2">
-                <span>{isAr ? 'فاحص وتشخيص صحة واتزان ميزان المراجعة' : 'Trial Balance Diagnostic Assistant'}</span>
+              <h3
+                className="font-extrabold text-sm sm:text-base flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'فحص شامل في الوقت الفعلي لجميع قيود وسندات اليومية ورصد أي أطراف غير متزنة أو حسابات غير معرفة'
+                    : 'Real-time diagnostic scan identifying unbalanced entries, missing accounts, and mathematical variances'
+                }
+              >
+                <span>{isAr ? 'فحص ميزان المراجعة' : 'Trial Balance Diagnostic'}</span>
                 {diagnostics.isBalanced ? (
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-300 text-[10px] font-bold">
                     {isAr ? 'متزن 100%' : '100% Balanced'}
@@ -319,11 +326,6 @@ export default function TrialBalanceDiagnosticModal({
                   </span>
                 )}
               </h3>
-              <p className="text-[11px] text-slate-300">
-                {isAr
-                  ? 'فحص شامل في الوقت الفعلي لجميع قيود وسندات اليومية ورصد أي أطراف غير متزنة أو حسابات غير معرفة'
-                  : 'Real-time diagnostic scan identifying unbalanced entries, missing accounts, and mathematical variances'}
-              </p>
             </div>
           </div>
           <button

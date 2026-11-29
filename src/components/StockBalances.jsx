@@ -2118,11 +2118,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                               : (companyProfile.tradeNameEn || companyProfile.legalName)}
                           </h1>
                           <h2 className="text-xs text-slate-700 font-bold mt-0.5">
-                            {isAr ? 'كارت حركة ومتابعة الصنف المخزني (Stock Kardex Ledger)' : 'Stock Movement Ledger (Kardex Slip)'}
+                            {isAr ? 'كارت حركة الصنف' : 'Stock Kardex'}
                           </h2>
-                          <p className="text-[10px] text-slate-500">
-                            {isAr ? 'إدارة مراقبة المخزون والتكاليف • نظام إدارة المستودعات' : 'Inventory & Cost Control Dept • WMS'}
-                          </p>
                         </div>
                       </div>
                       <div className="text-end text-xs space-y-0.5">
@@ -2395,11 +2392,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     : (companyProfile.tradeNameEn || companyProfile.legalName)}
                 </h1>
                 <h2 className="text-xs text-slate-700 font-bold mt-0.5">
-                  {isAr ? 'كارت حركة ومتابعة الصنف المخزني (Stock Kardex Ledger)' : 'Stock Movement Ledger (Kardex Slip)'}
+                  {isAr ? 'كارت حركة الصنف' : 'Stock Kardex'}
                 </h2>
-                <p className="text-[10px] text-slate-500">
-                  {isAr ? 'إدارة مراقبة المخزون والتكاليف • نظام إدارة المستودعات' : 'Inventory & Cost Control Dept • WMS'}
-                </p>
               </div>
             </div>
             <div className="text-end text-xs space-y-0.5">

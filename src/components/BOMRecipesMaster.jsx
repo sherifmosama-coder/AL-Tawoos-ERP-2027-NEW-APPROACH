@@ -1656,12 +1656,16 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                   <Grid className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? 'مصفوفة تركيبات الإنتاج الشاملة (2D BOM Matrix Workspace)' : '2D BOM Formulation Matrix Workspace'}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={
+                      isAr
+                        ? 'تنقل بالأسهم ⬆️⬇️⬅️➡️ • انسخ والصق أي سطر كامل • متابعة حالة الخامات والتعديل فورياً'
+                        : 'Navigate via Arrow Keys • Copy/Paste Entire Rows • Live Formulation Progress'
+                    }
+                  >
+                    {isAr ? 'مصفوفة تركيبات الإنتاج (2D BOM)' : '2D BOM Matrix'}
                   </h3>
-                  <span className="text-xs text-slate-500 font-medium">
-                    {isAr ? 'تنقل بالأسهم ⬆️⬇️⬅️➡️ • انسخ والصق أي سطر كامل • متابعة حالة الخامات والتعديل فورياً' : 'Navigate via Arrow Keys • Copy/Paste Entire Rows • Live Formulation Progress'}
-                  </span>
                 </div>
               </div>
 

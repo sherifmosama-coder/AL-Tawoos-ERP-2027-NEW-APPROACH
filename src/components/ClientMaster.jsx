@@ -3770,12 +3770,17 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   <UserCheck className="w-5 h-5 text-white" />
                 </div>
                 <div>
-                  <h3 className="font-black text-base">
-                    {editingClient ? (isAr ? 'تعديل بيانات العميل' : 'Edit Client Profile') : (isAr ? 'إضافة عميل جديد' : 'New Client Registration')}
+                  <h3
+                    className="font-black text-base"
+                    title={
+                      isAr
+                        ? 'تسجيل متكامل للبيانات الضريبية والفروع واستراتيجية التسعير'
+                        : 'Comprehensive customer record and shipping hubs'
+                    }
+                  >
+                    {editingClient ? (isAr ? 'تعديل العميل' : 'Edit Client') : (isAr ? 'عميل جديد' : 'New Client')}
                   </h3>
-                  <p className="text-xs text-slate-300">
-                    {formData.id} — {isAr ? 'تسجيل متكامل للبيانات الضريبية والفروع واستراتيجية التسعير' : 'Comprehensive customer record and shipping hubs'}
-                  </p>
+                  <span className="text-[11px] font-mono text-slate-300">{formData.id}</span>
                 </div>
               </div>
               <button
@@ -3858,21 +3863,21 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <label className="text-xs font-bold text-slate-800">
-                          {isAr ? 'شعار العميل (Logo)' : 'Client Brand Logo'}
-                        </label>
+                      <div
+                        className="flex items-center gap-2 mb-2"
+                        title={
+                          isAr
+                            ? 'يتم ضغط الشعار تلقائياً ليحل محل أيقونة القطاع في التباديل والتقارير'
+                            : 'Auto-resized to replace the segment icon across the ERP'
+                        }
+                      >
+                        <span className="text-xs font-bold text-slate-700">{isAr ? 'شعار العميل' : 'Client Logo'}</span>
                         {formData.logo && (
                           <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">
-                            {isAr ? 'محسن ومضغوط' : 'Optimized'}
+                            {isAr ? 'محسن' : 'Optimized'}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 mb-2">
-                        {isAr
-                          ? 'يتم ضغط الشعار تلقائياً ليحل محل أيقونة القطاع في التباديل والتقارير'
-                          : 'Auto-resized to replace the segment icon across the ERP'}
-                      </p>
 
                       <div className="flex items-center gap-2">
                         <label className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold cursor-pointer transition flex items-center gap-1.5 shadow-2xs">
@@ -4303,14 +4308,16 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h4 className="font-bold text-slate-800 text-sm">
-                        {isAr ? 'الفروع ومواقع الاستلام والتفريغ' : 'Delivery Branches & Locations'}
+                      <h4
+                        className="font-bold text-slate-800 text-sm"
+                        title={
+                          isAr
+                            ? 'يمكن للعميل امتلاك فرع واحد أو عدة فروع تسليم مستقلة'
+                            : 'Configure individual branch receiving points, contacts, and GPS links'
+                        }
+                      >
+                        {isAr ? 'فروع التسليم' : 'Delivery Branches'}
                       </h4>
-                      <p className="text-xs text-slate-500">
-                        {isAr
-                          ? 'يمكن للعميل امتلاك فرع واحد أو عدة فروع تسليم مستقلة'
-                          : 'Configure individual branch receiving points, contacts, and GPS links'}
-                      </p>
                     </div>
 
                     <button
@@ -4558,14 +4565,16 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
               {activeFormTab === 'documents' && (
                 <div className="space-y-4">
                   <div>
-                    <h4 className="font-bold text-slate-800 text-sm mb-1">
-                      {isAr ? 'مستندات وعقود العميل' : 'Client Documents & Contracts Vault'}
+                    <h4
+                      className="font-bold text-slate-800 text-sm mb-3"
+                      title={
+                        isAr
+                          ? 'إرفاق صور البطاقة الضريبية، السجل التجاري، وعقود التوريد الموقعة'
+                          : 'Upload tax ID scans, commercial registry, and formal agreements'
+                      }
+                    >
+                      {isAr ? 'مستندات وعقود العميل' : 'Client Documents & Contracts'}
                     </h4>
-                    <p className="text-xs text-slate-500 mb-3">
-                      {isAr
-                        ? 'إرفاق صور البطاقة الضريبية، السجل التجاري، وعقود التوريد الموقعة'
-                        : 'Upload tax ID scans, commercial registry, and formal agreements'}
-                    </p>
 
                     <label className="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-6 flex flex-col items-center justify-center cursor-pointer bg-slate-50 hover:bg-blue-50/50 transition">
                       <UploadCloud className="w-8 h-8 text-slate-400 mb-2" />
@@ -4663,14 +4672,16 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   <UploadCloud className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-black text-base">
-                    {isAr ? 'معاينة وتدقيق استيراد العملاء والفروع (CSV)' : 'Bulk Clients & Multi-Branch Import Validator'}
+                  <h3
+                    className="font-black text-base"
+                    title={
+                      isAr
+                        ? 'تجميع فروع كل عميل آلياً، مراجعة وتدقيق السجلات القائمة، واستبدال البيانات بدقة'
+                        : 'Auto-consolidate branches per client, audit existing database records, and fast replacement'
+                    }
+                  >
+                    {isAr ? 'استيراد العملاء والفروع (CSV)' : 'Bulk Clients CSV Import'}
                   </h3>
-                  <p className="text-xs text-slate-300">
-                    {isAr
-                      ? 'تجميع فروع كل عميل آلياً، مراجعة وتدقيق السجلات القائمة، واستبدال البيانات بدقة'
-                      : 'Auto-consolidate branches per client, audit existing database records, and fast replacement'}
-                  </p>
                 </div>
               </div>
               <button

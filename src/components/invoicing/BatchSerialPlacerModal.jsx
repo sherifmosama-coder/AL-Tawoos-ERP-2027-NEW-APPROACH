@@ -245,16 +245,16 @@ export default function BatchSerialPlacerModal({
           <div className="flex items-center gap-2">
             <ListChecks className={`w-5 h-5 ${isDnSeq ? 'text-amber-600' : 'text-indigo-600'}`} />
             <div>
-              <h3 className="font-black text-sm text-slate-900">
-                {isAr
-                  ? 'الوضع التسلسلي السريع (المستندات الجاهزة للفوترة)'
-                  : 'Quick Batch Serial Placer (Ready-to-Invoice)'}
+              <h3
+                className="font-black text-sm text-slate-900"
+                title={
+                  isAr
+                    ? 'يعبّئ أرقام المسلسل في مسودات البطاقات مع الفصل التام بين الضريبية وإذون التسليم للمراجعة قبل الاعتماد.'
+                    : 'Pre-fills draft serials directly onto Ready-to-Invoice cards cleanly separating Tax vs DN sequences.'
+                }
+              >
+                {isAr ? 'الوضع التسلسلي السريع' : 'Quick Batch Serial Placer'}
               </h3>
-              <p className="text-[11px] text-slate-500">
-                {isAr
-                  ? 'يعبّئ أرقام المسلسل في مسودات البطاقات مع الفصل التام بين الضريبية وإذون التسليم للمراجعة قبل الاعتماد.'
-                  : 'Pre-fills draft serials directly onto Ready-to-Invoice cards cleanly separating Tax vs DN sequences.'}
-              </p>
             </div>
           </div>
           <button

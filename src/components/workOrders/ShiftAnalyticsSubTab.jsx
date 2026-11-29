@@ -82,25 +82,27 @@ export default function ShiftAnalyticsSubTab({
                   <Activity className="h-6 w-6" />
                 </div>
                 <div>
-                  <h2 className="font-black text-lg text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'الجدول الزمني وسجل تحليلات الوردية' : 'Shift Timeline & Analytics'}</span>
+                  <h2
+                    className="font-black text-lg text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'متابعة الخط الزمني الحي لإنتاج الصالة، محطات تسليم الباليتات، التوقفات، وتصدير تقرير شامل للوردية.'
+                        : 'Live production timeline, pallet checkpoints, downtime analysis, and comprehensive Excel export.'
+                    }
+                  >
+                    <span>{isAr ? 'تحليلات الوردية' : 'Shift Analytics'}</span>
                     {isSelectedShiftClosed ? (
                       <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
                         <CheckCircle2 className="h-3 w-3" />
-                        <span>{isAr ? 'وردية مقفلة وموثقة' : 'Shift Sealed'}</span>
+                        <span>{isAr ? 'مقفلة ✓' : 'Sealed ✓'}</span>
                       </span>
                     ) : (
                       <span className="text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200 flex items-center gap-1">
                         <Clock className="h-3 w-3" />
-                        <span>{isAr ? 'وردية نشطة / مفتوحة' : 'Active Shift'}</span>
+                        <span>{isAr ? 'نشطة' : 'Active'}</span>
                       </span>
                     )}
                   </h2>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'متابعة الخط الزمني الحي لإنتاج الصالة، محطات تسليم الباليتات، التوقفات، وتصدير تقرير شامل للوردية.'
-                      : 'Live production timeline, pallet checkpoints, downtime analysis, and comprehensive Excel export.'}
-                  </p>
                 </div>
               </div>
 

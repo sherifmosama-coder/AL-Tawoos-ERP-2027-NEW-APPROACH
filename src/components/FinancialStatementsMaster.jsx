@@ -1664,14 +1664,14 @@ export default function FinancialStatementsMaster({
                 </span>
                 <span className="text-xs text-slate-400 font-bold">EGP</span>
               </div>
-              <p className="text-[11px] text-emerald-700 font-semibold mt-1 flex items-center gap-1">
-                <ArrowUpRight className="w-3 h-3" />
-                <span>{isAr ? 'مبيعات النشاط بعد خصم المرتجعات والخصومات' : 'Operating revenue net of contra accounts'}</span>
-              </p>
+
             </div>
 
             <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+              <span
+                className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block"
+                title={isAr ? 'خامات ومستلزمات وتكاليف إنتاج مباشرة' : 'Direct materials & manufacturing costs'}
+              >
                 {isAr ? 'تكلفة المبيعات (COGS)' : 'Cost of Goods Sold'}
               </span>
               <div className="flex items-baseline gap-1.5 mt-1">
@@ -1680,9 +1680,7 @@ export default function FinancialStatementsMaster({
                 </span>
                 <span className="text-xs text-slate-400 font-bold">EGP</span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
-                {isAr ? 'خامات ومستلزمات وتكاليف إنتاج مباشرة' : 'Direct materials & manufacturing costs'}
-              </p>
+
             </div>
 
             <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
@@ -1700,9 +1698,7 @@ export default function FinancialStatementsMaster({
                 </span>
                 <span className="text-xs text-slate-400 font-bold">EGP</span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
-                {isAr ? 'الإيرادات ناقص تكلفة المبيعات' : 'Revenue minus COGS'}
-              </p>
+
             </div>
 
             <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
@@ -1720,9 +1716,7 @@ export default function FinancialStatementsMaster({
                 </span>
                 <span className="text-xs text-slate-400 font-bold">EGP</span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
-                {isAr ? 'يرحل آلياً إلى حقوق الملكية بالميزانية' : 'Auto-rolled into Balance Sheet Equity'}
-              </p>
+
             </div>
           </div>
 
@@ -2023,16 +2017,16 @@ export default function FinancialStatementsMaster({
                 </div>
               )}
               <div>
-                <h4 className="font-bold text-sm sm:text-base">
-                  {balanceSheetData.isBalanced
-                    ? (isAr ? 'معادلة الميزانية العمومية الرأسية متزنة تماماً (Balanced GAAP)' : 'Vertical Balance Sheet Equation is Fully Balanced')
-                    : (isAr ? 'ملاحظة تسوية: يوجد فارق في المعادلة المحاسبية' : 'Equation Variance Note')}
-                </h4>
-                <p className="text-xs opacity-80 mt-0.5">
-                  {isAr
+                <h4
+                  className="font-bold text-sm sm:text-base"
+                  title={isAr
                     ? `الأرصدة تراكمية حتى تاريخ (${endDate}) • إجمالي الأصول = إجمالي الالتزامات + حقوق الملكية`
                     : `Cumulative balances as of (${endDate}) • Total Assets = Total Liabilities + Shareholders' Equity`}
-                </p>
+                >
+                  {balanceSheetData.isBalanced
+                    ? (isAr ? 'الميزانية العمومية متزنة' : 'Balance Sheet Balanced')
+                    : (isAr ? 'يوجد فارق في المعادلة المحاسبية' : 'Equation Variance Detected')}
+                </h4>
               </div>
             </div>
 
@@ -2096,13 +2090,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('current_assets')}
                     className="bg-emerald-50/60 hover:bg-emerald-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'النقدية بالصناديق والبنوك، المخزون، العملاء، والأرصدة المدينة' : 'Cash, banks, inventory, receivables & short-term assets'}
+                    >
                       {expandedSections.current_assets ? <ChevronUp className="w-4 h-4 text-emerald-600" /> : <ChevronDown className="w-4 h-4 text-emerald-600" />}
-                      <span>{isAr ? '١- الأصول المتداولة (Current Assets)' : '1. Current Assets'}</span>
+                      <span>{isAr ? '١- الأصول المتداولة' : '1. Current Assets'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'النقدية بالصناديق والبنوك، المخزون، العملاء، والأرصدة المدينة' : 'Cash, banks, inventory, receivables & short-term assets'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-emerald-700 font-bold font-mono">
                       {formatCurrency(balanceSheetData.totalCurrentAssets)}
@@ -2128,13 +2123,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('fixed_assets')}
                     className="bg-teal-50/60 hover:bg-teal-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'الأصول الثابتة مطروحاً منها مجمع الإهلاك (الحسابات العكسية)' : 'Property, plant & equipment net of accumulated depreciation'}
+                    >
                       {expandedSections.fixed_assets ? <ChevronUp className="w-4 h-4 text-teal-600" /> : <ChevronDown className="w-4 h-4 text-teal-600" />}
-                      <span>{isAr ? '٢- الأصول الثابتة وغير المتداولة — بالصافي (Fixed / Non-Current Assets)' : '2. Fixed / Non-Current Assets (Net)'}</span>
+                      <span>{isAr ? '٢- الأصول الثابتة (بالصافي)' : '2. Fixed Assets (Net)'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'الأصول الثابتة مطروحاً منها مجمع الإهلاك (الحسابات العكسية)' : 'Property, plant & equipment net of accumulated depreciation'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-teal-700 font-bold font-mono">
                       {formatCurrency(balanceSheetData.totalFixedAssets)}
@@ -2181,13 +2177,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('current_liabilities')}
                     className="bg-blue-50/60 hover:bg-blue-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'الموردين، مصلحة الضرائب، التأمينات، والمصروفات المستحقة' : 'Suppliers, tax authority, accrued expenses & short-term payables'}
+                    >
                       {expandedSections.current_liabilities ? <ChevronUp className="w-4 h-4 text-blue-600" /> : <ChevronDown className="w-4 h-4 text-blue-600" />}
-                      <span>{isAr ? '١- الالتزامات المتداولة قصيرة الأجل (Current Liabilities)' : '1. Current Liabilities'}</span>
+                      <span>{isAr ? '١- الالتزامات المتداولة' : '1. Current Liabilities'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'الموردين، مصلحة الضرائب، التأمينات، والمصروفات المستحقة' : 'Suppliers, tax authority, accrued expenses & short-term payables'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-blue-700 font-bold font-mono">
                       {formatCurrency(balanceSheetData.totalCurrentLiabilities)}
@@ -2213,13 +2210,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('long_term_liabilities')}
                     className="bg-indigo-50/60 hover:bg-indigo-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'القروض والتسهيلات الائتمانية طويلة الأجل' : 'Long-term bank loans & credit facilities'}
+                    >
                       {expandedSections.long_term_liabilities ? <ChevronUp className="w-4 h-4 text-indigo-600" /> : <ChevronDown className="w-4 h-4 text-indigo-600" />}
-                      <span>{isAr ? '٢- الالتزامات غير المتداولة طويلة الأجل (Long-Term Liabilities)' : '2. Long-Term Liabilities'}</span>
+                      <span>{isAr ? '٢- الالتزامات طويلة الأجل' : '2. Long-Term Liabilities'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'القروض والتسهيلات الائتمانية طويلة الأجل' : 'Long-term bank loans & credit facilities'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-indigo-700 font-bold font-mono">
                       {formatCurrency(balanceSheetData.totalLongTermLiabilities)}
@@ -2257,13 +2255,14 @@ export default function FinancialStatementsMaster({
                     onClick={() => toggleSection('equity')}
                     className="bg-purple-50/60 hover:bg-purple-50 font-bold text-slate-900 cursor-pointer"
                   >
-                    <td className="py-3 px-4 flex items-center gap-2">
+                    <td
+                      className="py-3 px-4 flex items-center gap-2"
+                      title={isAr ? 'رأس المال، الاحتياطيات، الأرباح المحتجزة، وصافي ربح الفترة الحالية' : 'Capital, reserves, retained earnings & current period net income'}
+                    >
                       {expandedSections.equity ? <ChevronUp className="w-4 h-4 text-purple-600" /> : <ChevronDown className="w-4 h-4 text-purple-600" />}
-                      <span>{isAr ? '٣- حقوق الملكية ورأس المال (Shareholders\' Equity)' : '3. Shareholders\' Equity'}</span>
+                      <span>{isAr ? '٣- حقوق الملكية' : '3. Shareholders\' Equity'}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-500 font-normal text-xs">
-                      {isAr ? 'رأس المال، الاحتياطيات، الأرباح المحتجزة، وصافي ربح الفترة الحالية' : 'Capital, reserves, retained earnings & current period net income'}
-                    </td>
+                    <td className="py-3 px-4"></td>
                     <td className="py-3 px-4 text-end text-slate-400">-</td>
                     <td className="py-3 px-4 text-end text-purple-800 font-bold font-mono">
                       {formatCurrency(balanceSheetData.totalEquity)}
@@ -2309,7 +2308,10 @@ export default function FinancialStatementsMaster({
         <div className="space-y-4">
           {/* Executive Flow Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+            <div
+              className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs"
+              title={isAr ? 'المقبوضات التشغيلية ناقص المدفوعات للموردين والمصروفات' : 'Operating inflows minus supplier & expense outflows'}
+            >
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                 {isAr ? 'التدفقات التشغيلية' : 'Operating Cash Flow'}
               </span>
@@ -2319,12 +2321,12 @@ export default function FinancialStatementsMaster({
                 </span>
                 <span className="text-xs text-slate-400 font-bold">EGP</span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
-                {isAr ? 'المقبوضات التشغيلية ناقص المدفوعات للموردين والمصروفات' : 'Operating inflows minus supplier & expense outflows'}
-              </p>
             </div>
 
-            <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+            <div
+              className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs"
+              title={isAr ? 'شراء وبيع الأصول الثابتة والخطوط الإنتاجية' : 'CapEx, machinery & fixed asset movements'}
+            >
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                 {isAr ? 'التدفقات الاستثمارية' : 'Investing Cash Flow'}
               </span>
@@ -2334,12 +2336,12 @@ export default function FinancialStatementsMaster({
                 </span>
                 <span className="text-xs text-slate-400 font-bold">EGP</span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
-                {isAr ? 'شراء وبيع الأصول الثابتة والخطوط الإنتاجية' : 'CapEx, machinery & fixed asset movements'}
-              </p>
             </div>
 
-            <div className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs">
+            <div
+              className="bg-white rounded-xl p-3.5 border border-slate-200 shadow-2xs"
+              title={isAr ? 'رأس المال، جاري الشركاء، والقروض التمويلية' : 'Capital, partner current accounts & financing'}
+            >
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                 {isAr ? 'التدفقات التمويلية' : 'Financing Cash Flow'}
               </span>
@@ -2349,9 +2351,6 @@ export default function FinancialStatementsMaster({
                 </span>
                 <span className="text-xs text-slate-400 font-bold">EGP</span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
-                {isAr ? 'رأس المال، جاري الشركاء، والقروض التمويلية' : 'Capital, partner current accounts & financing'}
-              </p>
             </div>
           </div>
 
@@ -2549,14 +2548,14 @@ export default function FinancialStatementsMaster({
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-4xl w-full my-auto max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between shrink-0">
               <div>
-                <h3 className="font-bold text-slate-900 text-base sm:text-lg">
-                  {isAr ? drilldownModal.titleAr : drilldownModal.titleEn}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {isAr
+                <h3
+                  className="font-bold text-slate-900 text-base sm:text-lg"
+                  title={isAr
                     ? `تفاصيل القيود والسندات المعتمدة المرتبطة بهذا البند (${drilldownModal.transactions.length} حركة)`
                     : `Approved vouchers linked to this statement line (${drilldownModal.transactions.length} entries)`}
-                </p>
+                >
+                  {isAr ? drilldownModal.titleAr : drilldownModal.titleEn} ({drilldownModal.transactions.length})
+                </h3>
               </div>
               <button
                 type="button"

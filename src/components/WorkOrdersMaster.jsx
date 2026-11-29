@@ -10125,14 +10125,16 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Calendar className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? '٢- المستقبل: الأوامر والخطط القادمة' : '2. Future: Upcoming Production Plans'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'مرتبة زمنياً تصاعدياً من الأقرب للأبعد، مقسمة إلى: أقرب يوم، الأيام السبعة القادمة، وما بعد ذلك.'
+                        : 'Chronological near-to-far schedule, grouped into: Nearest day, Next 7 days, and Beyond.'
+                    }
+                  >
+                    <span>{isAr ? '٢- المستقبل: الخطط القادمة' : '2. Future: Upcoming Plans'}</span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'مرتبة زمنياً تصاعدياً من الأقرب للأبعد، مقسمة إلى: أقرب يوم، الأيام السبعة القادمة، وما بعد ذلك.'
-                      : 'Chronological near-to-far schedule, grouped into: Nearest day, Next 7 days, and Beyond.'}
-                  </p>
                 </div>
               </div>
 
@@ -10247,14 +10249,16 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <History className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? '٣- الماضي: أرشيف الأوامر والورديات السابقة' : '3. Past: Completed & Historical Orders'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'مرتبة تنازلياً من الأقرب للماضي (أمس) فالأبعد، مقسمة إلى: أقرب يوم، الأيام السبعة الماضية، والأرشيف الأقدم.'
+                        : 'Reverse chronological from nearest past (yesterday) to older, grouped into 3 distinct tiers.'
+                    }
+                  >
+                    <span>{isAr ? '٣- الماضي: الأرشيف' : '3. Past: History'}</span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'مرتبة تنازلياً من الأقرب للماضي (أمس) فالأبعد، مقسمة إلى: أقرب يوم، الأيام السبعة الماضية، والأرشيف الأقدم.'
-                      : 'Reverse chronological from nearest past (yesterday) to older, grouped into 3 distinct tiers.'}
-                  </p>
                 </div>
               </div>
 
@@ -11489,17 +11493,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Gauge className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'إدارة تشغيل الوردية اليومية وإغلاق الصالة' : 'Daily Shift Management & Closure'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'التحقق من أوامر التشغيل الجارية، والتأكد من طباعة ملصقات البالتات وإغلاق الاستراحات قبل اعتماد إغلاق الوردية.'
+                        : 'Audit running orders, print pending labels, and close open breaks before final sealing.'
+                    }
+                  >
+                    <span>{isAr ? 'إدارة الوردية وإغلاق الصالة' : 'Shift Management & Closure'}</span>
                     <span className="px-2 py-0.5 bg-blue-50 text-blue-700 font-mono text-xs font-bold rounded-lg border border-blue-200">
                       {todayCalendarDateStr}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'التحقق من أوامر التشغيل الجارية، والتأكد من طباعة ملصقات البالتات وإغلاق الاستراحات قبل اعتماد إغلاق الوردية.'
-                      : 'Audit running orders, print pending labels, and close open breaks before final sealing.'}
-                  </p>
                 </div>
               </div>
 
@@ -11535,17 +11541,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Boxes className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'المنتجات التامة بعهدة الصالة (بالتات تحت التسليم لمستودع التام)' : 'Staged Finished Products (Floor Pallets)'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'البالتات المنتجة حديثاً بالصالة، مجمعة حسب الصنف والشكل، في انتظار الترحيل لمستودع المنتجات التامة.'
+                        : 'Recently packed floor pallets grouped by product & packaging option awaiting transfer to FG Warehouse.'
+                    }
+                  >
+                    <span>{isAr ? 'المنتجات التامة بالصالة' : 'Floor Staged Pallets'}</span>
                     <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-900 rounded-full font-mono text-xs font-black">
                       {activeStagedFloorPallets.length} {isAr ? 'بالتات' : 'pallets'}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'البالتات المنتجة حديثاً بالصالة، مجمعة حسب الصنف والشكل، في انتظار الترحيل لمستودع المنتجات التامة.'
-                      : 'Recently packed floor pallets grouped by product & packaging option awaiting transfer to FG Warehouse.'}
-                  </p>
                 </div>
               </div>
 
@@ -11582,7 +11590,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               <div className="p-10 text-center text-slate-400 space-y-2">
                 <Boxes className="h-10 w-10 mx-auto text-slate-300 opacity-60" />
                 <p className="text-xs font-semibold">
-                  {isAr ? 'لا توجد بالتات منتج تام متراكمة بالصالة حالياً (كافة الإنتاج مرحل ومستلم بمستودع التام).' : 'No finished pallets staged on the floor.'}
+                  {isAr ? 'لا توجد بالتات تامة بالصالة' : 'No finished pallets staged on floor'}
                 </p>
               </div>
             ) : (
@@ -12094,29 +12102,33 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
             <form onSubmit={(e) => handleSavePalletPassport(false, [], e)} className="space-y-4 text-xs">
               {palletFormData.isWaitingMaterials && (
-                <div className="p-3 bg-amber-50 border border-amber-300 rounded-2xl flex items-center gap-2.5 text-xs text-amber-900">
-                  <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
-                  <div>
-                    <span className="font-bold block">
-                      {isAr ? '⚠️ هذه الباليتة مسجلة بحالة «بانتظار توفر الخامات» (لم تُخصم من المخزون)' : '⚠️ This pallet is registered in "Waiting Materials" status (no stock deducted)'}
-                    </span>
-                    <span className="text-[11px] text-amber-800">
-                      {isAr ? 'عند الضغط على «حفظ وتأكيد الباليتة»، سيتم فحص الرصيد وصرفها إذا توفر، أو يمكنك النقر على «حفظ بحالة بانتظار الخامات» للإبقاء عليها كمعلقة.' : 'Submitting will verify if stock is now available, or you can click "Save as Waiting Materials" to keep it as waiting.'}
-                    </span>
-                  </div>
+                <div
+                  className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl flex items-center gap-2 text-xs text-amber-900"
+                  title={
+                    isAr
+                      ? 'عند الضغط على «حفظ وتأكيد الباليتة»، سيتم فحص الرصيد وصرفها إذا توفر، أو يمكنك النقر على «حفظ بحالة بانتظار الخامات» للإبقاء عليها كمعلقة.'
+                      : 'Submitting will verify if stock is now available, or click "Save as Waiting Materials" to keep it pending.'
+                  }
+                >
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span className="font-bold">
+                    {isAr ? 'حالة «بانتظار توفر الخامات» (لم تُخصم)' : 'Waiting Materials status (no stock deducted)'}
+                  </span>
                 </div>
               )}
               {isAdminPalletAction && (
-                <div className="p-3 bg-purple-50 border border-purple-200 rounded-2xl flex items-center gap-2.5 text-xs text-purple-900">
-                  <ShieldAlert className="h-5 w-5 text-purple-600 shrink-0" />
-                  <div>
-                    <span className="font-bold block">
-                      {isAr ? 'وضع التعديل الإداري المتقدم (تجاوز الأقفال وإعادة الموازنة)' : 'Admin Override Mode (Bypassing Locks & Re-balancing)'}
-                    </span>
-                    <span className="text-[11px] text-purple-700">
-                      {isAr ? 'سيتم إلغاء خصومات الباليتة السابقة من الخامات والتنكات وتطبيق القيم الجديدة بالكامل دون ترك أرصدة يتيمة.' : 'Previous raw materials and tank liquid deductions will be cleanly rolled back and re-applied.'}
-                    </span>
-                  </div>
+                <div
+                  className="p-2.5 bg-purple-50 border border-purple-200 rounded-xl flex items-center gap-2 text-xs text-purple-900"
+                  title={
+                    isAr
+                      ? 'سيتم إلغاء خصومات الباليتة السابقة من الخامات والتنكات وتطبيق القيم الجديدة بالكامل دون ترك أرصدة يتيمة.'
+                      : 'Previous raw materials and tank liquid deductions will be cleanly rolled back and re-applied.'
+                  }
+                >
+                  <ShieldAlert className="h-4 w-4 text-purple-600 shrink-0" />
+                  <span className="font-bold">
+                    {isAr ? 'وضع التعديل الإداري (إعادة موازنة الأرصدة)' : 'Admin Override Mode (Re-balance Stock)'}
+                  </span>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">

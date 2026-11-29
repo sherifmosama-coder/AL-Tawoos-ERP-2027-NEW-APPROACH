@@ -2083,49 +2083,43 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               </div>
             </div>
 
-            <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <p className="text-xs text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-200 font-semibold">
               {isAr
-                ? `لقد قمت بتعديل المواصفات الفنية للخامة (${specDecisionModal.line.nameAr || specDecisionModal.line.code}). يرجى تحديد أثر هذا التعديل:`
-                : `You modified technical specs for (${specDecisionModal.line.nameAr || specDecisionModal.line.code}). Please select the scope of this change:`}
+                ? `نطاق تعديل مواصفات (${specDecisionModal.line.nameAr || specDecisionModal.line.code}):`
+                : `Change scope for (${specDecisionModal.line.nameAr || specDecisionModal.line.code}):`}
             </p>
 
             <div className="space-y-2.5 text-xs">
               <button
                 type="button"
                 onClick={() => handleSpecDecision('this_po_only')}
-                className="w-full p-3.5 text-start bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl transition cursor-pointer group"
+                title={isAr ? 'تطبيق المواصفات على أمر الشراء الحالي فقط دون المساس بسجل الخامة الرئيسي.' : 'Apply override only to this PO without altering Item Master.'}
+                className="w-full p-3 text-start bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-xl transition cursor-pointer group"
               >
                 <div className="font-bold text-slate-900 group-hover:text-emerald-700">
-                  {isAr ? '١- لهذا الأمر فقط (This PO Only)' : '1. For this PO only'}
-                </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
-                  {isAr ? 'تطبيق المواصفات على أمر الشراء الحالي فقط دون المساس بسجل الخامة الرئيسي.' : 'Apply override only to this PO without altering Item Master.'}
+                  {isAr ? '١- لهذا الأمر فقط' : '1. This PO only'}
                 </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleSpecDecision('overwrite_master')}
-                className="w-full p-3.5 text-start bg-blue-50/70 hover:bg-blue-100/80 border border-blue-300 rounded-xl transition cursor-pointer group"
+                title={isAr ? 'تحديث المواصفات الفنية في قاعدة البيانات الرئيسية ليتم اعتمادها لجميع الأوامر المستقبلية.' : 'Update Item Master catalog so all future POs inherit these new specs.'}
+                className="w-full p-3 text-start bg-blue-50/70 hover:bg-blue-100/80 border border-blue-300 rounded-xl transition cursor-pointer group"
               >
                 <div className="font-bold text-blue-950 group-hover:text-blue-800">
-                  {isAr ? '٢- تحديث ومطابقة سجل الخامة الرئيسي (Overwrite Master)' : '2. Overwrite Master Specs'}
-                </div>
-                <div className="text-[11px] text-blue-800 mt-0.5">
-                  {isAr ? 'تحديث المواصفات الفنية في قاعدة البيانات الرئيسية ليتم اعتمادها لجميع الأوامر المستقبلية.' : 'Update Item Master catalog so all future POs inherit these new specs.'}
+                  {isAr ? '٢- تحديث سجل الخامة الرئيسي' : '2. Overwrite Master Specs'}
                 </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleSpecDecision('create_variation')}
-                className="w-full p-3.5 text-start bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-300 rounded-xl transition cursor-pointer group"
+                title={isAr ? 'توليد كود تنوع فرعي جديد تلقائياً في سجل الخامات بالمواصفات الجديدة وربطه بهذا المورد.' : 'Auto-generate a new SKU suffix in Item Master linked to this supplier.'}
+                className="w-full p-3 text-start bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-300 rounded-xl transition cursor-pointer group"
               >
                 <div className="font-bold text-emerald-950 group-hover:text-emerald-800">
-                  {isAr ? '٣- إنشاء تنوع جديد للخامة وربطه بالمورد (New Variation)' : '3. Create New Material Variation'}
-                </div>
-                <div className="text-[11px] text-emerald-800 mt-0.5">
-                  {isAr ? 'توليد كود تنوع فرعي جديد تلقائياً في سجل الخامات بالمواصفات الجديدة وربطه بهذا المورد.' : 'Auto-generate a new SKU suffix in Item Master linked to this supplier.'}
+                  {isAr ? '٣- إنشاء تنوع جديد للخامة' : '3. Create New Variation'}
                 </div>
               </button>
             </div>
@@ -2257,14 +2251,14 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                 </div>
                 <div className="text-end">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-600 block">
-                    {printLang === 'ar' ? 'أمر شراء معتمد' : 'OFFICIAL PURCHASE ORDER'}
+                    {printLang === 'ar' ? 'أمر شراء' : 'PURCHASE ORDER'}
                   </span>
                   <span className="text-base font-mono font-extrabold text-slate-900">{printPoData.id}</span>
                   <span className="text-[10px] font-bold text-slate-700 block font-mono">
-                    {printLang === 'ar' ? `(الإصدار ${formatVersionTag(printPoData.version)})` : `(Revision ${formatVersionTag(printPoData.version)})`}
+                    {formatVersionTag(printPoData.version)}
                   </span>
                   <span className="block text-[11px] text-slate-600 mt-0.5">
-                    {printLang === 'ar' ? 'تاريخ الإصدار:' : 'Issue Date:'} {new Date().toLocaleDateString(printLang === 'ar' ? 'ar-EG' : 'en-US')}
+                    {printLang === 'ar' ? 'التاريخ:' : 'Date:'} {new Date().toLocaleDateString(printLang === 'ar' ? 'ar-EG' : 'en-US')}
                   </span>
                 </div>
               </div>
@@ -2273,7 +2267,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               <div className="grid grid-cols-2 gap-4 p-3 bg-white rounded-lg border border-slate-300 text-xs">
                 <div>
                   <span className="text-slate-500 font-semibold block mb-0.5">
-                    {printLang === 'ar' ? 'بيانات المورد (Vendor):' : 'Vendor Information:'}
+                    {printLang === 'ar' ? 'المورد:' : 'Vendor:'}
                   </span>
                   <span className="font-bold text-slate-900 text-sm block">{printPoData.supplierName}</span>
                   <span className="text-slate-700 block mt-0.5">

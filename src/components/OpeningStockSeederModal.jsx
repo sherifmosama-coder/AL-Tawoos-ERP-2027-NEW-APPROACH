@@ -502,17 +502,17 @@ export default function OpeningStockSeederModal({
               <Boxes className="h-6 w-6" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <span>{isAr ? 'أداة ضخ وتوليد الأرصدة الافتتاحية للمخزون' : 'Opening Balances & Stock Seeder Tool'}</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full border border-emerald-200">
-                  {isAr ? 'تسوية المخزون (SSOT)' : 'FIFO Stock Seeder'}
-                </span>
-              </h2>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {isAr
+              <h2
+                className="text-base font-extrabold text-slate-900 flex items-center gap-2"
+                title={isAr
                   ? 'ضخ وتوليد أرصدة أول المدة وتعيين الأسعار واللوطات مباشرة في كارت الصنف وسجل الحركات (Stock Ledger)'
                   : 'Inject opening stock, lot numbers, and costs directly into Item Master & Central Stock Ledger'}
-              </p>
+              >
+                <span>{isAr ? 'توليد الأرصدة الافتتاحية للمخزون' : 'Opening Stock Seeder'}</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full border border-emerald-200">
+                  {isAr ? 'FIFO (SSOT)' : 'FIFO Seeder'}
+                </span>
+              </h2>
             </div>
           </div>
 
@@ -577,17 +577,14 @@ export default function OpeningStockSeederModal({
             /* 🚀 MODE 1: FAST-AUTO SEEDER                               */
             /* ========================================================= */
             <div className="max-w-2xl mx-auto space-y-5 animate-in fade-in duration-200">
-              {/* Guidance Info Banner */}
-              <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl space-y-1.5 text-xs text-amber-950">
-                <div className="font-extrabold flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-amber-600" />
-                  <span>{isAr ? 'كيف يعمل التوليد التلقائي للأرصدة الافتتاحية؟' : 'How does Fast-Auto Stock Seeder work?'}</span>
-                </div>
-                <p className="leading-relaxed text-amber-900">
-                  {isAr
-                    ? 'يقوم المحرك بفحص أصناف الخامات المعتمدة، ثم يضخ أرصدة افتتاحية موثقة في المستودع المختار ويصدر أرقام تشغيلات (OB-LOT) مع تدوين القيد المالي الدفتري في سجل الحركات (Stock Ledger) بدون أي مساس بأذون استلام الموردين.'
-                    : 'The engine scans item master records, seeds opening balances in the chosen warehouse, assigns lot numbers (OB-LOT), and posts Kardex entries to the Central Stock Ledger without touching vendor receipts.'}
-                </p>
+              <div
+                className="px-3.5 py-2 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-950 font-bold flex items-center gap-1.5"
+                title={isAr
+                  ? 'يقوم المحرك بفحص أصناف الخامات المعتمدة، ثم يضخ أرصدة افتتاحية موثقة في المستودع المختار ويصدر أرقام تشغيلات (OB-LOT) مع تدوين القيد المالي الدفتري في سجل الحركات (Stock Ledger) بدون أي مساس بأذون استلام الموردين.'
+                  : 'The engine scans item master records, seeds opening balances in the chosen warehouse, assigns lot numbers (OB-LOT), and posts Kardex entries to the Central Stock Ledger without touching vendor receipts.'}
+              >
+                <Sparkles className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>{isAr ? 'توليد أرصدة افتتاحية موثقة في Stock Ledger برقم تشغيلة (OB-LOT)' : 'Seeds Stock Ledger opening balances with (OB-LOT) tracking'}</span>
               </div>
 
               {/* Configuration Grid */}

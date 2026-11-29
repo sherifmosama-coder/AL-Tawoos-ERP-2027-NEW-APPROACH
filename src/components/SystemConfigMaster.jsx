@@ -794,16 +794,16 @@ export default function SystemConfigMaster({
               <div className="flex items-center gap-2">
                 <KeyRound className="h-4 w-4 text-sky-600" />
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr
-                      ? 'تكامل منظومة الفاتورة الإلكترونية (ETA API & USB e-Token)'
-                      : 'Egypt ETA e-Invoicing Integration & Environment Vault'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    {isAr
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr
                       ? 'يتم تخزين المفاتيح السرية في خزينة الخادم فقط (system_secrets) ولا تصل للمتصفح.'
                       : 'Client secrets are stored exclusively in server-side system_secrets and never exposed to browsers.'}
-                  </p>
+                  >
+                    {isAr
+                      ? 'تكامل الفاتورة الإلكترونية (ETA API & e-Token)'
+                      : 'Egypt ETA e-Invoicing Integration'}
+                  </h3>
                 </div>
               </div>
 
@@ -1177,7 +1177,12 @@ export default function SystemConfigMaster({
         <div className="space-y-6">
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-3">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
+              <div
+                className="flex items-center gap-2"
+                title={isAr
+                  ? `الحالة الفورية لعدد السجلات المعتمدة في المجموعات الـ ${MASTER_COLLECTIONS_REGISTRY.length} الأساسية للنظام.`
+                  : `Real-time telemetry showing verified records in the ${MASTER_COLLECTIONS_REGISTRY.length} master collections.`}
+              >
                 <Server className="h-4 w-4 text-indigo-600" />
                 <h3 className="font-extrabold text-sm text-slate-900">
                   {isAr ? `مصفوفة البيانات الأساسية (${MASTER_COLLECTIONS_REGISTRY.length})` : `Master Collections (${MASTER_COLLECTIONS_REGISTRY.length})`}
@@ -1187,12 +1192,6 @@ export default function SystemConfigMaster({
                 Live Cloud Sync
               </span>
             </div>
-
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              {isAr
-                ? `الحالة الفورية لعدد السجلات المعتمدة في المجموعات الـ ${MASTER_COLLECTIONS_REGISTRY.length} الأساسية للنظام.`
-                : `Real-time telemetry showing verified records in the ${MASTER_COLLECTIONS_REGISTRY.length} master collections.`}
-            </p>
 
             <div className="divide-y divide-slate-100 max-h-[480px] overflow-y-auto pe-1 text-xs">
               {MASTER_COLLECTIONS_REGISTRY.map((collKey, idx) => {

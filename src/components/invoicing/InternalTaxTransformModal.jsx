@@ -272,16 +272,25 @@ export default function InternalTaxTransformModal({
               <ArrowRightLeft className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-slate-900">
-                {isAr
-                  ? `تحويل ضريبي داخلي للأمر #${order.serial || order.id}`
-                  : `Internal Tax Transformation — Order #${order.serial || order.id}`}
+              <h3
+                className="text-sm font-black text-slate-900 flex items-center gap-2 flex-wrap"
+                title={
+                  isAr
+                    ? `يتم التحويل بنظام (شامل ضريبة القيمة المضافة 14%) مع الحفاظ على أسعار البيع وتخفيف البونص • حد الفاتورة النقدية ETA: ${capEgp.toLocaleString()} ج.م`
+                    : `Forces VAT-Inclusive (14%) preserving client pricing & diluting bonuses • ETA Cash Sales Cap: ${capEgp.toLocaleString()} EGP`
+                }
+              >
+                <span>
+                  {isAr
+                    ? `تحويل ضريبي داخلي #${order.serial || order.id}`
+                    : `Tax Transformation #${order.serial || order.id}`}
+                </span>
+                <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[10.5px] font-bold text-indigo-800">
+                  {isAr
+                    ? `شامل 14% • حد ${capEgp.toLocaleString()} ج.م`
+                    : `14% Incl • ≤${capEgp.toLocaleString()} EGP`}
+                </span>
               </h3>
-              <p className="text-[11px] font-semibold text-slate-600">
-                {isAr
-                  ? `يتم التحويل بنظام (شامل ضريبة القيمة المضافة 14%) مع الحفاظ على أسعار البيع وتخفيف البونص • حد الفاتورة النقدية ETA: ${capEgp.toLocaleString()} ج.م`
-                  : `Forces VAT-Inclusive (14%) preserving client pricing & diluting bonuses • ETA Cash Sales Cap: ${capEgp.toLocaleString()} EGP`}
-              </p>
             </div>
           </div>
           <button

@@ -89,12 +89,12 @@ export default function CashChangeModal({ safe, currentUser, isOpen, onClose, on
           <div className="flex items-center gap-2.5">
             <Coins className="h-6 w-6 text-amber-200" />
             <div>
-              <h3 className="text-base font-extrabold">
-                {isAr ? 'عملية فكة وتظبيط فئات ورقية' : 'Change Exchange & Banknote Rebalance'}
+              <h3
+                className="text-base font-extrabold"
+                title={`${safeDisplayName} — ${isAr ? 'تبديل فئات متكافئة بدون تغيير الرصيد الإجمالي' : 'Equal-value denomination swap (Zero-Sum)'}`}
+              >
+                {isAr ? 'تظبيط فئات ورقية' : 'Denomination Swap'} ({safeDisplayName})
               </h3>
-              <p className="text-xs text-amber-100">
-                {safeDisplayName} — {isAr ? 'تبديل فئات متكافئة بدون تغيير الرصيد الإجمالي' : 'Equal-value denomination swap (Zero-Sum)'}
-              </p>
             </div>
           </div>
           <button

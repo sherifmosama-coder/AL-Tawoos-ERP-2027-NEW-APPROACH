@@ -166,10 +166,11 @@ export default function CustodyAcknowledgmentPrintSlip({
           <button
             type="button"
             onClick={handlePrint}
+            title={isAr ? 'طباعة الإقرار للتوقيع على صفحة A4' : 'Print acknowledgment for signature (Single A4)'}
             className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition cursor-pointer shadow-lg active:scale-95"
           >
             <Printer className="h-4 w-4" />
-            <span>{isAr ? 'طباعة الإقرار للتوقيع (A4 فردي)' : 'Print Document for Signature (Single A4)'}</span>
+            <span>{isAr ? 'طباعة A4' : 'Print A4'}</span>
           </button>
           {hasTriggeredPrint && (
             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 bg-emerald-950/80 px-2.5 py-1 rounded-lg border border-emerald-700/60">

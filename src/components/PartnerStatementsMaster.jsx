@@ -1275,14 +1275,14 @@ export default function PartnerStatementsMaster({ currentUser }) {
             <div className="w-16 h-16 rounded-3xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center mx-auto">
               <FileText className="h-8 w-8" />
             </div>
-            <h4 className="text-base font-black text-slate-800">
-              {isAr ? 'يرجى اختيار المورد أو العميل لعرض كشف الحساب' : 'Please select a partner above to generate statement'}
-            </h4>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              {isAr
+            <h4
+              className="text-base font-black text-slate-800"
+              title={isAr
                 ? 'استخدم قائمة البحث السريع في الأعلى لاختيار المورد أو العميل واستخراج جدول الحركات التفصيلية والرصيد التراكمي.'
                 : 'Use the searchable dropdown above to select a partner and view chronological double-entry records.'}
-            </p>
+            >
+              {isAr ? 'اختر المورد أو العميل لعرض كشف الحساب' : 'Select a partner to view statement'}
+            </h4>
           </div>
         ) : (
           <div className="overflow-x-auto">

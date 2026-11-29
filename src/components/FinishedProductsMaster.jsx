@@ -1282,12 +1282,16 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   <FolderCog className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    {isAr ? 'إدارة تصنيفات وخطوط إنتاج المنتجات التامة' : 'Finished Product Categories Management'}
+                  <h3
+                    className="text-base font-extrabold text-slate-900"
+                    title={
+                      isAr
+                        ? 'تعديل أسماء خطوط الإنتاج والترتيب الرقمي لتنظيم جدول الأصناف التامة'
+                        : 'Manage category names and sequence sorting in products grid'
+                    }
+                  >
+                    {isAr ? 'تصنيفات المنتجات التامة' : 'Product Categories'}
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    {isAr ? 'تعديل أسماء خطوط الإنتاج والترتيب الرقمي لتنظيم جدول الأصناف التامة' : 'Manage category names and sequence sorting in products grid'}
-                  </p>
                 </div>
               </div>
 
@@ -1450,14 +1454,18 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   <Package className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={
+                      isAr
+                        ? 'التصنيفات الثلاثية، وحدات التعبئة، والرصيد الافتتاحي وتواريخ الصلاحية'
+                        : '3-way categorization, dual packaging, opening stock & shelf life'
+                    }
+                  >
                     {editingProductCode
-                      ? (isAr ? `تعديل بيانات المنتج التام (${editingProductCode})` : `Edit Finished Product (${editingProductCode})`)
-                      : (isAr ? 'تعريف وتكويد منتج تام جديد' : 'Define New Finished Product')}
+                      ? (isAr ? `تعديل منتج تام (${editingProductCode})` : `Edit Product (${editingProductCode})`)
+                      : (isAr ? 'منتج تام جديد' : 'New Finished Product')}
                   </h3>
-                  <span className="text-xs text-slate-500 font-medium">
-                    {isAr ? 'التصنيفات الثلاثية، وحدات التعبئة، والرصيد الافتتاحي وتواريخ الصلاحية' : '3-way categorization, dual packaging, opening stock & shelf life'}
-                  </span>
                 </div>
               </div>
 
@@ -1726,30 +1734,30 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
                 {/* Fraction Acceptance Toggle */}
                 <div className="p-3 bg-white border border-slate-200 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-800">
-                        {isAr ? 'قابلية تجزئة الوحدة الصغرى للمنتج (Small Unit Fractions)' : 'Product Small Unit Fractions'}
-                      </span>
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        formData.allowFractions 
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                          : 'bg-blue-100 text-blue-800 border border-blue-300'
-                      }`}>
-                        {formData.allowFractions 
-                          ? (isAr ? '🟢 يقبل كسور عشرية' : '🟢 Decimals Allowed')
-                          : (isAr ? '🔵 أعداد صحيحة فقط (غير قابل للتجزئة)' : '🔵 Whole Integers Only (Indivisible)')}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      {formData.allowFractions
-                        ? (isAr 
-                            ? 'الوحدة الصغرى تقبل كسوراً عشرية (سوائل فلكية، أوزان بالكجم، صب بدون تعبئة محددة).' 
+                  <div
+                    className="flex items-center gap-2"
+                    title={
+                      formData.allowFractions
+                        ? (isAr
+                            ? 'الوحدة الصغرى تقبل كسوراً عشرية (سوائل فلكية، أوزان بالكجم، صب بدون تعبئة محددة).'
                             : 'Small unit accepts decimal fractions (bulk liquid, weights in kg, unmetered bulk).')
-                        : (isAr 
-                            ? 'الوحدة الصغرى (زجاجة، برطمان، عبوة) غير قابلة للتجزئة وتُقيد كأعداد صحيحة فقط. يمكن للوحدة الكبرى (كرتونة) أن تكون كسراً (مثل 1.5 كرتونة = 18 زجاجة).' 
-                            : 'Small base unit (bottle, jar, unit) is indivisible and strictly integer. Large units can be entered in fractions (e.g. 1.5 cartons = 18 bottles).')}
-                    </p>
+                        : (isAr
+                            ? 'الوحدة الصغرى (زجاجة، برطمان، عبوة) غير قابلة للتجزئة وتُقيد كأعداد صحيحة فقط. يمكن للوحدة الكبرى (كرتونة) أن تكون كسراً.'
+                            : 'Small base unit is indivisible and integer-only. Large units can be fractional (e.g. 1.5 cartons).')
+                    }
+                  >
+                    <span className="text-xs font-bold text-slate-800">
+                      {isAr ? 'تجزئة الوحدة الصغرى' : 'Small Unit Fractions'}
+                    </span>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      formData.allowFractions 
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                        : 'bg-blue-100 text-blue-800 border border-blue-300'
+                    }`}>
+                      {formData.allowFractions 
+                        ? (isAr ? 'كسور عشرية' : 'Decimals')
+                        : (isAr ? 'أعداد صحيحة' : 'Integers')}
+                    </span>
                   </div>
 
                   <label className="relative inline-flex items-center cursor-pointer select-none">
@@ -1890,13 +1898,17 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <h4
+                      className="font-extrabold text-slate-900 flex items-center gap-1.5"
+                      title={
+                        isAr
+                          ? 'الباركود إلزامي للعبوة الأساسية (A)، وتتوارث الخيارات الإضافية الباركود والأوزان تلقائياً'
+                          : 'Unit barcode required on Option A; sub-options inherit barcodes and gross weight'
+                      }
+                    >
                       <Barcode className="h-4 w-4 text-indigo-600" />
-                      <span>{isAr ? '٤- خيارات التعبئة، الباركود، والأرصدة الافتتاحية:' : '4. Packaging Options, Barcodes & Opening Stock:'}</span>
+                      <span>{isAr ? '٤- خيارات التعبئة والباركود والأرصدة:' : '4. Packaging, Barcodes & Opening:'}</span>
                     </h4>
-                    <span className="text-[10px] text-slate-500 block mt-0.5">
-                      {isAr ? 'الباركود إلزامي للعبوة الأساسية (A)، وتتوارث الخيارات الإضافية الباركود والأوزان تلقائياً' : 'Unit barcode required on Option A; sub-options inherit barcodes and gross weight'}
-                    </span>
                   </div>
 
                   <button

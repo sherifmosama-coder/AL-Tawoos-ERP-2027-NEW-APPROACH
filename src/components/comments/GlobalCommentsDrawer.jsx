@@ -284,13 +284,13 @@ export default function GlobalCommentsDrawer() {
           ) : (
             <div className="py-16 text-center text-slate-400 space-y-2">
               <MessageSquare className="h-8 w-8 text-slate-300 mx-auto" />
-              <p className="font-bold text-slate-600">
-                {isAr ? 'لا توجد محادثات تطابق الفلتر الحالي' : 'No conversations matching current filter'}
-              </p>
-              <p className="text-[11px]">
-                {isAr
+              <p
+                className="font-bold text-slate-600"
+                title={isAr
                   ? 'يمكنك إضافة تعليق عبر النقر بالزر الأيمن على أي حقل أو خلية.'
                   : 'You can add a comment by right-clicking on any field or cell.'}
+              >
+                {isAr ? 'لا توجد محادثات' : 'No matching conversations'}
               </p>
             </div>
           )}

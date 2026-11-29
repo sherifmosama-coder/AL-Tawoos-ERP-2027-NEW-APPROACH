@@ -1536,17 +1536,19 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
-                <span>{isAr ? 'بوابة فحص واعتماد باليتات المنتج التام (أمين العهدة)' : 'Finished Goods Custodian Inward Gate'}</span>
+              <h3
+                className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'باليتات المنتج التام الموردة من صالة الإنتاج. اضغط على أي بطاقة لفحص تفاصيل الباليتة واتخاذ قرار الاعتماد أو الرفض والإرجاع للصالة فورياً.'
+                    : 'Pending pallets dispatched from production floor. Click any card to inspect and accept or reject.'
+                }
+              >
+                <span>{isAr ? 'بوابة استلام المنتج التام' : 'FG Custodian Inward Gate'}</span>
                 <span className="px-2 py-0.5 bg-amber-200 text-amber-950 font-mono font-black text-xs rounded-full">
-                  {pendingInwardPallets.length} {isAr ? 'بالتات بانتظار الفحص' : 'pending pallets'}
+                  {pendingInwardPallets.length} {isAr ? 'بالتات' : 'pending'}
                 </span>
               </h3>
-              <p className="text-[11px] text-amber-900/80 mt-0.5">
-                {isAr
-                  ? 'باليتات المنتج التام الموردة من صالة الإنتاج. اضغط على أي بطاقة لفحص تفاصيل الباليتة واتخاذ قرار الاعتماد أو الرفض والإرجاع للصالة فورياً.'
-                  : 'Pending pallets dispatched from production floor. Click any card to inspect and accept or reject.'}
-              </p>
             </div>
           </div>
         </div>
@@ -1722,17 +1724,19 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               <Boxes className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                <span>{isAr ? 'سجل جوازات البالتات المستلمة بمستودع التام (الأرشيف الدائم)' : 'Permanent Finished Goods Pallet Ledger'}</span>
+              <h3
+                className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'سجل دائم مبوب حسب التاريخ ثم الصنف ثم خيار التعبئة، مع تفاصيل جواز الباليتة، الخامات المستهلكة، ومسار التشغيل وطاقم العمل.'
+                    : '3-tier historical ledger grouped by Date -> Product -> Packaging Option with complete lifetime pallet passport.'
+                }
+              >
+                <span>{isAr ? 'أرشيف جوازات البالتات المستلمة' : 'Accepted Pallets Ledger'}</span>
                 <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-900 rounded-full font-mono text-xs font-black">
-                  {filteredAcceptedPallets.length} {isAr ? 'بالتات' : 'pallets'}
+                  {filteredAcceptedPallets.length}
                 </span>
               </h3>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {isAr
-                  ? 'سجل دائم مبوب حسب التاريخ ثم الصنف ثم خيار التعبئة، مع تفاصيل جواز الباليتة، الخامات المستهلكة، ومسار التشغيل وطاقم العمل.'
-                  : '3-tier historical ledger grouped by Date -> Product -> Packaging Option with complete lifetime pallet passport.'}
-              </p>
             </div>
           </div>
         </div>

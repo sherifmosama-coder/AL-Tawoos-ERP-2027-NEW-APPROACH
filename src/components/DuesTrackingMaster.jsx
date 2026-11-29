@@ -1096,16 +1096,14 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 : 'Linked to Customers Master & Sales Invoicing Module (Coming Soon)'}
             </span>
           </div>
-          <h3 className="text-lg font-black text-slate-900">
-            {isAr
-              ? 'جدولة ومتابعة استحقاقات وتحصيلات العملاء'
-              : 'Client Receivables & Installments Tracking'}
-          </h3>
-          <p className="text-xs text-slate-600 leading-relaxed max-w-xl mx-auto">
-            {isAr
+          <h3
+            className="text-lg font-black text-slate-900"
+            title={isAr
               ? 'سيتم تفعيل هذا التبويب الفرعي تلقائياً فور إطلاق سجل العملاء (Customers Master) وفواتير المبيعات (Sales Invoices)، ليقوم بجدولة دفعات التحصيل وفترات الائتمان وإشعارات الخصم الضريبي للعملاء بنفس آلية استحقاقات الموردين.'
               : 'This subtab will automatically activate once the Customers Master and Sales Invoicing modules are launched, scheduling client receivable tranches, credit periods, and collections.'}
-          </p>
+          >
+            {isAr ? 'متابعة استحقاقات العملاء' : 'Client Receivables Tracking'}
+          </h3>
         </div>
       ) : (
         <>
@@ -1684,16 +1682,14 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               <div className="flex items-center gap-2.5">
                 <Wallet className="h-5 w-5 text-emerald-400" />
                 <div>
-                  <h3 className="font-bold text-sm">
-                    {isAr
-                      ? 'تسجيل دفعة وتسوية مستحقات المورد (سجل واحد أو دفعة مجمعة)'
-                      : 'Supplier Payment & Multi-Record Settlement'}
-                  </h3>
-                  <p className="text-[11px] text-slate-400">
-                    {isAr
+                  <h3
+                    className="font-bold text-sm"
+                    title={isAr
                       ? 'اختر السجلات المفتوحة ليتم ترتيبها زمنياً حسب تاريخ الاستحقاق مع إمكانية الإغلاق الجزئي ومنع الصرف الزائد'
                       : 'Select open records sorted chronologically by due date with partial closure support and strict overpayment prevention'}
-                  </p>
+                  >
+                    {isAr ? 'تسوية مستحقات المورد' : 'Supplier Payment Settlement'}
+                  </h3>
                 </div>
               </div>
               <button

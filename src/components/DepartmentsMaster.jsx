@@ -316,14 +316,14 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
       {filteredDepartments.length === 0 ? (
         <div className="bg-white rounded-3xl border border-dashed border-slate-300 p-10 text-center space-y-3">
           <Building2 className="w-10 h-10 text-slate-300 mx-auto" />
-          <div className="text-sm font-black text-slate-700">
-            {isAr ? 'لا توجد أقسام مسجلة بعد' : 'No departments configured yet'}
-          </div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            {isAr
+          <div
+            className="text-sm font-black text-slate-700"
+            title={isAr
               ? 'اضغط على "تأسيس الأقسام الافتراضية" لإنشاء الأقسام الأساسية فوراً، أو أضف قسماً مخصصاً.'
               : 'Click "Seed Default Depts" to initialize the core organizational departments, or create a custom one.'}
-          </p>
+          >
+            {isAr ? 'لا توجد أقسام مسجلة' : 'No departments configured'}
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

@@ -889,16 +889,20 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                   <Workflow className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
+                  <h3
+                    className="text-base font-extrabold text-slate-900"
+                    title={
+                      isAr
+                        ? 'تحديد كود المسار، الاسم، والخطوات التشغيلية ومعايير الإلزام'
+                        : 'Define process code, title, and SOP steps sequence'
+                    }
+                  >
                     {editingProcess.id
                       ? (isAr ? `تعديل مسار التشغيل: ${editingProcess.processCode}` : `Edit Process: ${editingProcess.processCode}`)
                       : (editingProcess.nameAr?.includes('نسخة') || editingProcess.nameEn?.includes('Copy')
-                          ? (isAr ? `استنساخ مسار تشغيل جديد: ${editingProcess.processCode}` : `Clone Process: ${editingProcess.processCode}`)
-                          : (isAr ? `إنشاء مسار تشغيل جديد: ${editingProcess.processCode}` : `Create New Process: ${editingProcess.processCode}`))}
+                          ? (isAr ? `استنساخ مسار: ${editingProcess.processCode}` : `Clone Process: ${editingProcess.processCode}`)
+                          : (isAr ? `مسار تشغيل جديد: ${editingProcess.processCode}` : `New Process: ${editingProcess.processCode}`))}
                   </h3>
-                  <p className="text-xs text-slate-500">
-                    {isAr ? 'تحديد كود المسار، الاسم، والخطوات التشغيلية ومعايير الإلزام' : 'Define process code, title, and SOP steps sequence'}
-                  </p>
                 </div>
               </div>
 
@@ -1004,18 +1008,20 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
               <div className="pt-3 border-t border-slate-100 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                    <h4
+                      className="text-sm font-extrabold text-slate-900 flex items-center gap-1.5"
+                      title={
+                        isAr
+                          ? 'رتب الخطوات، حدد المسمى والمهمة، وعيّن حالة الخطوة (إلزامية تشترط وجود عامل، أو اختيارية).'
+                          : 'Organize steps, instructions, and mark whether each step is mandatory or optional.'
+                      }
+                    >
                       <ListOrdered className="h-4 w-4 text-indigo-600" />
-                      <span>{isAr ? 'قائمة الخطوات التشغيلية' : 'Process Steps Roster'}</span>
+                      <span>{isAr ? 'الخطوات التشغيلية' : 'Process Steps'}</span>
                       <span className="text-xs font-mono font-normal text-slate-400">
-                        ({(editingProcess.steps || []).length} خطوات)
+                        ({(editingProcess.steps || []).length})
                       </span>
                     </h4>
-                    <p className="text-[11px] text-slate-500">
-                      {isAr
-                        ? 'رتب الخطوات، حدد المسمى والمهمة، وعيّن حالة الخطوة (إلزامية تشترط وجود عامل، أو اختيارية).'
-                        : 'Organize steps, instructions, and mark whether each step is mandatory or optional.'}
-                    </p>
                   </div>
 
                   <button

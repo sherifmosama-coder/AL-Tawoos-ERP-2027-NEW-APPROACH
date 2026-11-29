@@ -2577,17 +2577,17 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
             <TabConfigIcon className="h-6 w-6" />
           </div>
           <div>
-            <h2 className="text-base font-bold flex items-center gap-2">
-              <span>{isAr ? (tabConfig?.labelAr || 'لوحة التحكم المركزية للمسؤول العام') : (tabConfig?.labelEn || 'Central Admin Control Panel')}</span>
+            <h2
+              className="text-base font-bold flex items-center gap-2"
+              title={isAr
+                ? 'إدارة المستخدمين السحابية، مصفوفة الصلاحيات الهيكلية، الاستيراد والتصفير'
+                : 'Cloud user accounts, hierarchical permissions, universal CSV imports, and reset engine'}
+            >
+              <span>{isAr ? (tabConfig?.labelAr || 'لوحة التحكم المركزية') : (tabConfig?.labelEn || 'Admin Control Panel')}</span>
               <span className="text-[10px] font-mono bg-slate-800 px-2 py-0.5 rounded border border-slate-700 text-emerald-400">
                 v{APP_ARCHITECTURE.version}
               </span>
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {isAr
-                ? 'إدارة المستخدمين السحابية، مصفوفة الصلاحيات الهيكلية، الاستيراد والتصفير'
-                : 'Cloud user accounts, hierarchical permissions, universal CSV imports, and reset engine'}
-            </p>
           </div>
         </div>
 
@@ -2870,14 +2870,14 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                   <Mail className="w-4.5 h-4.5" />
                 </div>
                 <div>
-                  <h4 className="text-xs sm:text-sm font-black text-slate-900">
-                    {isAr ? 'خادم البريد المؤسسي المخصص (SMTP) لاستعادة كلمات المرور' : 'Branded Corporate Email Server (SMTP) for Password Resets'}
-                  </h4>
-                  <p className="text-[11px] text-slate-500 font-medium">
-                    {isAr
+                  <h4
+                    className="text-xs sm:text-sm font-black text-slate-900"
+                    title={isAr
                       ? 'يرسل رسائل تعيين كلمة المرور باسم ونطاق الشركة مباشرةً إلى شاشة الاستعادة المخصصة للمنظومة'
                       : 'Dispatches branded reset emails directly from your company domain to our custom /auth/action UI'}
-                  </p>
+                  >
+                    {isAr ? 'خادم البريد المؤسسي (SMTP)' : 'Corporate Email Server (SMTP)'}
+                  </h4>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -3488,11 +3488,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                       </option>
                     ))}
                 </select>
-                <p className="text-[10px] text-slate-500 mt-1">
-                  {isAr
-                    ? 'سيُطلب من هذا المستخدم اعتماد وتأكيد أي حركة تحويل واردة أو صادرة من هذا المستودع.'
-                    : 'This user will be required to inspect and verify transfers to/from this warehouse.'}
-                </p>
               </div>
 
               {/* Operational Classification Selector */}
@@ -3512,8 +3507,8 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                 {warehouseForm.classification === 'factory_floor' && (
                   <p className="text-[10px] text-amber-800 mt-1">
                     {isAr
-                      ? 'مخزن التشغيل هو المخزن الذي تسحب منه خطوط الإنتاج وتوضع فيه المنتجات التامة. (مستودع واحد فقط مسموح به في النظام).'
-                      : 'Used for direct production staging. Exactly one warehouse can hold this designation.'}
+                      ? 'مخزن التشغيل واحد فقط بالنظام (لخطوط الإنتاج والمنتج التام).'
+                      : 'Single production floor warehouse allowed per system.'}
                   </p>
                 )}
               </div>
@@ -3667,14 +3662,14 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                 <KeyRound className="h-5 w-5" />
               </div>
               <div>
-                <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                  {isAr ? 'رمز أمان العرض الشامل للقوائم والسجلات' : 'Consolidated View Security Passcode'}
-                </h4>
-                <p className="text-[11px] text-slate-500 font-medium">
-                  {isAr
+                <h4
+                  className="text-xs sm:text-sm font-bold text-slate-900"
+                  title={isAr
                     ? 'الرمز السري المكون من ٤ أرقام لفك حجب العرض الشامل عبر حركة الضغط المطول على أيقونة القفل.'
                     : '4-digit administrative passcode to unlock consolidated records via the long-press gesture on the lock icon.'}
-                </p>
+                >
+                  {isAr ? 'رمز أمان العرض الشامل (٤ أرقام)' : 'Consolidated View Security Passcode (4-digit)'}
+                </h4>
               </div>
             </div>
 
@@ -3942,15 +3937,15 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
           <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-                  <span>{isAr ? 'معالج استيراد البيانات الكتلية الشامل' : 'Universal Bulk Data Importer'}</span>
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {isAr
+                <h3
+                  className="text-sm font-bold text-slate-900 flex items-center gap-2"
+                  title={isAr
                     ? 'اختر الجدول المطلوب، حمّل القالب النموذجي التلقائي، ثم ارفع الملف ليتم فحصه ومطابقته'
                     : 'Select any schema table, download dynamic template, and upload records with automated validation'}
-                </p>
+                >
+                  <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                  <span>{isAr ? 'استيراد البيانات الكتلية (CSV)' : 'Bulk Data Importer (CSV)'}</span>
+                </h3>
               </div>
 
               <div className="flex items-center gap-2">
@@ -3974,15 +3969,15 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+              <div
+                className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2"
+                title={isAr
+                  ? `قالب CSV مبني تلقائياً يحتوي على كافة أعمدة (${activeImportTabSchema.labelAr}) وبيانات تجريبية صالحة.`
+                  : 'CSV template auto-generated from metadata schema with sample validation rows.'}
+              >
                 <span className="text-xs font-bold text-slate-800 block">
-                  {isAr ? 'الخطوة الأولى: تحميل القالب التلقائي' : 'Step 1: Download Dynamic Template'}
+                  {isAr ? '١. تحميل قالب CSV' : '1. Download CSV Template'}
                 </span>
-                <p className="text-[11px] text-slate-500">
-                  {isAr
-                    ? `قالب CSV مبني تلقائياً يحتوي على كافة أعمدة (${activeImportTabSchema.labelAr}) وبيانات تجريبية صالحة.`
-                    : `CSV template auto-generated from metadata schema with sample validation rows.`}
-                </p>
                 <button
                   type="button"
                   onClick={handleDownloadDynamicCsv}
@@ -3993,13 +3988,13 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                 </button>
               </div>
 
-              <div className="p-4 bg-emerald-50/50 border border-emerald-200 rounded-xl space-y-2">
+              <div
+                className="p-4 bg-emerald-50/50 border border-emerald-200 rounded-xl space-y-2"
+                title={isAr ? 'يقوم المحرك بمطابقة الأعمدة والتحقق من الحقول الإلزامية قبل الحفظ السحابي.' : 'Validates fields and schema compliance prior to batch commit.'}
+              >
                 <span className="text-xs font-bold text-emerald-950 block">
-                  {isAr ? 'الخطوة الثانية: رفع ومعاينة ملف البيانات' : 'Step 2: Upload CSV File for Validation'}
+                  {isAr ? '٢. رفع ملف البيانات' : '2. Upload CSV File'}
                 </span>
-                <p className="text-[11px] text-emerald-800">
-                  {isAr ? 'يقوم المحرك بمطابقة الأعمدة والتحقق من الحقول الإلزامية قبل الحفظ السحابي.' : 'Validates fields and schema compliance prior to batch commit.'}
-                </p>
                 <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-2xs transition cursor-pointer">
                   <FileUp className="h-3.5 w-3.5" />
                   <span>{isAr ? 'اختيار ورفع ملف CSV' : 'Choose CSV File'}</span>

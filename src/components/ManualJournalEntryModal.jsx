@@ -480,14 +480,14 @@ export default function ManualJournalEntryModal({
               <Scale className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-sm sm:text-base">
-                {isAr ? 'تسجيل قيد تسوية وتصحيح يدوي (Manual Journal Entry)' : 'New Manual Adjustment Journal Entry'}
-              </h3>
-              <p className="text-[11px] text-slate-300">
-                {isAr
+              <h3
+                className="font-extrabold text-sm sm:text-base"
+                title={isAr
                   ? 'قيد مزدوج معتمد بتوازن إلزامي بين المدين والدائن مع إرفاق المستندات المؤيدة'
                   : 'Zero-variance double-entry journal voucher with supporting document attachments'}
-              </p>
+              >
+                {isAr ? 'قيد تسوية يدوي' : 'Manual Journal Entry'}
+              </h3>
             </div>
           </div>
           <button
@@ -790,24 +790,24 @@ export default function ManualJournalEntryModal({
                   <AlertTriangle className="h-5 w-5 text-rose-600 shrink-0" />
                 )}
                 <div>
-                  <h4 className="font-extrabold text-xs">
-                    {isBalanced
-                      ? isAr
-                        ? '✓ القيد متزن تماماً (المدين = الدائن) • جاهز للاعتماد والترحيل الدفتري'
-                        : '✓ Entry perfectly balanced (Debits == Credits) • Ready to post'
-                      : isAr
-                      ? `⚠️ القيد غير متزن! يوجد فرق قدره (${variance.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م)`
-                      : `⚠️ Entry Unbalanced! Difference of (${variance.toLocaleString()} EGP)`}
-                  </h4>
-                  <p className="text-[10px] opacity-80">
-                    {isBalanced
+                  <h4
+                    className="font-extrabold text-xs"
+                    title={isBalanced
                       ? isAr
                         ? 'تطابق كامل بنسبة 100% وفق المعايير المحاسبية الدولية'
                         : '100% mathematical zero-variance balance enforced'
                       : isAr
                       ? 'لا يمكن ترحيل القيد إلى دفتر اليومية إلا بعد تصفير الفرق بين المدين والدائن'
                       : 'Posting to General Ledger is locked until debits equal credits'}
-                  </p>
+                  >
+                    {isBalanced
+                      ? isAr
+                        ? '✓ القيد متزن (جاهز للترحيل)'
+                        : '✓ Entry Balanced • Ready to post'
+                      : isAr
+                      ? `⚠️ القيد غير متزن (فرق: ${variance.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م)`
+                      : `⚠️ Entry Unbalanced (Diff: ${variance.toLocaleString()} EGP)`}
+                  </h4>
                 </div>
               </div>
 

@@ -1958,14 +1958,16 @@ export default function ChartOfAccountsMaster({
               <div className="flex items-center gap-2.5">
                 <BookOpen className="h-5 w-5 text-emerald-400 shrink-0" />
                 <div>
-                  <h4 className="text-xs sm:text-sm font-black">
-                    {isAr ? 'دليل إعداد وتبويب شجرة الحسابات للقوائم المالية' : 'Chart of Accounts Architecture & Financial Statement Mapping'}
+                  <h4
+                    className="text-xs sm:text-sm font-black"
+                    title={
+                      isAr
+                        ? 'تحديد خصائص كل حساب (القائمة، التبويب، التدفقات النقدية، والطبيعة) يتيح إعداد القوائم الختامية آلياً دون تدخل بشري.'
+                        : 'Configuring statement, category, cash flow, and nature allows automatic, zero-friction financial statement preparation.'
+                    }
+                  >
+                    {isAr ? 'دليل إعداد شجرة الحسابات' : 'Chart of Accounts Setup Guide'}
                   </h4>
-                  <p className="text-[11px] text-slate-300">
-                    {isAr
-                      ? 'تحديد خصائص كل حساب (القائمة، التبويب، التدفقات النقدية، والطبيعة) يتيح إعداد القوائم الختامية آلياً دون تدخل بشري.'
-                      : 'Configuring statement, category, cash flow, and nature allows automatic, zero-friction financial statement preparation.'}
-                  </p>
                 </div>
               </div>
               <button
@@ -2387,14 +2389,16 @@ export default function ChartOfAccountsMaster({
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3 text-xs">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
-                <h4 className="font-extrabold text-slate-800 text-sm">
-                  {isAr ? 'سجل قيود اليومية العامة وسندات الصرف والتحصيل وتوريدات المشتريات' : 'Unified General Ledger & Journal Entries Stream'}
+                <h4
+                  className="font-extrabold text-slate-800 text-sm"
+                  title={
+                    isAr
+                      ? 'متابعة شاملة لجميع القيود المحاسبية: سندات الصرف والتحصيل النقدية، وقيود استحقاق فواتير التوريد الآلية بأطرافها الأربعة، مع إمكانية عكس وإلغاء القيود.'
+                      : 'Complete audit trail of posted cash vouchers and 4-leg procurement accrual entries, with authorized reversal actions.'
+                  }
+                >
+                  {isAr ? 'سجل قيود اليومية العامة' : 'General Ledger & Journal Stream'}
                 </h4>
-                <p className="text-slate-500 text-[11px]">
-                  {isAr
-                    ? 'متابعة شاملة لجميع القيود المحاسبية: سندات الصرف والتحصيل النقدية، وقيود استحقاق فواتير التوريد الآلية بأطرافها الأربعة، مع إمكانية عكس وإلغاء القيود.'
-                    : 'Complete audit trail of posted cash vouchers and 4-leg procurement accrual entries, with authorized reversal actions.'}
-                </p>
               </div>
 
               {/* Stream Filter Pills & New Manual Entry Button */}

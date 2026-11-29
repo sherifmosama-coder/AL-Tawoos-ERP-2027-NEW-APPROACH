@@ -906,20 +906,22 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
             {/* Sticky Modal Header */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
               <div>
-                <h3 className="text-lg font-bold text-slate-900">
+                <h3
+                  className="text-lg font-bold text-slate-900"
+                  title={
+                    isAr
+                      ? 'البيانات التجارية، الملف الضريبي، وجهات الاتصال'
+                      : 'Statutory records, tax registration, and payment terms'
+                  }
+                >
                   {editingSupplierId
                     ? isAr
-                      ? `تعديل بيانات المورد (${formData.name})`
+                      ? `تعديل المورد (${formData.name})`
                       : `Edit Supplier (${formData.name})`
                     : isAr
-                    ? 'تسجيل مورد جديد'
-                    : 'Register New Supplier'}
+                    ? 'مورد جديد'
+                    : 'New Supplier'}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  {isAr
-                    ? 'البيانات التجارية، الملف الضريبي، وجهات الاتصال'
-                    : 'Statutory records, tax registration, and payment terms'}
-                </p>
               </div>
 
               <div className="flex items-center gap-2">

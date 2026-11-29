@@ -1699,10 +1699,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
           <div className="p-16 text-center text-slate-400 space-y-2">
             <ShoppingCart className="w-10 h-10 text-slate-300 mx-auto" />
             <p className="text-sm font-bold text-slate-600">
-              {isAr ? 'لا توجد أوامر بيع مطابقة للفلاتر المحددة' : 'No sales orders match the active filters'}
-            </p>
-            <p className="text-xs text-slate-400">
-              {isAr ? 'جرّب تعديل معايير البحث أو أنشئ أمر بيع جديد' : 'Try adjusting your search criteria or create a new order'}
+              {isAr ? 'لا توجد أوامر بيع مطابقة' : 'No matching sales orders'}
             </p>
           </div>
         ) : (
@@ -3463,16 +3460,18 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                                   <Store className="w-4 h-4" />
                                                 </div>
                                                 <div>
-                                                  <h5 className="font-extrabold text-xs text-amber-950">
+                                                  <h5
+                                                    className="font-extrabold text-xs text-amber-950"
+                                                    title={
+                                                      isAr
+                                                        ? 'بمجرد عودة الشاحنة، قم بمطابقة المباع الفعلي مع غير المباع العائد للمخزن وإرفاق مستندات المشترين.'
+                                                        : 'Confirm actual sold cartons vs unsold stock returning to warehouse and attach buyer reference documents.'
+                                                    }
+                                                  >
                                                     {isAr
-                                                      ? 'رحلة مبيعات تجزئة — بانتظار جرد وتأكيد الكميات المباعة بعد العودة'
-                                                      : 'Retail Route Trip — Awaiting Post-Arrival Sold Quantity Settlement'}
+                                                      ? 'تجزئة — بانتظار تسوية المباع والمرتجع'
+                                                      : 'Retail Route — Awaiting Settlement'}
                                                   </h5>
-                                                  <p className="text-[11px] text-amber-800">
-                                                    {isAr
-                                                      ? 'بمجرد عودة الشاحنة، قم بمطابقة المباع الفعلي مع غير المباع العائد للمخزن وإرفاق مستندات المشترين.'
-                                                      : 'Confirm actual sold cartons vs unsold stock returning to warehouse and attach buyer reference documents.'}
-                                                  </p>
                                                 </div>
                                               </div>
                                               <button
@@ -4119,29 +4118,24 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
               </div>
             </div>
 
-            <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-950 leading-relaxed space-y-1.5">
+            <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-950 font-bold">
               {splitGuidanceOrder.reason === 'not_pending' ? (
-                <>
-                  <p className="font-bold">
-                    {isAr
-                      ? 'لا يمكن تقسيم أمر البيع بعد دخوله في مرحلة التجهيز أو التحميل.'
-                      : 'Orders cannot be split once they enter Preparing or a later fulfillment stage.'}
-                  </p>
-                  <p className="text-amber-800">
-                    {isAr
-                      ? 'لتقسيم هذا الطلب على عدة شاحنات، يرجى الانتقال إلى تبويب (خطة التحميل) وإرجاع حالة الطلب إلى (قيد الانتظار / Pending) أولاً، ثم العودة للضغط على زر التقسيم.'
-                      : 'Please open the Loading Plan tab and revert this order status back to "Pending" first, then return here to split it across trucks.'}
-                  </p>
-                </>
+                <p
+                  title={
+                    isAr
+                      ? 'لتقسيم هذا الطلب على عدة شاحنات، أرجع حالته في خطة التحميل إلى (قيد الانتظار) أولاً.'
+                      : 'Revert order to Pending in Loading Plan first, then split across trucks.'
+                  }
+                >
+                  {isAr
+                    ? 'لا يمكن التقسيم بعد التجهيز — أرجع الحالة إلى "قيد الانتظار" من خطة التحميل.'
+                    : 'Cannot split after Preparing — revert to Pending in Loading Plan.'}
+                </p>
               ) : (
-                <p className="font-bold">
+                <p>
                   {splitGuidanceOrder.reason === 'already_parent'
-                    ? (isAr
-                        ? 'هذا الأمر تم تقسيمه مسبقاً وهو الآن سجل أب مرجعي لا يقبل إعادة التقسيم.'
-                        : 'This order is already an immutable Split Parent Reference and cannot be split again.')
-                    : (isAr
-                        ? 'هذا السجل هو جزء فرعي من طلب مقسم بالفعل، ولا يمكن تقسيم الأجزاء الفرعية بشكل متداخل.'
-                        : 'This order is already a split child portion; nested splitting is disabled.')}
+                    ? (isAr ? 'هذا الأمر مقسم مسبقاً (سجل أب مرجعي).' : 'Order is already split (parent reference).')
+                    : (isAr ? 'لا يمكن تقسيم جزء فرعي من طلب مقسم.' : 'Cannot split a child split portion.')}
                 </p>
               )}
             </div>
@@ -4191,10 +4185,15 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
               </div>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
-              {isAr
-                ? 'سيتم وسم أمر البيع كـ "ملغي" وتطبيق المظهر المعطل عليه في الجدول، مع توثيق العملية وتاريخها وهوية منفذها في سجل التدقيق.'
-                : 'This order will be marked as "Canceled" and styled inactive in the table, with audit trail logging.'}
+            <p
+              className="text-xs text-slate-600"
+              title={
+                isAr
+                  ? 'سيتم وسم الأمر كملغي مع توثيق العملية ومنفذها وتاريخها في سجل التدقيق.'
+                  : 'Marks the order as Canceled and records audit trail history.'
+              }
+            >
+              {isAr ? 'سيتم وسم الأمر كـ "ملغي" في سجل التدقيق.' : 'Order will be marked as "Canceled".'}
             </p>
 
             <div>

@@ -344,13 +344,13 @@ export default function PricePeriodAuditModal({
             <div className="p-10 text-center space-y-3 bg-slate-50 rounded-2xl border border-slate-200">
               <History className="w-12 h-12 text-slate-300 mx-auto" />
               <div className="space-y-1">
-                <p className="text-slate-700 font-bold text-sm">
-                  {isAr ? 'لا يوجد سجل تعديلات تفصيلي مسجل لهذه الفترة بعد' : 'No detailed audit events recorded yet'}
-                </p>
-                <p className="text-slate-400 text-xs max-w-md mx-auto">
-                  {isAr
+                <p
+                  className="text-slate-700 font-bold text-sm"
+                  title={isAr
                     ? 'تم إنشاء هذه الفترة مسبقاً قبل تفعيل نظام تدقيق أسعار الأصناف التلقائي، أو تم حفظها بدون تعديلات لاحقة.'
                     : 'This period was created before automated price diff tracking, or has not been modified since creation.'}
+                >
+                  {isAr ? 'لا يوجد سجل تعديلات لهذه الفترة' : 'No audit events recorded'}
                 </p>
               </div>
               <div className="pt-2 text-xs text-slate-500 font-mono">
