@@ -2,9 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   Truck,
   ChevronDown,
-  FileText,
   User,
-  ExternalLink,
   X,
   CheckCircle2,
   Hash,
@@ -143,7 +141,7 @@ export default function InvoiceLogisticsChip({
   };
 
   return (
-    <div ref={wrapRef} className="relative inline-flex flex-wrap items-center gap-1">
+    <div ref={wrapRef} className="relative inline-block">
       <button
         ref={buttonRef}
         type="button"
@@ -180,53 +178,6 @@ export default function InvoiceLogisticsChip({
         )}
         <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
-
-      {isDispatched && (dispatchDoc?.latestDispatchDocNumber || tripId) && (
-        <SplitDocChip
-          icon={FileText}
-          label={
-            dispatchDoc?.latestDispatchDocNumber ||
-            (isAr ? 'صرف ✓' : 'Disp ✓')
-          }
-          className="bg-teal-50 text-teal-900 border-teal-300 text-[9.5px]"
-          openDocTitle={isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc'}
-          navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
-          onOpenDoc={openDispatchPreview}
-          onNavigateTab={
-            tripId
-              ? () => {
-                  window.location.hash = `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}`;
-                }
-              : null
-          }
-        />
-      )}
-
-      {(hasReturnDiscrepancy || hasReturnDoc) && (
-        <SplitDocChip
-          icon={hasReturnDiscrepancy ? AlertTriangle : RotateCcw}
-          label={returnChipLabel}
-          className={`${returnChipClass} text-[9.5px]`}
-          openDocTitle={
-            hasReturnDiscrepancy
-              ? (isAr ? 'عرض مستند فحص فرق المرتجع' : 'Open Return Discrepancy Doc')
-              : (isAr ? 'فتح إذن المرتجع المُنشأ' : 'Open generated Return Doc')
-          }
-          navigateTitle={
-            isAr
-              ? 'الانتقال إلى فحص المرتجع بتبويب صرف الشاحنات'
-              : 'Go to Return Inspection in Truck Dispatch'
-          }
-          onOpenDoc={openReturnPreview}
-          onNavigateTab={
-            tripId
-              ? () => {
-                  window.location.hash = `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}&openReturn=1`;
-                }
-              : null
-          }
-        />
-      )}
 
       <AnchoredPortalPopover
         isOpen={open}
@@ -399,8 +350,8 @@ export default function InvoiceLogisticsChip({
             </div>
           </div>
 
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-            {order?.id && (
+          {order?.id && (
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -412,22 +363,8 @@ export default function InvoiceLogisticsChip({
                 <Hash className="w-3 h-3" />
                 <span>{isAr ? 'فتح الطلب' : 'Open Order'}</span>
               </button>
-            )}
-            {tripId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  window.location.hash = `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}`;
-                }}
-                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 font-bold text-[10.5px] cursor-pointer"
-              >
-                <FileText className="w-3 h-3" />
-                <span>{isAr ? 'الصرف / الرحلة' : 'Trip Dispatch'}</span>
-                <ExternalLink className="w-2.5 h-2.5" />
-              </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </AnchoredPortalPopover>
 
