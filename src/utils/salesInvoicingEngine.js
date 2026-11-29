@@ -941,6 +941,11 @@ function resolveSafeTruckName(order = {}) {
 
 const ARABIC_TO_EN_UNIT_MAP = {
   'كرتونة': 'Carton',
+  'شرنك': 'Shrink',
+  'شرينك': 'Shrink',
+  'شيرنك': 'Shrink',
+  'باكت': 'Pack',
+  'باكتة': 'Pack',
   'شيكارة': 'Bag',
   'جركن': 'Jerrycan',
   'جالون': 'Gallon',
