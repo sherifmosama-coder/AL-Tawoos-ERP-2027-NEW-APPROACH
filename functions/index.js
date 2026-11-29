@@ -61,6 +61,7 @@ import {
 import {
   salesCommitInvoiceDocument,
   salesVoidInvoiceDocument,
+  salesRecordInvoiceOutputEvent,
 } from "./sales/salesInvoicingEngine.js";
 import {
   aggregatesRebuildAll,
@@ -111,6 +112,7 @@ export {
   salesCommitPrintedDocument,
   salesCommitInvoiceDocument,
   salesVoidInvoiceDocument,
+  salesRecordInvoiceOutputEvent,
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
   systemSoftDeleteDocument,

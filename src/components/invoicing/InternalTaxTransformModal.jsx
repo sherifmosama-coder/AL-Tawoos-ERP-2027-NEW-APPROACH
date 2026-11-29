@@ -19,6 +19,7 @@ import {
   validateTransformationSlices,
   isValidSplitLoadShare,
   buildInvoiceDocumentModel,
+  formatSerialWithPrefix,
 } from '../../utils/salesInvoicingEngine';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { formatDateKey } from '../../utils/pricingEngine';
@@ -118,7 +119,7 @@ export default function InternalTaxTransformModal({
     setSlices(
       sourceSlices.map((sl, idx) => ({
         sliceIndex: idx + 1,
-        serialNo: String(nextBaseSerial + idx),
+        serialNo: formatSerialWithPrefix(nextBaseSerial + idx, selectedDocType, companyProfile),
         invoiceDate: defaultDate,
         lines: sl.lines.map((l) => ({
           productId: l.productId,
@@ -160,7 +161,7 @@ export default function InternalTaxTransformModal({
     setSlices(
       preset.map((sl, idx) => ({
         sliceIndex: idx + 1,
-        serialNo: String(nextBaseSerial + idx),
+        serialNo: formatSerialWithPrefix(nextBaseSerial + idx, selectedDocType, companyProfile),
         invoiceDate: defaultDate,
         lines: sl.lines.map((l) => ({
           productId: l.productId,

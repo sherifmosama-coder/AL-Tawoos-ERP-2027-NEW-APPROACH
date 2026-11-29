@@ -636,7 +636,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
         ${!isDN ? `<h1 class="doc-type-title">${escapeHtml(labels.docTitle)}</h1>` : ''}
         <div class="serial-pill">
           <span class="ltr-num">${escapeHtml(labels.serialPrefix)}${escapeHtml(m.serialNo || '—')}</span>
-          <span class="version-chip">${escapeHtml(labels.versionLabel)}</span>
+          ${Number(m.version || 1) > 1 ? `<span class="version-chip">${escapeHtml(labels.versionLabel)}</span>` : ''}
         </div>
         <div class="tag-row">
           <span class="mini-chip">${labels.date}: <span class="ltr-num">${escapeHtml(m.invoiceDate || '')}</span></span>
@@ -778,22 +778,92 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
 }
 
 /**
- * Opens a clean browser print window for committed invoice/DN HTML.
+ * Opens a clean browser print window (with hidden-iframe fallback if popups are blocked)
+ * for committed invoice/DN HTML.
+ * Note: intentionally omits `noopener,noreferrer` so `win.document.write` never opens a blank tab.
  */
-export function openInvoicePrintWindow(html) {
+export function openInvoicePrintWindow(html, { documentTitle = '' } = {}) {
   if (typeof window === 'undefined' || !html) return null;
-  const win = window.open('', '_blank', 'noopener,noreferrer,width=980,height=840');
-  if (!win) return null;
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  setTimeout(() => {
+
+  const finalHtml = documentTitle
+    ? html.replace(
+        /<title>[\s\S]*?<\/title>/i,
+        `<title>${escapeHtml(documentTitle)}</title>`
+      )
+    : html;
+
+  const triggerPrintWhenReady = (targetWin, cleanupFn = null) => {
+    if (!targetWin) return;
+    const waitFonts =
+      targetWin.document?.fonts?.ready && typeof targetWin.document.fonts.ready.then === 'function'
+        ? Promise.race([
+            targetWin.document.fonts.ready,
+            new Promise((resolve) => setTimeout(resolve, 650)),
+          ])
+        : new Promise((resolve) => setTimeout(resolve, 300));
+
+    waitFonts.finally(() => {
+      setTimeout(() => {
+        try {
+          targetWin.focus();
+          targetWin.print();
+        } catch {
+          // Ignore focus/print cancellation
+        }
+        if (typeof cleanupFn === 'function') {
+          setTimeout(cleanupFn, 60000);
+        }
+      }, 180);
+    });
+  };
+
+  let win = null;
+  try {
+    win = window.open('', '_blank', 'width=980,height=840');
+  } catch {
+    win = null;
+  }
+
+  if (win && win.document) {
     try {
-      win.focus();
-      win.print();
+      win.document.open();
+      win.document.write(finalHtml);
+      win.document.close();
+      triggerPrintWhenReady(win);
+      return win;
     } catch {
-      // Ignore focus/print cancellation
+      // Fallback to hidden iframe below if window write failed
     }
-  }, 350);
-  return win;
+  }
+
+  // Hidden-iframe fallback when popup is blocked
+  if (typeof document !== 'undefined' && document.body) {
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.style.visibility = 'hidden';
+    document.body.appendChild(iframe);
+
+    const frameDoc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (frameDoc) {
+      frameDoc.open();
+      frameDoc.write(finalHtml);
+      frameDoc.close();
+      triggerPrintWhenReady(iframe.contentWindow, () => {
+        try {
+          iframe.remove();
+        } catch {
+          // ignore
+        }
+      });
+      return iframe.contentWindow || null;
+    }
+    iframe.remove();
+  }
+
+  return null;
 }

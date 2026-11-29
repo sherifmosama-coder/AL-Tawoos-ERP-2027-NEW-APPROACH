@@ -30,15 +30,27 @@ function normalizeSerial(raw) {
     .trim()
     .replace(/^#/, "")
     .trim();
-  const digitsOnly = /^\d+$/.test(clean);
-  const numeric = digitsOnly
-    ? parseInt(clean, 10)
-    : parseInt(clean.replace(/\D+/g, ""), 10);
-  return {
-    clean,
-    numeric: digitsOnly && Number.isFinite(numeric) && numeric > 0 ? numeric : 0,
-    isNumericValid: digitsOnly && Number.isFinite(numeric) && numeric > 0,
-  };
+  if (!clean) {
+    return { clean: "", numeric: 0, isNumericValid: false };
+  }
+  if (/^\d+$/.test(clean)) {
+    const numeric = parseInt(clean, 10);
+    return {
+      clean,
+      numeric: Number.isFinite(numeric) && numeric > 0 ? numeric : 0,
+      isNumericValid: Number.isFinite(numeric) && numeric > 0,
+    };
+  }
+  const prefixedMatch = /^[A-Za-z][A-Za-z0-9_-]{0,15}[-/]?(\d+)$/.exec(clean);
+  if (prefixedMatch) {
+    const numeric = parseInt(prefixedMatch[1], 10);
+    return {
+      clean,
+      numeric: Number.isFinite(numeric) && numeric > 0 ? numeric : 0,
+      isNumericValid: Number.isFinite(numeric) && numeric > 0,
+    };
+  }
+  return { clean, numeric: 0, isNumericValid: false };
 }
 
 function sanitizeDocIdPart(val) {
@@ -355,6 +367,16 @@ export const salesCommitInvoiceDocument = onCall(
         poNumber: String(modelSnapshot?.poNumber || ""),
         totals: snapshotTotals,
         modelSnapshot: frozenModelSnapshot,
+        // Print & PDF usage tracking
+        printCount: 0,
+        pdfCount: 0,
+        lastPrintedAt: null,
+        lastPrintedBy: null,
+        lastPrintedByName: null,
+        lastPdfAt: null,
+        lastPdfBy: null,
+        lastPdfByName: null,
+        outputHistory: [],
         // Phase 2 integration placeholders (Egypt ETA & Finance AR/GL)
         etaUuid: null,
         etaStatus: "not_submitted",
@@ -562,6 +584,92 @@ export const salesVoidInvoiceDocument = onCall(
         orderId,
         docType: invData.docType,
         serialNo: invData.serialNo,
+      };
+    });
+
+    return result;
+  }
+);
+
+export const salesRecordInvoiceOutputEvent = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+
+    const docId = String(data.docId || "").trim();
+    const outputType = String(data.outputType || "").trim().toLowerCase();
+    const lang = data.lang === "en" ? "en" : "ar";
+
+    if (!docId) {
+      throw new HttpsError("invalid-argument", "docId is required.");
+    }
+    if (outputType !== "print" && outputType !== "pdf") {
+      throw new HttpsError("invalid-argument", "outputType must be 'print' or 'pdf'.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const result = await db.runTransaction(async (tx) => {
+      const invRef = db.collection("sales_invoices").doc(docId);
+      const invSnap = await tx.get(invRef);
+      if (!invSnap.exists) {
+        throw new HttpsError("not-found", `Invoice document ${docId} does not exist.`);
+      }
+      const invData = { id: invSnap.id, ...invSnap.data() };
+
+      const prevPrintCount = Number(invData.printCount || 0);
+      const prevPdfCount = Number(invData.pdfCount || 0);
+      const nextPrintCount = outputType === "print" ? prevPrintCount + 1 : prevPrintCount;
+      const nextPdfCount = outputType === "pdf" ? prevPdfCount + 1 : prevPdfCount;
+
+      const prevHistory = Array.isArray(invData.outputHistory) ? invData.outputHistory : [];
+      const newEntry = {
+        type: outputType,
+        lang,
+        at: nowIso,
+        byId: actor.effectiveUserId,
+        byName: actor.effectiveUserName,
+      };
+      const updatedHistory = [newEntry, ...prevHistory].slice(0, 25);
+
+      const patch = {
+        printCount: nextPrintCount,
+        pdfCount: nextPdfCount,
+        outputHistory: updatedHistory,
+      };
+      if (outputType === "print") {
+        patch.lastPrintedAt = nowIso;
+        patch.lastPrintedBy = actor.effectiveUserId;
+        patch.lastPrintedByName = actor.effectiveUserName;
+      } else {
+        patch.lastPdfAt = nowIso;
+        patch.lastPdfBy = actor.effectiveUserId;
+        patch.lastPdfByName = actor.effectiveUserName;
+      }
+
+      tx.update(invRef, patch);
+
+      writeAuditLogInTx(tx, db, {
+        action: outputType === "pdf" ? "SALES_INVOICE_PDF_DOWNLOADED" : "SALES_INVOICE_PRINTED",
+        module: "sales",
+        collectionName: "sales_invoices",
+        docId,
+        actor,
+        summary: `${outputType === "pdf" ? "Exported PDF for" : "Printed"} ${invData.docType} #${invData.serialNo}${Number(invData.version || 1) > 1 ? ` (v${invData.version})` : ""} (${lang.toUpperCase()})`,
+        before: { printCount: prevPrintCount, pdfCount: prevPdfCount },
+        after: { printCount: nextPrintCount, pdfCount: nextPdfCount, outputType, lang },
+      });
+
+      return {
+        success: true,
+        docId,
+        outputType,
+        printCount: nextPrintCount,
+        pdfCount: nextPdfCount,
+        entry: newEntry,
       };
     });
 

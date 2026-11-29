@@ -50,9 +50,45 @@ export function getSequenceTypeForDocType(docType) {
 }
 
 /**
- * Normalizes a serial number string into clean token and numeric value.
+ * Returns sequence configuration (`seqType`, `prefix`, `startingSerial`, `hasExplicitStartingSerial`)
+ * for a document type based on `system_config/company_profile`.
  */
-export function normalizeSerialNumber(raw) {
+export function getSequenceConfigForDocType(docType, companyProfile = {}) {
+  const seqType = getSequenceTypeForDocType(docType);
+  const isDn = seqType === SEQUENCE_TYPES.DN;
+  const prefix = String(
+    (isDn ? companyProfile?.dnSerialPrefix : companyProfile?.taxSerialPrefix) || ''
+  ).trim();
+  const rawStart = Number(
+    isDn ? companyProfile?.dnStartingSerial : companyProfile?.taxStartingSerial
+  );
+  const hasExplicitStartingSerial = Number.isFinite(rawStart) && rawStart >= 1;
+  return {
+    seqType,
+    prefix,
+    startingSerial: hasExplicitStartingSerial ? Math.floor(rawStart) : 1,
+    hasExplicitStartingSerial,
+  };
+}
+
+/**
+ * Formats a serial number with an optional configured prefix without double-prefixing.
+ */
+export function formatSerialWithPrefix(serialOrNum, docType, companyProfile = {}) {
+  const cfg = getSequenceConfigForDocType(docType, companyProfile);
+  const clean = String(serialOrNum ?? '').trim().replace(/^#/, '').trim();
+  if (!clean) return '';
+  if (!cfg.prefix) return clean;
+  if (clean.toLowerCase().startsWith(cfg.prefix.toLowerCase())) return clean;
+  if (/^\d+$/.test(clean)) return `${cfg.prefix}${clean}`;
+  return clean;
+}
+
+/**
+ * Normalizes a serial number string into clean token and trailing positive integer.
+ * Supports plain digits (`101`) as well as prefixed serials (`INV-101`, `DN-005`).
+ */
+export function normalizeSerialNumber(raw, configuredPrefix = '') {
   const clean = String(raw ?? '')
     .trim()
     .replace(/^#/, '')
@@ -61,13 +97,40 @@ export function normalizeSerialNumber(raw) {
     return { raw, clean: '', numeric: null, valid: false };
   }
   const digitsOnly = /^\d+$/.test(clean);
-  const numeric = digitsOnly ? parseInt(clean, 10) : parseInt(clean.replace(/\D+/g, ''), 10);
-  return {
-    raw,
-    clean,
-    numeric: digitsOnly && Number.isFinite(numeric) && numeric > 0 ? numeric : null,
-    valid: digitsOnly && Number.isFinite(numeric) && numeric > 0,
-  };
+  if (digitsOnly) {
+    const numeric = parseInt(clean, 10);
+    return {
+      raw,
+      clean,
+      numeric: Number.isFinite(numeric) && numeric > 0 ? numeric : null,
+      valid: Number.isFinite(numeric) && numeric > 0,
+    };
+  }
+  let stripped = clean;
+  const pfx = String(configuredPrefix || '').trim();
+  if (pfx && stripped.toLowerCase().startsWith(pfx.toLowerCase())) {
+    stripped = stripped.slice(pfx.length).trim();
+    if (/^\d+$/.test(stripped)) {
+      const numeric = parseInt(stripped, 10);
+      return {
+        raw,
+        clean,
+        numeric: Number.isFinite(numeric) && numeric > 0 ? numeric : null,
+        valid: Number.isFinite(numeric) && numeric > 0,
+      };
+    }
+  }
+  const prefixedMatch = /^[A-Za-z][A-Za-z0-9_-]{0,15}[-/]?(\d+)$/.exec(clean);
+  if (prefixedMatch) {
+    const numeric = parseInt(prefixedMatch[1], 10);
+    return {
+      raw,
+      clean,
+      numeric: Number.isFinite(numeric) && numeric > 0 ? numeric : null,
+      valid: Number.isFinite(numeric) && numeric > 0,
+    };
+  }
+  return { raw, clean, numeric: null, valid: false };
 }
 
 /**
@@ -619,7 +682,11 @@ export function isValidSplitLoadShare(candidate, existingActiveDocs = []) {
   };
 }
 
-function auditSingleSequence(docs = []) {
+function auditSingleSequence(docs = [], seqConfig = {}) {
+  const prefix = String(seqConfig.prefix || '').trim();
+  const startingSerial = Math.max(1, Math.floor(Number(seqConfig.startingSerial || 1)));
+  const hasExplicitStartingSerial = Boolean(seqConfig.hasExplicitStartingSerial);
+
   const active = (docs || []).filter((d) => {
     if (!d) return false;
     const st = String(d.status || 'issued').toLowerCase();
@@ -630,7 +697,7 @@ function auditSingleSequence(docs = []) {
   const byNum = new Map();
 
   active.forEach((doc) => {
-    const norm = normalizeSerialNumber(doc.serialNo);
+    const norm = normalizeSerialNumber(doc.serialNo, prefix);
     if (!norm.valid) return;
     numericEntries.push({ num: norm.numeric, doc });
     if (!byNum.has(norm.numeric)) byNum.set(norm.numeric, []);
@@ -640,21 +707,64 @@ function auditSingleSequence(docs = []) {
   const distinctNums = Array.from(byNum.keys()).sort((a, b) => a - b);
   const maxSerial = distinctNums.length > 0 ? distinctNums[distinctNums.length - 1] : 0;
   const minSerial = distinctNums.length > 0 ? distinctNums[0] : 0;
-  const suggestedNextSerial = maxSerial + 1;
+  const suggestedNextSerial =
+    maxSerial > 0 ? Math.max(startingSerial, maxSerial + 1) : startingSerial;
+  const suggestedNextSerialFormatted = prefix
+    ? `${prefix}${suggestedNextSerial}`
+    : String(suggestedNextSerial);
 
-  // Non-blocking gaps (strictly ignore jumps >= 100)
   const gaps = [];
-  for (let i = 1; i < distinctNums.length; i++) {
-    const prev = distinctNums[i - 1];
-    const curr = distinctNums[i];
-    const diff = curr - prev;
-    if (diff > 1 && diff < 100) {
-      gaps.push({
-        from: prev + 1,
-        to: curr - 1,
-        count: diff - 1,
-      });
+  if (hasExplicitStartingSerial) {
+    // Check gaps starting from configured startingSerial up to maxSerial
+    const relevantNums = distinctNums.filter((n) => n >= startingSerial);
+    if (relevantNums.length > 0) {
+      if (relevantNums[0] > startingSerial) {
+        const diff = relevantNums[0] - startingSerial;
+        if (diff < 5000) {
+          gaps.push({
+            from: startingSerial,
+            to: relevantNums[0] - 1,
+            count: diff,
+          });
+        }
+      }
+      for (let i = 1; i < relevantNums.length; i++) {
+        const prev = relevantNums[i - 1];
+        const curr = relevantNums[i];
+        const diff = curr - prev;
+        if (diff > 1 && diff < 5000) {
+          gaps.push({
+            from: prev + 1,
+            to: curr - 1,
+            count: diff - 1,
+          });
+        }
+      }
     }
+  } else {
+    // Legacy non-blocking gaps (ignore jumps >= 100 when startingSerial isn't explicitly set)
+    for (let i = 1; i < distinctNums.length; i++) {
+      const prev = distinctNums[i - 1];
+      const curr = distinctNums[i];
+      const diff = curr - prev;
+      if (diff > 1 && diff < 100) {
+        gaps.push({
+          from: prev + 1,
+          to: curr - 1,
+          count: diff - 1,
+        });
+      }
+    }
+  }
+
+  const skippedCount = gaps.reduce((s, g) => s + Number(g.count || 0), 0);
+  const missingNumbers = [];
+  for (const g of gaps) {
+    for (let n = g.from; n <= g.to; n++) {
+      missingNumbers.push(n);
+      if (missingNumbers.length >= 200) break;
+    }
+    if (missingNumbers.length >= 200) break;
   }
 
   // Flag duplicates across different orders unless valid split-load (same client + date + docType)
@@ -685,8 +795,8 @@ function auditSingleSequence(docs = []) {
 
   const recentHistory = [...active]
     .sort((a, b) => {
-      const na = normalizeSerialNumber(a.serialNo).numeric || 0;
-      const nb = normalizeSerialNumber(b.serialNo).numeric || 0;
+      const na = normalizeSerialNumber(a.serialNo, prefix).numeric || 0;
+      const nb = normalizeSerialNumber(b.serialNo, prefix).numeric || 0;
       if (nb !== na) return nb - na;
       return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
     })
@@ -694,10 +804,16 @@ function auditSingleSequence(docs = []) {
 
   return {
     count: active.length,
+    prefix,
+    startingSerial,
+    hasExplicitStartingSerial,
     minSerial,
     maxSerial,
     suggestedNextSerial,
+    suggestedNextSerialFormatted,
     gaps,
+    missingNumbers,
+    skippedCount,
     duplicates,
     recentHistory,
   };
@@ -706,7 +822,7 @@ function auditSingleSequence(docs = []) {
 /**
  * Audits both independent sequences (`tax` and `dn`).
  */
-export function auditInvoiceSequences(allActiveDocs = []) {
+export function auditInvoiceSequences(allActiveDocs = [], companyProfile = {}) {
   const taxDocs = [];
   const dnDocs = [];
   (allActiveDocs || []).forEach((d) => {
@@ -716,9 +832,12 @@ export function auditInvoiceSequences(allActiveDocs = []) {
     else taxDocs.push(d);
   });
 
+  const taxCfg = getSequenceConfigForDocType(DOC_TYPES.TAWOOS, companyProfile);
+  const dnCfg = getSequenceConfigForDocType(DOC_TYPES.DELIVERY_NOTE, companyProfile);
+
   return {
-    tax: auditSingleSequence(taxDocs),
-    dn: auditSingleSequence(dnDocs),
+    tax: auditSingleSequence(taxDocs, taxCfg),
+    dn: auditSingleSequence(dnDocs, dnCfg),
   };
 }
 

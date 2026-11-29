@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   Lock,
   Printer,
+  Download,
   RefreshCw,
   Trash2,
   X,
@@ -25,6 +26,8 @@ import {
   Calendar,
   Hash,
   ClipboardList,
+  CheckCircle2,
+  Copy,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
@@ -32,12 +35,17 @@ import PeacockLoader from './PeacockLoader';
 import ClientProfileModal from './ClientProfileModal';
 import InvoicePreviewModal from './invoicing/InvoicePreviewModal';
 import InternalTaxTransformModal from './invoicing/InternalTaxTransformModal';
+import InvoiceAuditTrailModal from './invoicing/InvoiceAuditTrailModal';
 import InvoiceLogisticsChip from './invoicing/InvoiceLogisticsChip';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
 import { compareOrdersBySerialAsc } from '../utils/salesOrderUtils';
 import { makeTripDispatchDocId } from '../utils/truckDispatchUtils';
+import {
+  renderInvoiceDocumentHtml,
+  openInvoicePrintWindow,
+} from '../utils/invoicePrintBuilder';
 import {
   FULFILLMENT_STATUSES,
   VAT_MODES,
@@ -56,6 +64,8 @@ import {
   extractInvoiceSubtotalBreakdown,
   sortIssuedInvoicesNewestFirst,
   aggregateTaxableScorecards,
+  formatSerialWithPrefix,
+  buildInvoiceDocumentModel,
 } from '../utils/salesInvoicingEngine';
 
 const PENDING_STATUS_FILTERS = [
@@ -63,7 +73,7 @@ const PENDING_STATUS_FILTERS = [
   { id: 'pending', labelAr: 'غير مفوتر', labelEn: 'Uninvoiced' },
   { id: 'partial', labelAr: 'جزئي', labelEn: 'Partial' },
   { id: 'needs_revision', labelAr: 'يحتاج مراجعة', labelEn: 'Needs Revision' },
-  { id: 'all', labelAr: 'الكل', labelEn: 'All' },
+  { id: 'all', labelAr: 'الكل (يتطلب إجراء)', labelEn: 'All (Action Needed)' },
 ];
 
 const DOC_BADGE_META = {
@@ -105,7 +115,7 @@ const fmtMoney = (n) =>
 export default function SalesInvoicingMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
-  useCompanyProfile();
+  const { companyProfile } = useCompanyProfile();
 
   const isGeneralAdmin =
     currentUser?.isGeneralAdmin ||
@@ -130,9 +140,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [pricingStrategies, setPricingStrategies] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Top Dual Sub-Views ('issued' | 'pending') & Issued Child Subtabs ('tax' | 'dn' - NO 'all')
-  const [activeSubView, setActiveSubView] = useState('issued');
-  const [issuedSubTab, setIssuedSubTab] = useState('tax'); // 'tax' | 'dn'
+  // Exact 3 Top Subtabs: 'pending' | 'tax_issued' | 'dn_issued'
+  const [activeSubTab, setActiveSubTab] = useState('tax_issued');
+  const isTaxIssuedView = activeSubTab === 'tax_issued';
+  const isDnIssuedView = activeSubTab === 'dn_issued';
+  const isIssuedView = isTaxIssuedView || isDnIssuedView;
 
   // Shared Search & Global Search
   const [searchTerm, setSearchTerm] = useState('');
@@ -148,6 +160,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [taxBrandFilter, setTaxBrandFilter] = useState('all'); // 'all' | 'Tawoos' | 'PL'
   const [cashSalesFilter, setCashSalesFilter] = useState('all'); // 'all' | 'cash_only' | 'named_only'
   const [issuedInternalTaxFilter, setIssuedInternalTaxFilter] = useState('all'); // 'all' | 'internal_only' | 'standard_only'
+  const [issuedPrintFilter, setIssuedPrintFilter] = useState('all'); // 'all' | 'not_printed' | 'printed_or_pdf'
   const [needsRevOnlyIssued, setNeedsRevOnlyIssued] = useState(false);
   const [includeVoided, setIncludeVoided] = useState(false);
 
@@ -156,7 +169,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [pendingFiltersExpanded, setPendingFiltersExpanded] = useState(false);
   const [pendingDateFrom, setPendingDateFrom] = useState('');
   const [pendingDateTo, setPendingDateTo] = useState('');
-  const [pendingDocTypeFilter, setPendingDocTypeFilter] = useState('all');
+  const [pendingDocTypeFilter, setPendingDocTypeFilter] = useState('all'); // 'all' | 'tax_all' | 'Tawoos' | 'PL' | 'DeliveryNote'
   const [pendingVatModeFilter, setPendingVatModeFilter] = useState('all');
   const [pendingFulfillmentFilter, setPendingFulfillmentFilter] = useState('all');
   const [pendingInternalTaxFilter, setPendingInternalTaxFilter] = useState('all');
@@ -170,9 +183,10 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [slotDrafts, setSlotDrafts] = useState({});
 
   // Popovers & Modals
-  const [historyPopover, setHistoryPopover] = useState(null); // 'tax' | 'dn' | null
+  const [historyPopover, setHistoryPopover] = useState(null); // 'tax' | 'dn' | 'tax_gaps' | 'dn_gaps' | null
   const [previewContext, setPreviewContext] = useState(null);
   const [transformModalOrder, setTransformModalOrder] = useState(null);
+  const [auditModalDoc, setAuditModalDoc] = useState(null);
   const [voidModalDoc, setVoidModalDoc] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
@@ -280,8 +294,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     [invoices]
   );
 
-  // Sequence Health & Gap Audit
-  const sequenceAudit = useMemo(() => auditInvoiceSequences(activeInvoices), [activeInvoices]);
+  // Sequence Health & Gap Audit (anchored to General Settings starting serial & prefix)
+  const sequenceAudit = useMemo(
+    () => auditInvoiceSequences(activeInvoices, companyProfile),
+    [activeInvoices, companyProfile]
+  );
 
   // Evaluate every eligible order once (used by Pending Queue AND Needs Revision detection on Issued cards)
   const evaluatedOrders = useMemo(() => {
@@ -300,6 +317,12 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       });
   }, [orders, invoicesByOrderId, productsMap]);
 
+  // Actionable orders only (Pending Issuance strictly excludes completely invoiced orders needing no action)
+  const actionableOrders = useMemo(
+    () => evaluatedOrders.filter(({ evaluation }) => evaluation.status !== 'invoiced'),
+    [evaluatedOrders]
+  );
+
   const evaluationByOrderId = useMemo(() => {
     const m = {};
     evaluatedOrders.forEach((e) => {
@@ -308,16 +331,18 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     return m;
   }, [evaluatedOrders]);
 
-  // Pending View Status Counts
+  // Pending View Status & Doc Type Counts (strictly across actionable orders needing action)
   const pendingStatusCounts = useMemo(() => {
     const counts = {
       ready_to_invoice: 0,
-      all: evaluatedOrders.length,
+      all: actionableOrders.length,
       pending: 0,
       partial: 0,
       needs_revision: 0,
+      taxCount: 0,
+      dnCount: 0,
     };
-    evaluatedOrders.forEach(({ order, evaluation }) => {
+    actionableOrders.forEach(({ order, evaluation }) => {
       const isActiveFulfillment = Boolean(
         order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet'
       );
@@ -328,9 +353,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         counts.ready_to_invoice += 1;
       }
       if (counts[evaluation.status] !== undefined) counts[evaluation.status] += 1;
+      if (evaluation.needs.needsTawoos || evaluation.needs.needsPL) counts.taxCount += 1;
+      if (evaluation.needs.needsDN) counts.dnCount += 1;
     });
     return counts;
-  }, [evaluatedOrders]);
+  }, [actionableOrders]);
 
   // Issued Documents Counts (Tax vs DN active non-voided non-superseded)
   const issuedSubCounts = useMemo(() => {
@@ -356,7 +383,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     return () => window.removeEventListener('hashchange', syncHash);
   }, []);
 
-  // Smart deep-link routing: jump directly to Issued Tax/DN OR Pending Order based on order status
+  // Smart deep-link routing: jump directly to Tax Issued, DNs Issued, OR Pending Issuance
   useEffect(() => {
     if (!highlightedOrderId || loading) return;
     if (handledDeepLinkRef.current === highlightedOrderId) return;
@@ -369,13 +396,12 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
     if (orderActiveDocs.length > 0 && !targetEval?.needsRevision) {
       const hasTax = orderActiveDocs.some((d) => d.docType !== DOC_TYPES.DELIVERY_NOTE);
-      setActiveSubView('issued');
-      setIssuedSubTab(hasTax ? 'tax' : 'dn');
+      setActiveSubTab(hasTax ? 'tax_issued' : 'dn_issued');
       setPeriodPreset('all');
       setIssuedDateFrom('');
       setIssuedDateTo('');
     } else {
-      setActiveSubView('pending');
+      setActiveSubTab('pending');
       setPendingStatusFilter('all');
     }
 
@@ -418,8 +444,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       }
 
       const isDNDoc = docItem.docType === DOC_TYPES.DELIVERY_NOTE;
-      if (issuedSubTab === 'tax' && isDNDoc) return false;
-      if (issuedSubTab === 'dn' && !isDNDoc) return false;
+      if (isTaxIssuedView && isDNDoc) return false;
+      if (isDnIssuedView && !isDNDoc) return false;
 
       if (highlightedOrderId && globalSearch && docItem.orderId === highlightedOrderId) {
         return true;
@@ -436,7 +462,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         if (issuedDateTo && (!iDate || iDate > issuedDateTo)) return false;
       }
 
-      if (issuedSubTab === 'tax') {
+      if (isTaxIssuedView) {
         if (taxBrandFilter !== 'all' && docItem.docType !== taxBrandFilter) return false;
         if (cashSalesFilter === 'cash_only' && !docItem.cashSales) return false;
         if (cashSalesFilter === 'named_only' && docItem.cashSales) return false;
@@ -447,6 +473,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           return false;
         }
       }
+
+      const hasPrintedOrPdf =
+        Number(docItem.printCount || 0) > 0 || Number(docItem.pdfCount || 0) > 0;
+      if (issuedPrintFilter === 'not_printed' && hasPrintedOrPdf) return false;
+      if (issuedPrintFilter === 'printed_or_pdf' && !hasPrintedOrPdf) return false;
 
       const parentOrder = ordersMap[docItem.orderId] || {};
       const parentEval = evaluationByOrderId[docItem.orderId];
@@ -483,7 +514,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   }, [
     invoices,
     includeVoided,
-    issuedSubTab,
+    isTaxIssuedView,
+    isDnIssuedView,
     highlightedOrderId,
     globalSearch,
     searchTerm,
@@ -493,6 +525,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     taxBrandFilter,
     cashSalesFilter,
     issuedInternalTaxFilter,
+    issuedPrintFilter,
     needsRevOnlyIssued,
     ordersMap,
     evaluationByOrderId,
@@ -529,12 +562,13 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     taxBrandFilter !== 'all' ||
       cashSalesFilter !== 'all' ||
       issuedInternalTaxFilter !== 'all' ||
+      issuedPrintFilter !== 'all' ||
       needsRevOnlyIssued ||
       includeVoided ||
       periodPreset !== 'current_month'
   );
 
-  // Filtered Pending Issuance Orders Queue
+  // Filtered Pending Issuance Orders Queue (STRICTLY actionable orders needing issuance/revision)
   const hasPendingHiddenFilters = Boolean(
     pendingDateFrom ||
       pendingDateTo ||
@@ -546,13 +580,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
   const filteredPendingEntries = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    const cutoffDate = (() => {
-      const d = new Date();
-      d.setDate(d.getDate() - 30);
-      return formatDateKey(d);
-    })();
 
-    return evaluatedOrders.filter(({ order, evaluation }) => {
+    return actionableOrders.filter(({ order, evaluation }) => {
       if (pendingStatusFilter === 'ready_to_invoice') {
         const isActiveFulfillment = Boolean(
           order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet'
@@ -563,20 +592,6 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         if (!isReady) return false;
       } else if (pendingStatusFilter !== 'all' && evaluation.status !== pendingStatusFilter) {
         return false;
-      }
-
-      if (!globalSearch && !q && !pendingDateFrom && !pendingDateTo) {
-        const oDate = String(order.loadingDate || order.invoiceDate || '').slice(0, 10);
-        const isActionable =
-          evaluation.status === 'pending' ||
-          evaluation.status === 'partial' ||
-          evaluation.status === 'needs_revision';
-        const isRecent = oDate >= cutoffDate;
-        const isPreparingOrOut =
-          order.fulfillmentStatus === 'prepare' || order.fulfillmentStatus === 'shipped';
-        if (!isActionable && !isRecent && !isPreparingOrOut) {
-          return false;
-        }
       }
 
       if (pendingDateFrom) {
@@ -600,6 +615,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       }
       if (pendingDocTypeFilter !== 'all') {
         const n = evaluation.needs;
+        if (pendingDocTypeFilter === 'tax_all' && !n.needsTawoos && !n.needsPL) return false;
         if (pendingDocTypeFilter === DOC_TYPES.TAWOOS && !n.needsTawoos) return false;
         if (pendingDocTypeFilter === DOC_TYPES.PL && !n.needsPL) return false;
         if (pendingDocTypeFilter === DOC_TYPES.DELIVERY_NOTE && !n.needsDN) return false;
@@ -640,7 +656,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       return true;
     });
   }, [
-    evaluatedOrders,
+    actionableOrders,
     pendingStatusFilter,
     globalSearch,
     searchTerm,
@@ -658,7 +674,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     const key = `${order.id}::${docType}`;
     const existing = slotDrafts[key];
     const seqType = getSequenceTypeForDocType(docType);
-    const defaultSerial = String(sequenceAudit[seqType]?.suggestedNextSerial || 1);
+    const defaultSerial = formatSerialWithPrefix(
+      sequenceAudit[seqType]?.suggestedNextSerial || 1,
+      docType,
+      companyProfile
+    );
     const defaultDate =
       String(order.invoiceDate || order.loadingDate || '').slice(0, 10) ||
       formatDateKey(new Date());
@@ -668,6 +688,68 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       invoiceDate: existing?.invoiceDate || defaultDate,
       isSplitLoad: Boolean(existing?.isSplitLoad),
     };
+  };
+
+  const handleQuickOutputAction = (docItem, outputType) => {
+    if (!docItem) return;
+    const parentOrder = ordersMap[docItem.orderId] || {};
+    const client = clientsMap[docItem.clientId || parentOrder.clientId] || null;
+    const model = docItem.modelSnapshot
+      ? {
+          ...docItem.modelSnapshot,
+          status: docItem.status,
+          lang: docItem.lang || (isAr ? 'ar' : 'en'),
+          hideBonus:
+            docItem.docType === DOC_TYPES.DELIVERY_NOTE ? Boolean(docItem.hideBonus) : false,
+        }
+      : buildInvoiceDocumentModel({
+          order: parentOrder,
+          docType: docItem.docType,
+          serialNo: docItem.serialNo,
+          invoiceDate: docItem.invoiceDate,
+          client,
+          productsMap,
+          companyProfile,
+          options: {
+            lang: docItem.lang || (isAr ? 'ar' : 'en'),
+            hideBonus:
+              docItem.docType === DOC_TYPES.DELIVERY_NOTE ? Boolean(docItem.hideBonus) : false,
+            cashSales: Boolean(docItem.cashSales),
+            isSplitLoad: Boolean(docItem.isSplitLoad),
+            version: Number(docItem.version || 1),
+          },
+        });
+
+    const html = renderInvoiceDocumentHtml(model, companyProfile, {
+      lang: model.lang || (isAr ? 'ar' : 'en'),
+      hideBonus: Boolean(model.hideBonus),
+      isVoided: String(docItem.status || '').toLowerCase() === 'voided',
+    });
+
+    const clientLabel = String(
+      docItem.clientName || client?.tradeNameAr || client?.name || parentOrder.clientName || ''
+    ).trim();
+    const docTitle = [docItem.serialNo ? `#${docItem.serialNo}` : '', clientLabel]
+      .filter(Boolean)
+      .join(' - ');
+
+    openInvoicePrintWindow(html, { documentTitle: docTitle });
+
+    const docId = docItem.docId || docItem.id;
+    if (docId) {
+      const recordFn = httpsCallable(functions, 'salesRecordInvoiceOutputEvent');
+      recordFn({
+        docId,
+        outputType,
+        lang: model.lang || (isAr ? 'ar' : 'en'),
+        currentUser: {
+          id: currentUser?.id || currentUser?.uid || '',
+          name: currentUser?.nameAr || currentUser?.name || '',
+        },
+      }).catch((err) => {
+        console.warn('Could not record print/pdf output event:', err?.message);
+      });
+    }
   };
 
   const updateSlotDraft = (orderId, docType, patch) => {
@@ -745,35 +827,14 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
   return (
     <div className="space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* 1. Top Dual Sub-Views + Independent Sequence Health Trackers */}
+      {/* 1. Top 3 Subtabs (Pending Issuance | Tax Documents Issued | DNs Issued) + Sequence Trackers */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 relative">
-        {/* Two Dedicated Top Sub-Views: Issued Documents | Pending Issuance */}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveSubView('issued')}
+            onClick={() => setActiveSubTab('pending')}
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
-              activeSubView === 'issued'
-                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <Receipt className="w-4 h-4" />
-            <span>{isAr ? 'المستندات الصادرة (فواتير وإذون)' : 'Issued Documents'}</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                activeSubView === 'issued' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'
-              }`}
-            >
-              {issuedSubCounts.tax + issuedSubCounts.dn}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubView('pending')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
-              activeSubView === 'pending'
+              activeSubTab === 'pending'
                 ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
                 : pendingStatusCounts.needs_revision >= 1
                   ? 'bg-rose-50 text-rose-900 border-rose-300 hover:bg-rose-100'
@@ -781,17 +842,17 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             }`}
           >
             <ClipboardList className="w-4 h-4" />
-            <span>{isAr ? 'أوامر بانتظار الإصدار' : 'Pending Issuance'}</span>
+            <span>{isAr ? 'بانتظار الإصدار' : 'Pending Issuance'}</span>
             <span
               className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                activeSubView === 'pending'
+                activeSubTab === 'pending'
                   ? 'bg-white/20 text-white'
-                  : pendingStatusCounts.ready_to_invoice > 0
+                  : pendingStatusCounts.all > 0
                     ? 'bg-amber-100 text-amber-900'
                     : 'bg-slate-200 text-slate-800'
               }`}
             >
-              {pendingStatusCounts.ready_to_invoice}
+              {pendingStatusCounts.all}
             </span>
             {pendingStatusCounts.needs_revision >= 1 && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
@@ -799,6 +860,46 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 <span>{isAr ? 'مراجعة' : 'Revise'}</span>
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('tax_issued')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
+              isTaxIssuedView
+                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <Receipt className="w-4 h-4" />
+            <span>{isAr ? 'المستندات الضريبية الصادرة' : 'Tax Documents Issued'}</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                isTaxIssuedView ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800'
+              }`}
+            >
+              {issuedSubCounts.tax}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('dn_issued')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
+              isDnIssuedView
+                ? 'bg-amber-700 text-white border-amber-800 shadow-xs'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <FileCheck className="w-4 h-4" />
+            <span>{isAr ? 'إذون التسليم الصادرة' : 'DNs Issued'}</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                isDnIssuedView ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'
+              }`}
+            >
+              {issuedSubCounts.dn}
+            </span>
           </button>
         </div>
 
@@ -818,24 +919,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               <Receipt className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
               <span>{isAr ? 'التسلسل الضريبي:' : 'Tax Seq:'}</span>
               <span className="font-mono font-black text-indigo-700">
-                #{sequenceAudit.tax.maxSerial || 0}
+                #{sequenceAudit.tax.maxSerial ? `${sequenceAudit.tax.prefix || ''}${sequenceAudit.tax.maxSerial}` : 0}
               </span>
               <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-black">
                 {isAr
-                  ? `التالي #${sequenceAudit.tax.suggestedNextSerial}`
-                  : `Next #${sequenceAudit.tax.suggestedNextSerial}`}
+                  ? `التالي #${sequenceAudit.tax.suggestedNextSerialFormatted}`
+                  : `Next #${sequenceAudit.tax.suggestedNextSerialFormatted}`}
               </span>
-              {sequenceAudit.tax.gaps.length > 0 && (
+              {sequenceAudit.tax.skippedCount > 0 && (
                 <span
                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black"
-                  title={
-                    isAr
-                      ? 'فجوات تسلسل غير معطّلة (تتجاهل القفزات ≥ 100)'
-                      : 'Non-blocking gaps (jumps ≥ 100 ignored)'
-                  }
+                  title={isAr ? 'أرقام متسلسلة متخطاة' : 'Skipped serial numbers'}
                 >
                   <AlertTriangle className="w-3 h-3" />
-                  <span>{sequenceAudit.tax.gaps.length}</span>
+                  <span>{sequenceAudit.tax.skippedCount}</span>
                 </span>
               )}
               <History className="w-3.5 h-3.5 text-slate-400" />
@@ -881,24 +978,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               <FileCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               <span>{isAr ? 'تسلسل الإذون:' : 'DN Seq:'}</span>
               <span className="font-mono font-black text-amber-800">
-                #{sequenceAudit.dn.maxSerial || 0}
+                #{sequenceAudit.dn.maxSerial ? `${sequenceAudit.dn.prefix || ''}${sequenceAudit.dn.maxSerial}` : 0}
               </span>
               <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-black">
                 {isAr
-                  ? `التالي #${sequenceAudit.dn.suggestedNextSerial}`
-                  : `Next #${sequenceAudit.dn.suggestedNextSerial}`}
+                  ? `التالي #${sequenceAudit.dn.suggestedNextSerialFormatted}`
+                  : `Next #${sequenceAudit.dn.suggestedNextSerialFormatted}`}
               </span>
-              {sequenceAudit.dn.gaps.length > 0 && (
+              {sequenceAudit.dn.skippedCount > 0 && (
                 <span
                   className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black"
-                  title={
-                    isAr
-                      ? 'فجوات تسلسل غير معطّلة (تتجاهل القفزات ≥ 100)'
-                      : 'Non-blocking gaps (jumps ≥ 100 ignored)'
-                  }
+                  title={isAr ? 'أرقام متسلسلة متخطاة' : 'Skipped serial numbers'}
                 >
                   <AlertTriangle className="w-3 h-3" />
-                  <span>{sequenceAudit.dn.gaps.length}</span>
+                  <span>{sequenceAudit.dn.skippedCount}</span>
                 </span>
               )}
               <History className="w-3.5 h-3.5 text-slate-400" />
@@ -933,46 +1026,26 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       </div>
 
       {/* ===================================================================== */}
-      {/* SUB-VIEW A: ISSUED DOCUMENTS (STRICTLY TAX SUBTAB VS DN SUBTAB)       */}
+      {/* ISSUED DOCUMENTS VIEWS: TAX DOCUMENTS ISSUED / DNS ISSUED            */}
       {/* ===================================================================== */}
-      {activeSubView === 'issued' && (
+      {isIssuedView && (
         <div className="space-y-4">
-          {/* Children Subtabs + Compact Search & Filters Bar */}
+          {/* Compact Search & Collapsed Filter Bar Toggler */}
           <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              {/* Two Children Subtabs: Tax | Delivery Notes (no 'All' toggle) */}
-              <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setIssuedSubTab('tax')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                    issuedSubTab === 'tax'
-                      ? 'bg-white text-indigo-900 shadow-xs border border-indigo-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Receipt className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>{isAr ? 'الفواتير الضريبية (طاووس / خاصة)' : 'Tax Invoices'}</span>
-                  <span className="px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-700 font-mono text-[10px]">
-                    {issuedSubCounts.tax}
+              {/* Subtab Heading Pill (Strict Sequence Isolation) */}
+              <div className="flex items-center gap-2">
+                {isTaxIssuedView ? (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-950 border border-indigo-200 text-xs font-black">
+                    <Receipt className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>{isAr ? 'الفواتير الضريبية الصادرة (طاووس / خاصة)' : 'Tax Documents Issued (Tawoos / PL)'}</span>
                   </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIssuedSubTab('dn')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                    issuedSubTab === 'dn'
-                      ? 'bg-white text-amber-900 shadow-xs border border-amber-200'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileCheck className="w-3.5 h-3.5 text-amber-600" />
-                  <span>{isAr ? 'إذون التسليم' : 'Delivery Notes'}</span>
-                  <span className="px-1.5 py-0.2 rounded-full bg-amber-50 text-amber-800 font-mono text-[10px]">
-                    {issuedSubCounts.dn}
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-950 border border-amber-200 text-xs font-black">
+                    <FileCheck className="w-3.5 h-3.5 text-amber-600" />
+                    <span>{isAr ? 'إذون التسليم الصادرة' : 'Delivery Notes Issued'}</span>
                   </span>
-                </button>
+                )}
               </div>
 
               {/* Search + Global Search + Collapsed Filter Bar Toggler */}
@@ -1067,6 +1140,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       setTaxBrandFilter('all');
                       setCashSalesFilter('all');
                       setIssuedInternalTaxFilter('all');
+                      setIssuedPrintFilter('all');
                       setNeedsRevOnlyIssued(false);
                       setIncludeVoided(false);
                       setHighlightedOrderId('');
@@ -1153,8 +1227,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 </div>
 
                 {/* Row 2: Secondary Dropdown & Toggle Filters */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
-                  {issuedSubTab === 'tax' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 text-xs">
+                  {isTaxIssuedView && (
                     <>
                       <select
                         value={taxBrandFilter}
@@ -1206,6 +1280,22 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     </>
                   )}
 
+                  <select
+                    value={issuedPrintFilter}
+                    onChange={(e) => setIssuedPrintFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-bold bg-slate-50"
+                  >
+                    <option value="all">
+                      {isAr ? 'الطباعة / PDF: الكل' : 'Print / PDF Status: All'}
+                    </option>
+                    <option value="not_printed">
+                      {isAr ? 'لم يُطبع ولم يُحفظ PDF بعد' : 'Not Printed Yet'}
+                    </option>
+                    <option value="printed_or_pdf">
+                      {isAr ? 'تمت الطباعة أو حفظ PDF' : 'Printed or PDF Exported'}
+                    </option>
+                  </select>
+
                   <label
                     className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border font-bold cursor-pointer ${
                       needsRevOnlyIssued
@@ -1240,7 +1330,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 </div>
 
                 {/* Row 3: Financial Scorecards inside the Filter Bar */}
-                {issuedSubTab === 'tax' ? (
+                {isTaxIssuedView ? (
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
                     <ScorecardTile
                       label={isAr ? 'صافي 14%' : 'Sub-total (14%)'}
@@ -1301,7 +1391,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
               <Receipt className="w-10 h-10 text-slate-300 mx-auto" />
               <div className="text-sm font-black text-slate-700">
-                {issuedSubTab === 'tax'
+                {isTaxIssuedView
                   ? isAr
                     ? 'لا توجد فواتير ضريبية مصدرة في النطاق المحدد'
                     : 'No issued tax invoices match the current filters'
@@ -1312,7 +1402,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               {pendingStatusCounts.ready_to_invoice > 0 && (
                 <button
                   type="button"
-                  onClick={() => setActiveSubView('pending')}
+                  onClick={() => setActiveSubTab('pending')}
                   className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer shadow-xs"
                 >
                   <ClipboardList className="w-3.5 h-3.5" />
@@ -1363,6 +1453,22 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   docItem.etaStatus === 'valid' ||
                   docItem.glPosted === true;
                 const isHighlighted = highlightedOrderId === docItem.orderId;
+                const verNum = Number(docItem.version || 1);
+                const printCnt = Number(docItem.printCount || 0);
+                const pdfCnt = Number(docItem.pdfCount || 0);
+                const formattedSerial = formatSerialWithPrefix(
+                  docItem.serialNo,
+                  docItem.docType,
+                  companyProfile
+                );
+                const orderTaxDocs = (invoicesByOrderId[docItem.orderId] || []).filter(
+                  (d) =>
+                    d.docType !== DOC_TYPES.DELIVERY_NOTE &&
+                    String(d.status || 'issued').toLowerCase() !== 'voided' &&
+                    String(d.status || 'issued').toLowerCase() !== 'superseded' &&
+                    d.isLatestVersion !== false
+                );
+                const isDnAlreadyTaxTransformed = isDN && (orderTaxDocs.length > 0 || isOrderInternallyTransformed(parentOrder));
 
                 return (
                   <div
@@ -1386,15 +1492,17 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                 : 'border-slate-200 border-s-[4px] border-s-indigo-500'
                     }`}
                   >
-                    {/* Card Row 1: Serial, Version, Type Badge, Date & Flags */}
+                    {/* Card Row 1: Serial, Version (>v1 only), Type Badge, Date & Usage Flags */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono font-black text-base text-slate-900">
-                          {meta.prefix}-{docItem.serialNo}
+                          #{formattedSerial}
                         </span>
-                        <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                          v{docItem.version || 1}
-                        </span>
+                        {verNum > 1 && (
+                          <span className="text-[10.5px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                            v{verNum}
+                          </span>
+                        )}
                         <span
                           className={`px-2 py-0.5 rounded-md border text-[10.5px] font-black ${meta.chipClasses}`}
                         >
@@ -1411,7 +1519,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1">
                         {isVoided && (
                           <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-black">
                             VOIDED
@@ -1427,6 +1535,41 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                             <ArrowRightLeft className="w-2.5 h-2.5" />
                             <span>{isAr ? 'تحويل داخلي' : 'Int. Tax'}</span>
                           </span>
+                        )}
+                        {/* Print & PDF Output Status Indicators */}
+                        {printCnt === 0 && pdfCnt === 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">
+                            {isAr ? 'لم يُطبع' : 'Not Printed'}
+                          </span>
+                        ) : (
+                          <>
+                            {printCnt > 0 && (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold"
+                                title={
+                                  docItem.lastPrintedByName
+                                    ? `${isAr ? 'آخر طباعة:' : 'Last printed:'} ${docItem.lastPrintedByName}`
+                                    : ''
+                                }
+                              >
+                                <Printer className="w-2.5 h-2.5" />
+                                <span>{isAr ? `طُبع (${printCnt})` : `Printed (${printCnt})`}</span>
+                              </span>
+                            )}
+                            {pdfCnt > 0 && (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[10px] font-bold"
+                                title={
+                                  docItem.lastPdfByName
+                                    ? `${isAr ? 'آخر PDF:' : 'Last PDF:'} ${docItem.lastPdfByName}`
+                                    : ''
+                                }
+                              >
+                                <Download className="w-2.5 h-2.5" />
+                                <span>PDF ({pdfCnt})</span>
+                              </span>
+                            )}
+                          </>
                         )}
                         {docNeedsRevision && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
@@ -1558,24 +1701,71 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       </div>
                     )}
 
-                    {/* Card Row 4: Source Order Link & Preview / Revise / Void Actions */}
+                    {/* Card Row 4: Source Order Link, DN Transform CTA & Preview / Print / PDF / Audit / Revise / Void */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveSubView('pending');
-                          setPendingStatusFilter('all');
-                          setGlobalSearch(true);
-                          setHighlightedOrderId(docItem.orderId);
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-[11px] cursor-pointer"
-                        title={isAr ? 'عرض أمر البيع في قائمة الأوامر' : 'Inspect source Sales Order'}
-                      >
-                        <Hash className="w-3 h-3" />
-                        <span>SO-{docItem.orderNo || docItem.orderId}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof window !== 'undefined' && docItem.orderId) {
+                              window.location.hash = `#sales_orders?highlight=${encodeURIComponent(docItem.orderId)}`;
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-[11px] cursor-pointer"
+                          title={isAr ? 'فتح أمر البيع في تبويب أوامر البيع' : 'Open source Sales Order'}
+                        >
+                          <Hash className="w-3 h-3" />
+                          <span>SO-{docItem.orderNo || docItem.orderId}</span>
+                        </button>
+
+                        {isDN && !isVoided && isDnAlreadyTaxTransformed && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveSubTab('tax_issued');
+                              setGlobalSearch(true);
+                              setPeriodPreset('all');
+                              setIssuedDateFrom('');
+                              setIssuedDateTo('');
+                              setHighlightedOrderId(docItem.orderId);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[10.5px] cursor-pointer"
+                            title={isAr ? 'عرض الفاتورة الضريبية المحولة' : 'View Transformed Tax Invoices'}
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>
+                              {isAr
+                                ? `تم التحويل ضريبياً (${orderTaxDocs.length || 1})`
+                                : `Tax Transformed (${orderTaxDocs.length || 1})`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {isDN && !isVoided && canIssueInvoice && parentOrder?.id && (
+                          <button
+                            type="button"
+                            onClick={() => setTransformModalOrder(parentOrder)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-black text-[11px] cursor-pointer transition ${
+                              isDnAlreadyTaxTransformed
+                                ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
+                                : 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-700 shadow-2xs'
+                            }`}
+                          >
+                            <ArrowRightLeft className="w-3 h-3" />
+                            <span>
+                              {isDnAlreadyTaxTransformed
+                                ? isAr
+                                  ? 'إدارة الشرائح الضريبية'
+                                  : 'Manage Tax Slices'
+                                : isAr
+                                  ? 'تحويل إلى ضريبية'
+                                  : 'Transform to Taxable'}
+                            </span>
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           onClick={() =>
@@ -1586,10 +1776,40 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                               isRevisionMode: false,
                             })
                           }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>{isAr ? 'معاينة' : 'Preview'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleQuickOutputAction(docItem, 'print')}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] cursor-pointer"
+                          title={isAr ? 'طباعة المستند مباشرة' : 'Print Document'}
                         >
                           <Printer className="w-3 h-3" />
-                          <span>{isAr ? 'معاينة / طباعة' : 'Preview / Print'}</span>
+                          <span>{isAr ? 'طباعة' : 'Print'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleQuickOutputAction(docItem, 'pdf')}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-bold text-[11px] cursor-pointer"
+                          title={isAr ? 'حفظ كملف PDF' : 'Save as PDF'}
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>PDF</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setAuditModalDoc(docItem)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[11px] cursor-pointer"
+                          title={isAr ? 'عرض سجل التدقيق والطباعة الكامل' : 'View Full Audit Trail'}
+                        >
+                          <History className="w-3 h-3" />
+                          <span>{isAr ? 'السجل' : 'Audit'}</span>
                         </button>
 
                         {!isVoided && canIssueInvoice && parentOrder?.id && (
@@ -1643,11 +1863,174 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       )}
 
       {/* ===================================================================== */}
-      {/* SUB-VIEW B: PENDING ISSUANCE (ORDERS QUEUE)                           */}
+      {/* SUBTAB 1: PENDING ISSUANCE (STRICTLY ACTIONABLE ORDERS QUEUE)         */}
       {/* ===================================================================== */}
-      {activeSubView === 'pending' && (
+      {activeSubTab === 'pending' && (
         <div className="space-y-4">
-          {/* Status Quick Pills + Search + Collapsed Filter Bar */}
+          {/* Serial Progress & Skipped Serials Scorecards (Tax Sequence vs DN Sequence) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {[
+              {
+                key: 'tax',
+                titleAr: 'متابعة تسلسل الفواتير الضريبية (طاووس + خاصة)',
+                titleEn: 'Tax Sequence Progress & Skipped Serials',
+                audit: sequenceAudit.tax,
+                seqTone: 'indigo',
+                targetFilter: 'tax_all',
+              },
+              {
+                key: 'dn',
+                titleAr: 'متابعة تسلسل إذون التسليم (Delivery Notes)',
+                titleEn: 'DN Sequence Progress & Skipped Serials',
+                audit: sequenceAudit.dn,
+                seqTone: 'amber',
+                targetFilter: DOC_TYPES.DELIVERY_NOTE,
+              },
+            ].map((seqCard) => {
+              const isIndigo = seqCard.seqTone === 'indigo';
+              const skippedNums = seqCard.audit.missingNumbers || [];
+              const hasSkipped = Number(seqCard.audit.skippedCount || 0) > 0;
+              const isPopoverOpen = historyPopover === `${seqCard.key}_gaps`;
+              const formatNum = (n) =>
+                seqCard.audit.prefix ? `${seqCard.audit.prefix}${n}` : String(n);
+
+              return (
+                <div
+                  key={seqCard.key}
+                  className={`relative rounded-2xl border p-3 bg-white shadow-2xs space-y-2 ${
+                    hasSkipped
+                      ? 'border-amber-300 ring-1 ring-amber-200/60'
+                      : isIndigo
+                        ? 'border-indigo-200'
+                        : 'border-slate-200'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
+                      {isIndigo ? (
+                        <Receipt className="w-4 h-4 text-indigo-600" />
+                      ) : (
+                        <FileCheck className="w-4 h-4 text-amber-600" />
+                      )}
+                      <span>{isAr ? seqCard.titleAr : seqCard.titleEn}</span>
+                    </div>
+
+                    {hasSkipped ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHistoryPopover((p) =>
+                            p === `${seqCard.key}_gaps` ? null : `${seqCard.key}_gaps`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[11px] font-black cursor-pointer animate-pulse"
+                      >
+                        <AlertTriangle className="w-3 h-3 text-amber-700" />
+                        <span>
+                          {isAr
+                            ? `${seqCard.audit.skippedCount} مسلسل متخطى`
+                            : `${seqCard.audit.skippedCount} Skipped`}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10.5px] font-bold">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>{isAr ? 'تسلسل منتظم' : 'No Skips'}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2 text-[11px]">
+                    <div className="bg-slate-50 rounded-xl border border-slate-200/80 px-2.5 py-1.5">
+                      <div className="text-[10px] font-bold text-slate-500">
+                        {isAr ? 'بداية التسلسل' : 'Start #'}
+                      </div>
+                      <div className="font-mono font-black text-slate-900 truncate">
+                        #{formatNum(seqCard.audit.startingSerial)}
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-50 rounded-xl border border-slate-200/80 px-2.5 py-1.5">
+                      <div className="text-[10px] font-bold text-slate-500">
+                        {isAr ? 'آخر صادر' : 'Last Issued'}
+                      </div>
+                      <div className="font-mono font-black text-slate-900 truncate">
+                        {seqCard.audit.maxSerial ? `#${formatNum(seqCard.audit.maxSerial)}` : '—'}
+                      </div>
+                    </div>
+
+                    <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 px-2.5 py-1.5">
+                      <div className="text-[10px] font-bold text-emerald-700">
+                        {isAr ? 'التالي المقترح' : 'Next #'}
+                      </div>
+                      <div className="font-mono font-black text-emerald-900 truncate">
+                        #{seqCard.audit.suggestedNextSerialFormatted}
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-50 rounded-xl border border-slate-200/80 px-2.5 py-1.5">
+                      <div className="text-[10px] font-bold text-slate-500">
+                        {isAr ? 'المصدر فعلياً' : 'Issued'}
+                      </div>
+                      <div className="font-mono font-black text-slate-900">
+                        {seqCard.audit.count}
+                      </div>
+                    </div>
+                  </div>
+
+                  {isPopoverOpen && hasSkipped && (
+                    <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black text-amber-950 text-[11px]">
+                          {isAr
+                            ? 'الأرقام المفقودة / المتخطاة في التسلسل (اضغط للنسخ أو التطبيق):'
+                            : 'Skipped Serial Numbers (click to copy):'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setHistoryPopover(null)}
+                          className="p-0.5 rounded hover:bg-amber-200/60 text-amber-900 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                        {skippedNums.map((num) => {
+                          const code = formatNum(num);
+                          return (
+                            <button
+                              key={num}
+                              type="button"
+                              onClick={() => {
+                                if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                                  navigator.clipboard.writeText(code).catch(() => {});
+                                }
+                                // Prefill first matching actionable slot lacking this doc if possible
+                                setPendingDocTypeFilter(seqCard.targetFilter);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 font-mono font-black text-[11px] text-amber-950 cursor-pointer"
+                              title={isAr ? 'نسخ المسلسل المفقود' : 'Copy skipped serial'}
+                            >
+                              <Copy className="w-2.5 h-2.5 text-amber-600" />
+                              <span>#{code}</span>
+                            </button>
+                          );
+                        })}
+                        {seqCard.audit.skippedCount > skippedNums.length && (
+                          <span className="text-[10.5px] font-bold text-amber-800 px-1 py-0.5">
+                            +{seqCard.audit.skippedCount - skippedNums.length}{' '}
+                            {isAr ? 'أخرى' : 'more'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Actionable Status Quick Pills + Doc Type Mix Filter + Search + Collapsed Filter Bar */}
           <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1688,6 +2071,51 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       >
                         {cnt}
                       </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Mix Both Document Types or Filter by Tax vs Delivery Notes */}
+              <div className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px]">
+                {[
+                  {
+                    id: 'all',
+                    labelAr: 'الكل (ضريبية + إذون)',
+                    labelEn: 'Mix Both',
+                    cnt: pendingStatusCounts.all,
+                  },
+                  {
+                    id: 'tax_all',
+                    labelAr: 'ضريبية فقط',
+                    labelEn: 'Taxable Only',
+                    cnt: pendingStatusCounts.taxCount,
+                  },
+                  {
+                    id: DOC_TYPES.DELIVERY_NOTE,
+                    labelAr: 'إذون تسليم فقط',
+                    labelEn: 'DNs Only',
+                    cnt: pendingStatusCounts.dnCount,
+                  },
+                ].map((dtOpt) => {
+                  const active =
+                    pendingDocTypeFilter === dtOpt.id ||
+                    (dtOpt.id === 'tax_all' &&
+                      (pendingDocTypeFilter === DOC_TYPES.TAWOOS ||
+                        pendingDocTypeFilter === DOC_TYPES.PL));
+                  return (
+                    <button
+                      key={dtOpt.id}
+                      type="button"
+                      onClick={() => setPendingDocTypeFilter(dtOpt.id)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-black transition cursor-pointer ${
+                        active
+                          ? 'bg-white text-indigo-900 shadow-2xs border border-slate-200'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <span>{isAr ? dtOpt.labelAr : dtOpt.labelEn}</span>
+                      <span className="font-mono text-[10px] opacity-75">{dtOpt.cnt}</span>
                     </button>
                   );
                 })}
@@ -1963,26 +2391,6 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        {canIssueInvoice &&
-                          ((order.vatMode || 'none') === 'none' ||
-                            isOrderInternallyTransformed(order)) && (
-                            <button
-                              type="button"
-                              onClick={() => setTransformModalOrder(order)}
-                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 transition cursor-pointer"
-                            >
-                              <ArrowRightLeft className="w-3 h-3" />
-                              <span>
-                                {isOrderInternallyTransformed(order)
-                                  ? isAr
-                                    ? 'إدارة الشرائح الضريبية'
-                                    : 'Manage Slices'
-                                  : isAr
-                                    ? 'تحويل ضريبي داخلي'
-                                    : 'Transform to Taxable'}
-                              </span>
-                            </button>
-                          )}
                         <RowCommentButton
                           docId={order.id}
                           docNumber={`SO-${orderSerial}`}
@@ -2127,7 +2535,10 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono font-black">
                                       <Lock className="w-3 h-3" />
                                       <span>
-                                        {meta.prefix}-{committedDoc.serialNo} (v{committedDoc.version || 1})
+                                        #{formatSerialWithPrefix(committedDoc.serialNo, dt, companyProfile)}
+                                        {Number(committedDoc.version || 1) > 1
+                                          ? ` (v${committedDoc.version})`
+                                          : ''}
                                       </span>
                                     </span>
                                     <button
@@ -2393,6 +2804,19 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         </div>
       )}
 
+      {/* Issued Document Audit Trail Modal */}
+      {auditModalDoc && (
+        <InvoiceAuditTrailModal
+          isOpen={Boolean(auditModalDoc)}
+          onClose={() => setAuditModalDoc(null)}
+          docItem={auditModalDoc}
+          order={ordersMap[auditModalDoc.orderId] || null}
+          allInvoices={invoices}
+          isAr={isAr}
+          zIndexClass="z-[85]"
+        />
+      )}
+
       {/* Shared Standardized Client Profile Modal */}
       {profileModalTarget && (
         <ClientProfileModal
@@ -2477,7 +2901,11 @@ function SequenceHistoryPopover({ title, audit, isAr, onClose, onSelectDoc }) {
           </div>
         ) : (
           audit.recentHistory.map((docItem) => {
-            const meta = DOC_BADGE_META[docItem.docType] || DOC_BADGE_META[DOC_TYPES.TAWOOS];
+            const pfx = String(audit.prefix || '');
+            const displaySerial =
+              pfx && !String(docItem.serialNo || '').toLowerCase().startsWith(pfx.toLowerCase())
+                ? `${pfx}${docItem.serialNo}`
+                : docItem.serialNo;
             return (
               <button
                 key={docItem.docId || docItem.id}
@@ -2488,11 +2916,13 @@ function SequenceHistoryPopover({ title, audit, isAr, onClose, onSelectDoc }) {
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono font-black text-xs text-slate-900">
-                      {meta.prefix}-{docItem.serialNo}
+                      #{displaySerial}
                     </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-100 text-slate-700">
-                      v{docItem.version || 1}
-                    </span>
+                    {Number(docItem.version || 1) > 1 && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-800">
+                        v{docItem.version}
+                      </span>
+                    )}
                     <span className="text-[10px] font-mono text-slate-400">
                       {docItem.invoiceDate}
                     </span>

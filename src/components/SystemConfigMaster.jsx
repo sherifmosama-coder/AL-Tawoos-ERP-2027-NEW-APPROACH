@@ -7,6 +7,10 @@ import {
   setDoc,
   onSnapshot,
   collection,
+  query,
+  where,
+  limit,
+  getDocs,
   serverTimestamp
 } from 'firebase/firestore';
 import {
@@ -19,7 +23,9 @@ import {
   ShieldCheck,
   Server,
   Layers,
-  MapPin
+  MapPin,
+  Lock,
+  Hash
 } from 'lucide-react';
 import { MASTER_COLLECTIONS_REGISTRY, COLLECTION_DISPLAY_NAMES, getCollectionDisplayName } from './AdminControlPanel';
 import VatNumberInput from './VatNumberInput';
@@ -51,9 +57,17 @@ export default function SystemConfigMaster({
     contactEmail: 'operations@tawoos.com',
     contactPhone: '+20 2 3833 0000',
     etaCashSalesCapEgp: 25000,
+    taxSerialPrefix: '',
+    taxStartingSerial: '',
+    taxStartingSerialLocked: false,
+    dnSerialPrefix: '',
+    dnStartingSerial: '',
+    dnStartingSerialLocked: false,
   });
 
   const [collectionCounts, setCollectionCounts] = useState({});
+  const [issuedSeqCounts, setIssuedSeqCounts] = useState({ tax: 0, dn: 0 });
+  const [savedProfileBaseline, setSavedProfileBaseline] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
@@ -66,9 +80,31 @@ export default function SystemConfigMaster({
   useEffect(() => {
     const unsubProfile = onSnapshot(doc(db, 'system_config', 'company_profile'), (snap) => {
       if (snap.exists()) {
-        setCompanyProfile((prev) => ({ ...prev, ...snap.data() }));
+        const data = snap.data();
+        setSavedProfileBaseline(data);
+        setCompanyProfile((prev) => ({ ...prev, ...data }));
+      } else {
+        setSavedProfileBaseline({});
       }
     });
+
+    // Subscribe to sales_invoices to check whether Tax or DN sequences already have issued docs
+    const unsubInvoices = onSnapshot(
+      collection(db, 'sales_invoices'),
+      (snap) => {
+        let tax = 0;
+        let dn = 0;
+        snap.docs.forEach((d) => {
+          const item = d.data();
+          if (item?.docType === 'DeliveryNote' || item?.sequenceType === 'dn') dn += 1;
+          else tax += 1;
+        });
+        setIssuedSeqCounts({ tax, dn });
+      },
+      (err) => {
+        console.warn('Could not read sales_invoices sequence usage:', err?.message);
+      }
+    );
 
     // 2. Live subscribe to the 12 master collections for real-time counts
     const unsubs = MASTER_COLLECTIONS_REGISTRY.map((collName) => {
@@ -81,9 +117,21 @@ export default function SystemConfigMaster({
 
     return () => {
       unsubProfile();
+      unsubInvoices();
       unsubs.forEach((u) => u && u());
     };
   }, []);
+
+  const isTaxStartLocked = Boolean(
+    savedProfileBaseline?.taxStartingSerialLocked ||
+      Number(savedProfileBaseline?.taxStartingSerial || 0) > 0 ||
+      issuedSeqCounts.tax > 0
+  );
+  const isDnStartLocked = Boolean(
+    savedProfileBaseline?.dnStartingSerialLocked ||
+      Number(savedProfileBaseline?.dnStartingSerial || 0) > 0 ||
+      issuedSeqCounts.dn > 0
+  );
 
   // Save company profile
   const handleSaveProfile = async (e) => {
@@ -95,10 +143,49 @@ export default function SystemConfigMaster({
 
     setIsSaving(true);
     try {
+      const profileRef = doc(db, 'system_config', 'company_profile');
+      const [latestSnap, taxExistSnap, dnExistSnap] = await Promise.all([
+        getDoc(profileRef),
+        getDocs(query(collection(db, 'sales_invoices'), where('sequenceType', '==', 'tax'), limit(1))),
+        getDocs(query(collection(db, 'sales_invoices'), where('sequenceType', '==', 'dn'), limit(1))),
+      ]);
+      const latestData = latestSnap.exists() ? latestSnap.data() : {};
+
+      const taxLockedOnServer = Boolean(
+        latestData.taxStartingSerialLocked ||
+          Number(latestData.taxStartingSerial || 0) > 0 ||
+          !taxExistSnap.empty
+      );
+      const dnLockedOnServer = Boolean(
+        latestData.dnStartingSerialLocked ||
+          Number(latestData.dnStartingSerial || 0) > 0 ||
+          !dnExistSnap.empty
+      );
+
+      const parsedTaxStart = Math.floor(Number(companyProfile.taxStartingSerial || 0));
+      const parsedDnStart = Math.floor(Number(companyProfile.dnStartingSerial || 0));
+
+      const finalTaxStart = taxLockedOnServer
+        ? Number(latestData.taxStartingSerial || 0) || ''
+        : parsedTaxStart > 0
+          ? parsedTaxStart
+          : '';
+      const finalDnStart = dnLockedOnServer
+        ? Number(latestData.dnStartingSerial || 0) || ''
+        : parsedDnStart > 0
+          ? parsedDnStart
+          : '';
+
       await setDoc(
-        doc(db, 'system_config', 'company_profile'),
+        profileRef,
         {
           ...companyProfile,
+          taxSerialPrefix: String(companyProfile.taxSerialPrefix || '').trim(),
+          dnSerialPrefix: String(companyProfile.dnSerialPrefix || '').trim(),
+          taxStartingSerial: finalTaxStart,
+          taxStartingSerialLocked: Boolean(taxLockedOnServer || parsedTaxStart > 0),
+          dnStartingSerial: finalDnStart,
+          dnStartingSerialLocked: Boolean(dnLockedOnServer || parsedDnStart > 0),
           updatedAt: serverTimestamp(),
           updatedBy: currentUser?.id || 'admin',
         },
@@ -244,6 +331,139 @@ export default function SystemConfigMaster({
                   }
                   className="w-full sm:w-64 px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold"
                 />
+              </div>
+
+              {/* Invoice & Delivery Note Sequences (Prefix + One-Time Starting Serial) */}
+              <div className="pt-3 border-t border-slate-100 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Hash className="w-4 h-4 text-indigo-600" />
+                    <h4 className="font-extrabold text-xs text-slate-800">
+                      {isAr
+                        ? 'ترقيم وبادئة مستندات الفواتير وإذون التسليم (يُحدد رقم البداية مرة واحدة)'
+                        : 'Invoice & Delivery Note Serial Sequences & Prefixes (Starting # Set Once)'}
+                    </h4>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    {isAr
+                      ? 'يُغلق رقم البداية نهائياً بعد الحفظ الأول أو إصدار أول مستند'
+                      : 'Starting serial locks permanently after first save or issuance'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {/* Tax Sequence (Unified Tawoos + PL) */}
+                  <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-indigo-950 text-xs">
+                        {isAr ? 'الفواتير الضريبية (طاووس + علامة خاصة)' : 'Tax Invoices (Tawoos + PL)'}
+                      </span>
+                      {isTaxStartLocked && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>{isAr ? 'مقفل (تم التحديد)' : 'Locked (Set)'}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'البادئة الاختيارية (Prefix)' : 'Optional Prefix'}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={companyProfile.taxSerialPrefix || ''}
+                          disabled={!isGeneralAdmin}
+                          placeholder="e.g. INV-"
+                          onChange={(e) =>
+                            setCompanyProfile({ ...companyProfile, taxSerialPrefix: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs bg-white disabled:bg-slate-100"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'رقم بداية التسلسل (مرة واحدة)' : 'Starting Serial # (Once)'}
+                        </label>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          min={1}
+                          step={1}
+                          value={companyProfile.taxStartingSerial ?? ''}
+                          disabled={!isGeneralAdmin || isTaxStartLocked}
+                          placeholder="1"
+                          onChange={(e) =>
+                            setCompanyProfile({
+                              ...companyProfile,
+                              taxStartingSerial: e.target.value ? Math.max(1, Math.floor(Number(e.target.value))) : '',
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs bg-white disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Delivery Notes Sequence */}
+                  <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-amber-950 text-xs">
+                        {isAr ? 'إذون التسليم (Delivery Notes)' : 'Delivery Notes (DN)'}
+                      </span>
+                      {isDnStartLocked && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>{isAr ? 'مقفل (تم التحديد)' : 'Locked (Set)'}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'البادئة الاختيارية (Prefix)' : 'Optional Prefix'}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={companyProfile.dnSerialPrefix || ''}
+                          disabled={!isGeneralAdmin}
+                          placeholder="e.g. DN-"
+                          onChange={(e) =>
+                            setCompanyProfile({ ...companyProfile, dnSerialPrefix: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs bg-white disabled:bg-slate-100"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'رقم بداية التسلسل (مرة واحدة)' : 'Starting Serial # (Once)'}
+                        </label>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          min={1}
+                          step={1}
+                          value={companyProfile.dnStartingSerial ?? ''}
+                          disabled={!isGeneralAdmin || isDnStartLocked}
+                          placeholder="1"
+                          onChange={(e) =>
+                            setCompanyProfile({
+                              ...companyProfile,
+                              dnStartingSerial: e.target.value ? Math.max(1, Math.floor(Number(e.target.value))) : '',
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs bg-white disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div>

@@ -66,6 +66,7 @@ export default function InvoicePreviewModal({
   const [isSaving, setIsSaving] = useState(false);
   const [commitError, setCommitError] = useState('');
   const [justCommittedDoc, setJustCommittedDoc] = useState(null);
+  const [localOutputCounts, setLocalOutputCounts] = useState({ printCount: 0, pdfCount: 0 });
 
   const effectiveCommittedDoc = justCommittedDoc || (!isRevisionMode ? existingCommittedDoc : null);
   const isCommittedAndLocked = Boolean(effectiveCommittedDoc && !isRevisionMode);
@@ -76,6 +77,10 @@ export default function InvoicePreviewModal({
     setJustCommittedDoc(null);
     setCommitError('');
     setIsSaving(false);
+    setLocalOutputCounts({
+      printCount: Number(existingCommittedDoc?.printCount || 0),
+      pdfCount: Number(existingCommittedDoc?.pdfCount || 0),
+    });
 
     if (existingCommittedDoc && !isRevisionMode) {
       setPreviewLang(existingCommittedDoc.lang || (isAr ? 'ar' : 'en'));
@@ -305,6 +310,39 @@ export default function InvoicePreviewModal({
     }
   };
 
+  const handlePrintOrPdf = (outputType) => {
+    if (!isCommittedAndLocked || !previewHtml) return;
+    const clientLabel = String(
+      effectiveCommittedDoc?.clientName || client?.tradeNameAr || client?.name || order?.clientName || ''
+    ).trim();
+    const docTitle = [effectiveSerial ? `#${effectiveSerial}` : '', clientLabel]
+      .filter(Boolean)
+      .join(' - ');
+
+    openInvoicePrintWindow(previewHtml, { documentTitle: docTitle });
+
+    setLocalOutputCounts((prev) => ({
+      printCount: outputType === 'print' ? prev.printCount + 1 : prev.printCount,
+      pdfCount: outputType === 'pdf' ? prev.pdfCount + 1 : prev.pdfCount,
+    }));
+
+    const targetDocId = effectiveCommittedDoc?.docId || effectiveCommittedDoc?.id;
+    if (targetDocId) {
+      const recordFn = httpsCallable(functions, 'salesRecordInvoiceOutputEvent');
+      recordFn({
+        docId: targetDocId,
+        outputType,
+        lang: previewLang,
+        currentUser: {
+          id: currentUser?.id || currentUser?.uid || '',
+          name: currentUser?.nameAr || currentUser?.name || '',
+        },
+      }).catch((err) => {
+        console.warn('Could not record print/pdf output event:', err?.message);
+      });
+    }
+  };
+
   const docTypeLabel = isDN
     ? isAr
       ? 'إذن تسليم'
@@ -345,9 +383,25 @@ export default function InvoicePreviewModal({
             <span className="font-mono font-black text-base text-slate-900 bg-white px-2.5 py-0.5 rounded-lg border border-slate-300">
               #{effectiveSerial || '—'}
             </span>
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-800">
-              v{liveModel.version}
-            </span>
+            {Number(liveModel.version || 1) > 1 && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-800">
+                v{liveModel.version}
+              </span>
+            )}
+            {isCommittedAndLocked && (localOutputCounts.printCount > 0 || localOutputCounts.pdfCount > 0) && (
+              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">
+                {localOutputCounts.printCount > 0 && (
+                  <span>
+                    {isAr ? `طباعة: ${localOutputCounts.printCount}` : `Printed: ${localOutputCounts.printCount}`}
+                  </span>
+                )}
+                {localOutputCounts.pdfCount > 0 && (
+                  <span>
+                    {isAr ? `PDF: ${localOutputCounts.pdfCount}` : `PDF: ${localOutputCounts.pdfCount}`}
+                  </span>
+                )}
+              </span>
+            )}
             {isCommittedAndLocked ? (
               <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
                 <Lock className="w-3 h-3" />
@@ -634,7 +688,7 @@ export default function InvoicePreviewModal({
             <button
               type="button"
               disabled={!isCommittedAndLocked}
-              onClick={() => openInvoicePrintWindow(previewHtml)}
+              onClick={() => handlePrintOrPdf('print')}
               title={
                 isCommittedAndLocked
                   ? isAr
@@ -657,7 +711,7 @@ export default function InvoicePreviewModal({
             <button
               type="button"
               disabled={!isCommittedAndLocked}
-              onClick={() => openInvoicePrintWindow(previewHtml)}
+              onClick={() => handlePrintOrPdf('pdf')}
               title={
                 isCommittedAndLocked
                   ? isAr
