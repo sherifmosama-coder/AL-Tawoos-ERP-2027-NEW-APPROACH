@@ -1017,6 +1017,7 @@ export const APP_ARCHITECTURE = {
           icon: "Receipt",
           actions: [
             { key: "canIssueInvoice", labelAr: "إصدار واعتماد وطباعة الفواتير وإذون التسليم", labelEn: "Issue, Commit & Print Invoices / Delivery Notes" },
+            { key: "canApproveAndSubmitEta", labelAr: "الموافقة والإرسال والتوقيع الإلكتروني لبوابة الضرائب (ETA)", labelEn: "Approve, Sign & Push Tax Invoices to ETA Portal" },
             { key: "canVoidInvoice", labelAr: "إلغاء (Void) فاتورة أو إذن تسليم صادر", labelEn: "Void Issued Invoice / Delivery Note" }
           ],
           fields: {
@@ -1155,6 +1156,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canRegisterAccountantReturn: true,
       canResolveReturnDiscrepancy: true,
       canIssueInvoice: true,
+      canApproveAndSubmitEta: true,
       canVoidInvoice: true,
       canCreate: true,
       canEdit: true,
@@ -1281,6 +1283,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canRegisterAccountantReturn: false,
       canResolveReturnDiscrepancy: false,
       canIssueInvoice: true,
+      canApproveAndSubmitEta: false,
       canVoidInvoice: false,
       canCreate: true,
       canEdit: true,

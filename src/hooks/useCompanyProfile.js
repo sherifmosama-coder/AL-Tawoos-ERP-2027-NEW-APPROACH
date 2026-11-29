@@ -23,6 +23,13 @@ export const DEFAULT_COMPANY_PROFILE = {
   dnSerialPrefix: '',
   dnStartingSerial: '',
   dnStartingSerialLocked: false,
+  etaEnvironment: 'preprod',
+  etaActivityCode: '1079',
+  etaBranchCode: '0',
+  etaPreprodClientIdMasked: '',
+  etaProdClientIdMasked: '',
+  etaPreprodConfigured: false,
+  etaProdConfigured: false,
 };
 
 /**

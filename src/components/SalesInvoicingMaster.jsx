@@ -28,6 +28,7 @@ import {
   CheckCircle2,
   Copy,
   MoreVertical,
+  Send,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
@@ -38,6 +39,7 @@ import InternalTaxTransformModal from './invoicing/InternalTaxTransformModal';
 import InvoiceAuditTrailModal from './invoicing/InvoiceAuditTrailModal';
 import InvoiceLogisticsChip from './invoicing/InvoiceLogisticsChip';
 import AnchoredPortalPopover from './invoicing/AnchoredPortalPopover';
+import EtaSyncSubtab from './invoicing/EtaSyncSubtab';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
@@ -69,6 +71,7 @@ import {
   formatSerialWithPrefix,
   buildInvoiceDocumentModel,
 } from '../utils/salesInvoicingEngine';
+import { ETA_ENVIRONMENTS, reconcileEtaAlignment } from '../utils/etaInvoicingEngine';
 
 const PENDING_STATUS_FILTERS = [
   { id: 'ready_to_invoice', labelAr: 'جاهز للفوترة', labelEn: 'Ready to Invoice' },
@@ -144,10 +147,14 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const canVoidInvoice =
     isGeneralAdmin ||
     canAccessAction(permissions, 'sales_invoicing', 'canVoidInvoice', currentUser);
+  const canApproveAndSubmitEta =
+    isGeneralAdmin ||
+    canAccessAction(permissions, 'sales_invoicing', 'canApproveAndSubmitEta', currentUser);
 
   // Live Firestore collections
   const [orders, setOrders] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [etaPortalDocs, setEtaPortalDocs] = useState([]);
   const [clients, setClients] = useState([]);
   const [products, setProducts] = useState([]);
   const [vehicles, setVehicles] = useState([]);
@@ -156,10 +163,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [pricingStrategies, setPricingStrategies] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // Exact 3 Top Subtabs: 'pending' | 'tax_issued' | 'dn_issued'
+  // Exact 4 Top Subtabs: 'pending' | 'tax_issued' | 'dn_issued' | 'eta_sync'
   const [activeSubTab, setActiveSubTab] = useState('tax_issued');
   const isTaxIssuedView = activeSubTab === 'tax_issued';
   const isDnIssuedView = activeSubTab === 'dn_issued';
+  const isEtaSyncView = activeSubTab === 'eta_sync';
   const isIssuedView = isTaxIssuedView || isDnIssuedView;
 
   // Shared Search & Global Search
@@ -274,6 +282,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       onSnapshot(collection(db, 'pricing_strategies'), (snap) => {
         setPricingStrategies(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       }),
+      onSnapshot(collection(db, 'eta_portal_documents'), (snap) => {
+        setEtaPortalDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }),
     ];
 
     return () => unsubs.forEach((u) => u && u());
@@ -344,6 +355,22 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     () => auditInvoiceSequences(activeInvoices, companyProfile),
     [activeInvoices, companyProfile]
   );
+
+  // Live ETA Alignment Summary for 4th Subtab Badge
+  const etaAlignmentCounts = useMemo(() => {
+    const activeEnv =
+      companyProfile?.etaEnvironment === ETA_ENVIRONMENTS.PRODUCTION
+        ? ETA_ENVIRONMENTS.PRODUCTION
+        : ETA_ENVIRONMENTS.PREPROD;
+    const filteredPortal = (etaPortalDocs || []).filter(
+      (p) => !p.environment || p.environment === activeEnv
+    );
+    return reconcileEtaAlignment(invoices, filteredPortal, {
+      companyProfile,
+      clientsMap,
+      productsMap,
+    }).counts;
+  }, [invoices, etaPortalDocs, companyProfile, clientsMap, productsMap]);
 
   // Evaluate every eligible order once (used by Pending Queue AND Needs Revision detection on Issued cards)
   const evaluatedOrders = useMemo(() => {
@@ -963,6 +990,47 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             >
               {issuedSubCounts.dn}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('eta_sync')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
+              isEtaSyncView
+                ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <Send className="w-4 h-4" />
+            <span>{isAr ? 'توافق ومزامنة الضرائب (ETA)' : 'ETA Alignment & Sync'}</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                companyProfile?.etaEnvironment === ETA_ENVIRONMENTS.PRODUCTION
+                  ? isEtaSyncView
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-100 text-emerald-900'
+                  : isEtaSyncView
+                    ? 'bg-white/20 text-white'
+                    : 'bg-sky-100 text-sky-900'
+              }`}
+            >
+              {companyProfile?.etaEnvironment === ETA_ENVIRONMENTS.PRODUCTION
+                ? 'LIVE'
+                : 'PRE-PROD'}
+            </span>
+            {etaAlignmentCounts.ready + etaAlignmentCounts.invalid > 0 && (
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                  isEtaSyncView
+                    ? 'bg-white text-emerald-900'
+                    : etaAlignmentCounts.invalid > 0
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-indigo-100 text-indigo-800'
+                }`}
+              >
+                {etaAlignmentCounts.ready + etaAlignmentCounts.invalid}
+              </span>
+            )}
           </button>
         </div>
 
@@ -2743,6 +2811,34 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             </div>
           )}
         </div>
+      )}
+
+      {/* ============================================================
+          VIEW 4: ETA ALIGNMENT & SYNC (Pre-Prod / Production Push + Sync)
+      ============================================================ */}
+      {isEtaSyncView && (
+        <EtaSyncSubtab
+          invoices={invoices}
+          etaPortalDocs={etaPortalDocs}
+          companyProfile={companyProfile}
+          clientsMap={clientsMap}
+          productsMap={productsMap}
+          canApproveAndSubmitEta={canApproveAndSubmitEta}
+          currentUser={currentUser}
+          searchTerm={searchTerm}
+          isAr={isAr}
+          onOpenPreview={(docItem) => {
+            const targetOrder = ordersMap[docItem.orderId];
+            if (targetOrder) {
+              openSlotPreview({
+                order: targetOrder,
+                docType: docItem.docType,
+                existingCommittedDoc: docItem,
+                isRevisionMode: false,
+              });
+            }
+          }}
+        />
       )}
 
       {/* Internal Tax Transformation & <=25k Split/Partial Modal */}

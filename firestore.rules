@@ -49,6 +49,10 @@ rules_version = '2';
 // 5b. system_counters/{counterId}
 //    - Access: General Admin read-only; all client writes denied (Cloud Functions only).
 //
+// 5c. system_secrets/{secretId}
+//    - Access: Strictly server-only (Admin SDK / Cloud Functions only); all client reads & writes
+//              denied (`if false`). Stores sensitive API secrets (e.g., `system_secrets/eta_credentials`).
+//
 // 6. record_comments/{commentId}
 //    - Document ID: `th_<tab>_<docId>_<field>_<ts>`.
 //    - Access: Read/Create/Update by active ERP users (immutable metadata fields protected on update).
@@ -86,6 +90,10 @@ rules_version = '2';
 //    - `sales_invoices` is strictly server-owned (Admin SDK Cloud Functions `salesCommitInvoiceDocument`
 //      and `salesVoidInvoiceDocument` only): readable by active ERP users (`isSignedIn()`), with
 //      all client writes (`create`, `update`, `delete`) denied (`if false`).
+//    - `eta_portal_documents/{docId}` is a server-synced cache of Egypt ETA Portal e-Invoicing
+//      documents populated only by Cloud Functions (`salesSyncEtaDocuments` /
+//      `salesSubmitInvoiceToEta`): readable by active ERP users (`isSignedIn()`), with all client
+//      writes (`create`, `update`, `delete`) denied (`if false`).
 //    - `sales_orders`, `purchase_orders`, `work_orders`, and `corporate_banks` retain existing
 //      create/update rules alongside Phase 4 `systemSoftDeleteDocument` audited soft-deletes.
 //
@@ -539,6 +547,10 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    match /system_secrets/{secretId} {
+      allow read, create, update, delete: if false;
+    }
+
     // ===============================================================
     // 4. Collaborative Comments (`record_comments`)
     // ===============================================================
@@ -799,6 +811,10 @@ service cloud.firestore {
       allow delete: if isGeneralAdmin();
     }
     match /sales_invoices/{docId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+    match /eta_portal_documents/{docId} {
       allow read: if isSignedIn();
       allow create, update, delete: if false;
     }

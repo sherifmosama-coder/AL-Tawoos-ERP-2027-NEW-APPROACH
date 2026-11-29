@@ -64,6 +64,13 @@ import {
   salesRecordInvoiceOutputEvent,
 } from "./sales/salesInvoicingEngine.js";
 import {
+  salesSaveEtaCredentials,
+  salesSwitchEtaEnvironment,
+  salesTestEtaConnection,
+  salesSubmitInvoiceToEta,
+  salesSyncEtaDocuments,
+} from "./sales/etaIntegrationEngine.js";
+import {
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
 } from "./aggregates/rollupsEngine.js";
@@ -113,6 +120,11 @@ export {
   salesCommitInvoiceDocument,
   salesVoidInvoiceDocument,
   salesRecordInvoiceOutputEvent,
+  salesSaveEtaCredentials,
+  salesSwitchEtaEnvironment,
+  salesTestEtaConnection,
+  salesSubmitInvoiceToEta,
+  salesSyncEtaDocuments,
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
   systemSoftDeleteDocument,

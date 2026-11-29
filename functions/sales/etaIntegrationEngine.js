@@ -1,0 +1,666 @@
+/**
+ * Server-Side Egypt ETA e-Invoicing Integration Engine (`me-central1`)
+ *
+ * Strictly isolates ETA OAuth `clientSecret` credentials inside `system_secrets/eta_credentials`
+ * (never exposed to client browsers) and provides:
+ *  - `salesSaveEtaCredentials`: General-Admin-only vault updater + masked profile summary
+ *  - `salesSwitchEtaEnvironment`: General-Admin-only explicit toggle between Pre-Prod & Production
+ *  - `salesTestEtaConnection`: Verifies OAuth Bearer token retrieval against Pre-Prod or Production
+ *  - `salesSubmitInvoiceToEta`: Approver-gated (`canApproveAndSubmitEta`) submission (`v0.9` or signed `v1.0`)
+ *  - `salesSyncEtaDocuments`: Polls live statuses for submitted invoices & reconciles manual ETA Portal docs
+ */
+
+import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import {
+  assertErpCaller,
+  resolveActorIdentity,
+  writeAuditLogInTx,
+} from "../shared/serverAuthAndAudit.js";
+
+const ETA_ENDPOINTS = {
+  preprod: {
+    idUrl: "https://id.preprod.eta.gov.eg/connect/token",
+    apiUrl: "https://api.preprod.invoicing.eta.gov.eg",
+    portalBase: "https://preprod.invoicing.eta.gov.eg",
+  },
+  production: {
+    idUrl: "https://id.eta.gov.eg/connect/token",
+    apiUrl: "https://api.invoicing.eta.gov.eg",
+    portalBase: "https://invoicing.eta.gov.eg",
+  },
+};
+
+function maskId(val) {
+  const s = String(val || "").trim();
+  if (!s) return "";
+  if (s.length <= 8) return "****" + s.slice(-4);
+  return `${s.slice(0, 6)}...${s.slice(-4)}`;
+}
+
+async function assertEtaApprover(db, caller) {
+  if (caller.isGeneralAdmin) return true;
+  const [userSnap, permsSnap] = await Promise.all([
+    db.collection("users").doc(caller.erpUserId).get(),
+    db.collection("system_config").doc("permissions").get(),
+  ]);
+  const userData = userSnap.exists ? userSnap.data() : {};
+  const permsData = permsSnap.exists ? permsSnap.data() : {};
+  const userOverrides = permsData?.userOverrides?.[caller.erpUserId]?.actions || {};
+  if (typeof userOverrides.canApproveAndSubmitEta === "boolean") {
+    if (userOverrides.canApproveAndSubmitEta) return true;
+    throw new HttpsError(
+      "permission-denied",
+      "Permission `canApproveAndSubmitEta` is required to approve or submit invoices to ETA."
+    );
+  }
+  const deptIds = Array.isArray(userData?.departmentIds)
+    ? userData.departmentIds
+    : caller.departmentIds || [];
+  let deptGranted = false;
+  for (const dId of deptIds) {
+    const dActions = permsData?.departmentOverrides?.[dId]?.actions || {};
+    if (dActions.canApproveAndSubmitEta === true) {
+      deptGranted = true;
+      break;
+    }
+  }
+  if (deptGranted || userData?.permissions?.actions?.canApproveAndSubmitEta === true) {
+    return true;
+  }
+  throw new HttpsError(
+    "permission-denied",
+    "Permission `canApproveAndSubmitEta` is required to approve or submit invoices to ETA."
+  );
+}
+
+async function requestTokenPair(idUrl, clientId, secret) {
+  const form = new URLSearchParams();
+  form.set("grant_type", "client_credentials");
+  form.set("client_id", clientId);
+  form.set("client_secret", secret);
+  form.set("scope", "InvoicingAPI");
+
+  const resp = await fetch(idUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: form.toString(),
+  });
+  const text = await resp.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+  if (!resp.ok || !json?.access_token) {
+    const detail = json?.error_description || json?.error || text || `HTTP ${resp.status}`;
+    const err = new Error(`ETA OAuth token error (${resp.status}): ${detail}`);
+    err.status = resp.status;
+    throw err;
+  }
+  return json;
+}
+
+async function fetchEtaAccessToken(env, credDoc) {
+  const cfg = ETA_ENDPOINTS[env] || ETA_ENDPOINTS.preprod;
+  const envCred = credDoc?.[env] || {};
+  const clientId = String(envCred.clientId || "").trim();
+  const secret1 = String(envCred.secret1 || "").trim();
+  const secret2 = String(envCred.secret2 || "").trim();
+
+  if (!clientId || (!secret1 && !secret2)) {
+    throw new HttpsError(
+      "failed-precondition",
+      `ETA credentials are not configured for '${env}'. Set them in General Settings first.`
+    );
+  }
+
+  try {
+    return await requestTokenPair(cfg.idUrl, clientId, secret1 || secret2);
+  } catch (err1) {
+    if (secret2 && secret1 && secret2 !== secret1) {
+      return await requestTokenPair(cfg.idUrl, clientId, secret2);
+    }
+    throw new HttpsError("unavailable", err1.message || "Failed authenticating with ETA Identity Service.");
+  }
+}
+
+export const salesSaveEtaCredentials = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError(
+        "permission-denied",
+        "Only General Admin can configure ETA Portal credentials."
+      );
+    }
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const activityCode = String(data.etaActivityCode || "").trim();
+    const branchCode = String(data.etaBranchCode ?? "0").trim();
+    const preprodIn = data.preprod || {};
+    const prodIn = data.production || {};
+
+    const result = await db.runTransaction(async (tx) => {
+      const secretRef = db.collection("system_secrets").doc("eta_credentials");
+      const profileRef = db.collection("system_config").doc("company_profile");
+      const [secretSnap, profileSnap] = await Promise.all([
+        tx.get(secretRef),
+        tx.get(profileRef),
+      ]);
+      const prevSecret = secretSnap.exists ? secretSnap.data() : {};
+      const prevProfile = profileSnap.exists ? profileSnap.data() : {};
+
+      const nextPreprod = {
+        clientId: String(preprodIn.clientId || prevSecret?.preprod?.clientId || "").trim(),
+        secret1: String(preprodIn.secret1 || prevSecret?.preprod?.secret1 || "").trim(),
+        secret2: String(preprodIn.secret2 || prevSecret?.preprod?.secret2 || "").trim(),
+      };
+      const nextProd = {
+        clientId: String(prodIn.clientId || prevSecret?.production?.clientId || "").trim(),
+        secret1: String(prodIn.secret1 || prevSecret?.production?.secret1 || "").trim(),
+        secret2: String(prodIn.secret2 || prevSecret?.production?.secret2 || "").trim(),
+      };
+
+      const preprodConfigured = Boolean(
+        nextPreprod.clientId && (nextPreprod.secret1 || nextPreprod.secret2)
+      );
+      const prodConfigured = Boolean(
+        nextProd.clientId && (nextProd.secret1 || nextProd.secret2)
+      );
+
+      tx.set(
+        secretRef,
+        {
+          preprod: nextPreprod,
+          production: nextProd,
+          updatedAt: nowIso,
+          updatedAtServer: FieldValue.serverTimestamp(),
+          updatedBy: actor.effectiveUserId,
+          updatedByName: actor.effectiveUserName,
+        },
+        { merge: true }
+      );
+
+      const profilePatch = {
+        etaEnvironment: prevProfile.etaEnvironment || "preprod",
+        etaActivityCode: activityCode || prevProfile.etaActivityCode || "1079",
+        etaBranchCode: branchCode !== "" ? branchCode : prevProfile.etaBranchCode || "0",
+        etaPreprodConfigured: preprodConfigured,
+        etaPreprodClientIdMasked: maskId(nextPreprod.clientId),
+        etaProdConfigured: prodConfigured,
+        etaProdClientIdMasked: maskId(nextProd.clientId),
+        etaCredentialsUpdatedAt: nowIso,
+      };
+      tx.set(profileRef, profilePatch, { merge: true });
+
+      writeAuditLogInTx(tx, db, {
+        action: "ETA_CREDENTIALS_UPDATED",
+        module: "sales",
+        collectionName: "system_secrets",
+        docId: "eta_credentials",
+        actor,
+        summary: `Updated ETA Portal credentials & issuer codes (Activity: ${profilePatch.etaActivityCode}, Branch: ${profilePatch.etaBranchCode})`,
+        before: {
+          preprodConfigured: Boolean(prevProfile.etaPreprodConfigured),
+          prodConfigured: Boolean(prevProfile.etaProdConfigured),
+        },
+        after: {
+          preprodConfigured,
+          prodConfigured,
+          etaActivityCode: profilePatch.etaActivityCode,
+          etaBranchCode: profilePatch.etaBranchCode,
+        },
+      });
+
+      return {
+        success: true,
+        ...profilePatch,
+      };
+    });
+
+    return result;
+  }
+);
+
+export const salesSwitchEtaEnvironment = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError(
+        "permission-denied",
+        "Only General Admin can switch ETA submission environment."
+      );
+    }
+    const data = request.data || {};
+    const targetEnv = String(data.environment || "").trim().toLowerCase();
+    const confirmPhrase = String(data.confirmPhrase || "").trim();
+    const actor = resolveActorIdentity(caller, data.currentUser);
+
+    if (targetEnv !== "preprod" && targetEnv !== "production") {
+      throw new HttpsError("invalid-argument", "environment must be 'preprod' or 'production'.");
+    }
+    if (targetEnv === "production" && confirmPhrase !== "PRODUCTION") {
+      throw new HttpsError(
+        "failed-precondition",
+        "Explicit confirmation phrase 'PRODUCTION' is required to activate Production ETA submissions."
+      );
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const result = await db.runTransaction(async (tx) => {
+      const secretRef = db.collection("system_secrets").doc("eta_credentials");
+      const profileRef = db.collection("system_config").doc("company_profile");
+      const [secretSnap, profileSnap] = await Promise.all([
+        tx.get(secretRef),
+        tx.get(profileRef),
+      ]);
+      const secretData = secretSnap.exists ? secretSnap.data() : {};
+      const prevEnv = profileSnap.exists ? profileSnap.data()?.etaEnvironment || "preprod" : "preprod";
+
+      const envCred = secretData?.[targetEnv] || {};
+      if (!envCred.clientId || (!envCred.secret1 && !envCred.secret2)) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Cannot switch to ${targetEnv}: credentials are not configured yet.`
+        );
+      }
+
+      const patch = {
+        etaEnvironment: targetEnv,
+        etaEnvSwitchedAt: nowIso,
+        etaEnvSwitchedByName: actor.effectiveUserName,
+      };
+      if (targetEnv === "production") {
+        patch.etaProdConfirmedAt = nowIso;
+        patch.etaProdConfirmedByName = actor.effectiveUserName;
+      }
+      tx.set(profileRef, patch, { merge: true });
+
+      writeAuditLogInTx(tx, db, {
+        action: "ETA_ENVIRONMENT_SWITCHED",
+        module: "sales",
+        collectionName: "system_config",
+        docId: "company_profile",
+        actor,
+        summary: `Switched active ETA Environment: ${prevEnv.toUpperCase()} -> ${targetEnv.toUpperCase()}`,
+        before: { etaEnvironment: prevEnv },
+        after: { etaEnvironment: targetEnv },
+      });
+
+      return { success: true, etaEnvironment: targetEnv, switchedAt: nowIso };
+    });
+
+    return result;
+  }
+);
+
+export const salesTestEtaConnection = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const db = getFirestore();
+    await assertEtaApprover(db, caller);
+
+    const data = request.data || {};
+    const targetEnv =
+      String(data.environment || "preprod").trim().toLowerCase() === "production"
+        ? "production"
+        : "preprod";
+
+    const secretSnap = await db.collection("system_secrets").doc("eta_credentials").get();
+    const secretData = secretSnap.exists ? secretSnap.data() : {};
+    const tokenRes = await fetchEtaAccessToken(targetEnv, secretData);
+
+    return {
+      success: true,
+      environment: targetEnv,
+      expiresIn: Number(tokenRes.expires_in || 3600),
+      tokenType: tokenRes.token_type || "Bearer",
+      testedAt: new Date().toISOString(),
+    };
+  }
+);
+
+export const salesSubmitInvoiceToEta = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const db = getFirestore();
+    await assertEtaApprover(db, caller);
+
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const docId = String(data.docId || "").trim();
+    const etaDocument = data.etaDocument || null;
+    const signatures = Array.isArray(data.signatures) ? data.signatures : [];
+
+    if (!docId) {
+      throw new HttpsError("invalid-argument", "docId is required.");
+    }
+    if (!etaDocument || typeof etaDocument !== "object") {
+      throw new HttpsError("invalid-argument", "etaDocument payload is required.");
+    }
+
+    const [invSnap, profileSnap, secretSnap] = await Promise.all([
+      db.collection("sales_invoices").doc(docId).get(),
+      db.collection("system_config").doc("company_profile").get(),
+      db.collection("system_secrets").doc("eta_credentials").get(),
+    ]);
+    if (!invSnap.exists) {
+      throw new HttpsError("not-found", `Invoice document ${docId} does not exist.`);
+    }
+    const invData = { id: invSnap.id, ...invSnap.data() };
+    if (invData.docType !== "Tawoos" && invData.docType !== "PL") {
+      throw new HttpsError("failed-precondition", "Only Tax Invoices (Tawoos / PL) can be submitted to ETA.");
+    }
+    const st = String(invData.status || "issued").toLowerCase();
+    if (st === "voided" || st === "superseded" || invData.isLatestVersion === false) {
+      throw new HttpsError("failed-precondition", "Cannot push a voided or superseded document to ETA.");
+    }
+    if (invData.etaStatus === "valid") {
+      throw new HttpsError("already-exists", "This document is already Valid on ETA Portal.");
+    }
+
+    const profileData = profileSnap.exists ? profileSnap.data() : {};
+    const activeEnv = profileData.etaEnvironment === "production" ? "production" : "preprod";
+    const secretData = secretSnap.exists ? secretSnap.data() : {};
+    const endpoints = ETA_ENDPOINTS[activeEnv];
+
+    if (activeEnv === "production") {
+      if (signatures.length === 0 || !signatures[0]?.value) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Production ETA submissions require a valid CAdES-BES USB e-Token signature."
+        );
+      }
+      etaDocument.documentTypeVersion = "1.0";
+      etaDocument.signatures = signatures;
+    } else {
+      // Pre-Prod supports v0.9 unsigned schema testing or signed v1.0 if provided
+      if (signatures.length > 0 && signatures[0]?.value) {
+        etaDocument.documentTypeVersion = "1.0";
+        etaDocument.signatures = signatures;
+      } else {
+        etaDocument.documentTypeVersion = "0.9";
+        delete etaDocument.signatures;
+      }
+    }
+
+    const tokenRes = await fetchEtaAccessToken(activeEnv, secretData);
+    const submitResp = await fetch(`${endpoints.apiUrl}/api/v1.0/documentsubmissions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenRes.access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ documents: [etaDocument] }),
+    });
+
+    const respText = await submitResp.text();
+    let respJson = null;
+    try {
+      respJson = JSON.parse(respText);
+    } catch {
+      respJson = null;
+    }
+
+    if (!submitResp.ok && !respJson) {
+      throw new HttpsError(
+        "unavailable",
+        `ETA submission HTTP ${submitResp.status}: ${respText.slice(0, 400)}`
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const accepted = Array.isArray(respJson?.acceptedDocuments)
+      ? respJson.acceptedDocuments[0]
+      : null;
+    const rejected = Array.isArray(respJson?.rejectedDocuments)
+      ? respJson.rejectedDocuments[0]
+      : null;
+    const submissionId = String(respJson?.submissionId || "");
+
+    const newEtaStatus = accepted?.uuid ? "submitted" : "invalid";
+    const validationErrors = rejected
+      ? [
+          {
+            code: rejected.error?.code || "ETA_REJECTED",
+            message: rejected.error?.message || "Rejected by ETA",
+            details: Array.isArray(rejected.error?.details)
+              ? rejected.error.details.map((d) => ({
+                  code: d.code || "",
+                  target: d.target || "",
+                  message: d.message || "",
+                }))
+              : [],
+          },
+        ]
+      : respJson?.error
+        ? [{ code: respJson.error.code || "ETA_ERROR", message: respJson.error.message || respText }]
+        : [];
+
+    await db.runTransaction(async (tx) => {
+      const invRef = db.collection("sales_invoices").doc(docId);
+      const orderId = String(invData.orderId || "").trim();
+      const orderRef = orderId ? db.collection("sales_orders").doc(orderId) : null;
+      const orderSnap = orderRef ? await tx.get(orderRef) : null;
+
+      const invPatch = {
+        etaEnvironment: activeEnv,
+        etaStatus: newEtaStatus,
+        etaSubmissionId: submissionId || null,
+        etaUuid: accepted?.uuid || invData.etaUuid || null,
+        etaLongId: accepted?.longId || invData.etaLongId || null,
+        etaHashKey: accepted?.hashKey || null,
+        etaPublicUrl:
+          accepted?.uuid && accepted?.longId
+            ? `${endpoints.portalBase}/documents/${accepted.uuid}/share/${accepted.longId}`
+            : invData.etaPublicUrl || null,
+        etaValidationErrors: validationErrors,
+        etaSubmittedAt: nowIso,
+        etaApprovedBy: actor.effectiveUserId,
+        etaApprovedByName: actor.effectiveUserName,
+      };
+      tx.update(invRef, invPatch);
+
+      if (orderRef && orderSnap?.exists) {
+        const orderData = orderSnap.data() || {};
+        const invoicing = orderData.invoicing || {};
+        const patchSlices = (Array.isArray(invoicing.slices) ? invoicing.slices : []).map((sl) =>
+          sl.docId === docId ? { ...sl, etaStatus: newEtaStatus, etaUuid: invPatch.etaUuid } : sl
+        );
+        const typeKey = invData.docType === "PL" ? "pl" : "tawoos";
+        const typeObj = invoicing[typeKey]?.docId === docId
+          ? { ...invoicing[typeKey], etaStatus: newEtaStatus, etaUuid: invPatch.etaUuid }
+          : invoicing[typeKey] || null;
+        tx.update(orderRef, {
+          invoicing: {
+            ...invoicing,
+            [typeKey]: typeObj,
+            slices: patchSlices,
+            lastUpdatedAt: nowIso,
+          },
+        });
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: accepted?.uuid ? "ETA_DOCUMENT_SUBMITTED" : "ETA_DOCUMENT_REJECTED",
+        module: "sales",
+        collectionName: "sales_invoices",
+        docId,
+        actor,
+        summary: accepted?.uuid
+          ? `Submitted ${invData.docType} #${invData.serialNo} to ETA (${activeEnv.toUpperCase()}) — UUID: ${accepted.uuid}`
+          : `ETA (${activeEnv.toUpperCase()}) rejected ${invData.docType} #${invData.serialNo}`,
+        before: { etaStatus: invData.etaStatus || "not_submitted" },
+        after: {
+          etaStatus: newEtaStatus,
+          etaEnvironment: activeEnv,
+          etaUuid: invPatch.etaUuid,
+          etaSubmissionId: submissionId || null,
+        },
+      });
+    });
+
+    return {
+      success: Boolean(accepted?.uuid),
+      docId,
+      environment: activeEnv,
+      etaStatus: newEtaStatus,
+      submissionId: submissionId || null,
+      etaUuid: accepted?.uuid || null,
+      etaLongId: accepted?.longId || null,
+      validationErrors,
+    };
+  }
+);
+
+export const salesSyncEtaDocuments = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+
+    const [profileSnap, secretSnap] = await Promise.all([
+      db.collection("system_config").doc("company_profile").get(),
+      db.collection("system_secrets").doc("eta_credentials").get(),
+    ]);
+    const profileData = profileSnap.exists ? profileSnap.data() : {};
+    const activeEnv = profileData.etaEnvironment === "production" ? "production" : "preprod";
+    const secretData = secretSnap.exists ? secretSnap.data() : {};
+    const endpoints = ETA_ENDPOINTS[activeEnv];
+
+    const tokenRes = await fetchEtaAccessToken(activeEnv, secretData);
+    const headers = { Authorization: `Bearer ${tokenRes.access_token}` };
+
+    // 1. Fetch recent documents from ETA Portal (both ERP & manual portal documents)
+    const recentResp = await fetch(
+      `${endpoints.apiUrl}/api/v1.0/documents/recent?pageSize=50&pageNo=1`,
+      { method: "GET", headers }
+    );
+    const recentJson = recentResp.ok ? await recentResp.json() : { result: [] };
+    const portalList = Array.isArray(recentJson?.result) ? recentJson.result : [];
+
+    const nowIso = new Date().toISOString();
+    const portalBatch = db.batch();
+    const portalByUuid = new Map();
+
+    for (const pDoc of portalList) {
+      if (!pDoc?.uuid) continue;
+      const docRecord = {
+        uuid: String(pDoc.uuid),
+        longId: String(pDoc.longId || ""),
+        internalId: String(pDoc.internalId || ""),
+        documentTypeNamePrimary: String(pDoc.documentTypeNamePrimary || pDoc.typeName || ""),
+        documentTypeVersionName: String(pDoc.typeVersionName || ""),
+        issuerId: String(pDoc.issuerId || ""),
+        issuerName: String(pDoc.issuerName || ""),
+        receiverId: String(pDoc.receiverId || ""),
+        receiverName: String(pDoc.receiverName || ""),
+        dateTimeIssued: String(pDoc.dateTimeIssued || ""),
+        dateTimeReceived: String(pDoc.dateTimeReceived || ""),
+        totalSales: Number(pDoc.totalSales || 0),
+        totalDiscount: Number(pDoc.totalDiscount || 0),
+        netAmount: Number(pDoc.netAmount || 0),
+        total: Number(pDoc.total || 0),
+        status: String(pDoc.status || "Valid").toLowerCase(),
+        publicUrl: String(pDoc.publicUrl || ""),
+        environment: activeEnv,
+        syncedAt: nowIso,
+      };
+      portalByUuid.set(docRecord.uuid, docRecord);
+      const cacheId = `${activeEnv}_${docRecord.uuid}`;
+      portalBatch.set(db.collection("eta_portal_documents").doc(cacheId), docRecord, {
+        merge: true,
+      });
+    }
+    await portalBatch.commit();
+
+    // 2. Refresh status on any ERP sales_invoices submitted on activeEnv (with etaUuid)
+    const pendingErpSnap = await db
+      .collection("sales_invoices")
+      .where("etaStatus", "==", "submitted")
+      .get();
+
+    let updatedErpCount = 0;
+    for (const snap of pendingErpSnap.docs) {
+      const inv = snap.data();
+      if (inv.etaEnvironment && inv.etaEnvironment !== activeEnv) continue;
+      if (!inv.etaUuid) continue;
+
+      let liveStatus = "";
+      let validationResults = null;
+      let publicUrl = inv.etaPublicUrl || "";
+      const matchedRecent = portalByUuid.get(String(inv.etaUuid));
+
+      if (matchedRecent && matchedRecent.status !== "submitted") {
+        liveStatus = matchedRecent.status;
+        if (matchedRecent.publicUrl) publicUrl = matchedRecent.publicUrl;
+      } else {
+        try {
+          const detResp = await fetch(
+            `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(inv.etaUuid)}/details`,
+            { method: "GET", headers }
+          );
+          if (detResp.ok) {
+            const detJson = await detResp.json();
+            liveStatus = String(detJson?.status || "").toLowerCase();
+            validationResults = detJson?.validationResults || null;
+            if (detJson?.publicUrl) publicUrl = detJson.publicUrl;
+          }
+        } catch {
+          // Ignore single document transient detail error
+        }
+      }
+
+      if (liveStatus && liveStatus !== "submitted") {
+        const mappedErrors = [];
+        if (validationResults?.validationSteps) {
+          for (const step of validationResults.validationSteps) {
+            if (step.status === "Invalid" && step.error) {
+              mappedErrors.push({
+                code: step.name || "ETA_STEP_INVALID",
+                message: step.error.error || step.error.innerError?.[0]?.error || "Validation failed",
+              });
+            }
+          }
+        }
+        await snap.ref.update({
+          etaStatus: liveStatus,
+          etaPublicUrl: publicUrl || null,
+          etaPdfUrl: `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(inv.etaUuid)}/pdf`,
+          etaValidationErrors: mappedErrors,
+          etaLastSyncedAt: nowIso,
+        });
+        updatedErpCount += 1;
+      }
+    }
+
+    await db.collection("system_config").doc("company_profile").set(
+      {
+        etaLastSyncAt: nowIso,
+        etaLastSyncByName: actor.effectiveUserName,
+      },
+      { merge: true }
+    );
+
+    return {
+      success: true,
+      environment: activeEnv,
+      syncedPortalCount: portalByUuid.size,
+      updatedErpCount,
+      syncedAt: nowIso,
+    };
+  }
+);

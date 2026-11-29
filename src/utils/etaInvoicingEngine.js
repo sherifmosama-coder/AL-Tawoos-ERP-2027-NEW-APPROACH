@@ -1,0 +1,507 @@
+/**
+ * Pure Egypt ETA e-Invoicing Mapping, Pre-Flight Readiness & Alignment Engine
+ *
+ * Aligns Al-Tawoos ERP frozen Tax Invoices (`Tawoos` / `PL`) with the official
+ * Egypt Tax Authority e-Invoicing SDK (`sdk.invoicing.eta.gov.eg` v0.9 & v1.0):
+ *  - Dynamic Issuer credentials (`taxCardNumber`, `etaActivityCode`, `etaBranchCode`)
+ *  - Receiver mapping (Business 9-digit RIN vs Cash Sales `P` Person <= 25,000 EGP cap)
+ *  - Line-level GS1 / EGS item codes, unit types (`CTN`), commercial discounts, and `T1` + `T4` tax totals
+ *  - Deterministic ETA SDK canonical serialization for CAdES-BES Windows USB e-Token signing
+ *  - Bidirectional ERP <-> ETA Portal alignment classifier (ready, blocked, submitted, valid, invalid, portal_only)
+ */
+
+import { DOC_TYPES, resolveEtaCashSalesCap } from './salesInvoicingEngine.js';
+
+const round5 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100000) / 100000;
+const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+
+export const ETA_ENVIRONMENTS = {
+  PREPROD: 'preprod',
+  PRODUCTION: 'production',
+};
+
+export function stripTaxRegDigits(raw) {
+  return String(raw || '').replace(/\D+/g, '');
+}
+
+/**
+ * Resolves ETA Item Type (`GS1` vs `EGS`) and Item Code from snapshot line & product master.
+ */
+export function resolveProductEtaItemCode(line = {}, prod = {}, issuerTaxDigits = '') {
+  const explicitEgs = String(
+    line?.etaEgsCode || line?.egsCode || prod?.etaEgsCode || prod?.egsCode || ''
+  ).trim();
+  if (explicitEgs) {
+    return { itemType: 'EGS', itemCode: explicitEgs, source: 'egs' };
+  }
+
+  const barcode = String(
+    line?.barcode || prod?.barcodeCase || prod?.barcodeUnit || prod?.barcode || ''
+  )
+    .trim()
+    .replace(/\s+/g, '');
+
+  if (/^\d{8,14}$/.test(barcode)) {
+    return { itemType: 'GS1', itemCode: barcode, source: 'gs1' };
+  }
+
+  // Fallback internal EGS format if product has a code and user wants preview (still flagged if not GS1/registered EGS)
+  const fallbackSku = String(line?.productCode || prod?.code || '').trim();
+  if (fallbackSku && issuerTaxDigits.length === 9) {
+    return {
+      itemType: 'EGS',
+      itemCode: `EG-${issuerTaxDigits}-${fallbackSku}`,
+      source: 'inferred_egs',
+    };
+  }
+
+  return { itemType: 'GS1', itemCode: '', source: 'missing' };
+}
+
+/**
+ * Evaluates whether a committed ERP Tax Invoice is ready to be pushed to ETA.
+ */
+export function evaluateEtaReadiness(
+  docItem = {},
+  { companyProfile = {}, client = null, productsMap = {} } = {}
+) {
+  const isTaxDoc =
+    docItem?.docType === DOC_TYPES.TAWOOS || docItem?.docType === DOC_TYPES.PL;
+  if (!isTaxDoc) {
+    return {
+      applicable: false,
+      ready: false,
+      blockers: [],
+      warnings: [],
+      itemChecks: [],
+    };
+  }
+
+  const blockers = [];
+  const warnings = [];
+  const snapshot = docItem.modelSnapshot || {};
+  const issuerDigits = stripTaxRegDigits(
+    companyProfile?.taxCardNumber || snapshot?.seller?.taxCardNumber || ''
+  );
+  const activityCode = String(companyProfile?.etaActivityCode || '').trim();
+  const branchCode = String(companyProfile?.etaBranchCode ?? '0').trim();
+  const capEgp = resolveEtaCashSalesCap(companyProfile);
+
+  if (issuerDigits.length !== 9) {
+    blockers.push({
+      code: 'ISSUER_TAX_REG_INVALID',
+      messageAr: 'البطاقة الضريبية للشركة (البائع) يجب أن تكون 9 أرقام في الإعدادات العامة.',
+      messageEn: 'Seller tax registration number must be 9 digits in General Settings.',
+    });
+  }
+  if (!activityCode) {
+    blockers.push({
+      code: 'ISSUER_ACTIVITY_CODE_MISSING',
+      messageAr: 'كود النشاط الضريبي (Activity Code) غير مضبوط في الإعدادات العامة.',
+      messageEn: 'ETA Taxpayer Activity Code is missing in General Settings.',
+    });
+  }
+  if (branchCode === '') {
+    blockers.push({
+      code: 'ISSUER_BRANCH_MISSING',
+      messageAr: 'كود الفرع في بوابة الضرائب (Branch Code) غير محدد.',
+      messageEn: 'ETA Branch Code is missing in General Settings.',
+    });
+  }
+
+  const cashSales = Boolean(docItem.cashSales || snapshot.cashSales);
+  const buyerTaxDigits = stripTaxRegDigits(
+    client?.taxCardNumber ||
+      client?.taxCard ||
+      client?.taxNumber ||
+      snapshot?.buyer?.taxCard ||
+      ''
+  );
+  const grandTotal = Number(docItem?.totals?.grandTotal ?? snapshot?.totals?.grandTotal ?? 0);
+
+  if (!cashSales && buyerTaxDigits.length !== 9) {
+    blockers.push({
+      code: 'BUYER_TAX_ID_REQUIRED',
+      messageAr: 'البطاقة الضريبية للمشتري مطلوبة (9 أرقام) ما لم تكن الفاتورة بيع نقدي.',
+      messageEn: 'Buyer 9-digit tax registration ID is required unless marked Cash Sales.',
+    });
+  }
+
+  if (cashSales && grandTotal > capEgp + 0.01) {
+    blockers.push({
+      code: 'CASH_SALES_CAP_EXCEEDED',
+      messageAr: `إجمالي فاتورة البيع النقدي (${grandTotal.toFixed(2)} ج.م) يتجاوز الحد الأقصى المسموح (${capEgp} ج.م).`,
+      messageEn: `Cash Sales total (${grandTotal.toFixed(2)} EGP) exceeds ${capEgp} EGP ETA cap.`,
+    });
+  }
+
+  const lines = Array.isArray(snapshot.lines) ? snapshot.lines : [];
+  if (lines.length === 0) {
+    blockers.push({
+      code: 'NO_LINES',
+      messageAr: 'المستند لا يحتوي على أي بنود.',
+      messageEn: 'Document has no line items.',
+    });
+  }
+
+  const itemChecks = lines.map((line, idx) => {
+    const prod = (line.productId && productsMap?.[line.productId]) || {};
+    const codeInfo = resolveProductEtaItemCode(line, prod, issuerDigits);
+    if (codeInfo.source === 'missing') {
+      blockers.push({
+        code: 'LINE_ITEM_CODE_MISSING',
+        messageAr: `الصنف "${line.nameAr || line.productCode || idx + 1}" يفتقد كود GS1 (باركود) أو كود EGS.`,
+        messageEn: `Item "${line.nameEn || line.productCode || idx + 1}" is missing a GS1 barcode or EGS code.`,
+      });
+    } else if (codeInfo.source === 'inferred_egs') {
+      warnings.push({
+        code: 'INFERRED_EGS_CODE',
+        messageAr: `الصنف "${line.nameAr || line.productCode}" سيستخدم كود EGS مقترح (${codeInfo.itemCode}) — تأكد من تسجيله وموافقته على البوابة.`,
+        messageEn: `Item "${line.nameEn || line.productCode}" uses inferred EGS code (${codeInfo.itemCode}) — verify it is approved on ETA Portal.`,
+      });
+    }
+    return {
+      lineIndex: idx + 1,
+      name: line.nameAr || line.nameEn || '',
+      ...codeInfo,
+    };
+  });
+
+  if (!docItem.serialNo) {
+    blockers.push({
+      code: 'INTERNAL_ID_MISSING',
+      messageAr: 'رقم المسلسل الداخلي مفقود.',
+      messageEn: 'Internal invoice serial number is missing.',
+    });
+  }
+
+  return {
+    applicable: true,
+    ready: blockers.length === 0,
+    blockers,
+    warnings,
+    itemChecks,
+  };
+}
+
+/**
+ * Builds the official Egypt ETA e-Invoicing Document JSON object (`v0.9` or `v1.0`).
+ */
+export function buildEtaDocumentPayload(
+  docItem = {},
+  {
+    companyProfile = {},
+    client = null,
+    productsMap = {},
+    environment = ETA_ENVIRONMENTS.PREPROD,
+    forceVersion = null,
+  } = {}
+) {
+  const snapshot = docItem.modelSnapshot || {};
+  const issuerDigits = stripTaxRegDigits(
+    companyProfile?.taxCardNumber || snapshot?.seller?.taxCardNumber || ''
+  );
+  const activityCode = String(companyProfile?.etaActivityCode || '1079').trim();
+  const branchCode = String(companyProfile?.etaBranchCode ?? '0').trim();
+  const issuerName = String(
+    companyProfile?.legalName ||
+      companyProfile?.tradeNameAr ||
+      snapshot?.seller?.legalName ||
+      'شركة الطاووس للصناعات الغذائية والتعبئة'
+  ).trim();
+  const issuerAddrText = String(
+    companyProfile?.registeredAddress || snapshot?.seller?.address || 'الجيزة - 6 أكتوبر'
+  ).trim();
+
+  const cashSales = Boolean(docItem.cashSales || snapshot.cashSales);
+  const buyerDigits = stripTaxRegDigits(
+    client?.taxCardNumber ||
+      client?.taxCard ||
+      client?.taxNumber ||
+      snapshot?.buyer?.taxCard ||
+      ''
+  );
+  const buyerName = cashSales
+    ? 'عميل نقدي'
+    : String(
+        client?.tradeNameAr ||
+          client?.name ||
+          snapshot?.buyer?.nameAr ||
+          docItem.clientName ||
+          'عميل'
+      ).trim();
+  const buyerAddrText = String(
+    client?.address || snapshot?.buyer?.address || 'مصر'
+  ).trim();
+
+  const receiver = cashSales
+    ? {
+        type: 'P',
+        id: '',
+        name: buyerName,
+        address: {
+          country: 'EG',
+          governate: 'Cairo',
+          regionCity: 'Cairo',
+          street: 'Cash Sales',
+          buildingNumber: '0',
+        },
+      }
+    : {
+        type: 'B',
+        id: buyerDigits,
+        name: buyerName,
+        address: {
+          country: 'EG',
+          governate: String(client?.governorate || 'Cairo'),
+          regionCity: String(client?.city || snapshot?.buyer?.branchName || 'Cairo'),
+          street: buyerAddrText || 'N/A',
+          buildingNumber: '1',
+        },
+      };
+
+  const lines = Array.isArray(snapshot.lines) ? snapshot.lines : [];
+  let sumSalesTotal = 0;
+  let sumLineDiscount = 0;
+  let sumNetTotal = 0;
+  let sumT1 = 0;
+  let sumT4 = 0;
+  let sumItemsTotal = 0;
+
+  const invoiceLines = lines.map((line) => {
+    const prod = (line.productId && productsMap?.[line.productId]) || {};
+    const codeInfo = resolveProductEtaItemCode(line, prod, issuerDigits);
+    const totalQty = Math.max(
+      1,
+      Number(line.totalQty ?? Number(line.qty || 0) + Number(line.bonus || 0))
+    );
+    const grossSales = round5(Number(line.grossLineTotal || 0));
+    const unitAmountSold = round5(totalQty > 0 ? grossSales / totalQty : 0);
+    const discountAmount = round5(
+      Number(line.promotionalDiscountAmount || 0) +
+        Number(line.contractDiscountAmount || 0) +
+        Number(line.manualDiscountAmount || 0)
+    );
+    const netTotal = round5(Number(line.netAmount ?? Math.max(0, grossSales - discountAmount)));
+    const vatRate = Number(line.vatRate || 0);
+    const vatAmount = round5(Number(line.vatAmount || 0));
+    const whtAmount = round5(Number(line.whtAmount || 0));
+    const totalLine = round5(netTotal + vatAmount - whtAmount);
+
+    sumSalesTotal = round5(sumSalesTotal + grossSales);
+    sumLineDiscount = round5(sumLineDiscount + discountAmount);
+    sumNetTotal = round5(sumNetTotal + netTotal);
+    sumT1 = round5(sumT1 + vatAmount);
+    sumT4 = round5(sumT4 + whtAmount);
+    sumItemsTotal = round5(sumItemsTotal + totalLine);
+
+    const taxableItems = [
+      {
+        taxType: 'T1',
+        amount: vatAmount,
+        subType: vatRate > 0 ? 'V009' : 'V001',
+        rate: vatRate > 0 ? vatRate : 0,
+      },
+    ];
+    if (whtAmount > 0) {
+      taxableItems.push({
+        taxType: 'T4',
+        amount: whtAmount,
+        subType: 'W002',
+        rate: 1,
+      });
+    }
+
+    return {
+      description: String(line.nameAr || line.nameEn || 'منتج').trim(),
+      itemType: codeInfo.itemType || 'GS1',
+      itemCode: codeInfo.itemCode || '',
+      unitType: 'CTN',
+      quantity: totalQty,
+      internalCode: String(line.productCode || prod.code || line.productId || ''),
+      salesTotal: grossSales,
+      total: totalLine,
+      valueDifference: 0,
+      totalTaxableFees: 0,
+      netTotal,
+      itemsDiscount: 0,
+      unitValue: {
+        currencySold: 'EGP',
+        amountEGP: unitAmountSold,
+      },
+      discount: {
+        rate: grossSales > 0 ? round5((discountAmount / grossSales) * 100) : 0,
+        amount: discountAmount,
+      },
+      taxableItems,
+    };
+  });
+
+  const taxTotals = [{ taxType: 'T1', amount: round5(sumT1) }];
+  if (sumT4 > 0) {
+    taxTotals.push({ taxType: 'T4', amount: round5(sumT4) });
+  }
+
+  // Format dateTimeIssued cleanly in UTC ISO (YYYY-MM-DDTHH:mm:ssZ) within permitted window
+  const rawDateStr = String(docItem.invoiceDate || '').slice(0, 10);
+  const nowUtc = new Date();
+  const todayUtc = nowUtc.toISOString().slice(0, 10);
+  const dateTimeIssued =
+    !rawDateStr || rawDateStr === todayUtc
+      ? new Date(Date.now() - 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
+      : `${rawDateStr}T10:00:00Z`;
+
+  const documentTypeVersion =
+    forceVersion ||
+    (environment === ETA_ENVIRONMENTS.PRODUCTION ? '1.0' : '0.9');
+
+  return {
+    issuer: {
+      address: {
+        branchID: branchCode || '0',
+        country: 'EG',
+        governate: String(companyProfile?.governorate || 'Giza'),
+        regionCity: String(companyProfile?.city || '6th of October'),
+        street: issuerAddrText || 'Industrial Zone',
+        buildingNumber: '14B',
+      },
+      type: 'B',
+      id: issuerDigits,
+      name: issuerName,
+    },
+    receiver,
+    documentType: 'I',
+    documentTypeVersion,
+    dateTimeIssued,
+    taxpayerActivityCode: activityCode || '1079',
+    internalID: String(docItem.serialNo || ''),
+    purchaseOrderReference: String(docItem.poNumber || snapshot.poNumber || ''),
+    salesOrderReference: String(docItem.orderNo || docItem.orderId || ''),
+    invoiceLines,
+    totalDiscountAmount: round5(sumLineDiscount),
+    totalSalesAmount: round5(sumSalesTotal),
+    netAmount: round5(sumNetTotal),
+    taxTotals,
+    totalAmount: round5(sumItemsTotal),
+    extraDiscountAmount: 0,
+    totalItemsDiscountAmount: 0,
+  };
+}
+
+/**
+ * ETA SDK Official Document Canonicalizer (uppercase keys recursively + quoted primitives)
+ * required to compute the SHA-256 digest before CAdES-BES signing with the USB e-Token.
+ */
+export function canonicalizeEtaDocument(node) {
+  if (node === null || node === undefined) return '';
+  if (typeof node !== 'object') {
+    return `"${String(node)}"`;
+  }
+  if (Array.isArray(node)) {
+    return node.map((item) => canonicalizeEtaDocument(item)).join('');
+  }
+  return Object.keys(node)
+    .map((key) => {
+      const val = node[key];
+      const upperKey = `"${key.toUpperCase()}"`;
+      if (Array.isArray(val)) {
+        return (
+          upperKey +
+          val.map((arrEl) => `${upperKey}${canonicalizeEtaDocument(arrEl)}`).join('')
+        );
+      }
+      return upperKey + canonicalizeEtaDocument(val);
+    })
+    .join('');
+}
+
+/**
+ * Reconciles local ERP Tax Invoices (`Tawoos` / `PL`) with synced ETA Portal documents (`eta_portal_documents`).
+ */
+export function reconcileEtaAlignment(
+  erpInvoices = [],
+  portalDocs = [],
+  { companyProfile = {}, clientsMap = {}, productsMap = {} } = {}
+) {
+  const activeTaxDocs = (erpInvoices || []).filter((d) => {
+    if (!d) return false;
+    if (d.docType !== DOC_TYPES.TAWOOS && d.docType !== DOC_TYPES.PL) return false;
+    const st = String(d.status || 'issued').toLowerCase();
+    return st !== 'voided' && st !== 'superseded' && d.isLatestVersion !== false;
+  });
+
+  const portalByUuid = new Map();
+  const portalByInternalId = new Map();
+  (portalDocs || []).forEach((p) => {
+    if (!p) return;
+    if (p.uuid) portalByUuid.set(String(p.uuid), p);
+    if (p.internalId) portalByInternalId.set(String(p.internalId), p);
+  });
+
+  const matchedPortalUuids = new Set();
+  const counts = {
+    totalErpTax: activeTaxDocs.length,
+    valid: 0,
+    submitted: 0,
+    invalid: 0,
+    ready: 0,
+    blocked: 0,
+    portalOnly: 0,
+  };
+
+  const erpEntries = activeTaxDocs.map((docItem) => {
+    const client = docItem.clientId ? clientsMap?.[docItem.clientId] || null : null;
+    const readiness = evaluateEtaReadiness(docItem, {
+      companyProfile,
+      client,
+      productsMap,
+    });
+    const portalMatch =
+      (docItem.etaUuid && portalByUuid.get(String(docItem.etaUuid))) ||
+      (docItem.serialNo && portalByInternalId.get(String(docItem.serialNo))) ||
+      null;
+    if (portalMatch?.uuid) matchedPortalUuids.add(String(portalMatch.uuid));
+
+    const effectiveEtaStatus = String(
+      portalMatch?.status || docItem.etaStatus || 'not_submitted'
+    ).toLowerCase();
+
+    let category = 'ready';
+    if (effectiveEtaStatus === 'valid') {
+      category = 'valid';
+      counts.valid += 1;
+    } else if (effectiveEtaStatus === 'submitted') {
+      category = 'submitted';
+      counts.submitted += 1;
+    } else if (effectiveEtaStatus === 'invalid' || effectiveEtaStatus === 'rejected') {
+      category = 'invalid';
+      counts.invalid += 1;
+    } else if (readiness.ready) {
+      category = 'ready';
+      counts.ready += 1;
+    } else {
+      category = 'blocked';
+      counts.blocked += 1;
+    }
+
+    return {
+      docItem,
+      client,
+      readiness,
+      portalMatch,
+      effectiveEtaStatus,
+      category,
+    };
+  });
+
+  const portalOnlyDocs = (portalDocs || []).filter(
+    (p) => p?.uuid && !matchedPortalUuids.has(String(p.uuid))
+  );
+  counts.portalOnly = portalOnlyDocs.length;
+
+  return {
+    erpEntries,
+    portalOnlyDocs,
+    counts,
+  };
+}
