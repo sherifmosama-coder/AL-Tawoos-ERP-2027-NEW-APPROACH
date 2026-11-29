@@ -28,6 +28,7 @@ import {
   ClipboardList,
   CheckCircle2,
   Copy,
+  MoreVertical,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
@@ -184,6 +185,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
   // Popovers & Modals
   const [historyPopover, setHistoryPopover] = useState(null); // 'tax' | 'dn' | 'tax_gaps' | 'dn_gaps' | null
+  const [openActionMenuDocId, setOpenActionMenuDocId] = useState(null);
   const [previewContext, setPreviewContext] = useState(null);
   const [transformModalOrder, setTransformModalOrder] = useState(null);
   const [auditModalDoc, setAuditModalDoc] = useState(null);
@@ -192,6 +194,20 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [isVoiding, setIsVoiding] = useState(false);
   const [voidError, setVoidError] = useState('');
   const [profileModalTarget, setProfileModalTarget] = useState(null);
+
+  useEffect(() => {
+    if (!openActionMenuDocId) return undefined;
+    const closeMenu = () => setOpenActionMenuDocId(null);
+    const onKey = (e) => {
+      if (e.key === 'Escape') closeMenu();
+    };
+    window.addEventListener('mousedown', closeMenu);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', closeMenu);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [openActionMenuDocId]);
 
   useEffect(() => {
     let loadedOrders = false;
@@ -670,21 +686,35 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     clientsMap,
   ]);
 
-  const getSlotDraft = (order, docType) => {
-    const key = `${order.id}::${docType}`;
-    const existing = slotDrafts[key];
+  const buildSerialPlaceholder = (docType) => {
     const seqType = getSequenceTypeForDocType(docType);
-    const defaultSerial = formatSerialWithPrefix(
-      sequenceAudit[seqType]?.suggestedNextSerial || 1,
+    const audit = sequenceAudit[seqType] || {};
+    const nextStr = formatSerialWithPrefix(
+      audit.suggestedNextSerial || 1,
       docType,
       companyProfile
     );
+    const missingNums = Array.isArray(audit.missingNumbers) ? audit.missingNumbers : [];
+    if (missingNums.length === 0) return nextStr;
+    const skippedShown = missingNums
+      .slice(0, 6)
+      .map((n) => formatSerialWithPrefix(n, docType, companyProfile));
+    const extraSuffix = Number(audit.skippedCount || 0) > skippedShown.length ? ', ...' : '';
+    return isAr
+      ? `${nextStr} (متخطى: ${skippedShown.join('، ')}${extraSuffix})`
+      : `${nextStr} (skipped: ${skippedShown.join(', ')}${extraSuffix})`;
+  };
+
+  const getSlotDraft = (order, docType) => {
+    const key = `${order.id}::${docType}`;
+    const existing = slotDrafts[key];
     const defaultDate =
       String(order.invoiceDate || order.loadingDate || '').slice(0, 10) ||
       formatDateKey(new Date());
 
     return {
-      serialNo: existing?.serialNo !== undefined ? existing.serialNo : defaultSerial,
+      serialNo: existing?.serialNo !== undefined ? existing.serialNo : '',
+      serialPlaceholder: buildSerialPlaceholder(docType),
       invoiceDate: existing?.invoiceDate || defaultDate,
       isSplitLoad: Boolean(existing?.isSplitLoad),
     };
@@ -774,6 +804,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       order,
       docType,
       serialNo: existingCommittedDoc?.serialNo || draft.serialNo,
+      serialPlaceholder: draft.serialPlaceholder,
       invoiceDate: existingCommittedDoc?.invoiceDate || draft.invoiceDate,
       isSplitLoad: existingCommittedDoc
         ? Boolean(existingCommittedDoc.isSplitLoad)
@@ -1742,115 +1773,154 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {isDN && !isVoided && canIssueInvoice && parentOrder?.id && (
-                          <button
-                            type="button"
-                            onClick={() => setTransformModalOrder(parentOrder)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-black text-[11px] cursor-pointer transition ${
-                              isDnAlreadyTaxTransformed
-                                ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200'
-                                : 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-700 shadow-2xs'
-                            }`}
-                          >
-                            <ArrowRightLeft className="w-3 h-3" />
-                            <span>
-                              {isDnAlreadyTaxTransformed
-                                ? isAr
-                                  ? 'إدارة الشرائح الضريبية'
-                                  : 'Manage Tax Slices'
-                                : isAr
-                                  ? 'تحويل إلى ضريبية'
-                                  : 'Transform to Taxable'}
-                            </span>
-                          </button>
-                        )}
-
+                      <div className="relative" onMouseDown={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() =>
-                            openSlotPreview({
-                              order: parentOrder,
-                              docType: docItem.docType,
-                              existingCommittedDoc: docItem,
-                              isRevisionMode: false,
-                            })
+                            setOpenActionMenuDocId((prev) =>
+                              prev === (docItem.docId || docItem.id)
+                                ? null
+                                : docItem.docId || docItem.id
+                            )
                           }
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white font-bold text-[11px] cursor-pointer"
+                          className={`inline-flex items-center justify-center w-8 h-8 rounded-lg border transition cursor-pointer ${
+                            openActionMenuDocId === (docItem.docId || docItem.id)
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                          title={isAr ? 'خيارات وإجراءات المستند' : 'Document Actions'}
                         >
-                          <Eye className="w-3 h-3" />
-                          <span>{isAr ? 'معاينة' : 'Preview'}</span>
+                          <MoreVertical className="w-4 h-4" />
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleQuickOutputAction(docItem, 'print')}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] cursor-pointer"
-                          title={isAr ? 'طباعة المستند مباشرة' : 'Print Document'}
-                        >
-                          <Printer className="w-3 h-3" />
-                          <span>{isAr ? 'طباعة' : 'Print'}</span>
-                        </button>
+                        {openActionMenuDocId === (docItem.docId || docItem.id) && (
+                          <div className="absolute bottom-full mb-1.5 end-0 z-40 w-56 bg-white rounded-xl border border-slate-200 shadow-xl py-1.5 text-xs">
+                            {/* Group 1: View & Output */}
+                            <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              {isAr ? 'المعاينة والإخراج' : 'Document & Output'}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenActionMenuDocId(null);
+                                openSlotPreview({
+                                  order: parentOrder,
+                                  docType: docItem.docType,
+                                  existingCommittedDoc: docItem,
+                                  isRevisionMode: false,
+                                });
+                              }}
+                              className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-slate-500" />
+                              <span>{isAr ? 'معاينة المستند' : 'Preview Document'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenActionMenuDocId(null);
+                                handleQuickOutputAction(docItem, 'print');
+                              }}
+                              className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5 text-slate-500" />
+                              <span>{isAr ? 'طباعة المستند' : 'Print Document'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenActionMenuDocId(null);
+                                handleQuickOutputAction(docItem, 'pdf');
+                              }}
+                              className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5 text-slate-500" />
+                              <span>{isAr ? 'حفظ كملف PDF' : 'Save as PDF'}</span>
+                            </button>
 
-                        <button
-                          type="button"
-                          onClick={() => handleQuickOutputAction(docItem, 'pdf')}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-bold text-[11px] cursor-pointer"
-                          title={isAr ? 'حفظ كملف PDF' : 'Save as PDF'}
-                        >
-                          <Download className="w-3 h-3" />
-                          <span>PDF</span>
-                        </button>
+                            {/* Group 2: Workflow, Revision (only when needed) & Audit */}
+                            <div className="my-1 border-t border-slate-100" />
+                            <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                              {isAr ? 'الإجراءات والتدقيق' : 'Workflow & Audit'}
+                            </div>
 
-                        <button
-                          type="button"
-                          onClick={() => setAuditModalDoc(docItem)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-[11px] cursor-pointer"
-                          title={isAr ? 'عرض سجل التدقيق والطباعة الكامل' : 'View Full Audit Trail'}
-                        >
-                          <History className="w-3 h-3" />
-                          <span>{isAr ? 'السجل' : 'Audit'}</span>
-                        </button>
+                            {isDN && !isVoided && canIssueInvoice && parentOrder?.id && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionMenuDocId(null);
+                                  setTransformModalOrder(parentOrder);
+                                }}
+                                className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-800 hover:bg-slate-50 font-bold cursor-pointer"
+                              >
+                                <ArrowRightLeft className="w-3.5 h-3.5 text-indigo-600" />
+                                <span>
+                                  {isDnAlreadyTaxTransformed
+                                    ? isAr
+                                      ? 'إدارة الشرائح الضريبية'
+                                      : 'Manage Tax Slices'
+                                    : isAr
+                                      ? 'تحويل إلى فاتورة ضريبية'
+                                      : 'Transform to Taxable'}
+                                </span>
+                              </button>
+                            )}
 
-                        {!isVoided && canIssueInvoice && parentOrder?.id && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openSlotPreview({
-                                order: parentOrder,
-                                docType: docItem.docType,
-                                existingCommittedDoc: docItem,
-                                isRevisionMode: true,
-                              })
-                            }
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border font-bold text-[11px] cursor-pointer ${
-                              docNeedsRevision
-                                ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
-                                : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
-                            }`}
-                          >
-                            <RefreshCw className="w-3 h-3" />
-                            <span>
-                              {isAr
-                                ? `مراجعة (v${Number(docItem.version || 1) + 1})`
-                                : `Revise (v${Number(docItem.version || 1) + 1})`}
-                            </span>
-                          </button>
-                        )}
+                            {!isVoided && docNeedsRevision && canIssueInvoice && parentOrder?.id && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionMenuDocId(null);
+                                  openSlotPreview({
+                                    order: parentOrder,
+                                    docType: docItem.docType,
+                                    existingCommittedDoc: docItem,
+                                    isRevisionMode: true,
+                                  });
+                                }}
+                                className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-amber-800 bg-amber-50/60 hover:bg-amber-100 font-bold cursor-pointer"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 text-amber-600" />
+                                <span>
+                                  {isAr
+                                    ? `إصدار مراجعة مطلوبة (v${Number(docItem.version || 1) + 1})`
+                                    : `Revise Document (v${Number(docItem.version || 1) + 1})`}
+                                </span>
+                              </button>
+                            )}
 
-                        {!isVoided && canVoidInvoice && !etaLocked && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVoidModalDoc(docItem);
-                              setVoidReason('');
-                              setVoidError('');
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer"
-                          >
-                            <Ban className="w-3 h-3" />
-                            <span>{isAr ? 'إلغاء' : 'Void'}</span>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenActionMenuDocId(null);
+                                setAuditModalDoc(docItem);
+                              }}
+                              className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                            >
+                              <History className="w-3.5 h-3.5 text-slate-500" />
+                              <span>{isAr ? 'سجل التدقيق الكامل' : 'Audit Trail'}</span>
+                            </button>
+
+                            {/* Group 3: Void */}
+                            {!isVoided && canVoidInvoice && !etaLocked && (
+                              <>
+                                <div className="my-1 border-t border-slate-100" />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenActionMenuDocId(null);
+                                    setVoidModalDoc(docItem);
+                                    setVoidReason('');
+                                    setVoidError('');
+                                  }}
+                                  className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-rose-600 hover:bg-rose-50 font-semibold cursor-pointer"
+                                >
+                                  <Ban className="w-3.5 h-3.5" />
+                                  <span>{isAr ? 'إلغاء المستند (Void)' : 'Void Document'}</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -2494,8 +2564,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                         .map(({ rowKey, dt, committedDoc, sliceCount }) => {
                           const meta = DOC_BADGE_META[dt] || DOC_BADGE_META[DOC_TYPES.TAWOOS];
                           const draft = getSlotDraft(order, dt);
+                          const hasTypedSerial = Boolean(String(draft.serialNo || '').trim());
                           const slotNeedsRev = evaluation.revisionDocTypes?.includes(dt);
-                          const liveCheck = committedDoc
+                          const liveCheck = committedDoc || !hasTypedSerial
                             ? { allowed: true }
                             : isValidSplitLoadShare(
                                 {
@@ -2561,14 +2632,15 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <input
                                       type="text"
+                                      dir="ltr"
                                       value={draft.serialNo}
                                       onChange={(e) =>
                                         updateSlotDraft(order.id, dt, {
                                           serialNo: e.target.value,
                                         })
                                       }
-                                      placeholder="#"
-                                      className={`w-24 px-2 py-1 rounded-lg border font-mono font-black text-xs text-center ${
+                                      placeholder={draft.serialPlaceholder}
+                                      className={`w-44 sm:w-52 px-2.5 py-1 rounded-lg border font-mono font-black text-xs text-center placeholder:font-semibold placeholder:text-[11px] placeholder:text-slate-400 ${
                                         liveCheck.allowed
                                           ? 'border-slate-300 bg-white text-slate-900'
                                           : 'border-rose-400 bg-rose-50 text-rose-900'
@@ -2694,6 +2766,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           order={previewContext.order}
           docType={previewContext.docType}
           serialNo={previewContext.serialNo}
+          serialPlaceholder={previewContext.serialPlaceholder || ''}
           invoiceDate={previewContext.invoiceDate}
           isSplitLoad={previewContext.isSplitLoad}
           isRevisionMode={previewContext.isRevisionMode}

@@ -41,6 +41,7 @@ export default function InvoicePreviewModal({
   order = null,
   docType = DOC_TYPES.TAWOOS,
   serialNo = '',
+  serialPlaceholder = '',
   invoiceDate = '',
   isSplitLoad = false,
   isRevisionMode = false,
@@ -66,6 +67,7 @@ export default function InvoicePreviewModal({
   const [isSaving, setIsSaving] = useState(false);
   const [commitError, setCommitError] = useState('');
   const [justCommittedDoc, setJustCommittedDoc] = useState(null);
+  const [draftSerialInput, setDraftSerialInput] = useState(serialNo || '');
   const [localOutputCounts, setLocalOutputCounts] = useState({ printCount: 0, pdfCount: 0 });
 
   const effectiveCommittedDoc = justCommittedDoc || (!isRevisionMode ? existingCommittedDoc : null);
@@ -77,6 +79,7 @@ export default function InvoicePreviewModal({
     setJustCommittedDoc(null);
     setCommitError('');
     setIsSaving(false);
+    setDraftSerialInput(serialNo || '');
     setLocalOutputCounts({
       printCount: Number(existingCommittedDoc?.printCount || 0),
       pdfCount: Number(existingCommittedDoc?.pdfCount || 0),
@@ -119,7 +122,8 @@ export default function InvoicePreviewModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, isSaving, onClose]);
 
-  const effectiveSerial = effectiveCommittedDoc?.serialNo || serialNo;
+  const effectiveSerial =
+    effectiveCommittedDoc?.serialNo || (isRevisionMode ? serialNo : draftSerialInput);
   const effectiveDate = effectiveCommittedDoc?.invoiceDate || invoiceDate || order?.invoiceDate || order?.loadingDate || '';
 
   const serialValidation = useMemo(() => {
@@ -380,9 +384,26 @@ export default function InvoicePreviewModal({
               <FileCheck2 className="w-3.5 h-3.5" />
               <span>{docTypeLabel}</span>
             </span>
-            <span className="font-mono font-black text-base text-slate-900 bg-white px-2.5 py-0.5 rounded-lg border border-slate-300">
-              #{effectiveSerial || '—'}
-            </span>
+            {!isCommittedAndLocked && !isRevisionMode ? (
+              <input
+                type="text"
+                dir="ltr"
+                value={draftSerialInput}
+                onChange={(e) => setDraftSerialInput(e.target.value)}
+                placeholder={serialPlaceholder || (isAr ? 'أدخل المسلسل...' : 'Enter serial #...')}
+                className={`font-mono font-black text-sm px-2.5 py-1 rounded-lg border w-44 sm:w-52 bg-white focus:outline-none focus:ring-2 ${
+                  effectiveSerial && serialValidation.allowed
+                    ? 'border-slate-300 text-slate-900 focus:ring-indigo-300'
+                    : effectiveSerial && !serialValidation.allowed
+                      ? 'border-rose-400 bg-rose-50 text-rose-900 focus:ring-rose-300'
+                      : 'border-amber-300 text-slate-900 focus:ring-amber-300 placeholder:text-slate-400 placeholder:font-semibold'
+                }`}
+              />
+            ) : (
+              <span className="font-mono font-black text-base text-slate-900 bg-white px-2.5 py-0.5 rounded-lg border border-slate-300">
+                #{effectiveSerial || '—'}
+              </span>
+            )}
             {Number(liveModel.version || 1) > 1 && (
               <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-800">
                 v{liveModel.version}

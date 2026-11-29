@@ -742,7 +742,17 @@ function auditSingleSequence(docs = [], seqConfig = {}) {
       }
     }
   } else {
-    // Legacy non-blocking gaps (ignore jumps >= 100 when startingSerial isn't explicitly set)
+    // Default starting at #1: flag leading skipped serials (< 100 jump) AND consecutive gaps (< 100 jump)
+    if (distinctNums.length > 0 && distinctNums[0] > startingSerial) {
+      const leadDiff = distinctNums[0] - startingSerial;
+      if (leadDiff < 100) {
+        gaps.push({
+          from: startingSerial,
+          to: distinctNums[0] - 1,
+          count: leadDiff,
+        });
+      }
+    }
     for (let i = 1; i < distinctNums.length; i++) {
       const prev = distinctNums[i - 1];
       const curr = distinctNums[i];
