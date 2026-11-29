@@ -3016,10 +3016,13 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           companyProfile={companyProfile}
           clientsMap={clientsMap}
           productsMap={productsMap}
+          ordersMap={ordersMap}
+          evaluationByOrderId={evaluationByOrderId}
           canApproveAndSubmitEta={canApproveAndSubmitEta}
           currentUser={currentUser}
           searchTerm={searchTerm}
           isAr={isAr}
+          onOpenClientProfile={(target) => setProfileModalTarget(target)}
           onOpenPreview={(docItem) => {
             const targetOrder = ordersMap[docItem.orderId];
             if (targetOrder) {

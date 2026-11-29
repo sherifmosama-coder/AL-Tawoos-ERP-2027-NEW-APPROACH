@@ -1870,7 +1870,7 @@ export function extractInvoiceSubtotalBreakdown(doc = {}) {
   const snapGroups = doc?.modelSnapshot?.groups || {};
   const vatTotal = round2(totals.vatTotal ?? snapTotals.vatTotal ?? 0);
   const whtTotal = round2(totals.whtTotal ?? snapTotals.whtTotal ?? 0);
-  const grandTotal = round2(totals.grandTotal ?? snapTotals.grandTotal ?? 0);
+  const grandTotal = round2(totals.grandTotal ?? snapTotals.grandTotal ?? doc?.totalAmount ?? 0);
   const netTotal = round2(totals.netTotal ?? snapTotals.netPreTaxTotal ?? 0);
 
   let subtotal14 =

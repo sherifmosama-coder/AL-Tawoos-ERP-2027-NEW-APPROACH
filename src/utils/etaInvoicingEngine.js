@@ -12,8 +12,10 @@
 
 import {
   DOC_TYPES,
+  extractInvoiceSubtotalBreakdown,
   resolveEtaCashSalesCap,
   resolveProductInvoiceCode,
+  sortIssuedInvoicesNewestFirst,
 } from './salesInvoicingEngine.js';
 
 const round5 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100000) / 100000;
@@ -136,7 +138,9 @@ export function evaluateEtaReadiness(
       snapshot?.buyer?.taxCard ||
       ''
   );
-  const grandTotal = Number(docItem?.totals?.grandTotal ?? snapshot?.totals?.grandTotal ?? 0);
+  const grandTotal = Number(
+    docItem?.totals?.grandTotal ?? snapshot?.totals?.grandTotal ?? docItem?.totalAmount ?? 0
+  );
 
   if (!cashSales && buyerTaxDigits.length !== 9) {
     blockers.push({
@@ -261,7 +265,7 @@ export function buildEtaDocumentPayload(
           'عميل'
       ).trim();
   const buyerAddrText = String(
-    client?.address || snapshot?.buyer?.address || 'مصر'
+    snapshot?.buyer?.address || client?.address || 'مصر'
   ).trim();
 
   const receiver = cashSales
@@ -308,14 +312,21 @@ export function buildEtaDocumentPayload(
       1,
       Number(line.totalQty ?? Number(line.qty || 0) + Number(line.bonus || 0))
     );
-    const grossSales = round5(Number(line.grossLineTotal || 0));
-    const unitAmountSold = round5(totalQty > 0 ? grossSales / totalQty : 0);
-    const discountAmount = round5(
+    const rawGrossSales = round5(Number(line.grossLineTotal || 0));
+    const rawDiscountAmount = round5(
       Number(line.promotionalDiscountAmount || 0) +
         Number(line.contractDiscountAmount || 0) +
         Number(line.manualDiscountAmount || 0)
     );
-    const netTotal = round5(Number(line.netAmount ?? Math.max(0, grossSales - discountAmount)));
+    const netTotal = round5(Number(line.netAmount ?? Math.max(0, rawGrossSales - rawDiscountAmount)));
+    let grossSales = rawGrossSales;
+    let discountAmount = rawDiscountAmount;
+    if (discountAmount > 0 && Math.abs((grossSales - discountAmount) - netTotal) > 0.0001) {
+      discountAmount = round5(Math.max(0, grossSales - netTotal));
+    } else if (discountAmount === 0 && Math.abs(grossSales - netTotal) > 0.0001) {
+      grossSales = netTotal;
+    }
+    const unitAmountSold = round5(totalQty > 0 ? grossSales / totalQty : 0);
     const vatRate = Number(line.vatRate || 0);
     const vatAmount = round5(Number(line.vatAmount || 0));
     const whtAmount = round5(Number(line.whtAmount || 0));
@@ -456,12 +467,14 @@ export function reconcileEtaAlignment(
   portalDocs = [],
   { companyProfile = {}, clientsMap = {}, productsMap = {}, barcodeSelectionsByDocId = {} } = {}
 ) {
-  const activeTaxDocs = (erpInvoices || []).filter((d) => {
-    if (!d) return false;
-    if (d.docType !== DOC_TYPES.TAWOOS && d.docType !== DOC_TYPES.PL) return false;
-    const st = String(d.status || 'issued').toLowerCase();
-    return st !== 'voided' && st !== 'superseded' && d.isLatestVersion !== false;
-  });
+  const activeTaxDocs = sortIssuedInvoicesNewestFirst(
+    (erpInvoices || []).filter((d) => {
+      if (!d) return false;
+      if (d.docType !== DOC_TYPES.TAWOOS && d.docType !== DOC_TYPES.PL) return false;
+      const st = String(d.status || 'issued').toLowerCase();
+      return st !== 'voided' && st !== 'superseded' && d.isLatestVersion !== false;
+    })
+  );
 
   const portalByUuid = new Map();
   const portalByInternalId = new Map();
@@ -474,16 +487,27 @@ export function reconcileEtaAlignment(
   const matchedPortalUuids = new Set();
   const counts = {
     totalErpTax: activeTaxDocs.length,
+    totalErpValue: 0,
     valid: 0,
+    validValue: 0,
     submitted: 0,
+    submittedValue: 0,
     invalid: 0,
+    invalidValue: 0,
     ready: 0,
+    readyValue: 0,
     blocked: 0,
+    blockedValue: 0,
     portalOnly: 0,
+    portalOnlyValue: 0,
   };
 
   const erpEntries = activeTaxDocs.map((docItem) => {
     const client = docItem.clientId ? clientsMap?.[docItem.clientId] || null : null;
+    const breakdown = extractInvoiceSubtotalBreakdown(docItem);
+    const docValue = Number(breakdown.grandTotal || 0);
+    counts.totalErpValue = round2(counts.totalErpValue + docValue);
+
     const docKey = docItem.id || docItem.docId || '';
     const readiness = evaluateEtaReadiness(docItem, {
       companyProfile,
@@ -505,23 +529,29 @@ export function reconcileEtaAlignment(
     if (effectiveEtaStatus === 'valid') {
       category = 'valid';
       counts.valid += 1;
+      counts.validValue = round2(counts.validValue + docValue);
     } else if (effectiveEtaStatus === 'submitted') {
       category = 'submitted';
       counts.submitted += 1;
+      counts.submittedValue = round2(counts.submittedValue + docValue);
     } else if (effectiveEtaStatus === 'invalid' || effectiveEtaStatus === 'rejected') {
       category = 'invalid';
       counts.invalid += 1;
+      counts.invalidValue = round2(counts.invalidValue + docValue);
     } else if (readiness.ready) {
       category = 'ready';
       counts.ready += 1;
+      counts.readyValue = round2(counts.readyValue + docValue);
     } else {
       category = 'blocked';
       counts.blocked += 1;
+      counts.blockedValue = round2(counts.blockedValue + docValue);
     }
 
     return {
       docItem,
       client,
+      breakdown,
       readiness,
       portalMatch,
       effectiveEtaStatus,
@@ -533,6 +563,9 @@ export function reconcileEtaAlignment(
     (p) => p?.uuid && !matchedPortalUuids.has(String(p.uuid))
   );
   counts.portalOnly = portalOnlyDocs.length;
+  counts.portalOnlyValue = round2(
+    portalOnlyDocs.reduce((sum, p) => sum + Number(p?.total || 0), 0)
+  );
 
   return {
     erpEntries,
