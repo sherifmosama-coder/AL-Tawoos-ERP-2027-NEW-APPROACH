@@ -135,12 +135,45 @@ export function normalizeSerialNumber(raw, configuredPrefix = '') {
 
 /**
  * Determines whether a sales order is eligible for invoicing.
- * Excludes merged split child portions (`splitStatus === 'merged_on_parent'`),
- * canceled orders, and non-product admin/collection actions.
+ * Split-Order Routing Rules:
+ *  - Merged-on-Parent (`invoiceSplitMode === 'merged_on_parent'` or `billingScope === 'covered_by_parent_invoice'` / legacy `splitStatus === 'merged_on_parent'`):
+ *      ONLY the parent order is eligible (1 merged invoice card); split children are excluded.
+ *  - Split-per-Portion (`isSplitParent` / `splitChildren` / `parentIdsWithChildren` when NOT `merged_on_parent`):
+ *      ONLY the child partition orders are eligible; the parent container order is excluded.
+ * Also excludes canceled orders and non-product admin/collection actions.
  */
-export function isOrderInvoiceEligible(order) {
+export function isOrderInvoiceEligible(order, splitContext = {}) {
   if (!order || typeof order !== 'object') return false;
   if (order.splitStatus === 'merged_on_parent') return false;
+
+  const parentOrder =
+    order.splitParentId && splitContext?.ordersById
+      ? splitContext.ordersById[order.splitParentId]
+      : null;
+  const effectiveMode = String(
+    parentOrder?.invoiceSplitMode || order.invoiceSplitMode || ''
+  ).toLowerCase();
+  const billingScope = String(order.billingScope || '').toLowerCase();
+
+  // Split child partition: excluded when billed merged on parent
+  if (order.splitParentId) {
+    const isChildMergedOnParent =
+      effectiveMode === 'merged_on_parent' || billingScope === 'covered_by_parent_invoice';
+    if (isChildMergedOnParent) return false;
+  }
+
+  // Split parent container: excluded unless billing mode is explicitly merged on parent
+  const hasSplitChildren = Boolean(
+    order.isSplitParent ||
+      (Array.isArray(order.splitChildren) && order.splitChildren.length > 0) ||
+      splitContext?.parentIdsWithChildren?.has?.(order.id)
+  );
+  if (hasSplitChildren) {
+    const isParentMerged =
+      effectiveMode === 'merged_on_parent' || billingScope === 'merged_on_parent';
+    if (!isParentMerged) return false;
+  }
+
   const conf = String(order.confirmationStatus || '').toLowerCase();
   const stat = String(order.status || '').toLowerCase();
   if (conf === 'canceled' || conf === 'cancelled') return false;
@@ -150,6 +183,48 @@ export function isOrderInvoiceEligible(order) {
     if (lines.length === 0) return false;
   }
   return true;
+}
+
+const FULFILLMENT_PROGRESSION_RANK = {
+  not_yet: 0,
+  preparing: 1,
+  loaded: 2,
+  out_for_delivery: 3,
+  shipped: 3,
+  delivered: 4,
+  paid: 5,
+};
+
+/**
+ * Resolves the effective fulfillment status of an order.
+ * For merged-on-parent split orders whose own `fulfillmentStatus` remains `'not_yet'`,
+ * aggregates progress from split children so the merged parent moves into `Ready to Invoice`
+ * as soon as any portion begins preparing/loading/delivery.
+ */
+export function resolveOrderEffectiveFulfillmentStatus(order, orders = []) {
+  if (!order || typeof order !== 'object') return 'not_yet';
+  const ownStatus = order.fulfillmentStatus || 'not_yet';
+  const isMergedParent =
+    (order.isSplitParent || (Array.isArray(order.splitChildren) && order.splitChildren.length > 0)) &&
+    (order.invoiceSplitMode === 'merged_on_parent' || order.billingScope === 'merged_on_parent');
+
+  if (!isMergedParent || !Array.isArray(orders) || orders.length === 0) {
+    return ownStatus;
+  }
+  const children = orders.filter((o) => o?.splitParentId === order.id);
+  if (children.length === 0) return ownStatus;
+
+  let bestStatus = ownStatus;
+  let bestRank = FULFILLMENT_PROGRESSION_RANK[ownStatus] ?? 0;
+  for (const ch of children) {
+    const raw = ch?.fulfillmentStatus === 'out_for_delivery' ? 'shipped' : (ch?.fulfillmentStatus || 'not_yet');
+    const rank = FULFILLMENT_PROGRESSION_RANK[raw] ?? 0;
+    if (rank > bestRank) {
+      bestRank = rank;
+      bestStatus = raw;
+    }
+  }
+  return bestStatus;
 }
 
 function resolveLineIsPrivateLabel(line, productsMap = {}) {
@@ -191,8 +266,8 @@ export function filterActiveOrderDocs(docs = [], orderId = '') {
  *  - Tax split across Tawoos and/or Private Label items when taxable
  *  - Transformation Case: keeps existing DeliveryNote visible alongside new Tax Invoice(s)
  */
-export function determineInvoiceNeeds(order, productsMap = {}, existingDocs = []) {
-  if (!isOrderInvoiceEligible(order)) {
+export function determineInvoiceNeeds(order, productsMap = {}, existingDocs = [], splitContext = {}) {
+  if (!isOrderInvoiceEligible(order, splitContext)) {
     return {
       eligible: false,
       isTaxable: false,
@@ -390,9 +465,9 @@ export function extractDocsFromOrderInvoicing(order) {
  * Evaluates full invoicing status of an order (`not_applicable`, `pending`,
  * `partial`, `needs_revision`, `invoiced`) including multi-slice support & fingerprint drift checks.
  */
-export function evaluateOrderInvoicingStatus(order, productsMap = {}, orderInvoices = []) {
+export function evaluateOrderInvoicingStatus(order, productsMap = {}, orderInvoices = [], splitContext = {}) {
   const activeDocs = filterActiveOrderDocs(orderInvoices, order?.id);
-  const needs = determineInvoiceNeeds(order, productsMap, activeDocs);
+  const needs = determineInvoiceNeeds(order, productsMap, activeDocs, splitContext);
   const currentFingerprint = computeOrderInvoiceFingerprint(order);
   const preTransformFingerprint = isOrderInternallyTransformed(order)
     ? computeOrderInvoiceFingerprint(order, order.originalVatModeBeforeTransform || 'none')

@@ -70,6 +70,7 @@ import {
   aggregateTaxableScorecards,
   formatSerialWithPrefix,
   buildInvoiceDocumentModel,
+  resolveOrderEffectiveFulfillmentStatus,
 } from '../utils/salesInvoicingEngine';
 import { ETA_ENVIRONMENTS, reconcileEtaAlignment } from '../utils/etaInvoicingEngine';
 
@@ -372,12 +373,25 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     }).counts;
   }, [invoices, etaPortalDocs, companyProfile, clientsMap, productsMap]);
 
+  // Split-order topology context so merged_on_parent shows ONLY parent (1 card)
+  // while split-per-portion shows ONLY child partition cards (never duplicate parent + children).
+  const splitContext = useMemo(() => {
+    const parentIdsWithChildren = new Set();
+    orders.forEach((o) => {
+      if (o?.splitParentId) parentIdsWithChildren.add(o.splitParentId);
+    });
+    return {
+      ordersById: ordersMap,
+      parentIdsWithChildren,
+    };
+  }, [orders, ordersMap]);
+
   // Evaluate every eligible order once (used by Pending Queue AND Needs Revision detection on Issued cards)
   const evaluatedOrders = useMemo(() => {
     return orders
       .map((order) => {
         const orderDocs = invoicesByOrderId[order.id] || [];
-        const evaluation = evaluateOrderInvoicingStatus(order, productsMap, orderDocs);
+        const evaluation = evaluateOrderInvoicingStatus(order, productsMap, orderDocs, splitContext);
         return { order, orderDocs, evaluation };
       })
       .filter((entry) => entry.evaluation.status !== 'not_applicable')
@@ -387,7 +401,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         if (dateB !== dateA) return dateB.localeCompare(dateA);
         return compareOrdersBySerialAsc(b.order, a.order);
       });
-  }, [orders, invoicesByOrderId, productsMap]);
+  }, [orders, invoicesByOrderId, productsMap, splitContext]);
 
   // Actionable orders only (Pending Issuance strictly excludes completely invoiced orders needing no action)
   const actionableOrders = useMemo(
@@ -415,8 +429,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       dnCount: 0,
     };
     actionableOrders.forEach(({ order, evaluation }) => {
+      const effectiveFulfillment = resolveOrderEffectiveFulfillmentStatus(order, orders);
       const isActiveFulfillment = Boolean(
-        order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet'
+        effectiveFulfillment && effectiveFulfillment !== 'not_yet'
       );
       if (
         evaluation.status === 'needs_revision' ||
@@ -429,7 +444,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       if (evaluation.needs.needsDN) counts.dnCount += 1;
     });
     return counts;
-  }, [actionableOrders]);
+  }, [actionableOrders, orders]);
 
   // Issued Documents Counts (Tax vs DN active non-voided non-superseded)
   const issuedSubCounts = useMemo(() => {
@@ -542,9 +557,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
       }
 
       const parentOrder = ordersMap[docItem.orderId] || {};
-      const orderFulfillment = parentOrder?.fulfillmentStatus || 'not_yet';
+      const orderFulfillment = resolveOrderEffectiveFulfillmentStatus(parentOrder, orders);
       if (issuedFulfillmentFilter === 'not_pending') {
-        if (!parentOrder?.fulfillmentStatus || orderFulfillment === 'not_yet') return false;
+        if (!orderFulfillment || orderFulfillment === 'not_yet') return false;
       } else if (
         issuedFulfillmentFilter !== 'all' &&
         orderFulfillment !== issuedFulfillmentFilter
@@ -657,9 +672,10 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
     const q = searchTerm.trim().toLowerCase();
 
     return actionableOrders.filter(({ order, evaluation }) => {
+      const effectiveFulfillment = resolveOrderEffectiveFulfillmentStatus(order, orders);
       if (pendingStatusFilter === 'ready_to_invoice') {
         const isActiveFulfillment = Boolean(
-          order.fulfillmentStatus && order.fulfillmentStatus !== 'not_yet'
+          effectiveFulfillment && effectiveFulfillment !== 'not_yet'
         );
         const isReady =
           evaluation.status === 'needs_revision' ||
@@ -681,10 +697,10 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
         return false;
       }
       if (pendingFulfillmentFilter === 'not_pending') {
-        if (!order.fulfillmentStatus || order.fulfillmentStatus === 'not_yet') return false;
+        if (!effectiveFulfillment || effectiveFulfillment === 'not_yet') return false;
       } else if (
         pendingFulfillmentFilter !== 'all' &&
-        (order.fulfillmentStatus || 'not_yet') !== pendingFulfillmentFilter
+        effectiveFulfillment !== pendingFulfillmentFilter
       ) {
         return false;
       }
@@ -1644,7 +1660,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                         >
                           {isAr ? meta.labelAr : meta.labelEn}
                         </span>
-                        {renderFulfillmentPill(parentOrder.fulfillmentStatus, isAr)}
+                        {renderFulfillmentPill(resolveOrderEffectiveFulfillmentStatus(parentOrder, orders), isAr)}
                         {docItem.sliceIndex && (
                           <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200 font-mono text-[10px] font-black">
                             {isAr ? `شريحة ${docItem.sliceIndex}` : `Slice ${docItem.sliceIndex}`}
@@ -2531,7 +2547,16 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                         <span className="text-[11px] font-mono text-slate-500">
                           {order.invoiceDate || order.loadingDate || '—'}
                         </span>
-                        {renderFulfillmentPill(order.fulfillmentStatus, isAr)}
+                        {renderFulfillmentPill(resolveOrderEffectiveFulfillmentStatus(order, orders), isAr)}
+                        {order.isSplitParent && order.invoiceSplitMode === 'merged_on_parent' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-900 border border-amber-300">
+                            <span>
+                              {isAr
+                                ? `فاتورة موحدة (${order.splitTotal || order.splitChildren?.length || ''} شحنات)`
+                                : `Merged Invoice (${order.splitTotal || order.splitChildren?.length || ''} trips)`}
+                            </span>
+                          </span>
+                        )}
                         {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
                         {isOrderInternallyTransformed(order) && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-900 border border-indigo-300">
