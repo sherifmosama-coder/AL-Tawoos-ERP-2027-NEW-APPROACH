@@ -76,6 +76,8 @@ import RetailSettlementModal from './RetailSettlementModal.jsx';
 import LoadingPlanFgSidebar from './LoadingPlanFgSidebar.jsx';
 import ClientProfileModal from './ClientProfileModal.jsx';
 import TruckNameBadge from './TruckNameBadge.jsx';
+import SplitDocChip from './shared/SplitDocChip.jsx';
+import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
 import { buildOrderTripAvailabilityMap } from '../utils/fgStockEngine.js';
 import { makeTripDispatchDocId, evaluateReturnDiscrepancySummary } from '../utils/truckDispatchUtils.js';
 import {
@@ -750,6 +752,7 @@ function CompactTruckCard({
   onOpenTransitionModal,
   onOpenSequenceModal,
   onNavigateToTruckDispatch,
+  onOpenQuickDocPreview = null,
   isAr = true
 }) {
   const {
@@ -1244,6 +1247,53 @@ function CompactTruckCard({
               const allInvoiced = evals.every((x) => x.ev.status === 'invoiced');
               const hasRev = evals.some((x) => x.ev.needsRevision);
               const firstActionableId = (evals.find((x) => x.ev.status !== 'invoiced') || evals[0])?.orderId || '';
+              const firstIssuedBadge =
+                evals.flatMap((x) => (x.ev.summaryBadges || []).map((b) => ({ ...b, orderId: x.orderId })))[0] ||
+                null;
+              const badgeColor = allInvoiced
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : hasRev
+                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                : 'bg-amber-50 text-amber-800 border-amber-200';
+              const badgeText = allInvoiced
+                ? (isAr ? 'مفوتر ✓' : 'Invoiced ✓')
+                : hasRev
+                ? (isAr ? 'تحديث فاتورة' : 'Revise Inv')
+                : (isAr ? 'بانتظار الفوترة' : 'Pending Invoice');
+
+              if (firstIssuedBadge && typeof onOpenQuickDocPreview === 'function') {
+                return (
+                  <SplitDocChip
+                    icon={FileCheck}
+                    label={badgeText}
+                    className={badgeColor}
+                    openDocTitle={
+                      isAr
+                        ? 'عرض الفاتورة / إذن التسليم المُصدر'
+                        : 'Open generated Invoice / DN document'
+                    }
+                    navigateTitle={
+                      isAr
+                        ? 'فتح الفواتير وإذون التسليم لأوامر هذه الرحلة'
+                        : 'Go to Sales Invoicing tab'
+                    }
+                    onOpenDoc={() =>
+                      onOpenQuickDocPreview({
+                        kind: 'invoice',
+                        docId: firstIssuedBadge.docId,
+                        orderId: firstIssuedBadge.orderId,
+                        docType: firstIssuedBadge.docType,
+                        docNumber: firstIssuedBadge.label,
+                        routeHash: `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`,
+                      })
+                    }
+                    onNavigateTab={() => {
+                      window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`;
+                    }}
+                  />
+                );
+              }
+
               return (
                 <button
                   type="button"
@@ -1252,21 +1302,9 @@ function CompactTruckCard({
                     window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`;
                   }}
                   title={isAr ? 'فتح الفواتير وإذون التسليم لأوامر هذه الرحلة' : 'Open Sales Invoicing for trip orders'}
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${
-                    allInvoiced
-                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                      : hasRev
-                      ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
-                      : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-                  }`}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${badgeColor}`}
                 >
-                  <span>
-                    {allInvoiced
-                      ? (isAr ? 'مفوتر ✓' : 'Invoiced ✓')
-                      : hasRev
-                      ? (isAr ? 'تحديث فاتورة' : 'Revise Inv')
-                      : (isAr ? 'بانتظار الفوترة' : 'Pending Invoice')}
-                  </span>
+                  <span>{badgeText}</span>
                   <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
                 </button>
               );
@@ -1869,6 +1907,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   const currentUserId = currentUser?.id || 'usr_unknown';
 
   // Cloud Collections State
+  const [quickDocPreview, setQuickDocPreview] = useState(null);
   const [orders, setOrders] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [employees, setEmployees] = useState([]);
@@ -4243,6 +4282,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                   onFilterConflict={handleFilterConflictByLO}
                   onOpenSequenceModal={handleOpenSequenceModal}
                   onNavigateToTruckDispatch={handleNavigateToTruckDispatch}
+                  onOpenQuickDocPreview={setQuickDocPreview}
                   onOpenTransitionModal={(veh, step, trip) =>
                     setTruckStatusModal({
                       isOpen: true,
@@ -6926,6 +6966,13 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         isOpen={isFgSidebarOpen}
         onToggleOpen={setIsFgSidebarOpen}
         drawerWidth={FG_SIDEBAR_WIDTH}
+      />
+
+      {/* Quick In-Place Generated Document Viewer */}
+      <QuickDocumentPreviewModal
+        previewState={quickDocPreview}
+        onClose={() => setQuickDocPreview(null)}
+        isAr={isAr}
       />
     </div>
   );

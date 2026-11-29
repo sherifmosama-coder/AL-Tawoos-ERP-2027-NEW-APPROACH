@@ -81,6 +81,8 @@ import RetailSettlementModal from './RetailSettlementModal';
 import StandardRetailListModal from './StandardRetailListModal';
 import ClientProfileModal from './ClientProfileModal';
 import PeacockLoader from './PeacockLoader';
+import SplitDocChip from './shared/SplitDocChip';
+import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal';
 import { canAccessAction } from '../config/appArchitecture';
 import {
   PHYSICAL_DELIVERY_EXCLUDED_TYPES,
@@ -183,6 +185,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
   const [revisedOnlyFilter, setRevisedOnlyFilter] = useState(false);
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [clientProfileTarget, setClientProfileTarget] = useState(null);
+  const [quickDocPreview, setQuickDocPreview] = useState(null);
 
   // Expandable Rows State
   const [expandedOrderIds, setExpandedOrderIds] = useState(new Set());
@@ -2193,51 +2196,89 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                       )}
                                     </div>
 
-                                    {(orderDispatchDoc?.latestDispatchDocNumber || orderReturnDisc.hasDiscrepancy || orderDispatchDoc?.latestReturnDocNumber) && (
-                                      <div className="flex flex-wrap items-center gap-1">
-                                        {orderDispatchDoc?.latestDispatchDocNumber && (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleNavigateToTruckDispatch(order, { openReturn: false });
-                                            }}
-                                            title={isAr ? 'فتح رحلة الصرف في تبويب صرف الشاحنات' : 'Open Trip in Truck Dispatch'}
-                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-300 font-mono text-[9px] font-black cursor-pointer transition"
-                                          >
-                                            <FileText className="w-2.5 h-2.5 shrink-0" />
-                                            <span>{orderDispatchDoc.latestDispatchDocNumber}</span>
-                                          </button>
-                                        )}
-                                        {orderReturnDisc.hasDiscrepancy ? (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleNavigateToTruckDispatch(order, { openReturn: true });
-                                            }}
-                                            title={isAr ? 'تنبيه: يوجد فرق مرتجع — انقر للمراجعة' : 'Return discrepancy detected — click to review'}
-                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-400 font-mono text-[9px] font-black cursor-pointer animate-pulse"
-                                          >
-                                            <AlertTriangle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
-                                            <span>{isAr ? 'فرق مرتجع' : 'Ret Variance'}</span>
-                                          </button>
-                                        ) : orderDispatchDoc?.latestReturnDocNumber ? (
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleNavigateToTruckDispatch(order, { openReturn: true });
-                                            }}
-                                            title={isAr ? 'فتح إذن المرتجع في تبويب صرف الشاحنات' : 'Open Return Doc in Truck Dispatch'}
-                                            className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono text-[9px] font-black cursor-pointer transition"
-                                          >
-                                            <RotateCcw className="w-2.5 h-2.5 shrink-0" />
-                                            <span>{orderDispatchDoc.latestReturnDocNumber} ✓</span>
-                                          </button>
-                                        ) : null}
-                                      </div>
-                                    )}
+                                    {(orderDispatchDoc?.latestDispatchDocNumber || orderReturnDisc.hasDiscrepancy || orderDispatchDoc?.latestReturnDocNumber) && (() => {
+                                      const loNum = Number(order.loadingOrderNumber || 0);
+                                      const resolvedTripId =
+                                        order.fgWarehouseDispatchId ||
+                                        (loNum > 0
+                                          ? makeTripDispatchDocId(order.loadingDate || order.invoiceDate, loNum)
+                                          : '');
+                                      return (
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          {orderDispatchDoc?.latestDispatchDocNumber && (
+                                            <SplitDocChip
+                                              icon={FileText}
+                                              label={orderDispatchDoc.latestDispatchDocNumber}
+                                              className="bg-teal-50 text-teal-900 border-teal-300 text-[9px]"
+                                              openDocTitle={isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc'}
+                                              navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
+                                              onOpenDoc={() =>
+                                                setQuickDocPreview({
+                                                  kind: 'dispatch',
+                                                  tripId: resolvedTripId,
+                                                  dispatchDoc: orderDispatchDoc,
+                                                  orderId: order.id,
+                                                  docNumber: orderDispatchDoc.latestDispatchDocNumber,
+                                                  routeHash: resolvedTripId
+                                                    ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(resolvedTripId)}`
+                                                    : '#truck_dispatch',
+                                                })
+                                              }
+                                              onNavigateTab={() =>
+                                                handleNavigateToTruckDispatch(order, { openReturn: false })
+                                              }
+                                            />
+                                          )}
+                                          {orderReturnDisc.hasDiscrepancy ? (
+                                            <SplitDocChip
+                                              icon={AlertTriangle}
+                                              label={isAr ? 'فرق مرتجع' : 'Ret Variance'}
+                                              className="bg-rose-100 text-rose-900 border-rose-400 text-[9px] animate-pulse"
+                                              openDocTitle={isAr ? 'عرض مستند فحص المرتجع' : 'Open Return Inspection Doc'}
+                                              navigateTitle={isAr ? 'الانتقال إلى فحص المرتجع بصرف الشاحنات' : 'Review in Truck Dispatch'}
+                                              onOpenDoc={() =>
+                                                setQuickDocPreview({
+                                                  kind: 'return',
+                                                  tripId: resolvedTripId,
+                                                  dispatchDoc: orderDispatchDoc,
+                                                  orderId: order.id,
+                                                  docNumber: orderDispatchDoc?.latestReturnDocNumber || 'RET',
+                                                  routeHash: resolvedTripId
+                                                    ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(resolvedTripId)}&openReturn=1`
+                                                    : '#truck_dispatch',
+                                                })
+                                              }
+                                              onNavigateTab={() =>
+                                                handleNavigateToTruckDispatch(order, { openReturn: true })
+                                              }
+                                            />
+                                          ) : orderDispatchDoc?.latestReturnDocNumber ? (
+                                            <SplitDocChip
+                                              icon={RotateCcw}
+                                              label={`${orderDispatchDoc.latestReturnDocNumber} ✓`}
+                                              className="bg-emerald-50 text-emerald-800 border-emerald-300 text-[9px]"
+                                              openDocTitle={isAr ? 'فتح إذن المرتجع المُنشأ' : 'Open generated Return Doc'}
+                                              navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
+                                              onOpenDoc={() =>
+                                                setQuickDocPreview({
+                                                  kind: 'return',
+                                                  tripId: resolvedTripId,
+                                                  dispatchDoc: orderDispatchDoc,
+                                                  orderId: order.id,
+                                                  docNumber: orderDispatchDoc.latestReturnDocNumber,
+                                                  routeHash: resolvedTripId
+                                                    ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(resolvedTripId)}&openReturn=1`
+                                                    : '#truck_dispatch',
+                                                })
+                                              }
+                                              onNavigateTab={() =>
+                                                handleNavigateToTruckDispatch(order, { openReturn: true })
+                                              }
+                                            />
+                                          ) : null}
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
                                 ) : !['admin', 'collection', 'invoice_only_with_tax', 'invoice_only_no_tax'].includes(order.orderType) ? (
                                   <button
@@ -2254,31 +2295,45 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                   </button>
                                 ) : null}
 
-                                {/* Invoice & Delivery Note Chips (Click jumps to #sales_invoicing) */}
+                                {/* Invoice & Delivery Note Chips (Click body opens document; route icon navigates to #sales_invoicing) */}
                                 {(orderInvoicingEval.summaryBadges.length > 0 || orderInvoicingEval.needsRevision) && (
                                   <div className="flex flex-wrap items-center gap-1">
                                     {orderInvoicingEval.summaryBadges.map((badge) => (
-                                      <button
-                                        key={`${badge.docType}-${badge.serialNo}`}
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
+                                      <SplitDocChip
+                                        key={`${badge.docType}-${badge.serialNo}-${badge.docId || ''}`}
+                                        icon={Receipt}
+                                        label={badge.label}
+                                        openDocTitle={
+                                          isAr
+                                            ? 'عرض المستند المُنشأ (مع إمكانية الطباعة)'
+                                            : 'Open generated Invoice / DN document'
+                                        }
+                                        navigateTitle={
+                                          isAr ? 'الانتقال إلى تبويب الفواتير وإذون التسليم' : 'Go to Sales Invoicing tab'
+                                        }
+                                        onOpenDoc={() =>
+                                          setQuickDocPreview({
+                                            kind: 'invoice',
+                                            docId: badge.docId,
+                                            orderId: order.id,
+                                            docType: badge.docType,
+                                            docNumber: badge.label,
+                                            routeHash: `#sales_invoicing?highlight=${encodeURIComponent(order.id)}`,
+                                          })
+                                        }
+                                        onNavigateTab={() => {
                                           window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(order.id)}`;
                                         }}
-                                        title={isAr ? 'فتح في تبويب الفواتير وإذون التسليم' : 'Open in Sales Invoicing'}
-                                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded border font-mono text-[9px] font-black cursor-pointer transition ${
+                                        className={`text-[9px] ${
                                           badge.needsRevision
-                                            ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-400'
+                                            ? 'bg-amber-100 text-amber-900 border-amber-400'
                                             : badge.docType === 'PL'
-                                              ? 'bg-purple-50 hover:bg-purple-100 text-purple-900 border-purple-300'
+                                              ? 'bg-purple-50 text-purple-900 border-purple-300'
                                               : badge.docType === 'DeliveryNote'
-                                                ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
-                                                : 'bg-blue-50 hover:bg-blue-100 text-blue-900 border-blue-300'
+                                                ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                                : 'bg-blue-50 text-blue-900 border-blue-300'
                                         }`}
-                                      >
-                                        <Receipt className="w-2.5 h-2.5 shrink-0" />
-                                        <span>{badge.label}</span>
-                                      </button>
+                                      />
                                     ))}
                                     {orderInvoicingEval.needsRevision && (
                                       <button
@@ -2762,24 +2817,89 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                                   <span>{order.loadingOrderNumber ? (isAr ? `تحميل #${order.loadingOrderNumber}` : `Trip #${order.loadingOrderNumber}`) : '—'}</span>
                                                 </span>
                                                 <span className="text-[10px] text-slate-500 font-mono block mt-0.5">{order.loadingDate || order.invoiceDate || '—'}</span>
-                                                {(orderDispatchDoc?.latestDispatchDocNumber || orderDispatchDoc?.latestReturnDocNumber || orderReturnDisc.hasDiscrepancy) && (
-                                                  <div className="flex flex-wrap items-center gap-1 mt-1">
-                                                    {orderDispatchDoc?.latestDispatchDocNumber && (
-                                                      <span className="px-1.5 py-0.2 rounded bg-teal-50 text-teal-900 border border-teal-200 font-mono text-[9.5px] font-black">
-                                                        {orderDispatchDoc.latestDispatchDocNumber}
-                                                      </span>
-                                                    )}
-                                                    {orderReturnDisc.hasDiscrepancy ? (
-                                                      <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-900 border border-rose-300 font-mono text-[9.5px] font-black">
-                                                        ⚠️ {orderDispatchDoc?.latestReturnDocNumber || (isAr ? 'فرق مرتجع' : 'Variance')}
-                                                      </span>
-                                                    ) : orderDispatchDoc?.latestReturnDocNumber ? (
-                                                      <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[9.5px] font-black">
-                                                        {orderDispatchDoc.latestReturnDocNumber} ✓
-                                                      </span>
-                                                    ) : null}
-                                                  </div>
-                                                )}
+                                                {(orderDispatchDoc?.latestDispatchDocNumber || orderDispatchDoc?.latestReturnDocNumber || orderReturnDisc.hasDiscrepancy) && (() => {
+                                                  const loNum = Number(order.loadingOrderNumber || 0);
+                                                  const resolvedTripId =
+                                                    order.fgWarehouseDispatchId ||
+                                                    (loNum > 0
+                                                      ? makeTripDispatchDocId(order.loadingDate || order.invoiceDate, loNum)
+                                                      : '');
+                                                  return (
+                                                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                                                      {orderDispatchDoc?.latestDispatchDocNumber && (
+                                                        <SplitDocChip
+                                                          icon={FileText}
+                                                          label={orderDispatchDoc.latestDispatchDocNumber}
+                                                          className="bg-teal-50 text-teal-900 border-teal-200 text-[9.5px]"
+                                                          openDocTitle={isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc'}
+                                                          navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
+                                                          onOpenDoc={() =>
+                                                            setQuickDocPreview({
+                                                              kind: 'dispatch',
+                                                              tripId: resolvedTripId,
+                                                              dispatchDoc: orderDispatchDoc,
+                                                              orderId: order.id,
+                                                              docNumber: orderDispatchDoc.latestDispatchDocNumber,
+                                                              routeHash: resolvedTripId
+                                                                ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(resolvedTripId)}`
+                                                                : '#truck_dispatch',
+                                                            })
+                                                          }
+                                                          onNavigateTab={() =>
+                                                            handleNavigateToTruckDispatch(order, { openReturn: false })
+                                                          }
+                                                        />
+                                                      )}
+                                                      {orderReturnDisc.hasDiscrepancy ? (
+                                                        <SplitDocChip
+                                                          icon={AlertTriangle}
+                                                          label={orderDispatchDoc?.latestReturnDocNumber || (isAr ? 'فرق مرتجع' : 'Variance')}
+                                                          className="bg-rose-100 text-rose-900 border-rose-300 text-[9.5px]"
+                                                          openDocTitle={isAr ? 'عرض مستند فحص المرتجع' : 'Open Return Inspection Doc'}
+                                                          navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
+                                                          onOpenDoc={() =>
+                                                            setQuickDocPreview({
+                                                              kind: 'return',
+                                                              tripId: resolvedTripId,
+                                                              dispatchDoc: orderDispatchDoc,
+                                                              orderId: order.id,
+                                                              docNumber: orderDispatchDoc?.latestReturnDocNumber || 'RET',
+                                                              routeHash: resolvedTripId
+                                                                ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(resolvedTripId)}&openReturn=1`
+                                                                : '#truck_dispatch',
+                                                            })
+                                                          }
+                                                          onNavigateTab={() =>
+                                                            handleNavigateToTruckDispatch(order, { openReturn: true })
+                                                          }
+                                                        />
+                                                      ) : orderDispatchDoc?.latestReturnDocNumber ? (
+                                                        <SplitDocChip
+                                                          icon={RotateCcw}
+                                                          label={`${orderDispatchDoc.latestReturnDocNumber} ✓`}
+                                                          className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[9.5px]"
+                                                          openDocTitle={isAr ? 'فتح إذن المرتجع المُنشأ' : 'Open generated Return Doc'}
+                                                          navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
+                                                          onOpenDoc={() =>
+                                                            setQuickDocPreview({
+                                                              kind: 'return',
+                                                              tripId: resolvedTripId,
+                                                              dispatchDoc: orderDispatchDoc,
+                                                              orderId: order.id,
+                                                              docNumber: orderDispatchDoc.latestReturnDocNumber,
+                                                              routeHash: resolvedTripId
+                                                                ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(resolvedTripId)}&openReturn=1`
+                                                                : '#truck_dispatch',
+                                                            })
+                                                          }
+                                                          onNavigateTab={() =>
+                                                            handleNavigateToTruckDispatch(order, { openReturn: true })
+                                                          }
+                                                        />
+                                                      ) : null}
+                                                    </div>
+                                                  );
+                                                })()}
                                               </div>
                                             </div>
                                           ) : (
@@ -4217,6 +4337,13 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
         segments={segments}
         pricingStrategies={strategies}
         salesOrders={orders}
+        isAr={isAr}
+      />
+
+      {/* Quick In-Place Generated Document Viewer */}
+      <QuickDocumentPreviewModal
+        previewState={quickDocPreview}
+        onClose={() => setQuickDocPreview(null)}
         isAr={isAr}
       />
     </div>

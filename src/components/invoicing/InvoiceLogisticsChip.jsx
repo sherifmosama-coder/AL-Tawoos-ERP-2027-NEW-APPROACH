@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import TruckNameBadge from '../TruckNameBadge';
 import AnchoredPortalPopover from './AnchoredPortalPopover';
+import SplitDocChip from '../shared/SplitDocChip';
+import QuickDocumentPreviewModal from '../shared/QuickDocumentPreviewModal';
 import {
   FULFILLMENT_STATUSES,
   SALES_FULFILLMENT_STYLE_MAP,
@@ -31,6 +33,7 @@ export default function InvoiceLogisticsChip({
   isAr = true,
 }) {
   const [open, setOpen] = useState(false);
+  const [quickDocPreview, setQuickDocPreview] = useState(null);
   const wrapRef = useRef(null);
   const buttonRef = useRef(null);
 
@@ -218,13 +221,37 @@ export default function InvoiceLogisticsChip({
                 {isAr ? 'إذن الصرف المخزني:' : 'Dispatch Doc:'}
               </span>
               {isDispatched ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[10px] font-black">
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>
-                    {dispatchDoc?.latestDispatchDocNumber ||
-                      (isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓')}
-                  </span>
-                </span>
+                <SplitDocChip
+                  icon={CheckCircle2}
+                  label={
+                    dispatchDoc?.latestDispatchDocNumber ||
+                    (isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓')
+                  }
+                  className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]"
+                  openDocTitle={isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc'}
+                  navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
+                  onOpenDoc={() => {
+                    setOpen(false);
+                    setQuickDocPreview({
+                      kind: 'dispatch',
+                      tripId,
+                      dispatchDoc,
+                      orderId: order?.id,
+                      docNumber: dispatchDoc?.latestDispatchDocNumber || '',
+                      routeHash: tripId
+                        ? `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}`
+                        : '#truck_dispatch',
+                    });
+                  }}
+                  onNavigateTab={
+                    tripId
+                      ? () => {
+                          setOpen(false);
+                          window.location.hash = `#truck_dispatch?module=sales&tripId=${encodeURIComponent(tripId)}`;
+                        }
+                      : null
+                  }
+                />
               ) : (
                 <span className="text-slate-400 font-semibold">
                   {isAr ? 'لم يُصرف بعد' : 'Not Dispatched'}
@@ -264,6 +291,12 @@ export default function InvoiceLogisticsChip({
           </div>
         </div>
       </AnchoredPortalPopover>
+
+      <QuickDocumentPreviewModal
+        previewState={quickDocPreview}
+        onClose={() => setQuickDocPreview(null)}
+        isAr={isAr}
+      />
     </div>
   );
 }
