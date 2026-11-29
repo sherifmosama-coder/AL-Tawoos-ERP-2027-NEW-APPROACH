@@ -12,6 +12,7 @@
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { gzipSync } from "node:zlib";
 import {
   assertErpCaller,
   resolveActorIdentity,
@@ -164,6 +165,123 @@ async function fetchEtaAccessToken(env, credDoc) {
     }
     throw new HttpsError("unavailable", err1.message || "Failed authenticating with ETA Identity Service.");
   }
+}
+
+async function fetchAndArchiveEtaPdf({
+  db,
+  endpoints,
+  headers,
+  docId,
+  invData,
+  activeEnv,
+  effectiveEtaStatus,
+  actor,
+}) {
+  const etaUuid = String(invData?.etaUuid || "").trim();
+  if (!etaUuid) {
+    throw new HttpsError("failed-precondition", "Invoice has no ETA UUID yet.");
+  }
+
+  const pdfResp = await fetch(
+    `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(etaUuid)}/pdf`,
+    {
+      method: "GET",
+      headers: {
+        ...headers,
+        Accept: "application/pdf",
+      },
+    }
+  );
+  if (!pdfResp.ok) {
+    const errText = await pdfResp.text().catch(() => "");
+    throw new HttpsError(
+      pdfResp.status === 404 ? "not-found" : "unavailable",
+      `ETA PDF download HTTP ${pdfResp.status}: ${errText.slice(0, 300)}`
+    );
+  }
+
+  const arrBuf = await pdfResp.arrayBuffer();
+  const pdfBuffer = Buffer.from(arrBuf);
+  if (pdfBuffer.length < 100 || pdfBuffer.subarray(0, 4).toString("ascii") !== "%PDF") {
+    throw new HttpsError("internal", "ETA returned an invalid or empty PDF response.");
+  }
+
+  const nowIso = new Date().toISOString();
+  const serialClean = String(invData?.serialNo || docId).replace(/[^A-Za-z0-9_-]/g, "_");
+  const fileName = `ETA-${serialClean}-${etaUuid.slice(0, 8)}.pdf`;
+
+  const rawBase64 = pdfBuffer.toString("base64");
+  const isOversizedForRaw = rawBase64.length > 780000;
+  let archiveDocPayload;
+  if (isOversizedForRaw) {
+    const gzBuf = gzipSync(pdfBuffer);
+    const gzBase64 = gzBuf.toString("base64");
+    if (gzBase64.length > 900000) {
+      throw new HttpsError("resource-exhausted", "ETA PDF exceeds maximum archive size limit.");
+    }
+    archiveDocPayload = {
+      docId,
+      orderId: String(invData?.orderId || ""),
+      orderNo: String(invData?.orderNo || ""),
+      serialNo: String(invData?.serialNo || ""),
+      docType: String(invData?.docType || ""),
+      environment: activeEnv,
+      etaUuid,
+      etaStatusAtArchive: String(effectiveEtaStatus || invData?.etaStatus || "valid").toLowerCase(),
+      fileName,
+      mimeType: "application/pdf",
+      encoding: "gzip_base64",
+      dataBase64: gzBase64,
+      sizeBytes: pdfBuffer.length,
+      archivedAt: nowIso,
+      archivedAtServer: FieldValue.serverTimestamp(),
+      archivedBy: actor?.effectiveUserId || "system",
+      archivedByName: actor?.effectiveUserName || "ETA Sync",
+    };
+  } else {
+    archiveDocPayload = {
+      docId,
+      orderId: String(invData?.orderId || ""),
+      orderNo: String(invData?.orderNo || ""),
+      serialNo: String(invData?.serialNo || ""),
+      docType: String(invData?.docType || ""),
+      environment: activeEnv,
+      etaUuid,
+      etaStatusAtArchive: String(effectiveEtaStatus || invData?.etaStatus || "valid").toLowerCase(),
+      fileName,
+      mimeType: "application/pdf",
+      encoding: "data_url",
+      dataUrl: `data:application/pdf;base64,${rawBase64}`,
+      sizeBytes: pdfBuffer.length,
+      archivedAt: nowIso,
+      archivedAtServer: FieldValue.serverTimestamp(),
+      archivedBy: actor?.effectiveUserId || "system",
+      archivedByName: actor?.effectiveUserName || "ETA Sync",
+    };
+  }
+
+  const archivedStatus = String(effectiveEtaStatus || invData?.etaStatus || "valid").toLowerCase();
+  const batch = db.batch();
+  batch.set(db.collection("eta_pdf_archives").doc(docId), archiveDocPayload);
+  batch.update(db.collection("sales_invoices").doc(docId), {
+    etaPdfArchived: true,
+    etaPdfArchivedAt: nowIso,
+    etaPdfArchivedStatus: archivedStatus,
+    etaPdfFileName: fileName,
+    etaPdfSizeBytes: pdfBuffer.length,
+  });
+  await batch.commit();
+
+  return {
+    docId,
+    fileName,
+    sizeBytes: pdfBuffer.length,
+    encoding: archiveDocPayload.encoding,
+    dataUrl: archiveDocPayload.dataUrl || null,
+    dataBase64: archiveDocPayload.dataBase64 || null,
+    archivedStatus,
+    archivedAt: nowIso,
+  };
 }
 
 export const salesGetEtaClockStatus = onCall(
@@ -661,13 +779,16 @@ export const salesSyncEtaDocuments = onCall(
     }
     await portalBatch.commit();
 
-    // 2. Refresh status on any ERP sales_invoices submitted on activeEnv (with etaUuid)
-    const pendingErpSnap = await db
-      .collection("sales_invoices")
-      .where("etaStatus", "==", "submitted")
-      .get();
+    // 2. Refresh status on submitted ERP invoices + auto-archive official ETA PDFs on Valid
+    const [pendingErpSnap, validErpSnap] = await Promise.all([
+      db.collection("sales_invoices").where("etaStatus", "==", "submitted").get(),
+      db.collection("sales_invoices").where("etaStatus", "==", "valid").get(),
+    ]);
 
     let updatedErpCount = 0;
+    let archivedPdfCount = 0;
+    const validCandidatesForPdf = [];
+
     for (const snap of pendingErpSnap.docs) {
       const inv = snap.data();
       if (inv.etaEnvironment && inv.etaEnvironment !== activeEnv) continue;
@@ -718,6 +839,37 @@ export const salesSyncEtaDocuments = onCall(
           etaLastSyncedAt: nowIso,
         });
         updatedErpCount += 1;
+        if (liveStatus === "valid") {
+          validCandidatesForPdf.push({ docId: snap.id, inv: { ...inv, etaStatus: "valid" } });
+        }
+      }
+    }
+
+    for (const snap of validErpSnap.docs) {
+      const inv = snap.data();
+      if (inv.etaEnvironment && inv.etaEnvironment !== activeEnv) continue;
+      if (!inv.etaUuid) continue;
+      const st = String(inv.status || "issued").toLowerCase();
+      if (st === "voided" || st === "superseded" || inv.isLatestVersion === false) continue;
+      if (inv.etaPdfArchived === true && inv.etaPdfArchivedStatus === "valid") continue;
+      validCandidatesForPdf.push({ docId: snap.id, inv });
+    }
+
+    for (const cand of validCandidatesForPdf.slice(0, 15)) {
+      try {
+        await fetchAndArchiveEtaPdf({
+          db,
+          endpoints,
+          headers,
+          docId: cand.docId,
+          invData: cand.inv,
+          activeEnv,
+          effectiveEtaStatus: "valid",
+          actor,
+        });
+        archivedPdfCount += 1;
+      } catch {
+        // Non-blocking: manual Archive button remains available if ETA PDF endpoint returns transient 400 NotReady
       }
     }
 
@@ -735,6 +887,7 @@ export const salesSyncEtaDocuments = onCall(
       environment: activeEnv,
       syncedPortalCount: portalByUuid.size,
       updatedErpCount,
+      archivedPdfCount,
       syncedAt: nowIso,
       etaServerNowMs: etaHeaderNowMs,
       ...clock,
@@ -866,6 +1019,104 @@ export const salesVerifyEtaCodes = onCall(
         activeTo: String(r?.activeTo || ""),
       })),
       results,
+    };
+  }
+);
+
+export const salesArchiveEtaPdf = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const docId = String(data.docId || "").trim();
+    if (!docId) {
+      throw new HttpsError("invalid-argument", "docId is required.");
+    }
+
+    const db = getFirestore();
+    const [invSnap, profileSnap, secretSnap] = await Promise.all([
+      db.collection("sales_invoices").doc(docId).get(),
+      db.collection("system_config").doc("company_profile").get(),
+      db.collection("system_secrets").doc("eta_credentials").get(),
+    ]);
+    if (!invSnap.exists) {
+      throw new HttpsError("not-found", `Invoice document ${docId} does not exist.`);
+    }
+    const invData = { id: invSnap.id, ...invSnap.data() };
+    if (!invData.etaUuid) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Invoice has not been submitted to ETA yet (missing UUID)."
+      );
+    }
+
+    const activeEnv =
+      invData.etaEnvironment === "production"
+        ? "production"
+        : invData.etaEnvironment === "preprod"
+          ? "preprod"
+          : profileSnap.exists && profileSnap.data()?.etaEnvironment === "production"
+            ? "production"
+            : "preprod";
+    const secretData = secretSnap.exists ? secretSnap.data() : {};
+    const endpoints = ETA_ENDPOINTS[activeEnv];
+
+    const tokenRes = await fetchEtaAccessToken(activeEnv, secretData);
+    const headers = { Authorization: `Bearer ${tokenRes.access_token}` };
+
+    // Refresh live ETA status first so Valid status is captured accurately on archived PDF
+    let liveStatus = String(invData.etaStatus || "submitted").toLowerCase();
+    try {
+      const detResp = await fetch(
+        `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(invData.etaUuid)}/details`,
+        { method: "GET", headers }
+      );
+      if (detResp.ok) {
+        const detJson = await detResp.json();
+        const detStatus = String(detJson?.status || "").toLowerCase();
+        if (detStatus) {
+          liveStatus = detStatus;
+          await invSnap.ref.update({
+            etaStatus: liveStatus,
+            etaPublicUrl: detJson?.publicUrl || invData.etaPublicUrl || null,
+            etaPdfUrl: `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(invData.etaUuid)}/pdf`,
+            etaLastSyncedAt: new Date().toISOString(),
+          });
+        }
+      }
+    } catch {
+      // Proceed with PDF fetch using known status
+    }
+
+    const archived = await fetchAndArchiveEtaPdf({
+      db,
+      endpoints,
+      headers,
+      docId,
+      invData,
+      activeEnv,
+      effectiveEtaStatus: liveStatus,
+      actor,
+    });
+
+    await db.collection("audit_logs").doc().set({
+      action: "ETA_PDF_ARCHIVED",
+      module: "sales",
+      collectionName: "eta_pdf_archives",
+      docId,
+      performedBy: actor.effectiveUserName,
+      performedById: actor.effectiveUserId,
+      createdAt: FieldValue.serverTimestamp(),
+      createdAtIso: archived.archivedAt,
+      summary: `Archived permanent ETA PDF (${archived.fileName}, ${archived.sizeBytes} bytes, status: ${liveStatus}) for ${invData.docType} #${invData.serialNo}`,
+    });
+
+    return {
+      success: true,
+      environment: activeEnv,
+      etaStatus: liveStatus,
+      ...archived,
     };
   }
 );

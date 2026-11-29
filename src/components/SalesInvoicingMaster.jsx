@@ -33,6 +33,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
+import { openOrArchiveEtaPdf } from '../utils/etaPdfArchiveClient';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import PeacockLoader from './PeacockLoader';
 import ClientProfileModal from './ClientProfileModal';
@@ -1926,6 +1927,23 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                   <span>{isAr ? 'يحتاج مراجعة' : 'Needs Revision'}</span>
                                 </span>
                               )}
+                              {!isDN && docItem.etaPdfArchived && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openOrArchiveEtaPdf({ db, functions, docItem, currentUser })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black cursor-pointer"
+                                  title={
+                                    isAr
+                                      ? 'فتح نسخة PDF الضريبي المؤرشفة دائماً بالنظام'
+                                      : 'Open permanently archived official ETA PDF'
+                                  }
+                                >
+                                  <FileCheck className="w-2.5 h-2.5" />
+                                  <span>{isAr ? 'ETA PDF محفوظ ✓' : 'ETA PDF ✓'}</span>
+                                </button>
+                              )}
                             </div>
                           </td>
 
@@ -2009,6 +2027,32 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                           <Printer className="w-3.5 h-3.5 text-slate-500" />
                                           <span>{isAr ? 'طباعة المستند' : 'Print Document'}</span>
                                         </button>
+                                        {!isDN && (docItem.etaPdfArchived || docItem.etaUuid) && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenActionMenuDocId(null);
+                                              openOrArchiveEtaPdf({
+                                                db,
+                                                functions,
+                                                docItem,
+                                                currentUser,
+                                              });
+                                            }}
+                                            className="w-full px-3 py-1.5 text-start flex items-center gap-2 text-emerald-800 hover:bg-emerald-50 font-bold cursor-pointer"
+                                          >
+                                            <FileCheck className="w-3.5 h-3.5 text-emerald-600" />
+                                            <span>
+                                              {docItem.etaPdfArchived
+                                                ? isAr
+                                                  ? 'فتح ETA PDF المحفوظ ✓'
+                                                  : 'Open Saved ETA PDF ✓'
+                                                : isAr
+                                                  ? 'حفظ PDF من بوابة ETA'
+                                                  : 'Archive ETA PDF'}
+                                            </span>
+                                          </button>
+                                        )}
 
                                         {/* Group 2: Workflow, Revision (only when needed) & Audit */}
                                         <div className="my-1 border-t border-slate-100" />

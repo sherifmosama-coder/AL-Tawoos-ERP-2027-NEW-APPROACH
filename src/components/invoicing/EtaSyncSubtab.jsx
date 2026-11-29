@@ -21,8 +21,10 @@ import {
   Barcode,
   CheckCircle2,
   X,
+  FileText,
 } from 'lucide-react';
-import { functions } from '../../firebase';
+import { db, functions } from '../../firebase';
+import { openOrArchiveEtaPdf } from '../../utils/etaPdfArchiveClient';
 import {
   ETA_ENVIRONMENTS,
   buildEtaDocumentPayload,
@@ -109,6 +111,7 @@ export default function EtaSyncSubtab({
   const [verifyingCodes, setVerifyingCodes] = useState(false);
   const [codeVerifyReport, setCodeVerifyReport] = useState(null);
   const [codeVerifyError, setCodeVerifyError] = useState('');
+  const [archivingPdfDocId, setArchivingPdfDocId] = useState('');
   const [usbStatus, setUsbStatus] = useState({
     checking: false,
     online: false,
@@ -197,8 +200,8 @@ export default function EtaSyncSubtab({
         setLastSyncBanner({
           ok: true,
           message: isAr
-            ? `تمت المزامنة (${d.environment}) • مستندات البوابة: ${d.syncedPortalCount || 0} • تحديثات ERP: ${d.updatedErpCount || 0}`
-            : `Synced (${d.environment}) • Portal docs: ${d.syncedPortalCount || 0} • ERP status updates: ${d.updatedErpCount || 0}`,
+            ? `تمت المزامنة (${d.environment}) • مستندات البوابة: ${d.syncedPortalCount || 0} • تحديثات ERP: ${d.updatedErpCount || 0}${d.archivedPdfCount ? ` • PDF محفوظة: ${d.archivedPdfCount}` : ''}`
+            : `Synced (${d.environment}) • Portal docs: ${d.syncedPortalCount || 0} • ERP updates: ${d.updatedErpCount || 0}${d.archivedPdfCount ? ` • Archived PDFs: ${d.archivedPdfCount}` : ''}`,
         });
       } catch (err) {
         if (!silent) {
@@ -262,6 +265,36 @@ export default function EtaSyncSubtab({
       );
     } finally {
       setVerifyingCodes(false);
+    }
+  };
+
+  const handleOpenOrArchivePdf = async (docItem) => {
+    const id = String(docItem?.docId || docItem?.id || '').trim();
+    if (!id) return;
+    setArchivingPdfDocId(id);
+    setPushFeedback(null);
+    try {
+      const archived = await openOrArchiveEtaPdf({
+        db,
+        functions,
+        docItem,
+        currentUser,
+      });
+      if (!docItem?.etaPdfArchived) {
+        setPushFeedback({
+          ok: true,
+          message: isAr
+            ? `تم حفظ وأرشفة ملف PDF الضريبي رسمياً في النظام (${archived.fileName})`
+            : `Archived official ETA PDF permanently (${archived.fileName})`,
+        });
+      }
+    } catch (err) {
+      setPushFeedback({
+        ok: false,
+        message: err?.message || (isAr ? 'تعذر تحميل/أرشفة ملف PDF من ETA.' : 'Failed to archive/open ETA PDF.'),
+      });
+    } finally {
+      setArchivingPdfDocId('');
     }
   };
 
@@ -1092,15 +1125,53 @@ export default function EtaSyncSubtab({
                                 <span>{isJsonOpen ? (isAr ? 'إخفاء JSON' : 'Hide JSON') : 'ETA JSON'}</span>
                               </button>
 
+                              {docItem.etaUuid && (
+                                <button
+                                  type="button"
+                                  disabled={archivingPdfDocId === docId}
+                                  onClick={() => handleOpenOrArchivePdf(docItem)}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                                    docItem.etaPdfArchived
+                                      ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900'
+                                      : 'border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-900'
+                                  }`}
+                                  title={
+                                    docItem.etaPdfArchived
+                                      ? isAr
+                                        ? `نسخة ETA PDF محفوظة دائماً (${docItem.etaPdfFileName || ''})`
+                                        : `Permanently archived ETA PDF (${docItem.etaPdfFileName || ''})`
+                                      : isAr
+                                        ? 'تحميل وحفظ نسخة PDF الرسمية من ETA في أرشيف النظام الدائم'
+                                        : 'Download & archive official ETA PDF permanently in ERP'
+                                  }
+                                >
+                                  <FileText className={`w-3.5 h-3.5 ${archivingPdfDocId === docId ? 'animate-pulse' : ''}`} />
+                                  <span>
+                                    {archivingPdfDocId === docId
+                                      ? isAr
+                                        ? 'جاري الحفظ...'
+                                        : 'Saving...'
+                                      : docItem.etaPdfArchived
+                                        ? isAr
+                                          ? 'ETA PDF محفوظ ✓'
+                                          : 'Saved ETA PDF ✓'
+                                        : isAr
+                                          ? 'حفظ PDF من ETA'
+                                          : 'Archive ETA PDF'}
+                                  </span>
+                                </button>
+                              )}
+
                               {(docItem.etaPublicUrl || portalMatch?.publicUrl) && (
                                 <a
                                   href={docItem.etaPublicUrl || portalMatch?.publicUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-bold"
+                                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold"
+                                  title={isAr ? 'رابط ETA المباشر (مؤقت)' : 'Direct ETA Portal link (temporary)'}
                                 >
                                   <ExternalLink className="w-3.5 h-3.5" />
-                                  <span>ETA Link</span>
+                                  <span>ETA</span>
                                 </a>
                               )}
 

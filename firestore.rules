@@ -94,6 +94,10 @@ rules_version = '2';
 //      documents populated only by Cloud Functions (`salesSyncEtaDocuments` /
 //      `salesSubmitInvoiceToEta`): readable by active ERP users (`isSignedIn()`), with all client
 //      writes (`create`, `update`, `delete`) denied (`if false`).
+//    - `eta_pdf_archives/{docId}` is a server-owned permanent ETA official PDF archive populated
+//      exclusively via Admin SDK Cloud Functions (`salesArchiveEtaPdf` / `salesSyncEtaDocuments`):
+//      readable by active ERP users (`isSignedIn()`), with all client writes (`create`, `update`,
+//      `delete`) denied (`if false`).
 //    - `sales_orders`, `purchase_orders`, `work_orders`, and `corporate_banks` retain existing
 //      create/update rules alongside Phase 4 `systemSoftDeleteDocument` audited soft-deletes.
 //
@@ -815,6 +819,10 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /eta_portal_documents/{docId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+    match /eta_pdf_archives/{docId} {
       allow read: if isSignedIn();
       allow create, update, delete: if false;
     }

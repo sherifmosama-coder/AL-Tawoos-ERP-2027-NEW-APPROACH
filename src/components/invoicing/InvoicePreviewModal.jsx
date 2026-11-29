@@ -15,7 +15,8 @@ import {
   FileCheck2,
   Pencil,
 } from 'lucide-react';
-import { functions, openBase64Document } from '../../firebase';
+import { db, functions, openBase64Document } from '../../firebase';
+import { openOrArchiveEtaPdf } from '../../utils/etaPdfArchiveClient';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import {
   DOC_TYPES,
@@ -1071,6 +1072,41 @@ export default function InvoicePreviewModal({
                       : isAr
                         ? 'اعتماد وحفظ المستند'
                         : 'Commit & Lock Invoice'}
+                </span>
+              </button>
+            )}
+
+            {isCommittedAndLocked && (effectiveCommittedDoc?.etaPdfArchived || effectiveCommittedDoc?.etaUuid) && (
+              <button
+                type="button"
+                onClick={() =>
+                  openOrArchiveEtaPdf({
+                    db,
+                    functions,
+                    docItem: effectiveCommittedDoc,
+                    currentUser,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 cursor-pointer"
+                title={
+                  effectiveCommittedDoc?.etaPdfArchived
+                    ? isAr
+                      ? 'فتح نسخة PDF الضريبي المحفوظة بالنظام'
+                      : 'Open archived official ETA PDF'
+                    : isAr
+                      ? 'تحميل وحفظ نسخة PDF الضريبي من بوابة ETA'
+                      : 'Fetch & archive official ETA PDF permanently'
+                }
+              >
+                <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span>
+                  {effectiveCommittedDoc?.etaPdfArchived
+                    ? isAr
+                      ? 'ETA PDF محفوظ ✓'
+                      : 'Saved ETA PDF ✓'
+                    : isAr
+                      ? 'حفظ ETA PDF'
+                      : 'Archive ETA PDF'}
                 </span>
               </button>
             )}

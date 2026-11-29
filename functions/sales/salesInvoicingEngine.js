@@ -925,6 +925,10 @@ export const salesUpdateInvoiceSerialAndDate = onCall(
         invPatch.etaSubmissionId = null;
         invPatch.etaPublicUrl = null;
         invPatch.etaPdfUrl = null;
+        invPatch.etaPdfArchived = false;
+        invPatch.etaPdfArchivedStatus = null;
+        invPatch.etaPdfFileName = null;
+        invPatch.etaPdfSizeBytes = null;
       }
 
       tx.update(invRef, invPatch);
