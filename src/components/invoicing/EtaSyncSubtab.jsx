@@ -30,12 +30,14 @@ import {
   Users,
 } from 'lucide-react';
 import AnchoredPortalPopover from './AnchoredPortalPopover';
+import SearchableSelect from '../SearchableSelect';
 import { db, functions } from '../../firebase';
 import { openOrArchiveEtaPdf } from '../../utils/etaPdfArchiveClient';
 import {
   ETA_ENVIRONMENTS,
   buildEtaDocumentPayload,
   canonicalizeEtaDocument,
+  getConciseEtaStatusLabel,
   reconcileEtaAlignment,
   resolveProductEtaItemCode,
 } from '../../utils/etaInvoicingEngine';
@@ -132,7 +134,7 @@ export default function EtaSyncSubtab({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [clientFilter, setClientFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'ready' | 'blocked' | 'submitted' | 'valid' | 'invalid' | 'portal_only'
+  const [categoryFilter, setCategoryFilter] = useState('needs_action'); // 'needs_action' | 'all' | 'ready' | 'blocked' | 'submitted' | 'valid' | 'invalid' | 'portal_only'
   const [isSyncing, setIsSyncing] = useState(false);
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(false);
   const [lastSyncBanner, setLastSyncBanner] = useState(null);
@@ -423,25 +425,59 @@ export default function EtaSyncSubtab({
 
   const clientOptions = useMemo(() => {
     const map = new Map();
+    const putClient = (key, label, taxId = '') => {
+      const cleanKey = String(key || '').trim();
+      const cleanLabel = String(label || '').trim();
+      if (!cleanKey || !cleanLabel) return;
+      if (!map.has(cleanKey)) {
+        map.set(cleanKey, { id: cleanKey, label: cleanLabel, taxId: String(taxId || '').trim() });
+      }
+    };
+
+    Object.entries(clientsMap || {}).forEach(([cid, c]) => {
+      if (!c) return;
+      const key = c.id || cid;
+      const label = isAr
+        ? c.tradeNameAr || c.name || c.tradeNameEn
+        : c.tradeNameEn || c.tradeNameAr || c.name;
+      putClient(key, label, c.taxCardNumber || c.taxCard || c.taxNumber);
+    });
+
     (alignment.erpEntries || []).forEach((entry) => {
       const d = entry.docItem || {};
       const c = entry.client || {};
       const key = String(d.clientId || c.id || d.clientName || '').trim();
-      if (!key) return;
-      const label =
-        (isAr
-          ? c.tradeNameAr || c.name || d.clientName
-          : c.tradeNameEn || c.tradeNameAr || c.name || d.clientName) || key;
-      if (!map.has(key)) map.set(key, { id: key, label });
+      const label = isAr
+        ? c.tradeNameAr || c.name || d.clientName
+        : c.tradeNameEn || c.tradeNameAr || c.name || d.clientName;
+      putClient(key, label, c.taxCardNumber || c.taxCard || c.taxNumber);
     });
+
     (alignment.portalOnlyDocs || []).forEach((p) => {
       const key = String(p.receiverId || p.receiverName || '').trim();
-      if (!key) return;
-      const label = p.receiverName || key;
-      if (!map.has(key)) map.set(key, { id: key, label });
+      putClient(key, p.receiverName || key, p.receiverId);
     });
+
     return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
-  }, [alignment.erpEntries, alignment.portalOnlyDocs, isAr]);
+  }, [clientsMap, alignment.erpEntries, alignment.portalOnlyDocs, isAr]);
+
+  const clientFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: isAr ? 'كل العملاء' : 'All Clients', sublabel: '' },
+      ...clientOptions.map((c) => ({
+        value: c.id,
+        label: c.label,
+        sublabel: '',
+      })),
+    ],
+    [clientOptions, isAr]
+  );
+
+  const selectedClientTaxDigits = useMemo(() => {
+    if (clientFilter === 'all') return '';
+    const c = clientsMap?.[clientFilter];
+    return String(c?.taxCardNumber || c?.taxCard || c?.taxNumber || '').replace(/\D+/g, '');
+  }, [clientsMap, clientFilter]);
 
   const scopedErpEntries = useMemo(() => {
     const q = String(searchTerm || '').trim().toLowerCase();
@@ -475,16 +511,21 @@ export default function EtaSyncSubtab({
       }
       if (clientFilter !== 'all') {
         const pKey = String(p.receiverId || p.receiverName || '').trim();
-        if (pKey !== clientFilter) return false;
+        const pDigits = String(p.receiverId || '').replace(/\D+/g, '');
+        const matchesKey = pKey === clientFilter;
+        const matchesTax = Boolean(selectedClientTaxDigits && pDigits && pDigits === selectedClientTaxDigits);
+        if (!matchesKey && !matchesTax) return false;
       }
       if (!q) return true;
       const hay = `${p.internalId || ''} ${p.uuid || ''} ${p.receiverName || ''} ${p.receiverId || ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [alignment.portalOnlyDocs, globalSearch, periodPreset, dateFrom, dateTo, clientFilter, searchTerm]);
+  }, [alignment.portalOnlyDocs, globalSearch, periodPreset, dateFrom, dateTo, clientFilter, selectedClientTaxDigits, searchTerm]);
 
   const scopedCounts = useMemo(() => {
     const counts = {
+      needsAction: 0,
+      needsActionValue: 0,
       totalErpTax: scopedErpEntries.length,
       ready: 0,
       blocked: 0,
@@ -503,6 +544,10 @@ export default function EtaSyncSubtab({
     scopedErpEntries.forEach((entry) => {
       const val = Number(entry.breakdown?.grandTotal ?? extractInvoiceSubtotalBreakdown(entry.docItem).grandTotal ?? 0);
       counts.totalErpValue += val;
+      if (entry.category !== 'valid') {
+        counts.needsAction += 1;
+        counts.needsActionValue += val;
+      }
       if (entry.category === 'valid') {
         counts.valid += 1;
         counts.validValue += val;
@@ -528,6 +573,9 @@ export default function EtaSyncSubtab({
 
   const filteredErpEntries = useMemo(() => {
     if (categoryFilter === 'portal_only') return [];
+    if (categoryFilter === 'needs_action') {
+      return scopedErpEntries.filter((entry) => entry.category !== 'valid');
+    }
     if (categoryFilter === 'all') return scopedErpEntries;
     return scopedErpEntries.filter((entry) => entry.category === categoryFilter);
   }, [scopedErpEntries, categoryFilter]);
@@ -538,7 +586,7 @@ export default function EtaSyncSubtab({
   }, [scopedPortalOnly, categoryFilter]);
 
   const activeFilterCount =
-    (categoryFilter !== 'all' ? 1 : 0) +
+    (categoryFilter !== 'needs_action' ? 1 : 0) +
     (periodPreset !== 'all' ? 1 : 0) +
     (clientFilter !== 'all' ? 1 : 0);
 
@@ -890,7 +938,7 @@ export default function EtaSyncSubtab({
                 if (globalSearch) toggleGlobalSearch();
                 applyPeriodPreset('all');
                 setClientFilter('all');
-                setCategoryFilter('all');
+                setCategoryFilter('needs_action');
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer"
             >
@@ -1116,33 +1164,31 @@ export default function EtaSyncSubtab({
                 </div>
 
                 <div className="inline-flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-slate-500" />
-                  <select
-                    value={clientFilter}
-                    onChange={(e) => setClientFilter(e.target.value)}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 font-bold text-xs bg-slate-50 text-slate-800 max-w-[220px]"
-                  >
-                    <option value="all">{isAr ? 'كل العملاء' : 'All Clients'}</option>
-                    {clientOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
+                  <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <div className="min-w-[210px] max-w-[260px]">
+                    <SearchableSelect
+                      options={clientFilterOptions}
+                      value={clientFilter}
+                      onChange={(val) => setClientFilter(val || 'all')}
+                      placeholder={isAr ? 'كل العملاء' : 'All Clients'}
+                      isAr={isAr}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Clickable Status Filtering Toggles */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-1">
+            {/* Clickable Status Filtering Toggles (Default: Needs Action) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 pt-1">
               {[
+                { id: 'needs_action', labelAr: 'تحتاج إجراء', labelEn: 'Needs Action', count: scopedCounts.needsAction, value: scopedCounts.needsActionValue || 0, cls: 'bg-orange-50 border-orange-200 text-orange-950' },
                 { id: 'all', labelAr: 'الكل', labelEn: 'All Tracked', count: scopedCounts.totalErpTax + scopedCounts.portalOnly, value: Number(scopedCounts.totalErpValue || 0) + Number(scopedCounts.portalOnlyValue || 0), cls: 'bg-slate-50 border-slate-200 text-slate-900' },
-                { id: 'ready', labelAr: 'جاهز للإرسال', labelEn: 'Ready to Push', count: scopedCounts.ready, value: scopedCounts.readyValue || 0, cls: 'bg-indigo-50 border-indigo-200 text-indigo-900' },
-                { id: 'blocked', labelAr: 'بيانات ناقصة', labelEn: 'Blocked', count: scopedCounts.blocked, value: scopedCounts.blockedValue || 0, cls: 'bg-amber-50 border-amber-200 text-amber-900' },
-                { id: 'submitted', labelAr: 'قيد المراجعة بـ ETA', labelEn: 'Submitted', count: scopedCounts.submitted, value: scopedCounts.submittedValue || 0, cls: 'bg-sky-50 border-sky-200 text-sky-900' },
-                { id: 'valid', labelAr: 'صحيح ومعتمد (Valid)', labelEn: 'ETA Valid', count: scopedCounts.valid, value: scopedCounts.validValue || 0, cls: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
-                { id: 'invalid', labelAr: 'مرفوض (Invalid)', labelEn: 'Invalid / Retry', count: scopedCounts.invalid, value: scopedCounts.invalidValue || 0, cls: 'bg-rose-50 border-rose-200 text-rose-900' },
-                { id: 'portal_only', labelAr: 'صادر من البوابة يدوياً', labelEn: 'Portal-Only Manual', count: scopedCounts.portalOnly, value: scopedCounts.portalOnlyValue || 0, cls: 'bg-violet-50 border-violet-200 text-violet-900' },
+                { id: 'ready', labelAr: 'جاهز', labelEn: 'Ready', count: scopedCounts.ready, value: scopedCounts.readyValue || 0, cls: 'bg-indigo-50 border-indigo-200 text-indigo-900' },
+                { id: 'blocked', labelAr: 'غير مكتمل', labelEn: 'Blocked', count: scopedCounts.blocked, value: scopedCounts.blockedValue || 0, cls: 'bg-amber-50 border-amber-200 text-amber-900' },
+                { id: 'submitted', labelAr: 'مُرسل', labelEn: 'Submitted', count: scopedCounts.submitted, value: scopedCounts.submittedValue || 0, cls: 'bg-sky-50 border-sky-200 text-sky-900' },
+                { id: 'valid', labelAr: 'صالح', labelEn: 'Valid', count: scopedCounts.valid, value: scopedCounts.validValue || 0, cls: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
+                { id: 'invalid', labelAr: 'مرفوض', labelEn: 'Invalid', count: scopedCounts.invalid, value: scopedCounts.invalidValue || 0, cls: 'bg-rose-50 border-rose-200 text-rose-900' },
+                { id: 'portal_only', labelAr: 'بوابة فقط', labelEn: 'Portal-Only', count: scopedCounts.portalOnly, value: scopedCounts.portalOnlyValue || 0, cls: 'bg-violet-50 border-violet-200 text-violet-900' },
               ].map((tile) => (
                 <button
                   key={tile.id}
@@ -1241,7 +1287,7 @@ export default function EtaSyncSubtab({
                       onEditSerialDate &&
                         canIssueInvoice &&
                         category !== 'valid' &&
-                        String(docItem.etaStatus || '').toLowerCase() !== 'valid' &&
+                        effectiveEtaStatus !== 'valid' &&
                         docItem.glPosted !== true
                     );
                     const canPushThisDoc =
@@ -1258,26 +1304,11 @@ export default function EtaSyncSubtab({
                         readiness.warnings.length > 0 ||
                         docNeedsRevision
                     );
-                    const etaStatusLabel =
-                      category === 'valid'
-                        ? isAr
-                          ? 'معتمد بـ ETA (Valid)'
-                          : 'ETA Valid'
-                        : category === 'submitted'
-                          ? isAr
-                            ? 'تم الإرسال (Submitted)'
-                            : 'ETA Submitted'
-                          : category === 'invalid'
-                            ? isAr
-                              ? 'مرفوض (Invalid)'
-                              : `ETA ${effectiveEtaStatus}`
-                            : category === 'blocked'
-                              ? isAr
-                                ? 'نواقص قبل الإرسال'
-                                : 'Blocked (Missing Fields)'
-                              : isAr
-                                ? 'جاهز للاعتماد والإرسال'
-                                : 'Ready for Approval';
+                    const etaStatusLabel = getConciseEtaStatusLabel(
+                      effectiveEtaStatus,
+                      category,
+                      isAr
+                    );
 
                     return (
                       <React.Fragment key={docId}>
@@ -1513,20 +1544,40 @@ export default function EtaSyncSubtab({
                                 </span>
                               )}
 
-                              {docItem.etaPdfArchived && (
+                              {category === 'valid' && docItem.etaUuid && (
                                 <button
                                   type="button"
                                   disabled={archivingPdfDocId === docId}
                                   onClick={() => handleOpenOrArchivePdf(docItem)}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-black cursor-pointer disabled:opacity-50"
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-black cursor-pointer disabled:opacity-50 transition ${
+                                    docItem.etaPdfArchived
+                                      ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
+                                      : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900'
+                                  }`}
                                   title={
-                                    isAr
-                                      ? `نسخة ETA PDF محفوظة دائماً (${docItem.etaPdfFileName || ''})`
-                                      : `Permanently archived ETA PDF (${docItem.etaPdfFileName || ''})`
+                                    docItem.etaPdfArchived
+                                      ? isAr
+                                        ? `نسخة PDF محفوظة دائماً (${docItem.etaPdfFileName || ''})`
+                                        : `Archived ETA PDF (${docItem.etaPdfFileName || ''})`
+                                      : isAr
+                                        ? 'حفظ نسخة PDF من ETA في أرشيف النظام'
+                                        : 'Archive official ETA PDF in ERP'
                                   }
                                 >
-                                  <FileText className="w-2.5 h-2.5" />
-                                  <span>{isAr ? 'ETA PDF محفوظ ✓' : 'ETA PDF ✓'}</span>
+                                  <FileText className={`w-2.5 h-2.5 ${archivingPdfDocId === docId ? 'animate-pulse' : ''}`} />
+                                  <span>
+                                    {archivingPdfDocId === docId
+                                      ? isAr
+                                        ? 'جاري الحفظ...'
+                                        : 'Archiving...'
+                                      : docItem.etaPdfArchived
+                                        ? isAr
+                                          ? 'PDF محفوظ ✓'
+                                          : 'PDF Archived ✓'
+                                        : isAr
+                                          ? 'أرشفة PDF'
+                                          : 'Archive PDF'}
+                                  </span>
                                 </button>
                               )}
 
@@ -1630,41 +1681,6 @@ export default function EtaSyncSubtab({
                                       >
                                         <Pencil className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                         <span>{isAr ? 'تعديل المسلسل والتاريخ' : 'Edit Serial & Date'}</span>
-                                      </button>
-                                    )}
-
-                                    {docItem.etaUuid && (
-                                      <button
-                                        type="button"
-                                        disabled={archivingPdfDocId === docId}
-                                        onClick={() => {
-                                          setOpenActionMenuDocId('');
-                                          handleOpenOrArchivePdf(docItem);
-                                        }}
-                                        className={`w-full px-3.5 py-2 text-start text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
-                                          docItem.etaPdfArchived
-                                            ? 'text-emerald-800 hover:bg-emerald-50'
-                                            : 'text-sky-800 hover:bg-sky-50'
-                                        }`}
-                                      >
-                                        <FileText
-                                          className={`w-3.5 h-3.5 shrink-0 ${
-                                            archivingPdfDocId === docId ? 'animate-pulse' : ''
-                                          }`}
-                                        />
-                                        <span>
-                                          {archivingPdfDocId === docId
-                                            ? isAr
-                                              ? 'جاري الحفظ...'
-                                              : 'Saving PDF...'
-                                            : docItem.etaPdfArchived
-                                              ? isAr
-                                                ? 'فتح ETA PDF المؤرشف ✓'
-                                                : 'Open Saved ETA PDF ✓'
-                                              : isAr
-                                                ? 'حفظ PDF من ETA'
-                                                : 'Archive ETA PDF'}
-                                        </span>
                                       </button>
                                     )}
 
@@ -1857,7 +1873,7 @@ export default function EtaSyncSubtab({
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       <div className="flex items-center justify-center gap-2 font-mono text-[11px]">
                         <span className="px-2 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-900 font-bold">
-                          {p.status || 'Valid'}
+                          {getConciseEtaStatusLabel(p.status || 'valid', 'valid', isAr)}
                         </span>
                         {p.publicUrl && (
                           <a

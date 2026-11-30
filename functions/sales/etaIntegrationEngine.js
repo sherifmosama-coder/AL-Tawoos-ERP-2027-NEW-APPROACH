@@ -944,6 +944,15 @@ async function runEtaSyncAndArchiveCore({
     const inv = snap.data();
     if (inv.etaEnvironment && inv.etaEnvironment !== activeEnv) continue;
     if (!inv.etaUuid) continue;
+    const matchedRecent = portalByUuid.get(String(inv.etaUuid));
+    if (matchedRecent?.status && matchedRecent.status !== "valid") {
+      await snap.ref.update({
+        etaStatus: matchedRecent.status,
+        etaLastSyncedAt: nowIso,
+      });
+      updatedErpCount += 1;
+      continue;
+    }
     const st = String(inv.status || "issued").toLowerCase();
     if (st === "voided" || st === "superseded" || inv.isLatestVersion === false) continue;
     if (inv.etaPdfArchived === true && inv.etaPdfArchivedStatus === "valid") continue;

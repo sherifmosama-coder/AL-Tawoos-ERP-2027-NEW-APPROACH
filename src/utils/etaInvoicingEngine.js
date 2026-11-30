@@ -655,7 +655,11 @@ export function reconcileEtaAlignment(
       category = 'submitted';
       counts.submitted += 1;
       counts.submittedValue = round2(counts.submittedValue + docValue);
-    } else if (effectiveEtaStatus === 'invalid' || effectiveEtaStatus === 'rejected') {
+    } else if (
+      effectiveEtaStatus === 'invalid' ||
+      effectiveEtaStatus === 'rejected' ||
+      effectiveEtaStatus === 'cancelled'
+    ) {
       category = 'invalid';
       counts.invalid += 1;
       counts.invalidValue = round2(counts.invalidValue + docValue);
@@ -688,9 +692,31 @@ export function reconcileEtaAlignment(
     portalOnlyDocs.reduce((sum, p) => sum + Number(p?.total || 0), 0)
   );
 
+  counts.needsAction = Math.max(0, counts.totalErpTax - counts.valid);
+  counts.needsActionValue = round2(Math.max(0, counts.totalErpValue - counts.validValue));
+
   return {
     erpEntries,
     portalOnlyDocs,
     counts,
   };
+}
+
+/**
+ * Concise, language-matched ETA status chip label used across ETA alignment tables.
+ */
+export function getConciseEtaStatusLabel(effectiveEtaStatus, category = 'ready', isAr = true) {
+  const st = String(effectiveEtaStatus || '').toLowerCase();
+  const labels = {
+    valid: isAr ? 'صالح' : 'Valid',
+    submitted: isAr ? 'مُرسل' : 'Submitted',
+    rejected: isAr ? 'مرفوض من العميل' : 'Client Rejected',
+    cancelled: isAr ? 'ملغي' : 'Cancelled',
+    invalid: isAr ? 'مرفوض' : 'Invalid',
+    blocked: isAr ? 'غير مكتمل' : 'Blocked',
+    ready: isAr ? 'جاهز' : 'Ready',
+  };
+  if (labels[st]) return labels[st];
+  if (category === 'blocked') return labels.blocked;
+  return labels.ready;
 }
