@@ -732,12 +732,38 @@ export function reconcileEtaAlignment(
     };
   });
 
-  const portalOnlyDocs = (portalDocs || []).filter(
-    (p) => p?.uuid && !matchedPortalUuids.has(String(p.uuid))
-  );
+  const validSerialSet = new Set();
+  erpEntries.forEach((e) => {
+    if (e.category === 'valid' && e.docItem?.serialNo) {
+      validSerialSet.add(String(e.docItem.serialNo).trim().toLowerCase());
+    }
+  });
+  (portalDocs || []).forEach((p) => {
+    if (String(p?.status || '').toLowerCase() === 'valid' && p?.internalId) {
+      validSerialSet.add(String(p.internalId).trim().toLowerCase());
+    }
+  });
+
+  const portalOnlyDocs = (portalDocs || [])
+    .filter((p) => p?.uuid && !matchedPortalUuids.has(String(p.uuid)))
+    .map((p) => {
+      const pStatus = String(p?.status || '').toLowerCase();
+      const pSerial = String(p?.internalId || '').trim().toLowerCase();
+      const isSupersededByValid =
+        pStatus !== 'valid' && Boolean(pSerial) && validSerialSet.has(pSerial);
+      return {
+        ...p,
+        isSupersededByValid,
+      };
+    })
+    .sort((a, b) => Number(Boolean(a.isSupersededByValid)) - Number(Boolean(b.isSupersededByValid)));
+
   counts.portalOnly = portalOnlyDocs.length;
   counts.portalOnlyValue = round2(
-    portalOnlyDocs.reduce((sum, p) => sum + Number(p?.total || 0), 0)
+    portalOnlyDocs.reduce(
+      (sum, p) => (p.isSupersededByValid ? sum : sum + Number(p?.total || 0)),
+      0
+    )
   );
 
   counts.needsAction = Math.max(0, counts.totalErpTax - counts.valid);

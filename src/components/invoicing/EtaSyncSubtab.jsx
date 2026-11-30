@@ -572,7 +572,9 @@ export default function EtaSyncSubtab({
       }
     });
     scopedPortalOnly.forEach((p) => {
-      counts.portalOnlyValue += Number(p.total || 0);
+      if (!p.isSupersededByValid) {
+        counts.portalOnlyValue += Number(p.total || 0);
+      }
     });
     return counts;
   }, [scopedErpEntries, scopedPortalOnly]);
@@ -1920,15 +1922,19 @@ export default function EtaSyncSubtab({
         )
       )}
 
-      {/* Portal-Only Manual Invoices Section (Created directly on ETA Web Portal) */}
+      {/* Portal-Only & Superseded Historical Portal Records */}
       {(categoryFilter === 'all' || categoryFilter === 'portal_only') && filteredPortalOnly.length > 0 && (
         <div className="bg-white rounded-2xl border border-violet-200 shadow-2xs overflow-hidden">
           <div className="px-4 py-3 bg-violet-50/70 border-b border-violet-200 flex items-center gap-2 text-violet-950 font-black text-xs">
             <Globe className="w-4 h-4 text-violet-600" />
             <span>
-              {isAr
-                ? `مستندات صادرة يدوياً من بوابة الضرائب وغير مربوطة بأمر في النظام (${filteredPortalOnly.length})`
-                : `Portal-Only Manual Documents on ETA (${filteredPortalOnly.length})`}
+              {filteredPortalOnly.every((p) => p.isSupersededByValid)
+                ? isAr
+                  ? `سجلات بوابة ETA السابقة المستبدلة بمستندات صالحة (${filteredPortalOnly.length})`
+                  : `Superseded ETA Portal Records (${filteredPortalOnly.length})`
+                : isAr
+                  ? `مستندات بوابة ETA غير المربوطة أو المستبدلة (${filteredPortalOnly.length})`
+                  : `Unlinked & Superseded ETA Portal Records (${filteredPortalOnly.length})`}
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -1943,42 +1949,88 @@ export default function EtaSyncSubtab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredPortalOnly.map((p) => (
-                  <tr key={p.uuid} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <div className="font-mono font-black text-slate-900">#{p.internalId || '—'}</div>
-                      <div className="font-mono text-[10.5px] text-slate-500">{String(p.dateTimeIssued || '').slice(0, 10)}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="font-bold text-slate-800">{p.receiverName || '—'}</div>
-                      {p.receiverId && <div className="font-mono text-[10.5px] text-slate-500">RIN: {p.receiverId}</div>}
-                    </td>
-                    <td className="py-2.5 px-3 text-end font-mono font-bold text-slate-700 whitespace-nowrap">
-                      {fmtMoney(p.netAmount)}
-                    </td>
-                    <td className="py-2.5 px-3 text-end font-mono font-black text-violet-900 whitespace-nowrap">
-                      {fmtMoney(p.total)} EGP
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center justify-center gap-2 font-mono text-[11px]">
-                        <span className="px-2 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-900 font-bold">
-                          {getConciseEtaStatusLabel(p.status || 'valid', 'valid', isAr)}
-                        </span>
-                        {p.publicUrl && (
-                          <a
-                            href={p.publicUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-emerald-700 hover:underline font-bold"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                            <span>ETA</span>
-                          </a>
+                {filteredPortalOnly.map((p) => {
+                  const superseded = Boolean(p.isSupersededByValid);
+                  return (
+                    <tr
+                      key={p.uuid}
+                      className={
+                        superseded
+                          ? 'bg-slate-50/60 text-slate-400 opacity-60 hover:opacity-90 transition'
+                          : 'hover:bg-slate-50/70'
+                      }
+                    >
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className={`font-mono font-black ${superseded ? 'text-slate-400' : 'text-slate-900'}`}>
+                          #{p.internalId || '—'}
+                        </div>
+                        <div className="font-mono text-[10.5px] text-slate-400">
+                          {String(p.dateTimeIssued || '').slice(0, 10)}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className={`font-bold ${superseded ? 'text-slate-400' : 'text-slate-800'}`}>
+                          {p.receiverName || '—'}
+                        </div>
+                        {p.receiverId && (
+                          <div className="font-mono text-[10.5px] text-slate-400">RIN: {p.receiverId}</div>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-end font-mono font-bold whitespace-nowrap ${
+                          superseded ? 'text-slate-400 line-through decoration-slate-300' : 'text-slate-700'
+                        }`}
+                      >
+                        {fmtMoney(p.netAmount)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-end font-mono font-black whitespace-nowrap ${
+                          superseded ? 'text-slate-400 line-through decoration-slate-300' : 'text-violet-900'
+                        }`}
+                      >
+                        {fmtMoney(p.total)} EGP
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <div className="flex flex-wrap items-center justify-center gap-1.5 font-mono text-[11px]">
+                          <span
+                            className={`px-2 py-0.5 rounded-full border font-bold ${
+                              superseded
+                                ? 'bg-slate-100 border-slate-200 text-slate-500'
+                                : 'bg-violet-50 border-violet-200 text-violet-900'
+                            }`}
+                          >
+                            {getConciseEtaStatusLabel(p.status || 'valid', 'valid', isAr)}
+                          </span>
+                          {superseded && (
+                            <span
+                              className="px-2 py-0.5 rounded-full bg-emerald-50/70 border border-emerald-200 text-emerald-700 font-sans text-[10px] font-bold"
+                              title={
+                                isAr
+                                  ? 'توجد نسخة صالحة ومعتمدة لهذا المسلسل على بوابة ETA تغني عن هذا السجل المرفوض'
+                                  : 'A Valid submission already exists for this invoice serial on ETA Portal'
+                              }
+                            >
+                              {isAr ? 'يوجد سجل صالح بديل' : 'Valid record exists'}
+                            </span>
+                          )}
+                          {p.publicUrl && (
+                            <a
+                              href={p.publicUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`inline-flex items-center gap-1 font-bold hover:underline ${
+                                superseded ? 'text-slate-500' : 'text-emerald-700'
+                              }`}
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>ETA</span>
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
