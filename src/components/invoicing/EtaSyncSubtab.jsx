@@ -63,6 +63,7 @@ const fmtMoney = (n) =>
 const CATEGORY_STYLE = {
   valid: 'bg-emerald-50 text-emerald-900 border-emerald-300',
   submitted: 'bg-sky-50 text-sky-900 border-sky-300',
+  external_mismatch: 'bg-amber-50 text-amber-950 border-amber-400',
   invalid: 'bg-rose-50 text-rose-900 border-rose-300',
   ready: 'bg-indigo-50 text-indigo-900 border-indigo-300',
   blocked: 'bg-amber-50 text-amber-900 border-amber-300',
@@ -532,6 +533,7 @@ export default function EtaSyncSubtab({
       submitted: 0,
       valid: 0,
       invalid: 0,
+      mismatch: 0,
       portalOnly: scopedPortalOnly.length,
       totalErpValue: 0,
       readyValue: 0,
@@ -539,6 +541,7 @@ export default function EtaSyncSubtab({
       submittedValue: 0,
       validValue: 0,
       invalidValue: 0,
+      mismatchValue: 0,
       portalOnlyValue: 0,
     };
     scopedErpEntries.forEach((entry) => {
@@ -551,6 +554,9 @@ export default function EtaSyncSubtab({
       if (entry.category === 'valid') {
         counts.valid += 1;
         counts.validValue += val;
+      } else if (entry.category === 'external_mismatch') {
+        counts.mismatch += 1;
+        counts.mismatchValue += val;
       } else if (entry.category === 'submitted') {
         counts.submitted += 1;
         counts.submittedValue += val;
@@ -661,8 +667,28 @@ export default function EtaSyncSubtab({
         setServerOffsetMs(authMs - Date.now());
         setClockSyncSource(resData.etaServerNowMs ? 'eta' : 'server');
       }
+      const isVerifiedExternal = Boolean(resData.verifiedExternalValid);
+      const isExternalMismatch = Boolean(resData.externalMismatch);
       const isAccepted = Boolean(resData.success || resData.accepted);
-      if (isAccepted) {
+      if (isVerifiedExternal) {
+        setPushFeedback({
+          ok: true,
+          message: isAr
+            ? `الفاتورة #${docItem.serialNo} معتمدة خارجياً على ETA ومطابقة بالكامل (تم تحديث الحالة إلى: صالح خارجي) • UUID: ${resData.etaUuid || '—'}`
+            : `Invoice #${docItem.serialNo} is already Valid externally on ETA and all fields are aligned (marked External Valid) • UUID: ${resData.etaUuid || '—'}`,
+        });
+      } else if (isExternalMismatch) {
+        const fieldsList = (Array.isArray(resData.mismatches) ? resData.mismatches : [])
+          .map((m) => (isAr ? m.labelAr : m.labelEn))
+          .filter(Boolean)
+          .join(' • ');
+        setPushFeedback({
+          ok: false,
+          message: isAr
+            ? `يوجد مستند بنفس المسلسل على بوابة ETA للفاتورة #${docItem.serialNo} لكن تم رصد اختلافات (${fieldsList || 'راجع التفاصيل بالجدول'}).`
+            : `ETA Portal already holds a Valid doc for #${docItem.serialNo} with discrepancies (${fieldsList || 'check row details'}).`,
+        });
+      } else if (isAccepted) {
         setPushFeedback({
           ok: true,
           message: isAr
@@ -1068,24 +1094,40 @@ export default function EtaSyncSubtab({
           <div className="space-y-1.5">
             {lastSyncBanner && (
               <div
-                className={`px-3 py-2 rounded-xl border text-xs font-bold ${
+                className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
                   lastSyncBanner.ok
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                     : 'bg-rose-50 border-rose-200 text-rose-900'
                 }`}
               >
-                {lastSyncBanner.message}
+                <span>{lastSyncBanner.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setLastSyncBanner(null)}
+                  className="p-0.5 rounded hover:bg-black/5 text-current opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                  aria-label={isAr ? 'إغلاق' : 'Dismiss'}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
             {pushFeedback && (
               <div
-                className={`px-3 py-2 rounded-xl border text-xs font-bold ${
+                className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
                   pushFeedback.ok
                     ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                     : 'bg-rose-50 border-rose-200 text-rose-900'
                 }`}
               >
-                {pushFeedback.message}
+                <span>{pushFeedback.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setPushFeedback(null)}
+                  className="p-0.5 rounded hover:bg-black/5 text-current opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                  aria-label={isAr ? 'إغلاق' : 'Dismiss'}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
           </div>
@@ -1179,7 +1221,7 @@ export default function EtaSyncSubtab({
             </div>
 
             {/* Clickable Status Filtering Toggles (Default: Needs Action) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-2 pt-1">
               {[
                 { id: 'needs_action', labelAr: 'تحتاج إجراء', labelEn: 'Needs Action', count: scopedCounts.needsAction, value: scopedCounts.needsActionValue || 0, cls: 'bg-orange-50 border-orange-200 text-orange-950' },
                 { id: 'all', labelAr: 'الكل', labelEn: 'All Tracked', count: scopedCounts.totalErpTax + scopedCounts.portalOnly, value: Number(scopedCounts.totalErpValue || 0) + Number(scopedCounts.portalOnlyValue || 0), cls: 'bg-slate-50 border-slate-200 text-slate-900' },
@@ -1187,6 +1229,7 @@ export default function EtaSyncSubtab({
                 { id: 'blocked', labelAr: 'غير مكتمل', labelEn: 'Blocked', count: scopedCounts.blocked, value: scopedCounts.blockedValue || 0, cls: 'bg-amber-50 border-amber-200 text-amber-900' },
                 { id: 'submitted', labelAr: 'مُرسل', labelEn: 'Submitted', count: scopedCounts.submitted, value: scopedCounts.submittedValue || 0, cls: 'bg-sky-50 border-sky-200 text-sky-900' },
                 { id: 'valid', labelAr: 'صالح', labelEn: 'Valid', count: scopedCounts.valid, value: scopedCounts.validValue || 0, cls: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
+                { id: 'external_mismatch', labelAr: 'تعارض', labelEn: 'Mismatch', count: scopedCounts.mismatch, value: scopedCounts.mismatchValue || 0, cls: 'bg-amber-50 border-amber-300 text-amber-950' },
                 { id: 'invalid', labelAr: 'مرفوض', labelEn: 'Invalid', count: scopedCounts.invalid, value: scopedCounts.invalidValue || 0, cls: 'bg-rose-50 border-rose-200 text-rose-900' },
                 { id: 'portal_only', labelAr: 'بوابة فقط', labelEn: 'Portal-Only', count: scopedCounts.portalOnly, value: scopedCounts.portalOnlyValue || 0, cls: 'bg-violet-50 border-violet-200 text-violet-900' },
               ].map((tile) => (
@@ -1288,17 +1331,24 @@ export default function EtaSyncSubtab({
                         canIssueInvoice &&
                         category !== 'valid' &&
                         effectiveEtaStatus !== 'valid' &&
+                        effectiveEtaStatus !== 'external_valid' &&
                         docItem.glPosted !== true
                     );
                     const canPushThisDoc =
                       canApproveAndSubmitEta &&
                       readiness.ready &&
                       !docNeedsRevision &&
-                      (category === 'ready' || category === 'invalid');
+                      (category === 'ready' ||
+                        category === 'invalid' ||
+                        category === 'external_mismatch');
 
+                    const externalMismatches = Array.isArray(docItem.etaExternalComparison?.mismatches)
+                      ? docItem.etaExternalComparison.mismatches
+                      : [];
                     const hasExpandDetails = Boolean(
                       docItem.etaLastError ||
                         (Array.isArray(docItem.etaValidationErrors) && docItem.etaValidationErrors.length > 0) ||
+                        (category === 'external_mismatch' && externalMismatches.length > 0) ||
                         readiness.blockers.length > 0 ||
                         (dualItemChecks.length > 0 && category !== 'valid' && category !== 'submitted') ||
                         readiness.warnings.length > 0 ||
@@ -1608,15 +1658,19 @@ export default function EtaSyncSubtab({
                                   <span>
                                     {pushingDocId === docId
                                       ? isAr
-                                        ? 'جاري الإرسال...'
-                                        : 'Pushing...'
-                                      : isProd
+                                        ? 'جاري التحقق...'
+                                        : 'Checking...'
+                                      : category === 'external_mismatch'
                                         ? isAr
-                                          ? 'توقيع USB وإرسال لـ ETA'
-                                          : 'Sign (USB) & Push'
-                                        : isAr
-                                          ? 'اعتماد وإرسال (Sandbox)'
-                                          : 'Push (Sandbox)'}
+                                          ? 'إعادة التحقق'
+                                          : 'Re-verify ETA'
+                                        : isProd
+                                          ? isAr
+                                            ? 'توقيع USB وإرسال لـ ETA'
+                                            : 'Sign (USB) & Push'
+                                          : isAr
+                                            ? 'اعتماد وإرسال (Sandbox)'
+                                            : 'Push (Sandbox)'}
                                   </span>
                                 </button>
                               )}
@@ -1714,6 +1768,41 @@ export default function EtaSyncSubtab({
                                       ? 'تم تعديل أمر البيع بعد إصدار الفاتورة — راجع الفاتورة وأصدر نسخة محدثة قبل الإرسال لـ ETA.'
                                       : 'Order edited after invoice issuance — revise document before pushing to ETA.'}
                                   </span>
+                                </div>
+                              )}
+
+                              {category === 'external_mismatch' && externalMismatches.length > 0 && (
+                                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-xs space-y-2">
+                                  <div className="flex items-center gap-1.5 font-black text-amber-950">
+                                    <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                    <span>
+                                      {isAr
+                                        ? 'فوارق مكتشفة بين مستند النظام ومستند بوابة ETA:'
+                                        : 'Discrepancies found between ERP invoice and ETA Portal Valid document:'}
+                                    </span>
+                                  </div>
+                                  <div className="overflow-x-auto bg-white rounded-lg border border-amber-200">
+                                    <table className="w-full text-[11px] border-collapse">
+                                      <thead>
+                                        <tr className="bg-amber-50/70 border-b border-amber-200 text-amber-950 font-black">
+                                          <th className="py-1 px-2 text-start">{isAr ? 'البند' : 'Field'}</th>
+                                          <th className="py-1 px-2 text-start">{isAr ? 'بالنظام (ERP)' : 'ERP Value'}</th>
+                                          <th className="py-1 px-2 text-start">{isAr ? 'ببوابة ETA' : 'ETA Portal Value'}</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-amber-100">
+                                        {externalMismatches.map((m, idx) => (
+                                          <tr key={`${m.field || idx}`}>
+                                            <td className="py-1 px-2 font-black text-slate-800 whitespace-nowrap">
+                                              {isAr ? m.labelAr || m.field : m.labelEn || m.field}
+                                            </td>
+                                            <td className="py-1 px-2 font-mono text-slate-700">{m.erpValue || '—'}</td>
+                                            <td className="py-1 px-2 font-mono font-bold text-amber-900">{m.portalValue || '—'}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
                                 </div>
                               )}
 

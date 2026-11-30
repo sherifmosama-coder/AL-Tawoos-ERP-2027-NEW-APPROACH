@@ -1643,9 +1643,11 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                       const etaLocked =
                         docItem.etaStatus === 'submitted' ||
                         docItem.etaStatus === 'valid' ||
+                        docItem.etaStatus === 'external_valid' ||
                         docItem.glPosted === true;
+                      const etaStLower = String(docItem.etaStatus || '').toLowerCase();
                       const isEtaValid =
-                        String(docItem.etaStatus || '').toLowerCase() === 'valid';
+                        etaStLower === 'valid' || etaStLower === 'external_valid';
                       const canEditSerialAndDate =
                         !isVoided &&
                         canIssueInvoice &&

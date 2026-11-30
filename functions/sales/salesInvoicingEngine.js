@@ -367,11 +367,12 @@ export const salesCommitInvoiceDocument = onCall(
       const sameSlotDocs = orderAllDocs.filter(matchesSameSlot);
       const validLockedSlotDoc = sameSlotDocs.find((d) => {
         const st = String(d.status || "issued").toLowerCase();
+        const etaSt = String(d.etaStatus || "").toLowerCase();
         return (
           st !== "voided" &&
           st !== "superseded" &&
           d.isLatestVersion !== false &&
-          String(d.etaStatus || "").toLowerCase() === "valid"
+          (etaSt === "valid" || etaSt === "external_valid")
         );
       });
       if (validLockedSlotDoc) {
@@ -620,7 +621,11 @@ export const salesVoidInvoiceDocument = onCall(
       if (st === "voided") {
         throw new HttpsError("failed-precondition", "This invoice document is already voided.");
       }
-      if (invData.etaStatus === "submitted" || invData.etaStatus === "valid") {
+      if (
+        invData.etaStatus === "submitted" ||
+        invData.etaStatus === "valid" ||
+        invData.etaStatus === "external_valid"
+      ) {
         throw new HttpsError("failed-precondition", "Cannot void an invoice already submitted to ETA.");
       }
       if (invData.glPosted === true) {
@@ -836,17 +841,17 @@ export const salesUpdateInvoiceSerialAndDate = onCall(
         );
       }
 
-      // Enforce ETA lock ONLY when document is Valid on ETA Portal
+      // Enforce ETA lock ONLY when document is Valid or External Valid on ETA Portal
       const localEtaStatus = String(invData.etaStatus || "").toLowerCase();
-      if (localEtaStatus === "valid") {
+      if (localEtaStatus === "valid" || localEtaStatus === "external_valid") {
         throw new HttpsError(
           "failed-precondition",
           "Cannot edit serial or date because this invoice is already Valid on the ETA Portal."
         );
       }
 
-      // Double-check synced portal cache if UUID exists
-      if (invData.etaUuid) {
+      // Double-check synced portal cache if UUID exists (skip lock for external_mismatch so user can fix discrepancy)
+      if (invData.etaUuid && localEtaStatus !== "external_mismatch") {
         const env = invData.etaEnvironment || "preprod";
         const portalRef = db.collection("eta_portal_documents").doc(`${env}_${invData.etaUuid}`);
         const portalSnap = await tx.get(portalRef);
@@ -915,11 +920,20 @@ export const salesUpdateInvoiceSerialAndDate = onCall(
         updatedByName: actor.effectiveUserName,
       };
 
-      // Reset rejected / stale non-Valid ETA status whenever metadata changes so user can re-push cleanly
-      if (localEtaStatus !== "not_submitted" && (serialChanged || dateChanged || localEtaStatus === "invalid" || localEtaStatus === "rejected")) {
+      // Reset rejected / stale / mismatched non-Valid ETA status whenever metadata changes so user can re-push cleanly
+      if (
+        localEtaStatus !== "not_submitted" &&
+        (serialChanged ||
+          dateChanged ||
+          localEtaStatus === "invalid" ||
+          localEtaStatus === "rejected" ||
+          localEtaStatus === "external_mismatch")
+      ) {
         invPatch.etaStatus = "not_submitted";
         invPatch.etaValidationErrors = [];
         invPatch.etaLastError = null;
+        invPatch.etaExternalComparison = null;
+        invPatch.etaSubmissionSource = null;
         invPatch.etaUuid = null;
         invPatch.etaLongId = null;
         invPatch.etaSubmissionId = null;

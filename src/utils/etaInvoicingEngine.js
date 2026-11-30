@@ -596,12 +596,33 @@ export function reconcileEtaAlignment(
   );
 
   const portalByUuid = new Map();
-  const portalByInternalId = new Map();
+  const portalListByInternalId = new Map();
   (portalDocs || []).forEach((p) => {
     if (!p) return;
     if (p.uuid) portalByUuid.set(String(p.uuid), p);
-    if (p.internalId) portalByInternalId.set(String(p.internalId), p);
+    if (p.internalId) {
+      const k = String(p.internalId).trim();
+      if (!portalListByInternalId.has(k)) portalListByInternalId.set(k, []);
+      portalListByInternalId.get(k).push(p);
+    }
   });
+
+  const STATUS_PRIORITY = {
+    valid: 5,
+    submitted: 4,
+    rejected: 3,
+    cancelled: 2,
+    invalid: 1,
+  };
+  const pickBestPortalByInternalId = (serial) => {
+    const list = portalListByInternalId.get(String(serial || '').trim()) || [];
+    if (list.length === 0) return null;
+    return [...list].sort(
+      (a, b) =>
+        (STATUS_PRIORITY[String(b.status || '').toLowerCase()] || 0) -
+        (STATUS_PRIORITY[String(a.status || '').toLowerCase()] || 0)
+    )[0];
+  };
 
   const matchedPortalUuids = new Set();
   const counts = {
@@ -613,6 +634,8 @@ export function reconcileEtaAlignment(
     submittedValue: 0,
     invalid: 0,
     invalidValue: 0,
+    mismatch: 0,
+    mismatchValue: 0,
     ready: 0,
     readyValue: 0,
     blocked: 0,
@@ -636,21 +659,46 @@ export function reconcileEtaAlignment(
       nowMs,
       serverOffsetMs,
     });
-    const portalMatch =
-      (docItem.etaUuid && portalByUuid.get(String(docItem.etaUuid))) ||
-      (docItem.serialNo && portalByInternalId.get(String(docItem.serialNo))) ||
-      null;
+    const docEtaStatusRaw = String(docItem.etaStatus || 'not_submitted').toLowerCase();
+    const uuidPortalMatch =
+      (docItem.etaUuid && portalByUuid.get(String(docItem.etaUuid))) || null;
+    // Only fall back to internalId lookup when docItem does not already have a verified/linked UUID
+    const internalPortalMatch =
+      !uuidPortalMatch &&
+      docEtaStatusRaw !== 'valid' &&
+      docEtaStatusRaw !== 'external_valid' &&
+      docEtaStatusRaw !== 'external_mismatch' &&
+      docItem.serialNo
+        ? pickBestPortalByInternalId(docItem.serialNo)
+        : null;
+    const portalMatch = uuidPortalMatch || internalPortalMatch || null;
     if (portalMatch?.uuid) matchedPortalUuids.add(String(portalMatch.uuid));
 
-    const effectiveEtaStatus = String(
-      portalMatch?.status || docItem.etaStatus || 'not_submitted'
-    ).toLowerCase();
+    let effectiveEtaStatus = docEtaStatusRaw;
+    if (uuidPortalMatch?.status) {
+      const liveSt = String(uuidPortalMatch.status).toLowerCase();
+      // Preserve external_valid / external_mismatch when ETA status itself is still valid
+      if (
+        (docEtaStatusRaw === 'external_valid' || docEtaStatusRaw === 'external_mismatch') &&
+        liveSt === 'valid'
+      ) {
+        effectiveEtaStatus = docEtaStatusRaw;
+      } else {
+        effectiveEtaStatus = liveSt;
+      }
+    } else if (internalPortalMatch?.status) {
+      effectiveEtaStatus = String(internalPortalMatch.status).toLowerCase();
+    }
 
     let category = 'ready';
-    if (effectiveEtaStatus === 'valid') {
+    if (effectiveEtaStatus === 'valid' || effectiveEtaStatus === 'external_valid') {
       category = 'valid';
       counts.valid += 1;
       counts.validValue = round2(counts.validValue + docValue);
+    } else if (effectiveEtaStatus === 'external_mismatch') {
+      category = 'external_mismatch';
+      counts.mismatch += 1;
+      counts.mismatchValue = round2(counts.mismatchValue + docValue);
     } else if (effectiveEtaStatus === 'submitted') {
       category = 'submitted';
       counts.submitted += 1;
@@ -709,6 +757,8 @@ export function getConciseEtaStatusLabel(effectiveEtaStatus, category = 'ready',
   const st = String(effectiveEtaStatus || '').toLowerCase();
   const labels = {
     valid: isAr ? 'صالح' : 'Valid',
+    external_valid: isAr ? 'صالح (خارجي)' : 'External Valid',
+    external_mismatch: isAr ? 'تعارض مع ETA' : 'External Mismatch',
     submitted: isAr ? 'مُرسل' : 'Submitted',
     rejected: isAr ? 'مرفوض من العميل' : 'Client Rejected',
     cancelled: isAr ? 'ملغي' : 'Cancelled',

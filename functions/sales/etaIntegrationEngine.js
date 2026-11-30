@@ -21,6 +21,7 @@ import {
   resolveActorIdentity,
   writeAuditLogInTx,
 } from "../shared/serverAuthAndAudit.js";
+import { compareErpWithExternalEtaDoc } from "./etaExternalAlignment.js";
 
 const CAIRO_TZ = "Africa/Cairo";
 const cairoDateFmt = new Intl.DateTimeFormat("en-CA", {
@@ -596,8 +597,282 @@ export const salesTestEtaConnection = onCall(
   }
 );
 
+function isDuplicateSubmissionError(submitStatus, rejected, respJson, respText) {
+  if (submitStatus === 409) return true;
+  const hay = [
+    rejected?.error?.code,
+    rejected?.error?.message,
+    ...(Array.isArray(rejected?.error?.details)
+      ? rejected.error.details.map((d) => `${d?.code || ""} ${d?.message || ""}`)
+      : []),
+    respJson?.error?.code,
+    respJson?.error?.message,
+    respText,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  return /duplicate|already\s*exists|already\s*submitted|already\s*valid|internal\s*id.*used/.test(hay);
+}
+
+async function persistExternalVerificationResult({
+  db,
+  docId,
+  invData,
+  activeEnv,
+  endpoints,
+  headers,
+  actor,
+  newEtaStatus,
+  portalUuid,
+  portalLongId,
+  portalPublicUrl,
+  mismatches,
+  cairoClock,
+  nowIso,
+}) {
+  const effectivePublicUrl =
+    portalPublicUrl ||
+    (portalUuid && portalLongId
+      ? `${endpoints.portalBase}/documents/${portalUuid}/share/${portalLongId}`
+      : invData.etaPublicUrl || null);
+  const effectivePdfUrl = portalUuid
+    ? `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(portalUuid)}/pdf`
+    : invData.etaPdfUrl || null;
+
+  await db.runTransaction(async (tx) => {
+    const invRef = db.collection("sales_invoices").doc(docId);
+    const orderId = String(invData.orderId || "").trim();
+    const orderRef = orderId ? db.collection("sales_orders").doc(orderId) : null;
+    const orderSnap = orderRef ? await tx.get(orderRef) : null;
+
+    const invPatch = {
+      etaEnvironment: activeEnv,
+      etaStatus: newEtaStatus,
+      etaSubmissionSource: "external",
+      etaUuid: portalUuid || invData.etaUuid || null,
+      etaLongId: portalLongId || invData.etaLongId || null,
+      etaPublicUrl: effectivePublicUrl,
+      etaPdfUrl: effectivePdfUrl,
+      etaValidationErrors: newEtaStatus === "external_valid" ? [] : invData.etaValidationErrors || [],
+      etaExternalComparison: {
+        verified: newEtaStatus === "external_valid",
+        checkedAt: nowIso,
+        portalUuid: portalUuid || null,
+        portalStatus: portalUuid ? "valid" : null,
+        mismatches,
+      },
+      etaLastSyncedAt: nowIso,
+    };
+    tx.update(invRef, invPatch);
+
+    if (orderRef && orderSnap?.exists) {
+      const orderData = orderSnap.data() || {};
+      const invoicing = orderData.invoicing || {};
+      const patchSlices = (Array.isArray(invoicing.slices) ? invoicing.slices : []).map((sl) =>
+        sl.docId === docId ? { ...sl, etaStatus: newEtaStatus, etaUuid: invPatch.etaUuid } : sl
+      );
+      const typeKey = invData.docType === "PL" ? "pl" : "tawoos";
+      const typeObj =
+        invoicing[typeKey]?.docId === docId
+          ? { ...invoicing[typeKey], etaStatus: newEtaStatus, etaUuid: invPatch.etaUuid }
+          : invoicing[typeKey] || null;
+      tx.update(orderRef, {
+        invoicing: {
+          ...invoicing,
+          [typeKey]: typeObj,
+          slices: patchSlices,
+          lastUpdatedAt: nowIso,
+        },
+      });
+    }
+
+    writeAuditLogInTx(tx, db, {
+      action:
+        newEtaStatus === "external_valid"
+          ? "ETA_EXTERNAL_VERIFIED_VALID"
+          : "ETA_EXTERNAL_MISMATCH_FOUND",
+      module: "sales",
+      collectionName: "sales_invoices",
+      docId,
+      actor,
+      summary:
+        newEtaStatus === "external_valid"
+          ? `Verified external Valid ETA submission (${portalUuid}) for ${invData.docType} #${invData.serialNo}`
+          : `External ETA mismatch on #${invData.serialNo} (${mismatches.map((m) => m.field).join(", ")})`,
+      before: { etaStatus: invData.etaStatus || "not_submitted" },
+      after: { etaStatus: newEtaStatus, etaUuid: invPatch.etaUuid, mismatchesCount: mismatches.length },
+    });
+  });
+
+  if (newEtaStatus === "external_valid" && portalUuid && !invData.etaPdfArchived) {
+    try {
+      await fetchAndArchiveEtaPdf({
+        db,
+        endpoints,
+        headers,
+        docId,
+        invData: { ...invData, etaUuid: portalUuid, etaStatus: "external_valid" },
+        activeEnv,
+        effectiveEtaStatus: "valid",
+        actor,
+      });
+    } catch {
+      // Non-blocking: PDF toggler remains available below status
+    }
+  }
+
+  return {
+    success: newEtaStatus === "external_valid",
+    verifiedExternalValid: newEtaStatus === "external_valid",
+    externalMismatch: newEtaStatus === "external_mismatch",
+    docId,
+    environment: activeEnv,
+    etaStatus: newEtaStatus,
+    etaUuid: portalUuid || invData.etaUuid || null,
+    etaLongId: portalLongId || invData.etaLongId || null,
+    mismatches,
+    validationErrors: [],
+    etaServerNowMs: null,
+    ...cairoClock,
+  };
+}
+
+async function findAndVerifyExternalValidDoc({
+  db,
+  endpoints,
+  headers,
+  docId,
+  invData,
+  etaDocument,
+  activeEnv,
+  actor,
+  cairoClock,
+}) {
+  const nowIso = new Date().toISOString();
+  const serialClean = String(etaDocument?.internalID || invData?.serialNo || "")
+    .trim()
+    .toLowerCase();
+
+  let validPortalDoc = null;
+  const candidateUuids = [];
+  if (invData?.etaUuid) candidateUuids.push(String(invData.etaUuid).trim());
+
+  // Check cached portal docs matching serial
+  if (serialClean) {
+    const cachedSnap = await db
+      .collection("eta_portal_documents")
+      .where("environment", "==", activeEnv)
+      .where("internalId", "==", String(etaDocument?.internalID || invData?.serialNo || "").trim())
+      .get();
+    cachedSnap.docs.forEach((s) => {
+      const d = s.data() || {};
+      if (d.uuid && String(d.status || "").toLowerCase() === "valid") {
+        candidateUuids.push(String(d.uuid));
+      }
+    });
+  }
+
+  // Also check live ETA recent documents list
+  try {
+    const recentResp = await fetch(
+      `${endpoints.apiUrl}/api/v1.0/documents/recent?pageSize=100&pageNo=1`,
+      { method: "GET", headers }
+    );
+    if (recentResp.ok) {
+      const rJson = await recentResp.json().catch(() => ({}));
+      const list = Array.isArray(rJson?.result) ? rJson.result : [];
+      for (const p of list) {
+        if (!p?.uuid) continue;
+        const pSerial = String(p.internalId || "").trim().toLowerCase();
+        const pStatus = String(p.status || "").toLowerCase();
+        if (pStatus === "valid" && serialClean && pSerial === serialClean) {
+          candidateUuids.unshift(String(p.uuid));
+          validPortalDoc = p;
+          break;
+        }
+      }
+    }
+  } catch {
+    // Proceed with collected candidates
+  }
+
+  const uniqueUuids = Array.from(new Set(candidateUuids.filter(Boolean)));
+  let rawDocPayload = null;
+  let resolvedUuid = "";
+  let resolvedLongId = validPortalDoc?.longId || "";
+  let resolvedPublicUrl = validPortalDoc?.publicUrl || "";
+
+  for (const candUuid of uniqueUuids) {
+    try {
+      const rawResp = await fetch(
+        `${endpoints.apiUrl}/api/v1.0/documents/${encodeURIComponent(candUuid)}/raw`,
+        { method: "GET", headers }
+      );
+      if (!rawResp.ok) continue;
+      const rawJson = await rawResp.json().catch(() => null);
+      if (!rawJson) continue;
+      const st = String(rawJson.status || "").toLowerCase();
+      if (st === "valid") {
+        rawDocPayload = rawJson;
+        resolvedUuid = String(rawJson.uuid || candUuid);
+        resolvedLongId = String(rawJson.longId || resolvedLongId || "");
+        resolvedPublicUrl = String(rawJson.publicUrl || resolvedPublicUrl || "");
+        break;
+      }
+    } catch {
+      // Try next candidate UUID
+    }
+  }
+
+  if (!rawDocPayload) {
+    return persistExternalVerificationResult({
+      db,
+      docId,
+      invData,
+      activeEnv,
+      endpoints,
+      headers,
+      actor,
+      newEtaStatus: "external_mismatch",
+      portalUuid: "",
+      portalLongId: "",
+      portalPublicUrl: "",
+      mismatches: [
+        {
+          field: "portal_lookup",
+          labelAr: "مستند بوابة ETA",
+          labelEn: "ETA Portal Lookup",
+          erpValue: `#${invData.serialNo || ""}`,
+          portalValue: "Duplicate / already exists on ETA, but Valid raw doc could not be retrieved from recent 100 portal docs",
+        },
+      ],
+      cairoClock,
+      nowIso,
+    });
+  }
+
+  const comparison = compareErpWithExternalEtaDoc(etaDocument, rawDocPayload, { invData });
+  return persistExternalVerificationResult({
+    db,
+    docId,
+    invData,
+    activeEnv,
+    endpoints,
+    headers,
+    actor,
+    newEtaStatus: comparison.status,
+    portalUuid: resolvedUuid,
+    portalLongId: resolvedLongId,
+    portalPublicUrl: resolvedPublicUrl,
+    mismatches: comparison.mismatches,
+    cairoClock,
+    nowIso,
+  });
+}
+
 export const salesSubmitInvoiceToEta = onCall(
-  { region: "me-central1", cors: true, maxInstances: 10 },
+  { region: "me-central1", cors: true, timeoutSeconds: 60, maxInstances: 10 },
   async (request) => {
     const caller = assertErpCaller(request);
     const db = getFirestore();
@@ -632,14 +907,36 @@ export const salesSubmitInvoiceToEta = onCall(
     if (st === "voided" || st === "superseded" || invData.isLatestVersion === false) {
       throw new HttpsError("failed-precondition", "Cannot push a voided or superseded document to ETA.");
     }
-    if (invData.etaStatus === "valid") {
-      throw new HttpsError("already-exists", "This document is already Valid on ETA Portal.");
-    }
 
     const profileData = profileSnap.exists ? profileSnap.data() : {};
     const activeEnv = profileData.etaEnvironment === "production" ? "production" : "preprod";
     const secretData = secretSnap.exists ? secretSnap.data() : {};
     const endpoints = ETA_ENDPOINTS[activeEnv];
+
+    const tokenRes = await fetchEtaAccessToken(activeEnv, secretData);
+    const authHeaders = { Authorization: `Bearer ${tokenRes.access_token}` };
+    const authoritativeNowMs = Number(tokenRes._etaServerNowMs || Date.now());
+    const cairoClock = buildCairoClockInfo(authoritativeNowMs);
+
+    // If ERP record claims valid/external_valid/external_mismatch, verify strictly against live ETA raw doc instead of throwing blind 409
+    const currentEtaStatus = String(invData.etaStatus || "").toLowerCase();
+    if (
+      currentEtaStatus === "valid" ||
+      currentEtaStatus === "external_valid" ||
+      currentEtaStatus === "external_mismatch"
+    ) {
+      return findAndVerifyExternalValidDoc({
+        db,
+        endpoints,
+        headers: authHeaders,
+        docId,
+        invData,
+        etaDocument,
+        activeEnv,
+        actor,
+        cairoClock,
+      });
+    }
 
     if (activeEnv === "production") {
       if (signatures.length === 0 || !signatures[0]?.value) {
@@ -661,9 +958,6 @@ export const salesSubmitInvoiceToEta = onCall(
       }
     }
 
-    const tokenRes = await fetchEtaAccessToken(activeEnv, secretData);
-    const authoritativeNowMs = Number(tokenRes._etaServerNowMs || Date.now());
-    const cairoClock = buildCairoClockInfo(authoritativeNowMs);
     const invDateOnly = String(invData.invoiceDate || "").slice(0, 10);
 
     if (invDateOnly && invDateOnly > cairoClock.cairoDate) {
@@ -685,7 +979,7 @@ export const salesSubmitInvoiceToEta = onCall(
     const submitResp = await fetch(`${endpoints.apiUrl}/api/v1.0/documentsubmissions`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${tokenRes.access_token}`,
+        ...authHeaders,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ documents: [etaDocument] }),
@@ -699,6 +993,30 @@ export const salesSubmitInvoiceToEta = onCall(
       respJson = null;
     }
 
+    const accepted = Array.isArray(respJson?.acceptedDocuments)
+      ? respJson.acceptedDocuments[0]
+      : null;
+    const rejected = Array.isArray(respJson?.rejectedDocuments)
+      ? respJson.rejectedDocuments[0]
+      : null;
+
+    if (
+      !accepted?.uuid &&
+      isDuplicateSubmissionError(submitResp.status, rejected, respJson, respText)
+    ) {
+      return findAndVerifyExternalValidDoc({
+        db,
+        endpoints,
+        headers: authHeaders,
+        docId,
+        invData,
+        etaDocument,
+        activeEnv,
+        actor,
+        cairoClock,
+      });
+    }
+
     if (!submitResp.ok && !respJson) {
       throw new HttpsError(
         "unavailable",
@@ -707,12 +1025,6 @@ export const salesSubmitInvoiceToEta = onCall(
     }
 
     const nowIso = new Date().toISOString();
-    const accepted = Array.isArray(respJson?.acceptedDocuments)
-      ? respJson.acceptedDocuments[0]
-      : null;
-    const rejected = Array.isArray(respJson?.rejectedDocuments)
-      ? respJson.rejectedDocuments[0]
-      : null;
     const submissionId = String(respJson?.submissionId || "");
 
     const newEtaStatus = accepted?.uuid ? "submitted" : "invalid";
@@ -827,7 +1139,7 @@ async function runEtaSyncAndArchiveCore({
 
   // 1. Fetch recent documents from ETA Portal (both ERP & manual portal documents)
   const recentResp = await fetch(
-    `${endpoints.apiUrl}/api/v1.0/documents/recent?pageSize=50&pageNo=1`,
+    `${endpoints.apiUrl}/api/v1.0/documents/recent?pageSize=100&pageNo=1`,
     { method: "GET", headers }
   );
   const etaHeaderNowMs = parseHttpDateMs(recentResp) || tokenRes._etaServerNowMs || null;
@@ -872,7 +1184,7 @@ async function runEtaSyncAndArchiveCore({
   // 2. Refresh status on submitted ERP invoices + auto-archive official ETA PDFs on Valid
   const [pendingErpSnap, validErpSnap] = await Promise.all([
     db.collection("sales_invoices").where("etaStatus", "==", "submitted").get(),
-    db.collection("sales_invoices").where("etaStatus", "==", "valid").get(),
+    db.collection("sales_invoices").where("etaStatus", "in", ["valid", "external_valid"]).get(),
   ]);
 
   let updatedErpCount = 0;
