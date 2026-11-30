@@ -440,6 +440,11 @@ export function extractDocsFromOrderInvoicing(order) {
       cashSales: Boolean(entry.cashSales),
       grandTotal: Number(entry.grandTotal || 0),
       sourceOrderFingerprint: entry.sourceOrderFingerprint || '',
+      etaStatus: entry.etaStatus || 'not_submitted',
+      etaUuid: entry.etaUuid || null,
+      etaPdfArchived: Boolean(entry.etaPdfArchived),
+      etaPdfFileName: entry.etaPdfFileName || null,
+      etaPdfArchivedAt: entry.etaPdfArchivedAt || null,
     });
   };
 
@@ -568,6 +573,11 @@ export function evaluateOrderInvoicingStatus(order, productsMap = {}, orderInvoi
           sliceTotal: doc.sliceTotal ?? null,
           label: `${prefixMap[dt]}-${doc.serialNo}${doc.sliceIndex && list.length > 1 ? ` (${doc.sliceIndex}/${doc.sliceTotal || list.length})` : ''}`,
           needsRevision: isDocFingerprintStale(doc),
+          etaStatus: doc.etaStatus || 'not_submitted',
+          etaUuid: doc.etaUuid || null,
+          etaPdfArchived: Boolean(doc.etaPdfArchived),
+          etaPdfFileName: doc.etaPdfFileName || null,
+          etaPdfArchivedAt: doc.etaPdfArchivedAt || null,
         });
       });
   });

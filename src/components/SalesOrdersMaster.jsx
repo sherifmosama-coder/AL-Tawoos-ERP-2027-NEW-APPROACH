@@ -83,6 +83,7 @@ import ClientProfileModal from './ClientProfileModal';
 import PeacockLoader from './PeacockLoader';
 import SplitDocChip from './shared/SplitDocChip';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal';
+import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton';
 import { canAccessAction } from '../config/appArchitecture';
 import {
   PHYSICAL_DELIVERY_EXCLUDED_TYPES,
@@ -159,6 +160,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
   // Cloud State
   const [orders, setOrders] = useState([]);
+  const [invoicesByOrderId, setInvoicesByOrderId] = useState({});
   const [clients, setClients] = useState([]);
   const [segments, setSegments] = useState([]);
   const [products, setProducts] = useState([]);
@@ -243,6 +245,23 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       });
       setOrders(loaded);
       setLoading(false);
+    });
+    return () => unsub();
+  }, []);
+
+  // 1b. Subscribe to active Sales Invoices for live ETA PDF Archive & Status visibility on Sales Orders
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'sales_invoices'), (snapshot) => {
+      const grouped = {};
+      snapshot.docs.forEach((d) => {
+        const data = { id: d.id, docId: d.id, ...d.data() };
+        const st = String(data.status || 'issued').toLowerCase();
+        if (st === 'voided' || st === 'superseded' || data.isLatestVersion === false) return;
+        if (!data.orderId) return;
+        if (!grouped[data.orderId]) grouped[data.orderId] = [];
+        grouped[data.orderId].push(data);
+      });
+      setInvoicesByOrderId(grouped);
     });
     return () => unsub();
   }, []);
@@ -1756,10 +1775,14 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                       const orderVehiclePlate = order.assignedVehiclePlate || matchedOrderVehicle?.plateNumber || '';
                       const orderDispatchDoc = resolveOrderTripDispatch(order, truckDispatchesById);
                       const orderReturnDisc = evaluateReturnDiscrepancySummary(orderDispatchDoc);
+                      const orderInvoicingDocs =
+                        invoicesByOrderId[order.id]?.length > 0
+                          ? invoicesByOrderId[order.id]
+                          : extractDocsFromOrderInvoicing(order);
                       const orderInvoicingEval = evaluateOrderInvoicingStatus(
                         order,
                         productsMap,
-                        extractDocsFromOrderInvoicing(order)
+                        orderInvoicingDocs
                       );
 
                       // Client and Branch resolution
@@ -2297,46 +2320,79 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                   </button>
                                 ) : null}
 
-                                {/* Invoice & Delivery Note Chips (Click body opens document; route icon navigates to #sales_invoicing) */}
+                                {/* Invoice, Delivery Note & Archived ETA PDF Chips */}
                                 {(orderInvoicingEval.summaryBadges.length > 0 || orderInvoicingEval.needsRevision) && (
                                   <div className="flex flex-wrap items-center gap-1">
-                                    {orderInvoicingEval.summaryBadges.map((badge) => (
-                                      <SplitDocChip
-                                        key={`${badge.docType}-${badge.serialNo}-${badge.docId || ''}`}
-                                        icon={Receipt}
-                                        label={badge.label}
-                                        openDocTitle={
-                                          isAr
-                                            ? 'عرض المستند المُنشأ (مع إمكانية الطباعة)'
-                                            : 'Open generated Invoice / DN document'
-                                        }
-                                        navigateTitle={
-                                          isAr ? 'الانتقال إلى تبويب الفواتير وإذون التسليم' : 'Go to Sales Invoicing tab'
-                                        }
-                                        onOpenDoc={() =>
-                                          setQuickDocPreview({
-                                            kind: 'invoice',
-                                            docId: badge.docId,
-                                            orderId: order.id,
-                                            docType: badge.docType,
-                                            docNumber: badge.label,
-                                            routeHash: `#sales_invoicing?highlight=${encodeURIComponent(order.id)}`,
-                                          })
-                                        }
-                                        onNavigateTab={() => {
-                                          window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(order.id)}`;
-                                        }}
-                                        className={`text-[9px] ${
-                                          badge.needsRevision
-                                            ? 'bg-amber-100 text-amber-900 border-amber-400'
-                                            : badge.docType === 'PL'
-                                              ? 'bg-purple-50 text-purple-900 border-purple-300'
-                                              : badge.docType === 'DeliveryNote'
-                                                ? 'bg-amber-50 text-amber-900 border-amber-300'
-                                                : 'bg-blue-50 text-blue-900 border-blue-300'
-                                        }`}
-                                      />
-                                    ))}
+                                    {orderInvoicingEval.summaryBadges.map((badge) => {
+                                      const taxBadgeCount = orderInvoicingEval.summaryBadges.filter(
+                                        (b) => b.docType !== 'DeliveryNote'
+                                      ).length;
+                                      const pdfItemDoc =
+                                        (invoicesByOrderId[order.id] || []).find(
+                                          (d) =>
+                                            (badge.docId && (d.docId === badge.docId || d.id === badge.docId)) ||
+                                            (d.docType === badge.docType && String(d.serialNo) === String(badge.serialNo))
+                                        ) || {
+                                          id: badge.docId,
+                                          docId: badge.docId,
+                                          orderId: order.id,
+                                          orderNo: orderSerial,
+                                          serialNo: badge.serialNo,
+                                          docType: badge.docType,
+                                          etaStatus: badge.etaStatus,
+                                          etaUuid: badge.etaUuid,
+                                          etaPdfArchived: badge.etaPdfArchived,
+                                          etaPdfFileName: badge.etaPdfFileName,
+                                        };
+                                      return (
+                                        <React.Fragment key={`${badge.docType}-${badge.serialNo}-${badge.docId || ''}`}>
+                                          <SplitDocChip
+                                            icon={Receipt}
+                                            label={badge.label}
+                                            openDocTitle={
+                                              isAr
+                                                ? 'عرض المستند المُنشأ (مع إمكانية الطباعة)'
+                                                : 'Open generated Invoice / DN document'
+                                            }
+                                            navigateTitle={
+                                              isAr ? 'الانتقال إلى تبويب الفواتير وإذون التسليم' : 'Go to Sales Invoicing tab'
+                                            }
+                                            onOpenDoc={() =>
+                                              setQuickDocPreview({
+                                                kind: 'invoice',
+                                                docId: badge.docId,
+                                                orderId: order.id,
+                                                docType: badge.docType,
+                                                serialNo: badge.serialNo,
+                                                docNumber: badge.label,
+                                                routeHash: `#sales_invoicing?highlight=${encodeURIComponent(order.id)}`,
+                                              })
+                                            }
+                                            onNavigateTab={() => {
+                                              window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(order.id)}`;
+                                            }}
+                                            className={`text-[9px] ${
+                                              badge.needsRevision
+                                                ? 'bg-amber-100 text-amber-900 border-amber-400'
+                                                : badge.docType === 'PL'
+                                                  ? 'bg-purple-50 text-purple-900 border-purple-300'
+                                                  : badge.docType === 'DeliveryNote'
+                                                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                                    : 'bg-blue-50 text-blue-900 border-blue-300'
+                                            }`}
+                                          />
+                                          {badge.docType !== 'DeliveryNote' && (
+                                            <EtaPdfBadgeButton
+                                              docItem={pdfItemDoc}
+                                              docLabel={taxBadgeCount > 1 ? `#${badge.serialNo}` : ''}
+                                              isAr={isAr}
+                                              currentUser={currentUser}
+                                              size="xs"
+                                            />
+                                          )}
+                                        </React.Fragment>
+                                      );
+                                    })}
                                     {orderInvoicingEval.needsRevision && (
                                       <button
                                         type="button"
@@ -3826,6 +3882,78 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
               </span>
             )}
           </button>
+
+          {(() => {
+            const menuDocs =
+              invoicesByOrderId[activeOrderForMenu.id]?.length > 0
+                ? invoicesByOrderId[activeOrderForMenu.id]
+                : extractDocsFromOrderInvoicing(activeOrderForMenu);
+            const menuInvEval = evaluateOrderInvoicingStatus(
+              activeOrderForMenu,
+              productsMap,
+              menuDocs
+            );
+            if (!menuInvEval.summaryBadges || menuInvEval.summaryBadges.length === 0) return null;
+            return (
+              <div className="my-1 border-t border-slate-100 pt-1 space-y-0.5">
+                {menuInvEval.summaryBadges.map((badge) => {
+                  const fullInvDoc =
+                    (invoicesByOrderId[activeOrderForMenu.id] || []).find(
+                      (d) =>
+                        (badge.docId && (d.docId === badge.docId || d.id === badge.docId)) ||
+                        (d.docType === badge.docType && String(d.serialNo) === String(badge.serialNo))
+                    ) || {
+                      id: badge.docId,
+                      docId: badge.docId,
+                      orderId: activeOrderForMenu.id,
+                      serialNo: badge.serialNo,
+                      docType: badge.docType,
+                      etaStatus: badge.etaStatus,
+                      etaUuid: badge.etaUuid,
+                      etaPdfArchived: badge.etaPdfArchived,
+                      etaPdfFileName: badge.etaPdfFileName,
+                    };
+                  return (
+                    <React.Fragment key={`menu-${badge.docType}-${badge.serialNo}-${badge.docId || ''}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetOrder = activeOrderForMenu;
+                          setActiveActionsMenuOrderId(null);
+                          setQuickDocPreview({
+                            kind: 'invoice',
+                            docId: badge.docId,
+                            orderId: targetOrder.id,
+                            docType: badge.docType,
+                            serialNo: badge.serialNo,
+                            docNumber: badge.label,
+                            routeHash: `#sales_invoicing?highlight=${encodeURIComponent(targetOrder.id)}`,
+                          });
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 text-indigo-800 hover:bg-indigo-50 rounded-xl transition cursor-pointer font-bold text-start"
+                      >
+                        <Receipt className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span>
+                          {isAr ? `عرض المستند (${badge.label})` : `View Doc (${badge.label})`}
+                        </span>
+                      </button>
+                      {badge.docType !== 'DeliveryNote' && (
+                        <EtaPdfBadgeButton
+                          docItem={fullInvDoc}
+                          docLabel={menuInvEval.summaryBadges.length > 1 ? badge.label : ''}
+                          isAr={isAr}
+                          currentUser={currentUser}
+                          size="menu"
+                          stopPropagation={false}
+                          onArchived={() => setActiveActionsMenuOrderId(null)}
+                        />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            );
+          })()}
 
           {/* Cancel or Restore Action */}
           {activeOrderForMenu.confirmationStatus !== 'canceled' ? (

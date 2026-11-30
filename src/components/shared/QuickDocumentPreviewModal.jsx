@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../firebase';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
+import EtaPdfBadgeButton from '../invoicing/EtaPdfBadgeButton';
 import {
   renderInvoiceDocumentHtml,
   openInvoicePrintWindow,
@@ -109,6 +110,31 @@ export default function QuickDocumentPreviewModal({
               all.find((d) => !previewState.docType || d.docType === previewState.docType) ||
               all[0] ||
               null;
+          }
+          if (!invData && previewState.serialNo) {
+            const serialRaw = String(previewState.serialNo).trim();
+            const serialVariants = Array.from(
+              new Set([serialRaw, serialRaw.replace(/^(INV|PL|DN)-/i, '')].filter(Boolean))
+            );
+            for (const sVal of serialVariants) {
+              const sSnap = await getDocs(
+                query(collection(db, 'sales_invoices'), where('serialNo', '==', sVal))
+              );
+              const matches = sSnap.docs
+                .map((d) => ({ id: d.id, ...d.data() }))
+                .filter(
+                  (d) =>
+                    String(d.status || 'issued').toLowerCase() !== 'voided' &&
+                    String(d.status || 'issued').toLowerCase() !== 'superseded' &&
+                    d.isLatestVersion !== false
+                );
+              if (matches.length > 0) {
+                invData =
+                  matches.find((d) => !previewState.docType || d.docType === previewState.docType) ||
+                  matches[0];
+                break;
+              }
+            }
           }
           if (!invData) {
             throw new Error(
@@ -397,6 +423,20 @@ export default function QuickDocumentPreviewModal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {invoiceCtx?.invData && (
+              <EtaPdfBadgeButton
+                docItem={invoiceCtx.invData}
+                isAr={isAr}
+                size="sm"
+                stopPropagation={false}
+                onError={(err) =>
+                  setErrorMsg(
+                    err?.message || (isAr ? 'تعذر تحميل ملف PDF من ETA.' : 'Failed loading ETA PDF.')
+                  )
+                }
+              />
+            )}
+
             {invoiceCtx && (
               <button
                 type="button"

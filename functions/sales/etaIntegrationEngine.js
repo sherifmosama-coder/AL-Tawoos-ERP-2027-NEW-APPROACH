@@ -359,6 +359,10 @@ async function fetchAndArchiveEtaPdf({
   }
 
   const archivedStatus = String(effectiveEtaStatus || invData?.etaStatus || "valid").toLowerCase();
+  const orderId = String(invData?.orderId || "").trim();
+  const orderRef = orderId ? db.collection("sales_orders").doc(orderId) : null;
+  const orderSnap = orderRef ? await orderRef.get() : null;
+
   const batch = db.batch();
   batch.set(db.collection("eta_pdf_archives").doc(docId), archiveDocPayload);
   batch.update(db.collection("sales_invoices").doc(docId), {
@@ -368,6 +372,36 @@ async function fetchAndArchiveEtaPdf({
     etaPdfFileName: fileName,
     etaPdfSizeBytes: pdfBuffer.length,
   });
+
+  if (orderRef && orderSnap?.exists) {
+    const orderData = orderSnap.data() || {};
+    const invoicing = orderData.invoicing || {};
+    const pdfMeta = {
+      etaPdfArchived: true,
+      etaPdfArchivedAt: nowIso,
+      etaPdfArchivedStatus: archivedStatus,
+      etaPdfFileName: fileName,
+      etaStatus: archivedStatus,
+      etaUuid,
+    };
+    const patchSlices = (Array.isArray(invoicing.slices) ? invoicing.slices : []).map((sl) =>
+      sl.docId === docId ? { ...sl, ...pdfMeta } : sl
+    );
+    const typeKey = invData?.docType === "PL" ? "pl" : "tawoos";
+    const typeObj =
+      invoicing[typeKey]?.docId === docId
+        ? { ...invoicing[typeKey], ...pdfMeta }
+        : invoicing[typeKey] || null;
+    batch.update(orderRef, {
+      invoicing: {
+        ...invoicing,
+        [typeKey]: typeObj,
+        slices: patchSlices,
+        lastUpdatedAt: nowIso,
+      },
+    });
+  }
+
   await batch.commit();
 
   return {

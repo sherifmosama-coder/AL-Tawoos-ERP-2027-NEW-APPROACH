@@ -78,6 +78,7 @@ import ClientProfileModal from './ClientProfileModal.jsx';
 import TruckNameBadge from './TruckNameBadge.jsx';
 import SplitDocChip from './shared/SplitDocChip.jsx';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
+import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton.jsx';
 import { buildOrderTripAvailabilityMap } from '../utils/fgStockEngine.js';
 import { makeTripDispatchDocId, evaluateReturnDiscrepancySummary } from '../utils/truckDispatchUtils.js';
 import {
@@ -739,6 +740,7 @@ function getTripClientStops(assignedOrders = [], stagedAssignments = {}) {
 function CompactTruckCard({
   truckData,
   allOrders,
+  invoicesByOrderId = {},
   targetPlanningDate = '',
   selectedTripState,
   onSelectTrip,
@@ -1275,10 +1277,17 @@ function CompactTruckCard({
 
             {(() => {
               const evals = (tripOrders || [])
-                .map((ord) => ({
-                  orderId: ord.id,
-                  ev: evaluateOrderInvoicingStatus(ord, {}, extractDocsFromOrderInvoicing(ord)),
-                }))
+                .map((ord) => {
+                  const docs =
+                    invoicesByOrderId?.[ord.id]?.length > 0
+                      ? invoicesByOrderId[ord.id]
+                      : extractDocsFromOrderInvoicing(ord);
+                  return {
+                    orderId: ord.id,
+                    docs,
+                    ev: evaluateOrderInvoicingStatus(ord, {}, docs),
+                  };
+                })
                 .filter((x) => x.ev.status !== 'not_applicable');
               if (evals.length === 0) return null;
               const allInvoiced = evals.every((x) => x.ev.status === 'invoiced');
@@ -1287,6 +1296,14 @@ function CompactTruckCard({
               const firstIssuedBadge =
                 evals.flatMap((x) => (x.ev.summaryBadges || []).map((b) => ({ ...b, orderId: x.orderId })))[0] ||
                 null;
+              const archivedOrValidTaxDocs = evals.flatMap((x) =>
+                (x.docs || []).filter(
+                  (d) =>
+                    d.docType !== 'DeliveryNote' &&
+                    (d.etaPdfArchived ||
+                      ['valid', 'external_valid'].includes(String(d.etaStatus || '').toLowerCase()))
+                )
+              );
               const badgeColor = allInvoiced
                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                 : hasRev
@@ -1300,34 +1317,46 @@ function CompactTruckCard({
 
               if (firstIssuedBadge && typeof onOpenQuickDocPreview === 'function') {
                 return (
-                  <SplitDocChip
-                    icon={FileCheck}
-                    label={badgeText}
-                    className={badgeColor}
-                    openDocTitle={
-                      isAr
-                        ? 'عرض الفاتورة / إذن التسليم المُصدر'
-                        : 'Open generated Invoice / DN document'
-                    }
-                    navigateTitle={
-                      isAr
-                        ? 'فتح الفواتير وإذون التسليم لأوامر هذه الرحلة'
-                        : 'Go to Sales Invoicing tab'
-                    }
-                    onOpenDoc={() =>
-                      onOpenQuickDocPreview({
-                        kind: 'invoice',
-                        docId: firstIssuedBadge.docId,
-                        orderId: firstIssuedBadge.orderId,
-                        docType: firstIssuedBadge.docType,
-                        docNumber: firstIssuedBadge.label,
-                        routeHash: `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`,
-                      })
-                    }
-                    onNavigateTab={() => {
-                      window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`;
-                    }}
-                  />
+                  <div className="inline-flex flex-wrap items-center gap-1">
+                    <SplitDocChip
+                      icon={FileCheck}
+                      label={badgeText}
+                      className={badgeColor}
+                      openDocTitle={
+                        isAr
+                          ? 'عرض الفاتورة / إذن التسليم المُصدر'
+                          : 'Open generated Invoice / DN document'
+                      }
+                      navigateTitle={
+                        isAr
+                          ? 'فتح الفواتير وإذون التسليم لأوامر هذه الرحلة'
+                          : 'Go to Sales Invoicing tab'
+                      }
+                      onOpenDoc={() =>
+                        onOpenQuickDocPreview({
+                          kind: 'invoice',
+                          docId: firstIssuedBadge.docId,
+                          orderId: firstIssuedBadge.orderId,
+                          docType: firstIssuedBadge.docType,
+                          serialNo: firstIssuedBadge.serialNo,
+                          docNumber: firstIssuedBadge.label,
+                          routeHash: `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`,
+                        })
+                      }
+                      onNavigateTab={() => {
+                        window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`;
+                      }}
+                    />
+                    {archivedOrValidTaxDocs.slice(0, 2).map((tDoc) => (
+                      <EtaPdfBadgeButton
+                        key={`lp-pdf-${tDoc.docId || tDoc.id || tDoc.serialNo}`}
+                        docItem={tDoc}
+                        docLabel={archivedOrValidTaxDocs.length > 1 ? `#${tDoc.serialNo}` : ''}
+                        isAr={isAr}
+                        size="xs"
+                      />
+                    ))}
+                  </div>
                 );
               }
 
@@ -2002,6 +2031,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   // Cloud Collections State
   const [quickDocPreview, setQuickDocPreview] = useState(null);
   const [orders, setOrders] = useState([]);
+  const [invoicesByOrderId, setInvoicesByOrderId] = useState({});
   const [vehicles, setVehicles] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [clients, setClients] = useState([]);
@@ -2159,6 +2189,23 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       });
       setOrders(loaded);
       setLoading(false);
+    });
+    return () => unsub();
+  }, []);
+
+  // 1b. Subscribe to active Sales Invoices for live ETA PDF & status badges on Loading Plan
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'sales_invoices'), (snapshot) => {
+      const grouped = {};
+      snapshot.docs.forEach((d) => {
+        const data = { id: d.id, docId: d.id, ...d.data() };
+        const st = String(data.status || 'issued').toLowerCase();
+        if (st === 'voided' || st === 'superseded' || data.isLatestVersion === false) return;
+        if (!data.orderId) return;
+        if (!grouped[data.orderId]) grouped[data.orderId] = [];
+        grouped[data.orderId].push(data);
+      });
+      setInvoicesByOrderId(grouped);
     });
     return () => unsub();
   }, []);
@@ -4374,6 +4421,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                   key={truckData.vehicle.id}
                   truckData={truckData}
                   allOrders={orders}
+                  invoicesByOrderId={invoicesByOrderId}
                   targetPlanningDate={targetPlanningDate}
                   selectedTripState={selectedTripByVehicle[truckData.vehicle.id]}
                   onSelectTrip={handleSelectVehicleTrip}
@@ -6700,7 +6748,13 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                 const tripInvEvals = truckStatusModal.affectedOrders
                   .map((o) => ({
                     orderId: o.id,
-                    ev: evaluateOrderInvoicingStatus(o, {}, extractDocsFromOrderInvoicing(o)),
+                    ev: evaluateOrderInvoicingStatus(
+                      o,
+                      {},
+                      invoicesByOrderId[o.id]?.length > 0
+                        ? invoicesByOrderId[o.id]
+                        : extractDocsFromOrderInvoicing(o)
+                    ),
                   }))
                   .filter((x) => x.ev.status !== 'not_applicable');
                 const pendingInvOrders = tripInvEvals.filter((x) => x.ev.status !== 'invoiced');

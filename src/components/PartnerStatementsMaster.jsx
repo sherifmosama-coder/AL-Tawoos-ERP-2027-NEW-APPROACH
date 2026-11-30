@@ -37,6 +37,8 @@ import {
 import { db } from '../firebase.js';
 import SearchableSelect from './SearchableSelect.jsx';
 import PartnerStatementPrintSlip from './PartnerStatementPrintSlip.jsx';
+import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
+import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton.jsx';
 import { tafqeetArabic } from '../utils/tafqeet.js';
 import { triggerDatabaseRefresh } from '../utils/universalRefresh.js';
 
@@ -89,6 +91,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
   const [cashTransactions, setCashTransactions] = useState([]);
   const [journalEntries, setJournalEntries] = useState([]);
   const [purchaseOrders, setPurchaseOrders] = useState([]);
+  const [salesInvoices, setSalesInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // 2. Selection & Filter State (Synchronized with URL hash subTab)
@@ -130,6 +133,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
   // 3. Print Slip Modal State
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [quickDocPreview, setQuickDocPreview] = useState(null);
 
   // Real-time Firestore Subscriptions
   useEffect(() => {
@@ -149,6 +153,18 @@ export default function PartnerStatementsMaster({ currentUser }) {
     const unsubJe = onSnapshot(collection(db, 'journal_entries'), (snap) => {
       setJournalEntries(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
+    const unsubInv = onSnapshot(collection(db, 'sales_invoices'), (snap) => {
+      setSalesInvoices(
+        snap.docs
+          .map((d) => ({ id: d.id, docId: d.id, ...d.data() }))
+          .filter(
+            (d) =>
+              String(d.status || 'issued').toLowerCase() !== 'voided' &&
+              String(d.status || 'issued').toLowerCase() !== 'superseded' &&
+              d.isLatestVersion !== false
+          )
+      );
+    });
     const unsubPo = onSnapshot(collection(db, 'purchase_orders'), (snap) => {
       setPurchaseOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       setLoading(false);
@@ -160,9 +176,24 @@ export default function PartnerStatementsMaster({ currentUser }) {
       unsubGrn();
       unsubCash();
       unsubJe();
+      unsubInv();
       unsubPo();
     };
   }, []);
+
+  const { invoicesByOrderId, invoicesBySerial } = useMemo(() => {
+    const byOrder = {};
+    const bySerial = {};
+    salesInvoices.forEach((inv) => {
+      if (inv.orderId) {
+        if (!byOrder[inv.orderId]) byOrder[inv.orderId] = [];
+        byOrder[inv.orderId].push(inv);
+      }
+      const s = String(inv.serialNo || '').trim().toLowerCase();
+      if (s && !bySerial[s]) bySerial[s] = inv;
+    });
+    return { invoicesByOrderId: byOrder, invoicesBySerial: bySerial };
+  }, [salesInvoices]);
 
   // Update Period Dates when Preset changes
   const handlePeriodPresetChange = (presetKey) => {
@@ -1379,9 +1410,58 @@ export default function PartnerStatementsMaster({ currentUser }) {
                                   </span>
                                 )}
                               </div>
-                              <div className="font-mono font-black text-xs text-slate-900 tracking-tight">
-                                #{tx.taxDocNumber}
-                              </div>
+                              {(() => {
+                                const cleanSerialKey = String(tx.taxDocNumber || '')
+                                  .trim()
+                                  .replace(/^(INV|PL|DN)-/i, '')
+                                  .toLowerCase();
+                                const matchedInv =
+                                  partyType === 'client' && tx.taxDocType === 'invoice'
+                                    ? (tx.raw?.orderId && invoicesByOrderId[tx.raw.orderId]?.[0]) ||
+                                      invoicesBySerial[cleanSerialKey] ||
+                                      null
+                                    : null;
+                                const canOpenClientDoc =
+                                  partyType === 'client' && tx.taxDocType === 'invoice' && Boolean(matchedInv || tx.raw?.orderId);
+                                return (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {canOpenClientDoc ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setQuickDocPreview({
+                                            kind: 'invoice',
+                                            docId: matchedInv?.id || '',
+                                            orderId: tx.raw?.orderId || matchedInv?.orderId || '',
+                                            serialNo: tx.taxDocNumber,
+                                            docNumber: `#${tx.taxDocNumber}`,
+                                            routeHash: (tx.raw?.orderId || matchedInv?.orderId)
+                                              ? `#sales_invoicing?highlight=${encodeURIComponent(tx.raw?.orderId || matchedInv?.orderId)}`
+                                              : '#sales_invoicing',
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 font-mono font-black text-xs text-indigo-700 hover:text-indigo-900 hover:underline tracking-tight cursor-pointer"
+                                        title={isAr ? 'فتح المستند المُنشأ (مع إمكانية الطباعة)' : 'Open generated invoice document'}
+                                      >
+                                        <span>#{tx.taxDocNumber}</span>
+                                        <ExternalLink className="w-3 h-3 opacity-70" />
+                                      </button>
+                                    ) : (
+                                      <div className="font-mono font-black text-xs text-slate-900 tracking-tight">
+                                        #{tx.taxDocNumber}
+                                      </div>
+                                    )}
+                                    {matchedInv && (
+                                      <EtaPdfBadgeButton
+                                        docItem={matchedInv}
+                                        isAr={isAr}
+                                        currentUser={currentUser}
+                                        size="xs"
+                                      />
+                                    )}
+                                  </div>
+                                );
+                              })()}
                               {tx.taxDocDate && tx.taxDocDate !== tx.date && (
                                 <div className="text-[10px] text-slate-400 font-mono">
                                   {isAr ? 'تاريخ المستند:' : 'Doc Date:'} {tx.taxDocDate}
@@ -1492,6 +1572,12 @@ export default function PartnerStatementsMaster({ currentUser }) {
           onClose={() => setIsPrintModalOpen(false)}
         />
       )}
+
+      <QuickDocumentPreviewModal
+        previewState={quickDocPreview}
+        onClose={() => setQuickDocPreview(null)}
+        isAr={isAr}
+      />
     </div>
   );
 }

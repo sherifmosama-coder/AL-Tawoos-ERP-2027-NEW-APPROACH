@@ -79,8 +79,9 @@ export default function InvoicePreviewModal({
   const [isEditingMetadata, setIsEditingMetadata] = useState(false);
 
   const effectiveCommittedDoc = justCommittedDoc || (!isRevisionMode ? existingCommittedDoc : null);
+  const committedEtaStatusLower = String(effectiveCommittedDoc?.etaStatus || '').toLowerCase();
   const isCommittedEtaValid =
-    String(effectiveCommittedDoc?.etaStatus || '').toLowerCase() === 'valid';
+    committedEtaStatusLower === 'valid' || committedEtaStatusLower === 'external_valid';
   const isCommittedVoided =
     String(effectiveCommittedDoc?.status || '').toLowerCase() === 'voided';
   const canEditCommittedMetadata = Boolean(
@@ -100,7 +101,8 @@ export default function InvoicePreviewModal({
     setJustCommittedDoc(null);
     setCommitError('');
     setIsSaving(false);
-    const initialEtaValid = String(existingCommittedDoc?.etaStatus || '').toLowerCase() === 'valid';
+    const initialEtaLower = String(existingCommittedDoc?.etaStatus || '').toLowerCase();
+    const initialEtaValid = initialEtaLower === 'valid' || initialEtaLower === 'external_valid';
     const initialVoided = String(existingCommittedDoc?.status || '').toLowerCase() === 'voided';
     setIsEditingMetadata(
       Boolean(

@@ -45,6 +45,7 @@ import InvoiceQuantitiesChip from './invoicing/InvoiceQuantitiesChip';
 import AnchoredPortalPopover from './invoicing/AnchoredPortalPopover';
 import EtaSyncSubtab from './invoicing/EtaSyncSubtab';
 import BatchSerialPlacerModal from './invoicing/BatchSerialPlacerModal';
+import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
@@ -1929,22 +1930,13 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                                   <span>{isAr ? 'يحتاج مراجعة' : 'Needs Revision'}</span>
                                 </span>
                               )}
-                              {!isDN && docItem.etaPdfArchived && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openOrArchiveEtaPdf({ db, functions, docItem, currentUser })
-                                  }
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-black cursor-pointer"
-                                  title={
-                                    isAr
-                                      ? 'فتح نسخة PDF الضريبي المؤرشفة دائماً بالنظام'
-                                      : 'Open permanently archived official ETA PDF'
-                                  }
-                                >
-                                  <FileCheck className="w-2.5 h-2.5" />
-                                  <span>{isAr ? 'ETA PDF محفوظ ✓' : 'ETA PDF ✓'}</span>
-                                </button>
+                              {!isDN && (
+                                <EtaPdfBadgeButton
+                                  docItem={docItem}
+                                  isAr={isAr}
+                                  currentUser={currentUser}
+                                  size="xs"
+                                />
                               )}
                             </div>
                           </td>
