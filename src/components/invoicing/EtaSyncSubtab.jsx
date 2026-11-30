@@ -10,7 +10,6 @@ import {
   Usb,
   Globe,
   Eye,
-  Lock,
   MoreVertical,
   ExternalLink,
   Clock,
@@ -22,6 +21,13 @@ import {
   CheckCircle2,
   X,
   FileText,
+  Search,
+  Filter,
+  Calendar,
+  RotateCcw,
+  Copy,
+  Check,
+  Users,
 } from 'lucide-react';
 import AnchoredPortalPopover from './AnchoredPortalPopover';
 import { db, functions } from '../../firebase';
@@ -37,6 +43,7 @@ import {
   DOC_TYPES,
   extractInvoiceSubtotalBreakdown,
   formatSerialWithPrefix,
+  getMonthDateRange,
 } from '../../utils/salesInvoicingEngine';
 import { resolveBranchDisplayName } from '../salesOrders/salesOrderConstants';
 import { formatCairoDateTime } from '../../utils/cairoTime';
@@ -86,7 +93,10 @@ export default function EtaSyncSubtab({
   canIssueInvoice = false,
   canApproveAndSubmitEta = false,
   currentUser = {},
-  searchTerm = '',
+  searchTerm: controlledSearchTerm = undefined,
+  onSearchTermChange = null,
+  globalSearch: controlledGlobalSearch = undefined,
+  onToggleGlobalSearch = null,
   isAr = true,
   onOpenClientProfile = null,
   onEditSerialDate = null,
@@ -98,6 +108,30 @@ export default function EtaSyncSubtab({
       : ETA_ENVIRONMENTS.PREPROD;
   const isProd = activeEnv === ETA_ENVIRONMENTS.PRODUCTION;
 
+  const currentMonthRange = useMemo(() => getMonthDateRange(0), []);
+  const prevMonthRange = useMemo(() => getMonthDateRange(-1), []);
+
+  const [localSearchTerm, setLocalSearchTerm] = useState('');
+  const [localGlobalSearch, setLocalGlobalSearch] = useState(false);
+  const searchTerm = controlledSearchTerm !== undefined ? controlledSearchTerm : localSearchTerm;
+  const setSearchTerm = useCallback(
+    (val) => {
+      if (onSearchTermChange) onSearchTermChange(val);
+      else setLocalSearchTerm(val);
+    },
+    [onSearchTermChange]
+  );
+  const globalSearch = controlledGlobalSearch !== undefined ? controlledGlobalSearch : localGlobalSearch;
+  const toggleGlobalSearch = useCallback(() => {
+    if (onToggleGlobalSearch) onToggleGlobalSearch();
+    else setLocalGlobalSearch((v) => !v);
+  }, [onToggleGlobalSearch]);
+
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const [periodPreset, setPeriodPreset] = useState('all'); // 'all' | 'current_month' | 'prev_month' | 'custom'
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [clientFilter, setClientFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'ready' | 'blocked' | 'submitted' | 'valid' | 'invalid' | 'portal_only'
   const [isSyncing, setIsSyncing] = useState(false);
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(false);
@@ -105,8 +139,12 @@ export default function EtaSyncSubtab({
   const [pushingDocId, setPushingDocId] = useState('');
   const [pushFeedback, setPushFeedback] = useState(null);
   const [openActionMenuDocId, setOpenActionMenuDocId] = useState('');
+  const [openUuidDocId, setOpenUuidDocId] = useState('');
+  const [copiedUuidDocId, setCopiedUuidDocId] = useState('');
   const actionMenuAnchorRefs = useRef({});
+  const uuidAnchorRefs = useRef({});
   const autoSyncTimersRef = useRef([]);
+  const copyTimerRef = useRef(null);
   const [barcodeSelectionsByDocId, setBarcodeSelectionsByDocId] = useState({});
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [clockSyncSource, setClockSyncSource] = useState('local'); // 'local' | 'server' | 'eta'
@@ -127,19 +165,31 @@ export default function EtaSyncSubtab({
     return () => {
       autoSyncTimersRef.current.forEach((t) => clearTimeout(t));
       autoSyncTimersRef.current = [];
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
-    if (!openActionMenuDocId) return undefined;
+    if (!openActionMenuDocId && !openUuidDocId) return undefined;
     const handleDocMouseDown = (event) => {
-      const anchorEl = actionMenuAnchorRefs.current[openActionMenuDocId];
-      if (anchorEl && anchorEl.contains(event.target)) return;
-      if (event.target.closest?.('[data-eta-action-menu="true"]')) return;
-      setOpenActionMenuDocId('');
+      if (openActionMenuDocId) {
+        const anchorEl = actionMenuAnchorRefs.current[openActionMenuDocId];
+        if (!(anchorEl && anchorEl.contains(event.target)) && !event.target.closest?.('[data-eta-action-menu="true"]')) {
+          setOpenActionMenuDocId('');
+        }
+      }
+      if (openUuidDocId) {
+        const uuidAnchorEl = uuidAnchorRefs.current[openUuidDocId];
+        if (!(uuidAnchorEl && uuidAnchorEl.contains(event.target)) && !event.target.closest?.('[data-eta-uuid-popover="true"]')) {
+          setOpenUuidDocId('');
+        }
+      }
     };
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setOpenActionMenuDocId('');
+      if (event.key === 'Escape') {
+        setOpenActionMenuDocId('');
+        setOpenUuidDocId('');
+      }
     };
     document.addEventListener('mousedown', handleDocMouseDown);
     document.addEventListener('keydown', handleKeyDown);
@@ -147,7 +197,7 @@ export default function EtaSyncSubtab({
       document.removeEventListener('mousedown', handleDocMouseDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [openActionMenuDocId]);
+  }, [openActionMenuDocId, openUuidDocId]);
 
   const checkUsbSignerHealth = useCallback(async () => {
     setUsbStatus((prev) => ({ ...prev, checking: true, error: '' }));
@@ -354,29 +404,156 @@ export default function EtaSyncSubtab({
     [invoices, envPortalDocs, companyProfile, clientsMap, productsMap, barcodeSelectionsByDocId, nowTickMs, serverOffsetMs]
   );
 
-  const filteredErpEntries = useMemo(() => {
+  const applyPeriodPreset = useCallback(
+    (preset) => {
+      setPeriodPreset(preset);
+      if (preset === 'current_month') {
+        setDateFrom(currentMonthRange.from);
+        setDateTo(currentMonthRange.to);
+      } else if (preset === 'prev_month') {
+        setDateFrom(prevMonthRange.from);
+        setDateTo(prevMonthRange.to);
+      } else if (preset === 'all') {
+        setDateFrom('');
+        setDateTo('');
+      }
+    },
+    [currentMonthRange, prevMonthRange]
+  );
+
+  const clientOptions = useMemo(() => {
+    const map = new Map();
+    (alignment.erpEntries || []).forEach((entry) => {
+      const d = entry.docItem || {};
+      const c = entry.client || {};
+      const key = String(d.clientId || c.id || d.clientName || '').trim();
+      if (!key) return;
+      const label =
+        (isAr
+          ? c.tradeNameAr || c.name || d.clientName
+          : c.tradeNameEn || c.tradeNameAr || c.name || d.clientName) || key;
+      if (!map.has(key)) map.set(key, { id: key, label });
+    });
+    (alignment.portalOnlyDocs || []).forEach((p) => {
+      const key = String(p.receiverId || p.receiverName || '').trim();
+      if (!key) return;
+      const label = p.receiverName || key;
+      if (!map.has(key)) map.set(key, { id: key, label });
+    });
+    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [alignment.erpEntries, alignment.portalOnlyDocs, isAr]);
+
+  const scopedErpEntries = useMemo(() => {
     const q = String(searchTerm || '').trim().toLowerCase();
     return (alignment.erpEntries || []).filter((entry) => {
-      if (categoryFilter === 'portal_only') return false;
-      if (categoryFilter !== 'all' && entry.category !== categoryFilter) return false;
-      if (!q) return true;
       const d = entry.docItem || {};
-      const client = entry.client || {};
+      const c = entry.client || {};
+      const parentOrder = ordersMap[d.orderId] || {};
+      if (!globalSearch && periodPreset !== 'all') {
+        const docDate = String(d.invoiceDate || parentOrder.invoiceDate || '').slice(0, 10);
+        if (dateFrom && (!docDate || docDate < dateFrom)) return false;
+        if (dateTo && (!docDate || docDate > dateTo)) return false;
+      }
+      if (clientFilter !== 'all') {
+        const cKey = String(d.clientId || c.id || d.clientName || '').trim();
+        if (cKey !== clientFilter) return false;
+      }
+      if (!q) return true;
       const formatted = formatSerialWithPrefix(d.serialNo, d.docType, companyProfile);
-      const hay = `${d.serialNo || ''} ${formatted} ${d.orderNo || ''} ${d.orderId || ''} ${d.poNumber || ''} ${d.clientName || ''} ${client.tradeNameAr || ''} ${client.tradeNameEn || ''} ${client.name || ''} ${d.branchName || ''} ${d.etaUuid || ''}`.toLowerCase();
+      const hay = `${d.serialNo || ''} ${formatted} ${d.orderNo || ''} ${d.orderId || ''} ${d.poNumber || ''} ${d.clientName || ''} ${c.tradeNameAr || ''} ${c.tradeNameEn || ''} ${c.name || ''} ${d.branchName || ''} ${d.etaUuid || ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [alignment.erpEntries, categoryFilter, searchTerm, companyProfile]);
+  }, [alignment.erpEntries, ordersMap, globalSearch, periodPreset, dateFrom, dateTo, clientFilter, searchTerm, companyProfile]);
 
-  const filteredPortalOnly = useMemo(() => {
-    if (categoryFilter !== 'all' && categoryFilter !== 'portal_only') return [];
+  const scopedPortalOnly = useMemo(() => {
     const q = String(searchTerm || '').trim().toLowerCase();
     return (alignment.portalOnlyDocs || []).filter((p) => {
+      if (!globalSearch && periodPreset !== 'all') {
+        const docDate = String(p.dateTimeIssued || '').slice(0, 10);
+        if (dateFrom && (!docDate || docDate < dateFrom)) return false;
+        if (dateTo && (!docDate || docDate > dateTo)) return false;
+      }
+      if (clientFilter !== 'all') {
+        const pKey = String(p.receiverId || p.receiverName || '').trim();
+        if (pKey !== clientFilter) return false;
+      }
       if (!q) return true;
       const hay = `${p.internalId || ''} ${p.uuid || ''} ${p.receiverName || ''} ${p.receiverId || ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [alignment.portalOnlyDocs, categoryFilter, searchTerm]);
+  }, [alignment.portalOnlyDocs, globalSearch, periodPreset, dateFrom, dateTo, clientFilter, searchTerm]);
+
+  const scopedCounts = useMemo(() => {
+    const counts = {
+      totalErpTax: scopedErpEntries.length,
+      ready: 0,
+      blocked: 0,
+      submitted: 0,
+      valid: 0,
+      invalid: 0,
+      portalOnly: scopedPortalOnly.length,
+      totalErpValue: 0,
+      readyValue: 0,
+      blockedValue: 0,
+      submittedValue: 0,
+      validValue: 0,
+      invalidValue: 0,
+      portalOnlyValue: 0,
+    };
+    scopedErpEntries.forEach((entry) => {
+      const val = Number(entry.breakdown?.grandTotal ?? extractInvoiceSubtotalBreakdown(entry.docItem).grandTotal ?? 0);
+      counts.totalErpValue += val;
+      if (entry.category === 'valid') {
+        counts.valid += 1;
+        counts.validValue += val;
+      } else if (entry.category === 'submitted') {
+        counts.submitted += 1;
+        counts.submittedValue += val;
+      } else if (entry.category === 'invalid') {
+        counts.invalid += 1;
+        counts.invalidValue += val;
+      } else if (entry.category === 'blocked') {
+        counts.blocked += 1;
+        counts.blockedValue += val;
+      } else {
+        counts.ready += 1;
+        counts.readyValue += val;
+      }
+    });
+    scopedPortalOnly.forEach((p) => {
+      counts.portalOnlyValue += Number(p.total || 0);
+    });
+    return counts;
+  }, [scopedErpEntries, scopedPortalOnly]);
+
+  const filteredErpEntries = useMemo(() => {
+    if (categoryFilter === 'portal_only') return [];
+    if (categoryFilter === 'all') return scopedErpEntries;
+    return scopedErpEntries.filter((entry) => entry.category === categoryFilter);
+  }, [scopedErpEntries, categoryFilter]);
+
+  const filteredPortalOnly = useMemo(() => {
+    if (categoryFilter !== 'all' && categoryFilter !== 'portal_only') return [];
+    return scopedPortalOnly;
+  }, [scopedPortalOnly, categoryFilter]);
+
+  const activeFilterCount =
+    (categoryFilter !== 'all' ? 1 : 0) +
+    (periodPreset !== 'all' ? 1 : 0) +
+    (clientFilter !== 'all' ? 1 : 0);
+
+  const handleCopyUuid = useCallback(async (docId, uuid) => {
+    const clean = String(uuid || '').trim();
+    if (!clean) return;
+    try {
+      await navigator.clipboard.writeText(clean);
+      setCopiedUuidDocId(docId);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedUuidDocId(''), 1800);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  }, []);
 
   const handleApproveAndPush = async (entry) => {
     if (!canApproveAndSubmitEta) return;
@@ -492,22 +669,14 @@ export default function EtaSyncSubtab({
                   ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
                   : 'bg-sky-50 border-sky-300 text-sky-950'
               }`}
+              title={
+                isProd
+                  ? 'PRODUCTION (v1.0 LIVE)'
+                  : 'PRE-PROD Sandbox (v0.9)'
+              }
             >
               {isProd ? <ShieldCheck className="w-4 h-4 text-emerald-600" /> : <FlaskConical className="w-4 h-4 text-sky-600" />}
-              <span>
-                {isProd
-                  ? isAr
-                    ? 'البيئة النشطة: PRODUCTION (v1.0 فعلي)'
-                    : 'Active Env: PRODUCTION (v1.0 LIVE)'
-                  : isAr
-                    ? 'البيئة النشطة: PRE-PROD Sandbox (v0.9)'
-                    : 'Active Env: PRE-PROD Sandbox (v0.9)'}
-              </span>
-            </span>
-
-            <span className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 font-mono text-[11px] font-bold text-slate-700">
-              RIN: {companyProfile?.taxCardNumber || '—'} • Activity: {companyProfile?.etaActivityCode || '1079'} • Br:{' '}
-              {companyProfile?.etaBranchCode ?? '0'}
+              <span>{isProd ? (isAr ? 'وضع فعلي' : 'Live') : 'وضع تجريبي'}</span>
             </span>
 
             <span
@@ -527,21 +696,9 @@ export default function EtaSyncSubtab({
                 {isAr ? 'القاهرة:' : 'Cairo:'} {cairoClockDisplay.cairoDateTime}
               </span>
             </span>
-
-            {canApproveAndSubmitEta ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-black">
-                <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-                <span>{isAr ? 'مصرّح بالاعتماد والإرسال لـ ETA' : 'ETA Approver Authorized'}</span>
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold">
-                <Lock className="w-3.5 h-3.5" />
-                <span>{isAr ? 'صلاحية عرض فقط (الاعتماد للمفوضين)' : 'Read-Only (Approval Role Required)'}</span>
-              </span>
-            )}
           </div>
 
-          {/* Sync + Auto-Sync + USB Bridge Controls */}
+          {/* Sync + Auto-Sync + USB Bridge Controls (Icon-only until hover) */}
           <div className="flex flex-wrap items-center gap-2">
             {isProd && (
               <button
@@ -580,14 +737,32 @@ export default function EtaSyncSubtab({
             <button
               type="button"
               onClick={() => setAutoSyncEnabled((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+              className={`group inline-flex items-center justify-center px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-all duration-200 ${
                 autoSyncEnabled
                   ? 'bg-indigo-600 text-white border-indigo-700'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
+              title={
+                isAr
+                  ? autoSyncEnabled
+                    ? 'مزامنة تلقائية: مفعّلة (60ث)'
+                    : 'تفعيل المزامنة التلقائية'
+                  : autoSyncEnabled
+                    ? 'Auto-Sync ON (60s)'
+                    : 'Enable Auto-Sync'
+              }
+              aria-label={isAr ? 'مزامنة تلقائية' : 'Auto-Sync'}
             >
-              <Clock className="w-3.5 h-3.5" />
-              <span>{isAr ? (autoSyncEnabled ? 'مزامنة تلقائية: مفعّلة (60ث)' : 'تفعيل المزامنة التلقائية') : autoSyncEnabled ? 'Auto-Sync ON (60s)' : 'Enable Auto-Sync'}</span>
+              <Clock className="w-4 h-4 shrink-0" />
+              <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 group-hover:max-w-[180px] group-hover:ms-1.5 group-hover:opacity-100 group-focus-visible:max-w-[180px] group-focus-visible:ms-1.5 group-focus-visible:opacity-100 transition-all duration-200">
+                {isAr
+                  ? autoSyncEnabled
+                    ? 'مزامنة تلقائية: مفعّلة (60ث)'
+                    : 'تفعيل المزامنة التلقائية'
+                  : autoSyncEnabled
+                    ? 'Auto-Sync ON (60s)'
+                    : 'Enable Auto-Sync'}
+              </span>
             </button>
 
             {canApproveAndSubmitEta && (
@@ -595,15 +770,16 @@ export default function EtaSyncSubtab({
                 type="button"
                 disabled={verifyingCodes}
                 onClick={handleVerifyCodesWithEta}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold cursor-pointer disabled:opacity-50"
+                className="group inline-flex items-center justify-center px-2.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold cursor-pointer disabled:opacity-50 transition-all duration-200"
                 title={
                   isAr
                     ? 'فحص حالة تسجيل أكواد المنتجات على بوابة ETA للبيئة النشطة'
-                    : 'Check product code registration status on active ETA Portal environment'
+                    : 'Verify ETA Codes'
                 }
+                aria-label={isAr ? 'فحص الأكواد بـ ETA' : 'Verify ETA Codes'}
               >
-                <Barcode className={`w-3.5 h-3.5 ${verifyingCodes ? 'animate-pulse' : ''}`} />
-                <span>
+                <Barcode className={`w-4 h-4 shrink-0 ${verifyingCodes ? 'animate-pulse' : ''}`} />
+                <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 group-hover:max-w-[160px] group-hover:ms-1.5 group-hover:opacity-100 group-focus-visible:max-w-[160px] group-focus-visible:ms-1.5 group-focus-visible:opacity-100 transition-all duration-200">
                   {verifyingCodes
                     ? isAr
                       ? 'جاري الفحص...'
@@ -619,12 +795,109 @@ export default function EtaSyncSubtab({
               type="button"
               disabled={isSyncing}
               onClick={() => handleSyncNow({ silent: false })}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+              className="group inline-flex items-center justify-center px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black cursor-pointer disabled:opacity-50 transition-all duration-200"
+              title={isAr ? 'مزامنة مع بوابة ETA الآن' : 'Sync with ETA Now'}
+              aria-label={isAr ? 'مزامنة مع بوابة ETA الآن' : 'Sync with ETA Now'}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>{isSyncing ? (isAr ? 'جاري المزامنة...' : 'Syncing ETA...') : isAr ? 'مزامنة مع بوابة ETA الآن' : 'Sync with ETA Now'}</span>
+              <RefreshCw className={`w-4 h-4 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 group-hover:max-w-[180px] group-hover:ms-1.5 group-hover:opacity-100 group-focus-visible:max-w-[180px] group-focus-visible:ms-1.5 group-focus-visible:opacity-100 transition-all duration-200">
+                {isSyncing
+                  ? isAr
+                    ? 'جاري المزامنة...'
+                    : 'Syncing ETA...'
+                  : isAr
+                    ? 'مزامنة مع بوابة ETA الآن'
+                    : 'Sync with ETA Now'}
+              </span>
             </button>
           </div>
+        </div>
+
+        {/* Universal Search + Collapsed-by-Default Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={
+                isAr
+                  ? 'بحث شامل (مسلسل، رقم الأمر، العميل، PO، أو UUID)...'
+                  : 'Universal search (serial #, order #, client, PO, UUID)...'
+              }
+              className="w-full ps-9 pe-8 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-indigo-400 focus:outline-none"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleGlobalSearch}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+              globalSearch
+                ? 'bg-sky-600 text-white border-sky-700 shadow-2xs'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+            title={
+              isAr
+                ? 'البحث عبر كل الفترات متجاهلاً نطاق التاريخ'
+                : 'Search across all dates ignoring period filter'
+            }
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>{isAr ? 'بحث شامل' : 'Global Search'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFiltersExpanded((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+              filtersExpanded || activeFilterCount > 0
+                ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            title={isAr ? 'إظهار/إخفاء الفلاتر والحالة والعميل والتاريخ' : 'Toggle status, date & client filters'}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>{isAr ? 'الفلاتر' : 'Filters'}</span>
+            {activeFilterCount > 0 && (
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                  filtersExpanded || activeFilterCount > 0
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+
+          {(activeFilterCount > 0 || searchTerm || globalSearch) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('');
+                if (globalSearch) toggleGlobalSearch();
+                applyPeriodPreset('all');
+                setClientFilter('all');
+                setCategoryFilter('all');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-bold cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{isAr ? 'ضبط' : 'Reset'}</span>
+            </button>
+          )}
         </div>
 
         {(codeVerifyError || codeVerifyReport) && (
@@ -770,35 +1043,127 @@ export default function EtaSyncSubtab({
           </div>
         )}
 
-        {/* Clickable Alignment Scorecards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-1">
-          {[
-            { id: 'all', labelAr: 'الكل', labelEn: 'All Tracked', count: alignment.counts.totalErpTax + alignment.counts.portalOnly, value: Number(alignment.counts.totalErpValue || 0) + Number(alignment.counts.portalOnlyValue || 0), cls: 'bg-slate-50 border-slate-200 text-slate-900' },
-            { id: 'ready', labelAr: 'جاهز للإرسال', labelEn: 'Ready to Push', count: alignment.counts.ready, value: alignment.counts.readyValue || 0, cls: 'bg-indigo-50 border-indigo-200 text-indigo-900' },
-            { id: 'blocked', labelAr: 'بيانات ناقصة', labelEn: 'Blocked', count: alignment.counts.blocked, value: alignment.counts.blockedValue || 0, cls: 'bg-amber-50 border-amber-200 text-amber-900' },
-            { id: 'submitted', labelAr: 'قيد المراجعة بـ ETA', labelEn: 'Submitted', count: alignment.counts.submitted, value: alignment.counts.submittedValue || 0, cls: 'bg-sky-50 border-sky-200 text-sky-900' },
-            { id: 'valid', labelAr: 'صحيح ومعتمد (Valid)', labelEn: 'ETA Valid', count: alignment.counts.valid, value: alignment.counts.validValue || 0, cls: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
-            { id: 'invalid', labelAr: 'مرفوض (Invalid)', labelEn: 'Invalid / Retry', count: alignment.counts.invalid, value: alignment.counts.invalidValue || 0, cls: 'bg-rose-50 border-rose-200 text-rose-900' },
-            { id: 'portal_only', labelAr: 'صادر من البوابة يدوياً', labelEn: 'Portal-Only Manual', count: alignment.counts.portalOnly, value: alignment.counts.portalOnlyValue || 0, cls: 'bg-violet-50 border-violet-200 text-violet-900' },
-          ].map((tile) => (
-            <button
-              key={tile.id}
-              type="button"
-              onClick={() => setCategoryFilter(tile.id)}
-              className={`text-start rounded-xl border px-3 py-2 cursor-pointer transition ${tile.cls} ${
-                categoryFilter === tile.id ? 'ring-2 ring-slate-900 shadow-2xs' : 'opacity-90 hover:opacity-100'
-              }`}
-            >
-              <div className="text-[10.5px] font-bold opacity-80 truncate">{isAr ? tile.labelAr : tile.labelEn}</div>
-              <div className="flex items-baseline justify-between gap-1.5 mt-0.5">
-                <span className="font-mono font-black text-sm">{tile.count}</span>
-                <span className="font-mono text-[10px] font-bold opacity-75 truncate">
-                  {fmtMoney(tile.value)} EGP
+        {/* Collapsible Filter Bar (Collapsed by default: Date Periods, Client, & Status Toggles) */}
+        {filtersExpanded && (
+          <div className="pt-3 border-t border-slate-200 space-y-3">
+            {/* Date Periods & Client Selector */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-black text-slate-600 inline-flex items-center gap-1 me-1">
+                  <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>{isAr ? 'الفترة:' : 'Period:'}</span>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => applyPeriodPreset('all')}
+                  className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
+                    periodPreset === 'all'
+                      ? 'bg-indigo-600 text-white border-indigo-700'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {isAr ? 'كل الفترات' : 'All Dates'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPeriodPreset('current_month')}
+                  className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
+                    periodPreset === 'current_month'
+                      ? 'bg-indigo-600 text-white border-indigo-700'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {isAr
+                    ? `الشهر الحالي (${currentMonthRange.monthKey})`
+                    : `Current Month (${currentMonthRange.monthKey})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPeriodPreset('prev_month')}
+                  className={`px-2.5 py-1 rounded-lg border font-bold cursor-pointer transition ${
+                    periodPreset === 'prev_month'
+                      ? 'bg-indigo-600 text-white border-indigo-700'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {isAr
+                    ? `الشهر السابق (${prevMonthRange.monthKey})`
+                    : `Previous Month (${prevMonthRange.monthKey})`}
+                </button>
               </div>
-            </button>
-          ))}
-        </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => {
+                      setPeriodPreset('custom');
+                      setDateFrom(e.target.value);
+                    }}
+                    className="px-2 py-1 rounded-lg border border-slate-200 font-mono text-[11px] bg-white"
+                  />
+                  <span className="text-slate-400 font-bold">→</span>
+                  <input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => {
+                      setPeriodPreset('custom');
+                      setDateTo(e.target.value);
+                    }}
+                    className="px-2 py-1 rounded-lg border border-slate-200 font-mono text-[11px] bg-white"
+                  />
+                </div>
+
+                <div className="inline-flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-slate-500" />
+                  <select
+                    value={clientFilter}
+                    onChange={(e) => setClientFilter(e.target.value)}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 font-bold text-xs bg-slate-50 text-slate-800 max-w-[220px]"
+                  >
+                    <option value="all">{isAr ? 'كل العملاء' : 'All Clients'}</option>
+                    {clientOptions.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Clickable Status Filtering Toggles */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-1">
+              {[
+                { id: 'all', labelAr: 'الكل', labelEn: 'All Tracked', count: scopedCounts.totalErpTax + scopedCounts.portalOnly, value: Number(scopedCounts.totalErpValue || 0) + Number(scopedCounts.portalOnlyValue || 0), cls: 'bg-slate-50 border-slate-200 text-slate-900' },
+                { id: 'ready', labelAr: 'جاهز للإرسال', labelEn: 'Ready to Push', count: scopedCounts.ready, value: scopedCounts.readyValue || 0, cls: 'bg-indigo-50 border-indigo-200 text-indigo-900' },
+                { id: 'blocked', labelAr: 'بيانات ناقصة', labelEn: 'Blocked', count: scopedCounts.blocked, value: scopedCounts.blockedValue || 0, cls: 'bg-amber-50 border-amber-200 text-amber-900' },
+                { id: 'submitted', labelAr: 'قيد المراجعة بـ ETA', labelEn: 'Submitted', count: scopedCounts.submitted, value: scopedCounts.submittedValue || 0, cls: 'bg-sky-50 border-sky-200 text-sky-900' },
+                { id: 'valid', labelAr: 'صحيح ومعتمد (Valid)', labelEn: 'ETA Valid', count: scopedCounts.valid, value: scopedCounts.validValue || 0, cls: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
+                { id: 'invalid', labelAr: 'مرفوض (Invalid)', labelEn: 'Invalid / Retry', count: scopedCounts.invalid, value: scopedCounts.invalidValue || 0, cls: 'bg-rose-50 border-rose-200 text-rose-900' },
+                { id: 'portal_only', labelAr: 'صادر من البوابة يدوياً', labelEn: 'Portal-Only Manual', count: scopedCounts.portalOnly, value: scopedCounts.portalOnlyValue || 0, cls: 'bg-violet-50 border-violet-200 text-violet-900' },
+              ].map((tile) => (
+                <button
+                  key={tile.id}
+                  type="button"
+                  onClick={() => setCategoryFilter(tile.id)}
+                  className={`text-start rounded-xl border px-3 py-2 cursor-pointer transition ${tile.cls} ${
+                    categoryFilter === tile.id ? 'ring-2 ring-slate-900 shadow-2xs' : 'opacity-90 hover:opacity-100'
+                  }`}
+                >
+                  <div className="text-[10.5px] font-bold opacity-80 truncate">{isAr ? tile.labelAr : tile.labelEn}</div>
+                  <div className="flex items-baseline justify-between gap-1.5 mt-0.5">
+                    <span className="font-mono font-black text-sm">{tile.count}</span>
+                    <span className="font-mono text-[10px] font-bold opacity-75 truncate">
+                      {fmtMoney(tile.value)} EGP
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ERP Tax Documents Alignment Table (Aligned with Tax Documents Issued) */}
@@ -831,7 +1196,7 @@ export default function EtaSyncSubtab({
                     <th className="py-2.5 px-3 text-start whitespace-nowrap">
                       {isAr ? 'حالة ETA' : 'ETA Status'}
                     </th>
-                    <th className="py-2.5 px-3 text-center whitespace-nowrap">
+                    <th className="py-2.5 px-3 text-end whitespace-nowrap">
                       {isAr ? 'إجراءات' : 'Actions'}
                     </th>
                   </tr>
@@ -886,14 +1251,33 @@ export default function EtaSyncSubtab({
                       (category === 'ready' || category === 'invalid');
 
                     const hasExpandDetails = Boolean(
-                      docItem.etaUuid ||
-                        docItem.etaLastError ||
+                      docItem.etaLastError ||
                         (Array.isArray(docItem.etaValidationErrors) && docItem.etaValidationErrors.length > 0) ||
                         readiness.blockers.length > 0 ||
                         (dualItemChecks.length > 0 && category !== 'valid' && category !== 'submitted') ||
                         readiness.warnings.length > 0 ||
                         docNeedsRevision
                     );
+                    const etaStatusLabel =
+                      category === 'valid'
+                        ? isAr
+                          ? 'معتمد بـ ETA (Valid)'
+                          : 'ETA Valid'
+                        : category === 'submitted'
+                          ? isAr
+                            ? 'تم الإرسال (Submitted)'
+                            : 'ETA Submitted'
+                          : category === 'invalid'
+                            ? isAr
+                              ? 'مرفوض (Invalid)'
+                              : `ETA ${effectiveEtaStatus}`
+                            : category === 'blocked'
+                              ? isAr
+                                ? 'نواقص قبل الإرسال'
+                                : 'Blocked (Missing Fields)'
+                              : isAr
+                                ? 'جاهز للاعتماد والإرسال'
+                                : 'Ready for Approval';
 
                     return (
                       <React.Fragment key={docId}>
@@ -1068,27 +1452,66 @@ export default function EtaSyncSubtab({
                           {/* 6. ETA Status & Needs Revision */}
                           <td className="py-3 px-3 whitespace-nowrap">
                             <div className="flex flex-col gap-1.5 items-start">
-                              <span className={`px-2.5 py-0.5 rounded-full border text-[10.5px] font-black ${CATEGORY_STYLE[category] || CATEGORY_STYLE.ready}`}>
-                                {category === 'valid'
-                                  ? isAr
-                                    ? 'معتمد بـ ETA (Valid)'
-                                    : 'ETA Valid'
-                                  : category === 'submitted'
-                                    ? isAr
-                                      ? 'تم الإرسال (Submitted)'
-                                      : 'ETA Submitted'
-                                    : category === 'invalid'
-                                      ? isAr
-                                        ? 'مرفوض (Invalid)'
-                                        : `ETA ${effectiveEtaStatus}`
-                                      : category === 'blocked'
-                                        ? isAr
-                                          ? 'نواقص قبل الإرسال'
-                                          : 'Blocked (Missing Fields)'
-                                        : isAr
-                                          ? 'جاهز للاعتماد والإرسال'
-                                          : 'Ready for Approval'}
-                              </span>
+                              {docItem.etaUuid ? (
+                                <div className="relative inline-flex">
+                                  <button
+                                    type="button"
+                                    ref={(el) => {
+                                      if (el) uuidAnchorRefs.current[docId] = el;
+                                      else delete uuidAnchorRefs.current[docId];
+                                    }}
+                                    onClick={() =>
+                                      setOpenUuidDocId((prev) => (prev === docId ? '' : docId))
+                                    }
+                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10.5px] font-black cursor-pointer hover:ring-1 hover:ring-slate-400 transition ${CATEGORY_STYLE[category] || CATEGORY_STYLE.ready}`}
+                                    title={isAr ? 'اضغط لعرض ونسخ مرجع UUID' : 'Click to view & copy ETA UUID'}
+                                  >
+                                    <span>{etaStatusLabel}</span>
+                                    <Copy className="w-2.5 h-2.5 opacity-60" />
+                                  </button>
+
+                                  <AnchoredPortalPopover
+                                    isOpen={openUuidDocId === docId}
+                                    anchorRef={{ current: uuidAnchorRefs.current[docId] || null }}
+                                    preferredAlign="start"
+                                    preferredSide="bottom"
+                                    className="w-72 rounded-xl bg-slate-900 text-white border border-slate-700 shadow-xl p-2.5"
+                                  >
+                                    <div data-eta-uuid-popover="true" className="space-y-1.5">
+                                      <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-300">
+                                        <span>ETA UUID</span>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCopyUuid(docId, docItem.etaUuid)}
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-white font-bold cursor-pointer transition"
+                                        >
+                                          {copiedUuidDocId === docId ? (
+                                            <>
+                                              <Check className="w-3 h-3 text-emerald-400" />
+                                              <span className="text-emerald-300">{isAr ? 'تم النسخ' : 'Copied'}</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Copy className="w-3 h-3" />
+                                              <span>{isAr ? 'نسخ' : 'Copy'}</span>
+                                            </>
+                                          )}
+                                        </button>
+                                      </div>
+                                      <div
+                                        dir="ltr"
+                                        className="font-mono text-[11px] font-bold text-emerald-300 bg-slate-950/80 px-2 py-1 rounded-lg border border-slate-800 break-all select-all"
+                                      >
+                                        {docItem.etaUuid}
+                                      </div>
+                                    </div>
+                                  </AnchoredPortalPopover>
+                                </div>
+                              ) : (
+                                <span className={`px-2.5 py-0.5 rounded-full border text-[10.5px] font-black ${CATEGORY_STYLE[category] || CATEGORY_STYLE.ready}`}>
+                                  {etaStatusLabel}
+                                </span>
+                              )}
 
                               {docItem.etaPdfArchived && (
                                 <button
@@ -1118,7 +1541,7 @@ export default function EtaSyncSubtab({
 
                           {/* 7. Actions */}
                           <td className="py-3 px-3 whitespace-nowrap">
-                            <div className="flex items-center justify-center gap-1.5">
+                            <div className="flex items-center justify-end gap-1.5">
                               {canPushThisDoc && (
                                 <button
                                   type="button"
@@ -1278,13 +1701,8 @@ export default function EtaSyncSubtab({
                                 </div>
                               )}
 
-                              {(docItem.etaUuid || docItem.etaLastError || (Array.isArray(docItem.etaValidationErrors) && docItem.etaValidationErrors.length > 0)) && (
+                              {(docItem.etaLastError || (Array.isArray(docItem.etaValidationErrors) && docItem.etaValidationErrors.length > 0)) && (
                                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                                  {docItem.etaUuid && (
-                                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
-                                      UUID: {docItem.etaUuid}
-                                    </span>
-                                  )}
                                   {docItem.etaLastError && (
                                     <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200">
                                       ETA Error: {docItem.etaLastError}

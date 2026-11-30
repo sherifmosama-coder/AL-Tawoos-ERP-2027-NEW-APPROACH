@@ -3097,6 +3097,9 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           canApproveAndSubmitEta={canApproveAndSubmitEta}
           currentUser={currentUser}
           searchTerm={searchTerm}
+          onSearchTermChange={setSearchTerm}
+          globalSearch={globalSearch}
+          onToggleGlobalSearch={() => setGlobalSearch((v) => !v)}
           isAr={isAr}
           onOpenClientProfile={(target) => setProfileModalTarget(target)}
           onEditSerialDate={(docItem) => {
