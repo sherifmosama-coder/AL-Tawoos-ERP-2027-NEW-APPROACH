@@ -1,0 +1,729 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import { db } from '../firebase';
+import { collection, onSnapshot } from 'firebase/firestore';
+import {
+  Wallet,
+  Receipt,
+  AlertTriangle,
+  Clock,
+  TrendingUp,
+  Search,
+  Building2,
+  Calendar,
+  Handshake,
+  Coins,
+  FileCheck2,
+  ArrowUpRight,
+  Vault
+} from 'lucide-react';
+import {
+  extractInvoiceSubtotalBreakdown,
+  formatSerialWithPrefix,
+  DOC_TYPES
+} from '../utils/salesInvoicingEngine';
+import {
+  resolveActiveContractForClient,
+  computeInvoiceDueDate,
+  computeAutoDeductionVouchers,
+  normalizeDateStr,
+  round2
+} from '../utils/clientContractsEngine';
+
+export default function ClientReceivablesSubTab({
+  cashSafes = [],
+  bankAccounts = [],
+  onOpenClientCollection
+}) {
+  const { i18n } = useTranslation();
+  const isAr = i18n.language === 'ar';
+
+  const [salesInvoices, setSalesInvoices] = useState([]);
+  const [clients, setClients] = useState([]);
+  const [contractDocs, setContractDocs] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const [viewMode, setViewMode] = useState('invoices'); // 'invoices' | 'clients_forecast'
+  const [searchTerm, setSearchTerm] = useState('');
+  const [clientFilter, setClientFilter] = useState('all');
+  const [brandFilter, setBrandFilter] = useState('all');
+  const [dueStatusFilter, setDueStatusFilter] = useState('all'); // 'all' | 'overdue' | 'due_30d' | 'upcoming' | 'as_sold'
+  const [dueDateFrom, setDueDateFrom] = useState('');
+  const [dueDateTo, setDueDateTo] = useState('');
+
+  // Optional safe picker modal when multiple safes/banks exist
+  const [safePickerTarget, setSafePickerTarget] = useState(null);
+
+  useEffect(() => {
+    const unsubs = [
+      onSnapshot(collection(db, 'sales_invoices'), (snap) => {
+        setSalesInvoices(snap.docs.map((d) => ({ id: d.id, docId: d.id, ...d.data() })));
+        setLoading(false);
+      }),
+      onSnapshot(collection(db, 'clients'), (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (a.tradeNameAr || a.nameAr || '').localeCompare(b.tradeNameAr || b.nameAr || '', 'ar'));
+        setClients(list);
+      }),
+      onSnapshot(collection(db, 'client_contracts'), (snap) => {
+        setContractDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      })
+    ];
+    return () => unsubs.forEach((u) => u());
+  }, []);
+
+  const todayStr = normalizeDateStr(new Date());
+  const currentYear = new Date().getFullYear();
+
+  const contracts = useMemo(
+    () => contractDocs.filter((d) => !d.recordType || d.recordType === 'contract'),
+    [contractDocs]
+  );
+
+  const persistedDeductions = useMemo(
+    () => contractDocs.filter((d) => d.recordType === 'deduction'),
+    [contractDocs]
+  );
+
+  const clientsById = useMemo(() => {
+    const map = {};
+    clients.forEach((c) => {
+      map[c.id] = c;
+    });
+    return map;
+  }, [clients]);
+
+  // 1. Open Client Invoices with Contractual Due Dates
+  const openInvoiceRecords = useMemo(() => {
+    const activeDocs = salesInvoices.filter(
+      (d) =>
+        !['voided', 'superseded', 'cancelled'].includes(String(d.status || 'issued').toLowerCase()) &&
+        d.isLatestVersion !== false
+    );
+
+    const taxOrderIds = new Set(
+      activeDocs
+        .filter((d) => d.docType !== DOC_TYPES.DELIVERY_NOTE && d.orderId)
+        .map((d) => String(d.orderId))
+    );
+
+    const todayMs = new Date(`${todayStr}T00:00:00Z`).getTime();
+
+    return activeDocs
+      .filter((d) => {
+        if (d.docType === DOC_TYPES.DELIVERY_NOTE && d.orderId && taxOrderIds.has(String(d.orderId))) {
+          return false;
+        }
+        return true;
+      })
+      .map((d) => {
+        const breakdown = extractInvoiceSubtotalBreakdown(d);
+        const grandTotal = round2(Number(breakdown.grandTotal) || 0);
+        const paidAmount = round2(Number(d.paidAmount) || 0);
+        const remainingAmount =
+          d.remainingAmount !== undefined
+            ? Math.max(0, round2(Number(d.remainingAmount)))
+            : Math.max(0, round2(grandTotal - paidAmount));
+
+        if (remainingAmount <= 0.01) return null;
+
+        const clientId = String(d.clientId || d.modelSnapshot?.buyer?.clientId || '').trim();
+        const clientObj = clientsById[clientId] || null;
+        const clientName =
+          d.clientName ||
+          clientObj?.tradeNameAr ||
+          clientObj?.nameAr ||
+          clientObj?.name ||
+          clientId ||
+          '—';
+        const branchName = d.branchName || d.modelSnapshot?.buyer?.branchName || '';
+        const invoiceDate = normalizeDateStr(d.invoiceDate || d.createdAt);
+        const brandLine =
+          String(d.docType || '').toLowerCase() === 'pl' || d.isPrivateLabel ? 'private_label' : 'tawoos';
+
+        const activeContract = resolveActiveContractForClient({
+          clientId,
+          brandLine,
+          date: invoiceDate,
+          contracts
+        });
+
+        const fallbackContract = activeContract || {
+          creditDays: Number(clientObj?.creditDays ?? clientObj?.paymentTermsDays ?? 0),
+          dueDateAnchor: 'invoice_date',
+          payoutDayRule: ''
+        };
+
+        const dueInfo = computeInvoiceDueDate(invoiceDate, fallbackContract);
+        let daysDelta = null;
+        let dueBucket = 'as_sold';
+
+        if (dueInfo.dueDate) {
+          const dueMs = new Date(`${dueInfo.dueDate}T00:00:00Z`).getTime();
+          daysDelta = Math.round((dueMs - todayMs) / 86400000);
+          if (daysDelta < 0) dueBucket = 'overdue';
+          else if (daysDelta <= 30) dueBucket = 'due_30d';
+          else dueBucket = 'upcoming';
+        }
+
+        return {
+          id: d.id,
+          serialNo: d.serialNo,
+          formattedSerial: formatSerialWithPrefix(d.serialNo, d.docType),
+          docType: d.docType,
+          orderNo: d.orderNo || '',
+          clientId,
+          clientName,
+          branchName,
+          brandLine,
+          invoiceDate,
+          grandTotal,
+          paidAmount,
+          remainingAmount,
+          contractNumber: activeContract?.contractNumber || null,
+          creditDays: dueInfo.creditDays,
+          anchor: dueInfo.anchor,
+          payoutDayRule: dueInfo.payoutDayRule,
+          dueDate: dueInfo.dueDate,
+          daysDelta,
+          dueBucket
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => {
+        if (!a.dueDate && !b.dueDate) return String(a.invoiceDate).localeCompare(String(b.invoiceDate));
+        if (!a.dueDate) return 1;
+        if (!b.dueDate) return -1;
+        return String(a.dueDate).localeCompare(String(b.dueDate));
+      });
+  }, [salesInvoices, clientsById, contracts, todayStr]);
+
+  // 2. Open Deductions (currentYear + previous year carryovers)
+  const openDeductionVouchers = useMemo(() => {
+    const curr = computeAutoDeductionVouchers({
+      contracts,
+      salesInvoices,
+      persistedDeductions,
+      year: currentYear,
+      todayStr
+    });
+    const prev = computeAutoDeductionVouchers({
+      contracts,
+      salesInvoices,
+      persistedDeductions,
+      year: currentYear - 1,
+      todayStr
+    });
+
+    const byCode = new Map();
+    [...prev, ...curr].forEach((v) => {
+      if (v.status === 'settled' || Math.abs(Number(v.remainingAmount) || 0) <= 0.01) return;
+      byCode.set(v.voucherCode, v);
+    });
+    return Array.from(byCode.values());
+  }, [contracts, salesInvoices, persistedDeductions, currentYear, todayStr]);
+
+  const openDeductionsByClient = useMemo(() => {
+    const map = {};
+    openDeductionVouchers.forEach((v) => {
+      if (!v.clientId) return;
+      if (!map[v.clientId]) {
+        map[v.clientId] = { totalRemaining: 0, count: 0, pendingEtaCount: 0 };
+      }
+      map[v.clientId].totalRemaining = round2(map[v.clientId].totalRemaining + (Number(v.remainingAmount) || 0));
+      map[v.clientId].count += 1;
+      if (v.etaInvoice?.required && ['pending', 'discrepancy'].includes(v.etaInvoice?.status)) {
+        map[v.clientId].pendingEtaCount += 1;
+      }
+    });
+    return map;
+  }, [openDeductionVouchers]);
+
+  // 3. KPIs
+  const kpis = useMemo(() => {
+    let grossOpen = 0;
+    let overdueTotal = 0;
+    let due30dTotal = 0;
+    openInvoiceRecords.forEach((r) => {
+      grossOpen += r.remainingAmount;
+      if (r.dueBucket === 'overdue') overdueTotal += r.remainingAmount;
+      if (r.dueBucket === 'due_30d') due30dTotal += r.remainingAmount;
+    });
+    const openDeductionsTotal = openDeductionVouchers.reduce(
+      (s, v) => s + (Number(v.remainingAmount) || 0),
+      0
+    );
+    const netExpectedCollections = round2(grossOpen - openDeductionsTotal);
+
+    return {
+      grossOpen: round2(grossOpen),
+      openDeductionsTotal: round2(openDeductionsTotal),
+      netExpectedCollections,
+      overdueTotal: round2(overdueTotal),
+      due30dTotal: round2(due30dTotal)
+    };
+  }, [openInvoiceRecords, openDeductionVouchers]);
+
+  // 4. Filtered Invoices
+  const filteredInvoices = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return openInvoiceRecords.filter((r) => {
+      if (clientFilter !== 'all' && r.clientId !== clientFilter) return false;
+      if (brandFilter !== 'all' && r.brandLine !== brandFilter) return false;
+      if (dueStatusFilter !== 'all' && r.dueBucket !== dueStatusFilter) return false;
+      if (dueDateFrom && (!r.dueDate || r.dueDate < dueDateFrom)) return false;
+      if (dueDateTo && (!r.dueDate || r.dueDate > dueDateTo)) return false;
+      if (q) {
+        const hay = `${r.formattedSerial} ${r.orderNo} ${r.clientName} ${r.branchName} ${r.contractNumber || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [openInvoiceRecords, clientFilter, brandFilter, dueStatusFilter, dueDateFrom, dueDateTo, searchTerm]);
+
+  // 5. Client Forecast Summary Rows
+  const clientForecastRows = useMemo(() => {
+    const map = {};
+    openInvoiceRecords.forEach((r) => {
+      if (!map[r.clientId]) {
+        map[r.clientId] = {
+          clientId: r.clientId,
+          clientName: r.clientName,
+          invoiceCount: 0,
+          grossOpen: 0,
+          overdueTotal: 0,
+          due30dTotal: 0,
+          nextDueDate: null
+        };
+      }
+      const entry = map[r.clientId];
+      entry.invoiceCount += 1;
+      entry.grossOpen = round2(entry.grossOpen + r.remainingAmount);
+      if (r.dueBucket === 'overdue') entry.overdueTotal = round2(entry.overdueTotal + r.remainingAmount);
+      if (r.dueBucket === 'due_30d') entry.due30dTotal = round2(entry.due30dTotal + r.remainingAmount);
+      if (r.dueDate && (!entry.nextDueDate || r.dueDate < entry.nextDueDate)) {
+        entry.nextDueDate = r.dueDate;
+      }
+    });
+
+    // Include clients who may have open deductions even without invoices
+    Object.keys(openDeductionsByClient).forEach((cid) => {
+      if (!map[cid]) {
+        const cl = clientsById[cid];
+        map[cid] = {
+          clientId: cid,
+          clientName: cl?.tradeNameAr || cl?.nameAr || cl?.name || cid,
+          invoiceCount: 0,
+          grossOpen: 0,
+          overdueTotal: 0,
+          due30dTotal: 0,
+          nextDueDate: null
+        };
+      }
+    });
+
+    const q = searchTerm.trim().toLowerCase();
+    return Object.values(map)
+      .map((row) => {
+        const ded = openDeductionsByClient[row.clientId] || { totalRemaining: 0, count: 0, pendingEtaCount: 0 };
+        return {
+          ...row,
+          openDeductions: ded.totalRemaining,
+          deductionCount: ded.count,
+          pendingEtaCount: ded.pendingEtaCount,
+          netExpected: round2(row.grossOpen - ded.totalRemaining)
+        };
+      })
+      .filter((row) => {
+        if (clientFilter !== 'all' && row.clientId !== clientFilter) return false;
+        if (q && !row.clientName.toLowerCase().includes(q) && !row.clientId.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => b.netExpected - a.netExpected);
+  }, [openInvoiceRecords, openDeductionsByClient, clientsById, clientFilter, searchTerm]);
+
+  const allCollectionSafes = useMemo(() => {
+    const safes = (cashSafes || []).map((s) => ({ ...s, __kind: 'safe' }));
+    const banks = (bankAccounts || []).map((b) => ({
+      ...b,
+      id: b.id?.startsWith('BANK-') ? b.id : `BANK-${b.id}`,
+      nameAr: b.bankNameAr || b.accountNameAr || b.nameAr || b.bankName || b.id,
+      nameEn: b.bankNameEn || b.accountNameEn || b.nameEn || b.bankName || b.id,
+      __kind: 'bank'
+    }));
+    return [...safes, ...banks];
+  }, [cashSafes, bankAccounts]);
+
+  const triggerCollectForClient = (clientId) => {
+    if (!onOpenClientCollection) return;
+    if (allCollectionSafes.length === 0) {
+      alert(isAr ? 'لا توجد خزائن أو حسابات بنكية نشطة.' : 'No active cash safes or bank accounts found.');
+      return;
+    }
+    if (allCollectionSafes.length === 1) {
+      onOpenClientCollection(allCollectionSafes[0], clientId, clients);
+    } else {
+      setSafePickerTarget({ clientId, clientName: clientsById[clientId]?.tradeNameAr || clientId });
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* 5-Card Forecast KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold mb-1">
+            <span>{isAr ? 'إجمالي الفواتير المفتوحة' : 'Gross Open Receivables'}</span>
+            <Wallet className="h-4 w-4 text-slate-600" />
+          </div>
+          <div className="text-lg font-black font-mono text-slate-900">
+            {kpis.grossOpen.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+            <span className="text-xs font-normal text-slate-400">EGP</span>
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border border-violet-200 shadow-xs">
+          <div className="flex items-center justify-between text-xs text-violet-700 font-semibold mb-1">
+            <span>{isAr ? 'خصومات العقود المفتوحة' : 'Open Contract Deductions'}</span>
+            <Coins className="h-4 w-4 text-violet-600" />
+          </div>
+          <div className="text-lg font-black font-mono text-violet-700">
+            -{kpis.openDeductionsTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+            <span className="text-xs font-normal text-violet-400">EGP</span>
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border border-emerald-200 shadow-xs">
+          <div className="flex items-center justify-between text-xs text-emerald-700 font-semibold mb-1">
+            <span>{isAr ? 'صافي التحصيل المتوقع' : 'Net Expected Collections'}</span>
+            <TrendingUp className="h-4 w-4 text-emerald-600" />
+          </div>
+          <div className="text-lg font-black font-mono text-emerald-700">
+            {kpis.netExpectedCollections.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+            <span className="text-xs font-normal text-emerald-500">EGP</span>
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-xs">
+          <div className="flex items-center justify-between text-xs text-rose-700 font-semibold mb-1">
+            <span>{isAr ? 'فواتير متأخرة الاستحقاق' : 'Overdue Receivables'}</span>
+            <AlertTriangle className="h-4 w-4 text-rose-600" />
+          </div>
+          <div className="text-lg font-black font-mono text-rose-700">
+            {kpis.overdueTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+            <span className="text-xs font-normal text-rose-400">EGP</span>
+          </div>
+        </div>
+
+        <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-xs">
+          <div className="flex items-center justify-between text-xs text-amber-800 font-semibold mb-1">
+            <span>{isAr ? 'مستحق خلال 30 يوم' : 'Due Within 30 Days'}</span>
+            <Clock className="h-4 w-4 text-amber-600" />
+          </div>
+          <div className="text-lg font-black font-mono text-amber-800">
+            {kpis.due30dTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+            <span className="text-xs font-normal text-amber-500">EGP</span>
+          </div>
+        </div>
+      </div>
+
+      {/* View Toggle & Filters */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('invoices')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                viewMode === 'invoices' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {isAr ? `جدول استحقاق الفواتير (${filteredInvoices.length})` : `Invoices & Due Dates (${filteredInvoices.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('clients_forecast')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+                viewMode === 'clients_forecast' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {isAr ? `توقعات التحصيل حسب العميل (${clientForecastRows.length})` : `Client Net Forecast (${clientForecastRows.length})`}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={isAr ? 'بحث برقم الفاتورة، أمر البيع، العميل، أو العقد...' : 'Search invoice #, order #, client, or contract...'}
+              className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-emerald-500"
+            />
+          </div>
+
+          <select
+            value={clientFilter}
+            onChange={(e) => setClientFilter(e.target.value)}
+            className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
+          >
+            <option value="all">{isAr ? 'كل العملاء' : 'All Clients'}</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {isAr ? (c.tradeNameAr || c.nameAr || c.id) : (c.tradeNameEn || c.tradeNameAr || c.id)}
+              </option>
+            ))}
+          </select>
+
+          {viewMode === 'invoices' && (
+            <>
+              <select
+                value={brandFilter}
+                onChange={(e) => setBrandFilter(e.target.value)}
+                className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
+              >
+                <option value="all">{isAr ? 'كل البراندات' : 'All Brands'}</option>
+                <option value="tawoos">{isAr ? 'الطاووس' : 'Tawoos'}</option>
+                <option value="private_label">{isAr ? 'برايفت لابل' : 'Private Label'}</option>
+              </select>
+
+              <select
+                value={dueStatusFilter}
+                onChange={(e) => setDueStatusFilter(e.target.value)}
+                className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
+              >
+                <option value="all">{isAr ? 'كل حالات الاستحقاق' : 'All Due Statuses'}</option>
+                <option value="overdue">{isAr ? 'متأخر السداد' : 'Overdue'}</option>
+                <option value="due_30d">{isAr ? 'مستحق خلال 30 يوم' : 'Due <= 30 Days'}</option>
+                <option value="upcoming">{isAr ? 'مستحق لاحقاً (>30 يوم)' : 'Upcoming (>30d)'}</option>
+                <option value="as_sold">{isAr ? 'حسب البيع (تصريف)' : 'As Sold'}</option>
+              </select>
+
+              <input
+                type="date"
+                value={dueDateFrom}
+                onChange={(e) => setDueDateFrom(e.target.value)}
+                className="px-2.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl"
+                title={isAr ? 'استحقاق من' : 'Due From'}
+              />
+              <input
+                type="date"
+                value={dueDateTo}
+                onChange={(e) => setDueDateTo(e.target.value)}
+                className="px-2.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl"
+                title={isAr ? 'استحقاق إلى' : 'Due To'}
+              />
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Content Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        {loading ? (
+          <div className="p-10 text-center text-xs font-bold text-slate-400">
+            {isAr ? 'جاري تحميل مستحقات العملاء والعقود...' : 'Loading client receivables & contracts...'}
+          </div>
+        ) : viewMode === 'invoices' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'المستند / التاريخ' : 'Document / Date'}</th>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'العميل والبراند' : 'Client & Brand'}</th>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'شروط العقد' : 'Contract Terms'}</th>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'تاريخ الاستحقاق' : 'Due Date'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'الإجمالي' : 'Total'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'المحصل' : 'Paid'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'المتبقي' : 'Remaining'}</th>
+                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'تحصيل' : 'Collect'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredInvoices.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-400 font-bold">
+                      {isAr ? 'لا توجد فواتير عملاء مفتوحة مطابقة.' : 'No matching open client invoices.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredInvoices.map((r) => {
+                    const dueBadge =
+                      r.dueBucket === 'overdue'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : r.dueBucket === 'due_30d'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : r.dueBucket === 'as_sold'
+                            ? 'bg-slate-100 text-slate-600 border-slate-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                    return (
+                      <tr key={r.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-3">
+                          <div className="font-mono font-black text-slate-900">#{r.formattedSerial}</div>
+                          <div className="text-[10px] font-mono text-slate-400">
+                            {r.invoiceDate} {r.orderNo ? `• SO-${r.orderNo}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-bold text-slate-900">{r.clientName}</div>
+                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-black border ${
+                              r.brandLine === 'private_label'
+                                ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}>
+                              {r.brandLine === 'private_label' ? 'PL' : (isAr ? 'طاووس' : 'Tawoos')}
+                            </span>
+                            {r.branchName && (
+                              <span className="text-[10px] text-slate-500">{r.branchName}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="text-[11px] font-bold text-slate-700">
+                            {r.anchor === 'as_sold'
+                              ? (isAr ? 'حسب البيع' : 'As Sold')
+                              : `${r.creditDays} ${isAr ? 'يوم' : 'd'} (${r.anchor === 'end_of_supply_month' ? (isAr ? 'نهاية الشهر' : 'EOM') : (isAr ? 'تاريخ الفاتورة' : 'Inv Date')})`}
+                          </div>
+                          {r.payoutDayRule && <div className="text-[10px] text-slate-500">{r.payoutDayRule}</div>}
+                        </td>
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="font-mono font-bold text-slate-900">{r.dueDate || (isAr ? 'حسب البيع' : 'As Sold')}</div>
+                          {r.daysDelta !== null && (
+                            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[9px] font-black border ${dueBadge}`}>
+                              {r.daysDelta < 0
+                                ? (isAr ? `متأخر ${Math.abs(r.daysDelta)} يوم` : `${Math.abs(r.daysDelta)}d overdue`)
+                                : (isAr ? `متبقي ${r.daysDelta} يوم` : `in ${r.daysDelta}d`)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-end font-mono text-slate-600">{r.grandTotal.toLocaleString()}</td>
+                        <td className="py-3 px-3 text-end font-mono text-emerald-700">{r.paidAmount.toLocaleString()}</td>
+                        <td className="py-3 px-3 text-end font-mono font-black text-slate-900">{r.remainingAmount.toLocaleString()}</td>
+                        <td className="py-3 px-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => triggerCollectForClient(r.clientId)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-black cursor-pointer"
+                          >
+                            <Receipt className="w-3.5 h-3.5" />
+                            <span>{isAr ? 'تحصيل' : 'Collect'}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'العميل' : 'Client'}</th>
+                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'فواتير مفتوحة' : 'Open Invs'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'إجمالي المديونية' : 'Gross Open'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'خصومات عقود مفتوحة' : 'Open Deductions'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'صافي التحصيل المتوقع' : 'Net Expected'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'متأخر السداد' : 'Overdue'}</th>
+                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'أقرب استحقاق' : 'Next Due'}</th>
+                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'تحصيل ومطابقة' : 'Collect'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {clientForecastRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-slate-400 font-bold">
+                      {isAr ? 'لا توجد أرصدة عملاء مفتوحة.' : 'No open client balances.'}
+                    </td>
+                  </tr>
+                ) : (
+                  clientForecastRows.map((row) => (
+                    <tr key={row.clientId} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900">{row.clientName}</div>
+                        {row.pendingEtaCount > 0 && (
+                          <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold">
+                            <FileCheck2 className="w-3 h-3" />
+                            {row.pendingEtaCount} {isAr ? 'فاتورة ETA معلقة' : 'pending ETA inv'}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">{row.invoiceCount}</td>
+                      <td className="py-3 px-3 text-end font-mono font-bold text-slate-800">{row.grossOpen.toLocaleString()}</td>
+                      <td className="py-3 px-3 text-end font-mono font-bold text-violet-700">
+                        {row.openDeductions !== 0 ? `-${row.openDeductions.toLocaleString()}` : '0'}
+                        {row.deductionCount > 0 && (
+                          <div className="text-[10px] text-slate-400">({row.deductionCount} {isAr ? 'بند' : 'vouchers'})</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-end font-mono font-black text-emerald-700">{row.netExpected.toLocaleString()} EGP</td>
+                      <td className="py-3 px-3 text-end font-mono font-bold text-rose-600">{row.overdueTotal.toLocaleString()}</td>
+                      <td className="py-3 px-3 text-center font-mono text-[11px] text-slate-600">{row.nextDueDate || '—'}</td>
+                      <td className="py-3 px-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => triggerCollectForClient(row.clientId)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
+                        >
+                          <Receipt className="w-3.5 h-3.5" />
+                          <span>{isAr ? 'سند تحصيل' : 'Collect'}</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Safe/Bank Picker Modal when multiple safes exist */}
+      {safePickerTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4" dir={isAr ? 'rtl' : 'ltr'}>
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Vault className="w-5 h-5 text-emerald-600" />
+                <h4 className="text-sm font-black text-slate-900">
+                  {isAr ? `اختر الخزينة / البنك لتحصيل: ${safePickerTarget.clientName}` : `Select Safe / Bank for ${safePickerTarget.clientName}`}
+                </h4>
+              </div>
+            </div>
+            <div className="max-h-64 overflow-y-auto space-y-1.5">
+              {allCollectionSafes.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    const target = safePickerTarget;
+                    setSafePickerTarget(null);
+                    onOpenClientCollection(s, target.clientId, clients);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 flex items-center justify-between text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  <span>{isAr ? (s.nameAr || s.name || s.id) : (s.nameEn || s.nameAr || s.id)}</span>
+                  <span className="text-[10px] font-mono text-slate-400">{s.__kind === 'bank' ? 'BANK' : 'SAFE'}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSafePickerTarget(null)}
+                className="px-4 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

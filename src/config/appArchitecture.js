@@ -1077,13 +1077,18 @@ export const APP_ARCHITECTURE = {
             { key: "canDelete", labelAr: "إنهاء أو إلغاء العقد", labelEn: "Terminate/Delete Contract" },
           ],
           fields: {
+            recordType: { labelAr: "نوع السجل", labelEn: "Record Type", type: "enum", options: ["contract", "invoice_discount", "deduction"], sample: "contract" },
             contractNumber: { labelAr: "رقم العقد", labelEn: "Contract Number", type: "string", required: true, sample: "CNT-2026-001" },
             clientId: { labelAr: "معرف العميل", labelEn: "Client ID", type: "string", required: true, sample: "CLI-001" },
+            brandLine: { labelAr: "نطاق البراند", labelEn: "Brand Line", type: "enum", options: ["tawoos", "private_label", "both"], sample: "tawoos" },
             startDate: { labelAr: "تاريخ بدء العقد", labelEn: "Contract Start Date", type: "date", required: true, sample: "2026-01-01" },
             endDate: { labelAr: "تاريخ انتهاء العقد", labelEn: "Contract End Date", type: "date", sample: "2026-12-31" },
-            rebateRate: { labelAr: "نسبة الخصم / العمولة السنوية", labelEn: "Rebate Rate (%)", type: "number", sample: 3.5 },
-            paymentTerms: { labelAr: "شروط وتسهيلات السداد", labelEn: "Payment Terms", type: "string", sample: "30 days rolling" },
-            status: { labelAr: "حالة العقد", labelEn: "Contract Status", type: "enum", options: ["active", "expired", "terminated"], sample: "active" }
+            creditDays: { labelAr: "فترة الائتمان (أيام)", labelEn: "Credit Days", type: "number", sample: 45 },
+            dueDateAnchor: { labelAr: "بداية احتساب الاستحقاق", labelEn: "Due Date Anchor", type: "enum", options: ["invoice_date", "end_of_supply_month", "as_sold"], sample: "invoice_date" },
+            rules: { labelAr: "قواعد خصومات العقد (M$/M%/M%-CS/Q$/Q%/A$/A%)", labelEn: "Contract Deduction Rules", type: "object", sample: {} },
+            taxMode: { labelAr: "المعاملة الضريبية للخصم", labelEn: "Deduction Tax Mode", type: "enum", options: ["pre_vat", "vat_14", "vat_14_wht_1", "custom"], sample: "pre_vat" },
+            etaInvoice: { labelAr: "تتبع فاتورة العميل على منظومة الضرائب", labelEn: "Client ETA Portal Invoice Tracking", type: "object", sample: {} },
+            status: { labelAr: "حالة العقد", labelEn: "Contract Status", type: "enum", options: ["active", "draft", "expired", "terminated"], sample: "active" }
           }
         }
       }

@@ -73,6 +73,7 @@ import {
   detectProductPrice,
   detectPromotionalDiscount,
 } from '../../utils/pricingEngine';
+import { resolveContractInvoiceDiscount } from '../../utils/clientContractsEngine';
 import {
   compressImage,
   SALES_ORDER_TYPES,
@@ -109,6 +110,7 @@ export function SalesOrderEditorModal({
   products = [],
   productCategories = [],
   priceLists = [],
+  invoiceDiscountSchedules = [],
   strategies = [],
   vehicles = [],
   employees = [],
@@ -595,8 +597,16 @@ export function SalesOrderEditorModal({
           priceLists
         });
 
+        const contractInfo = resolveContractInvoiceDiscount({
+          clientId: cl.id,
+          branchId,
+          invoiceDate: prev.invoiceDate,
+          productId: line.productId,
+          invoiceDiscountSchedules
+        });
+
         const detectedUnitPrice = resolved.price || 0;
-        return calculateLineTotals(line, detectedUnitPrice, resolved.isPromotional, promoInfo.discountPct, prev.vatMode);
+        return calculateLineTotals(line, detectedUnitPrice, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
       });
 
       return {
@@ -647,7 +657,14 @@ export function SalesOrderEditorModal({
           productId: line.productId,
           priceLists
         });
-        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode);
+        const contractInfo = resolveContractInvoiceDiscount({
+          clientId: prev.clientId,
+          branchId: newBranchId,
+          invoiceDate: prev.invoiceDate,
+          productId: line.productId,
+          invoiceDiscountSchedules
+        });
+        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
       });
 
       return {
@@ -724,7 +741,14 @@ export function SalesOrderEditorModal({
           productId: line.productId,
           priceLists
         });
-        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode);
+        const contractInfo = resolveContractInvoiceDiscount({
+          clientId: prev.clientId,
+          branchId: prev.branchId,
+          invoiceDate: newDate,
+          productId: line.productId,
+          invoiceDiscountSchedules
+        });
+        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
       });
 
       return {
@@ -737,10 +761,14 @@ export function SalesOrderEditorModal({
   };
 
   // Helper to calculate a line item's totals
-  const calculateLineTotals = (line, detectedUnitPrice, isPromotional = false, promoDiscountPct = 0, vatMode = 'none') => {
+  const calculateLineTotals = (line, detectedUnitPrice, isPromotional = false, promoDiscountPct = 0, vatMode = 'none', contractDiscountPct = null) => {
     const qty = Math.max(0, Number(line.qty) || 0);
     const bonus = Math.max(0, Number(line.bonus) || 0);
     const manualDiscount = Math.max(0, Number(line.manualDiscountPerUnit) || 0);
+    const resolvedContractPct =
+      contractDiscountPct !== null && contractDiscountPct !== undefined
+        ? Math.max(0, Number(contractDiscountPct) || 0)
+        : Math.max(0, Number(line.contractDiscountPct) || 0);
 
     const isTaxable = vatMode && vatMode !== 'none';
     const isInclusive = vatMode === 'inclusive' || vatMode === 'inclusive_wht';
@@ -753,7 +781,8 @@ export function SalesOrderEditorModal({
       effectiveBaseUnitPrice = detectedUnitPrice / 1.14;
     }
 
-    const netBasePriceAfterDiscount = Math.max(0, effectiveBaseUnitPrice - manualDiscount);
+    const contractDiscountPerUnit = effectiveBaseUnitPrice * (resolvedContractPct / 100);
+    const netBasePriceAfterDiscount = Math.max(0, effectiveBaseUnitPrice - contractDiscountPerUnit - manualDiscount);
     const lineNet = qty * netBasePriceAfterDiscount;
     const lineVat = (isTaxable && hasVat) ? lineNet * 0.14 : 0;
     const lineWht = isWhtApplicable ? lineNet * 0.01 : 0;
@@ -766,6 +795,8 @@ export function SalesOrderEditorModal({
       effectiveBaseUnitPrice,
       isPromotional,
       promoDiscountPct,
+      contractDiscountPct: resolvedContractPct,
+      contractDiscountAmount: qty * contractDiscountPerUnit,
       lineNet,
       lineVat,
       lineWht,
@@ -866,6 +897,14 @@ export function SalesOrderEditorModal({
       priceLists
     });
 
+    const contractInfo = resolveContractInvoiceDiscount({
+      clientId: formData.clientId,
+      branchId: formData.branchId,
+      invoiceDate: formData.invoiceDate,
+      productId: prod.id,
+      invoiceDiscountSchedules
+    });
+
     const opts = prod.packagingOptions || [];
     const primaryOpt = opts[0] || {};
     const hasMulti = hasMultiplePackingOptions(prod);
@@ -912,7 +951,8 @@ export function SalesOrderEditorModal({
       resolved.price || 0,
       resolved.isPromotional,
       promoInfo.discountPct,
-      overrideVatMode || formData.vatMode
+      overrideVatMode || formData.vatMode,
+      contractInfo.discountPct
     );
   };
 
@@ -2946,6 +2986,14 @@ export function SalesOrderEditorModal({
                                       title={isAr ? `عرض ترويجي (${line.promoDiscountPct ? `${line.promoDiscountPct.toFixed(1)}%` : ''})` : `Promotional (-${line.promoDiscountPct?.toFixed(1)}%)`}
                                     >
                                       <Zap className="w-3 h-3 text-rose-500 fill-rose-500" />
+                                    </span>
+                                  )}
+                                  {Number(line.contractDiscountPct) > 0 && (
+                                    <span
+                                      className="inline-flex items-center gap-0.5 text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200 text-[10px] font-bold font-mono"
+                                      title={isAr ? `خصم فاتورة ثابت حسب العقد (${Number(line.contractDiscountPct).toFixed(2)}%)` : `Contract Invoice Discount (-${Number(line.contractDiscountPct).toFixed(2)}%)`}
+                                    >
+                                      {isAr ? `خصم عقد ${Number(line.contractDiscountPct).toFixed(1)}%` : `Contract -${Number(line.contractDiscountPct).toFixed(1)}%`}
                                     </span>
                                   )}
                                 </div>

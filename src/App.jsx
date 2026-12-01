@@ -60,6 +60,7 @@ import {
 import ItemMaster from './components/ItemMaster';
 import SupplierMaster from './components/SupplierMaster';
 import ClientMaster from './components/ClientMaster';
+import ClientContractsMaster from './components/ClientContractsMaster';
 import ClientSegmentsMaster from './components/ClientSegmentsMaster';
 import SalesOrdersMaster from './components/SalesOrdersMaster';
 import SalesLoadingPlanMaster from './components/SalesLoadingPlanMaster';
@@ -1719,27 +1720,10 @@ export default function App() {
               />
             )}
             {activeTab === 'client_contracts' && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center max-w-2xl mx-auto my-8 shadow-xs space-y-4">
-                <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto shadow-inner">
-                  <Handshake className="w-8 h-8" />
-                </div>
-                <div className="space-y-1">
-                  <h3 className="text-lg font-black text-slate-900">
-                    {isAr ? 'عقود وخصومات العملاء' : 'Client Contracts & Rebates'}
-                  </h3>
-                  <p className="text-sm text-slate-500 font-medium">
-                    {isAr
-                      ? 'المرحلة القادمة: سيتم ربط اتفاقيات العملاء السنوية، والخصومات الممنوحة، والعمولات الشرائحية في هذا التبويب.'
-                      : 'Upcoming milestone: Annual customer volume agreements, progressive discount tiers, and contractual rebates will be managed here.'}
-                  </p>
-                </div>
-                <div className="pt-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'قيد التطوير والتجهيز' : 'In Progress'}</span>
-                  </span>
-                </div>
-              </div>
+              <ClientContractsMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+              />
             )}
             {activeTab === 'customers' && (
               <ClientMaster 

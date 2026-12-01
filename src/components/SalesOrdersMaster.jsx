@@ -170,6 +170,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
   const [truckDispatches, setTruckDispatches] = useState([]);
   const [productCategories, setProductCategories] = useState([]);
   const [priceLists, setPriceLists] = useState([]);
+  const [invoiceDiscountSchedules, setInvoiceDiscountSchedules] = useState([]);
   const [strategies, setStrategies] = useState(DEFAULT_PRICING_STRATEGIES);
   const [loading, setLoading] = useState(true);
 
@@ -304,6 +305,17 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     const unsub = onSnapshot(collection(db, 'price_lists'), (snapshot) => {
       const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
       setPriceLists(loaded);
+    });
+    return () => unsub();
+  }, []);
+
+  // 5b. Subscribe to Client Contracts (On-Invoice Discount Schedules)
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'client_contracts'), (snapshot) => {
+      const loaded = snapshot.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((d) => d.recordType === 'invoice_discount');
+      setInvoiceDiscountSchedules(loaded);
     });
     return () => unsub();
   }, []);
@@ -4154,6 +4166,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
           products={products}
           productCategories={productCategories}
           priceLists={priceLists}
+          invoiceDiscountSchedules={invoiceDiscountSchedules}
           strategies={strategies}
           vehicles={vehicles}
           employees={employees}

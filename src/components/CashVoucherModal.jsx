@@ -23,7 +23,7 @@ import {
   Calendar,
   Layers
 } from 'lucide-react';
-import { collection, doc, query, where, getDocs, onSnapshot } from 'firebase/firestore';
+import { collection, doc, query, where, getDocs, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import {
   EGP_DENOMINATIONS,
@@ -53,6 +53,15 @@ import {
   buildClientBranchOptions,
   filterClientInvoicesByBranch,
 } from '../utils/clientDirectoryHelpers.js';
+import {
+  resolveActiveContractForClient,
+  computeInvoiceDueDate,
+  computeAutoDeductionVouchers,
+  sanitizeFirestorePayload,
+  sanitizeVoucherDocId,
+  normalizeDateStr,
+  round2
+} from '../utils/clientContractsEngine.js';
 
 export default function CashVoucherModal({
   safe,
@@ -65,6 +74,7 @@ export default function CashVoucherModal({
   currentUser,
   isOpen,
   initialType = 'disbursement',
+  initialClientId = '',
   onClose,
   onSuccess
 }) {
@@ -161,6 +171,8 @@ export default function CashVoucherModal({
   const [clientInvoices, setClientInvoices] = useState([]);
   const [selectedClientInvoices, setSelectedClientInvoices] = useState({});
   const [loadingClientInvoices, setLoadingClientInvoices] = useState(false);
+  const [clientOpenDeductions, setClientOpenDeductions] = useState([]);
+  const [selectedClientDeductions, setSelectedClientDeductions] = useState({});
 
   // Supplier invoices allocation state
   const [supplierInvoices, setSupplierInvoices] = useState([]);
@@ -196,6 +208,18 @@ export default function CashVoucherModal({
       setMainAccount(defaultSupplierAccount);
     }
   }, [initialType, defaultClientAccount, defaultSupplierAccount]);
+
+  // Pre-select client when launched from Client Receivables Sub-Tab
+  useEffect(() => {
+    if (!isOpen || initialType !== 'collection' || !initialClientId) return;
+    const cl = clientsList.find((c) => c.id === initialClientId);
+    setSubAccountId(initialClientId);
+    if (cl) {
+      setSubAccountName(resolveMainClientDisplayName(cl, isAr) || cl.id);
+    } else {
+      setSubAccountName(initialClientId);
+    }
+  }, [isOpen, initialType, initialClientId, clientsList, isAr]);
 
   // Handle target safe default for safe transfers and default GL to internal_transfer
   useEffect(() => {
@@ -505,12 +529,14 @@ export default function CashVoucherModal({
     };
   }, [accountRole, subAccountId]);
 
-  // Load Unpaid Sales Invoices / DNs when a client is selected on a collection voucher
+  // Load Unpaid Sales Invoices / DNs + Contractual Due Dates & Open Deductions when a client is selected
   useEffect(() => {
     setSelectedClientBranchId('all');
     if (voucherType !== 'collection' || accountRole !== 'client' || !subAccountId) {
       setClientInvoices([]);
       setSelectedClientInvoices({});
+      setClientOpenDeductions([]);
+      setSelectedClientDeductions({});
       return;
     }
 
@@ -519,18 +545,25 @@ export default function CashVoucherModal({
 
     const fetchClientDocs = async () => {
       try {
-        const invQuery = query(
-          collection(db, 'sales_invoices'),
-          where('clientId', '==', subAccountId)
-        );
-        const snap = await getDocs(invQuery);
-        const activeDocs = snap.docs
+        const [invSnap, contractSnap] = await Promise.all([
+          getDocs(query(collection(db, 'sales_invoices'), where('clientId', '==', subAccountId))),
+          getDocs(query(collection(db, 'client_contracts'), where('clientId', '==', subAccountId)))
+        ]);
+
+        const contractDocs = contractSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const contracts = contractDocs.filter((d) => !d.recordType || d.recordType === 'contract');
+        const persistedDeductions = contractDocs.filter((d) => d.recordType === 'deduction');
+
+        const activeDocs = invSnap.docs
           .map((d) => ({ id: d.id, docId: d.id, ...d.data() }))
           .filter(
             (d) =>
               !['voided', 'superseded'].includes(String(d.status || 'issued').toLowerCase()) &&
               d.isLatestVersion !== false
           );
+
+        const todayStr = normalizeDateStr(new Date());
+        const currentYear = new Date().getFullYear();
 
         const taxOrderIds = new Set(
           activeDocs
@@ -555,6 +588,18 @@ export default function CashVoucherModal({
                 : Math.max(0, Math.round((grandTotal - paidAmount) * 100) / 100);
             const branchId = String(d.branchId || d.modelSnapshot?.buyer?.branchId || 'br_main').trim();
             const rawBranchName = d.branchName || d.modelSnapshot?.buyer?.branchName || '';
+            const invDate = normalizeDateStr(d.invoiceDate || d.createdAt);
+            const brandLine =
+              String(d.docType || '').toLowerCase() === 'pl' || d.isPrivateLabel ? 'private_label' : 'tawoos';
+            const activeContract = resolveActiveContractForClient({
+              clientId: subAccountId,
+              brandLine,
+              date: invDate,
+              contracts
+            });
+            const dueInfo = activeContract ? computeInvoiceDueDate(invDate, activeContract) : { dueDate: null };
+            const isOverdue = Boolean(dueInfo.dueDate && dueInfo.dueDate < todayStr);
+
             return {
               id: d.id,
               docId: d.id,
@@ -566,6 +611,8 @@ export default function CashVoucherModal({
               branchId,
               rawBranchName,
               date: d.invoiceDate || String(d.createdAt || '').slice(0, 10),
+              dueDate: dueInfo.dueDate,
+              isOverdue,
               grandTotal,
               paidAmount,
               remainingAmount,
@@ -576,8 +623,30 @@ export default function CashVoucherModal({
           .filter((d) => d.remainingAmount > 0.01)
           .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
+        const currVouchers = computeAutoDeductionVouchers({
+          contracts,
+          salesInvoices: activeDocs,
+          persistedDeductions,
+          year: currentYear,
+          todayStr
+        });
+        const prevVouchers = computeAutoDeductionVouchers({
+          contracts,
+          salesInvoices: activeDocs,
+          persistedDeductions,
+          year: currentYear - 1,
+          todayStr
+        });
+        const openVouchersMap = new Map();
+        [...prevVouchers, ...currVouchers].forEach((v) => {
+          if (v.status === 'settled' || Math.abs(Number(v.remainingAmount) || 0) <= 0.01) return;
+          openVouchersMap.set(v.voucherCode, v);
+        });
+
         if (isMounted) {
           setClientInvoices(openList);
+          setClientOpenDeductions(Array.from(openVouchersMap.values()));
+          setSelectedClientDeductions({});
         }
       } catch (err) {
         console.warn('Error fetching client invoices:', err);
@@ -688,6 +757,28 @@ export default function CashVoucherModal({
       ) / 100
     );
   }, [selectedClientInvoices]);
+
+  const clientDeductionsTotal = useMemo(() => {
+    return round2(
+      Object.values(selectedClientDeductions).reduce((acc, v) => acc + (Number(v) || 0), 0)
+    );
+  }, [selectedClientDeductions]);
+
+  const netCollectionCashExpected = useMemo(() => {
+    return Math.max(0, round2(clientAllocatedTotal - clientDeductionsTotal));
+  }, [clientAllocatedTotal, clientDeductionsTotal]);
+
+  const handleToggleClientDeduction = (v) => {
+    setSelectedClientDeductions((prev) => {
+      const updated = { ...prev };
+      if (updated[v.voucherCode] !== undefined) {
+        delete updated[v.voucherCode];
+      } else {
+        updated[v.voucherCode] = round2(Number(v.remainingAmount) || 0);
+      }
+      return updated;
+    });
+  };
 
   const receiptEgpEquivalent = useMemo(() => {
     return Math.round((Number(amount) || 0) * (Number(exchangeRate) || 1) * 100) / 100;
@@ -891,11 +982,11 @@ export default function CashVoucherModal({
         );
         return;
       }
-      if (!isClientAdvanceMode && clientAllocatedTotal > receiptEgpEquivalent + 0.01) {
+      if (!isClientAdvanceMode && netCollectionCashExpected > receiptEgpEquivalent + 0.01) {
         setErrorMsg(
           isAr
-            ? `إجمالي المبالغ المخصصة للفواتير (${clientAllocatedTotal.toLocaleString()} ج.م) أكبر من قيمة السند (${receiptEgpEquivalent.toLocaleString()} ج.م).`
-            : `Allocated invoice total (${clientAllocatedTotal.toLocaleString()} EGP) exceeds receipt amount (${receiptEgpEquivalent.toLocaleString()} EGP).`
+            ? `صافي النقدية المطلوب (${netCollectionCashExpected.toLocaleString()} ج.م) أكبر من قيمة السند (${receiptEgpEquivalent.toLocaleString()} ج.م).`
+            : `Net expected cash (${netCollectionCashExpected.toLocaleString()} EGP) exceeds receipt amount (${receiptEgpEquivalent.toLocaleString()} EGP).`
         );
         return;
       }
@@ -932,12 +1023,19 @@ export default function CashVoucherModal({
                   clientId: subAccountId,
                   branchId: selectedBranchObj?.id || null,
                   branchName: selectedBranchObj?.label || null,
-                  allocations: Object.entries(selectedClientInvoices)
-                    .map(([docId, val]) => ({
-                      docId,
-                      amount: Math.round((Number(val) || 0) * 100) / 100,
-                    }))
-                    .filter((a) => a.amount > 0),
+                  deductionsAppliedTotal: clientDeductionsTotal,
+                  allocations: (() => {
+                    // Cap cash invoice allocations to actual cash received (FIFO) so GL cash balance stays exact
+                    let budget = receiptEgpEquivalent;
+                    return Object.entries(selectedClientInvoices)
+                      .map(([docId, val]) => {
+                        const reqAmt = round2(Number(val) || 0);
+                        const cashPortion = round2(Math.min(reqAmt, Math.max(0, budget)));
+                        budget = round2(budget - cashPortion);
+                        return { docId, amount: cashPortion };
+                      })
+                      .filter((a) => a.amount > 0);
+                  })(),
                 }
               : null
           : null;
@@ -978,6 +1076,49 @@ export default function CashVoucherModal({
         targetSafeId: voucherType === 'safe_transfer' ? targetSafeId : null,
         requiresApproval
       });
+
+      // Persist selected client contract deduction settlements onto client_contracts
+      const selectedDeductionEntries = Object.entries(selectedClientDeductions);
+      if (voucherType === 'collection' && accountRole === 'client' && selectedDeductionEntries.length > 0) {
+        const todayStr = normalizeDateStr(new Date());
+        const nowIso = new Date().toISOString();
+        const invoiceRefs = clientInvoices
+          .filter((inv) => selectedClientInvoices[inv.id] !== undefined)
+          .map((inv) => inv.formattedSerial || inv.serialNo)
+          .join(', ');
+
+        await Promise.all(
+          selectedDeductionEntries.map(async ([vCode, actualVal]) => {
+            const voucherObj = clientOpenDeductions.find((d) => d.voucherCode === vCode);
+            if (!voucherObj) return;
+            const docId = voucherObj.id || sanitizeVoucherDocId(vCode);
+            const appliedAmt = round2(Number(voucherObj.remainingAmount) || 0);
+            const actualDed = round2(Number(actualVal) || 0);
+            const newSettlement = {
+              id: `SET-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              date: todayStr,
+              collectionRef: clientReference || safeDisplayName || safe.id,
+              invoiceRefs,
+              appliedAmount: actualDed,
+              actualDeducted: actualDed,
+              variance: round2(actualDed - appliedAmt),
+              notes: description || ''
+            };
+            const nextSettlements = [...(Array.isArray(voucherObj.settlements) ? voucherObj.settlements : []), newSettlement];
+            const payload = sanitizeFirestorePayload({
+              ...voucherObj,
+              id: docId,
+              recordType: 'deduction',
+              settlements: nextSettlements,
+              updatedAt: nowIso,
+              updatedAtServer: serverTimestamp(),
+              updatedBy: currentUser?.id || currentUser?.uid || 'usr_unknown'
+            });
+            delete payload.isPersisted;
+            await setDoc(doc(db, 'client_contracts', docId), payload, { merge: true });
+          })
+        );
+      }
 
       if (onSuccess) onSuccess();
       onClose();
@@ -1550,6 +1691,17 @@ export default function CashVoucherModal({
                                       <span className="text-[10px] text-slate-400 font-mono">
                                         {inv.date}
                                       </span>
+                                      {inv.dueDate && (
+                                        <span
+                                          className={`px-1.5 py-0.2 rounded text-[9.5px] font-mono font-bold border ${
+                                            inv.isOverdue
+                                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                              : 'bg-sky-50 text-sky-700 border-sky-200'
+                                          }`}
+                                        >
+                                          {isAr ? 'استحقاق:' : 'Due:'} {inv.dueDate}
+                                        </span>
+                                      )}
                                     </div>
                                   </button>
 
@@ -1588,34 +1740,133 @@ export default function CashVoucherModal({
                           </div>
                         )}
 
+                        {/* Open Contract & Manual Deductions Selector */}
+                        {clientOpenDeductions.length > 0 && (
+                          <div className="p-3 rounded-xl bg-violet-50/70 border border-violet-200 space-y-2">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-black text-violet-900">
+                                {isAr
+                                  ? `خصومات العقود والتسويات المفتوحة (${clientOpenDeductions.length})`
+                                  : `Open Contract & Manual Deductions (${clientOpenDeductions.length})`}
+                              </span>
+                              {clientDeductionsTotal !== 0 && (
+                                <span className="font-mono font-black text-violet-700">
+                                  -{clientDeductionsTotal.toLocaleString()} EGP
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="max-h-36 overflow-y-auto space-y-1.5">
+                              {clientOpenDeductions.map((v) => {
+                                const isChecked = selectedClientDeductions[v.voucherCode] !== undefined;
+                                const enteredVal = selectedClientDeductions[v.voucherCode] ?? v.remainingAmount;
+                                const variance = round2(Number(enteredVal) - Number(v.remainingAmount || 0));
+                                return (
+                                  <div
+                                    key={v.voucherCode}
+                                    className={`p-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+                                      isChecked ? 'bg-white border-violet-400 shadow-xs' : 'bg-white/70 border-violet-200/70'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleClientDeduction(v)}
+                                      className="flex items-center gap-2 text-start flex-1 min-w-[180px] cursor-pointer"
+                                    >
+                                      {isChecked ? (
+                                        <CheckSquare className="w-4 h-4 text-violet-600 shrink-0" />
+                                      ) : (
+                                        <Square className="w-4 h-4 text-slate-300 shrink-0" />
+                                      )}
+                                      <div>
+                                        <div className="font-mono font-black text-slate-900">{v.voucherCode}</div>
+                                        <div className="text-[10px] text-slate-500">
+                                          {isAr ? v.description : (v.descriptionEn || v.description)}
+                                        </div>
+                                      </div>
+                                    </button>
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono font-bold text-slate-700">
+                                        {Number(v.remainingAmount || 0).toLocaleString()}
+                                      </span>
+                                      {isChecked && (
+                                        <div className="flex items-center gap-1">
+                                          <input
+                                            type="number"
+                                            step="0.01"
+                                            value={enteredVal}
+                                            onChange={(e) =>
+                                              setSelectedClientDeductions((prev) => ({
+                                                ...prev,
+                                                [v.voucherCode]: parseFloat(e.target.value) || 0
+                                              }))
+                                            }
+                                            className="w-24 px-2 py-1 text-end font-mono font-bold border border-violet-300 rounded-lg bg-white text-violet-900"
+                                          />
+                                          {Math.abs(variance) >= 0.01 && (
+                                            <span className="text-[9px] font-bold text-rose-600 font-mono">
+                                              ({variance > 0 ? `+${variance}` : variance})
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
                         {clientAllocatedTotal > 0 && (
                           <div
                             className={`p-2.5 rounded-xl border text-[11px] font-bold flex flex-wrap items-center justify-between gap-2 ${
-                              clientAllocatedTotal > receiptEgpEquivalent + 0.01
+                              netCollectionCashExpected > receiptEgpEquivalent + 0.01
                                 ? 'bg-rose-50 border-rose-300 text-rose-800'
                                 : clientOverpaymentRemainder > 0.01
                                   ? 'bg-amber-50 border-amber-300 text-amber-900'
                                   : 'bg-emerald-50 border-emerald-300 text-emerald-900'
                             }`}
                           >
-                            <span>
-                              {isAr
-                                ? `إجمالي المخصص للفواتير: ${clientAllocatedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م | قيمة السند: ${receiptEgpEquivalent.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م`
-                                : `Allocated: ${clientAllocatedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP | Receipt: ${receiptEgpEquivalent.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP`}
-                            </span>
-                            {clientAllocatedTotal > receiptEgpEquivalent + 0.01 ? (
-                              <span className="text-rose-700">
-                                {isAr ? 'المبلغ المخصص أكبر من قيمة السند!' : 'Allocated exceeds receipt!'}
-                              </span>
-                            ) : clientOverpaymentRemainder > 0.01 ? (
-                              <span>
+                            <div className="space-y-0.5">
+                              <div>
                                 {isAr
-                                  ? `فائض ${clientOverpaymentRemainder.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م سيُسجّل تلقائياً كدفعة مقدمة (${defaultClientAdvanceAccount})`
-                                  : `Remainder ${clientOverpaymentRemainder.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP -> Customer Advance (${defaultClientAdvanceAccount})`}
-                              </span>
-                            ) : (
-                              <span>{isAr ? '✓ مطابق بالكامل' : '✓ Exact Match'}</span>
-                            )}
+                                  ? `فواتير: ${clientAllocatedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} − خصومات: ${clientDeductionsTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} = صافي النقدية: ${netCollectionCashExpected.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م`
+                                  : `Invoices: ${clientAllocatedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} − Deductions: ${clientDeductionsTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} = Net Cash: ${netCollectionCashExpected.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP`}
+                              </div>
+                              <div className="text-[10px] opacity-80">
+                                {isAr
+                                  ? `قيمة السند الحالية: ${receiptEgpEquivalent.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م`
+                                  : `Current Receipt: ${receiptEgpEquivalent.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP`}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {Math.abs(netCollectionCashExpected - receiptEgpEquivalent) > 0.01 && netCollectionCashExpected > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const rate = Number(exchangeRate) || 1;
+                                    setAmount(String(Math.round((netCollectionCashExpected / rate) * 100) / 100));
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black cursor-pointer"
+                                >
+                                  {isAr ? 'مزامنة مبلغ السند للصافي' : 'Sync Cash to Net'}
+                                </button>
+                              )}
+                              {netCollectionCashExpected > receiptEgpEquivalent + 0.01 ? (
+                                <span className="text-rose-700">
+                                  {isAr ? 'الصافي المطلوب أكبر من السند!' : 'Net exceeds receipt!'}
+                                </span>
+                              ) : clientOverpaymentRemainder > 0.01 ? (
+                                <span>
+                                  {isAr
+                                    ? `فائض ${clientOverpaymentRemainder.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م دفعة مقدمة (${defaultClientAdvanceAccount})`
+                                    : `Remainder ${clientOverpaymentRemainder.toLocaleString(undefined, { minimumFractionDigits: 2 })} -> Advance (${defaultClientAdvanceAccount})`}
+                                </span>
+                              ) : (
+                                <span>{isAr ? '✓ مطابق بالكامل' : '✓ Exact Match'}</span>
+                              )}
+                            </div>
                           </div>
                         )}
                       </div>

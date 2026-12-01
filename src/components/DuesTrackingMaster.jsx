@@ -43,6 +43,7 @@ import {
 import SearchableSelect from './SearchableSelect';
 import WhtNotePrintSlip from './WhtNotePrintSlip';
 import CashVoucherModal from './CashVoucherModal';
+import ClientReceivablesSubTab from './ClientReceivablesSubTab';
 import PeacockLoader from './PeacockLoader';
 import { RowCommentButton, useRecordComments } from './comments';
 import { useNotification } from '../context/NotificationContext';
@@ -133,6 +134,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
   // Optional Cash Voucher Modal Link
   const [cashVoucherModalSafe, setCashVoucherModalSafe] = useState(null);
+  const [cashVoucherModalContext, setCashVoucherModalContext] = useState({
+    initialType: 'disbursement',
+    initialClientId: '',
+    clientsList: []
+  });
 
   // WHT Certificate Print Modal State
   const [activeWhtSlip, setActiveWhtSlip] = useState(null);
@@ -1082,29 +1088,20 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         )}
       </div>
 
-      {/* CLIENTS SUBTAB: STRUCTURED COMING SOON VIEW */}
+      {/* CLIENTS SUBTAB: CLIENT RECEIVABLES, CONTRACT DUE DATES & DEDUCTIONS FORECAST */}
       {activeSubTab === 'clients' ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center max-w-3xl mx-auto my-6 shadow-xs space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto text-emerald-600">
-            <Users className="h-8 w-8" />
-          </div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>
-              {isAr
-                ? 'مرتبط بمنظومة المبيعات وفواتير العملاء (قيد التفعيل)'
-                : 'Linked to Customers Master & Sales Invoicing Module (Coming Soon)'}
-            </span>
-          </div>
-          <h3
-            className="text-lg font-black text-slate-900"
-            title={isAr
-              ? 'سيتم تفعيل هذا التبويب الفرعي تلقائياً فور إطلاق سجل العملاء (Customers Master) وفواتير المبيعات (Sales Invoices)، ليقوم بجدولة دفعات التحصيل وفترات الائتمان وإشعارات الخصم الضريبي للعملاء بنفس آلية استحقاقات الموردين.'
-              : 'This subtab will automatically activate once the Customers Master and Sales Invoicing modules are launched, scheduling client receivable tranches, credit periods, and collections.'}
-          >
-            {isAr ? 'متابعة استحقاقات العملاء' : 'Client Receivables Tracking'}
-          </h3>
-        </div>
+        <ClientReceivablesSubTab
+          cashSafes={cashSafes}
+          bankAccounts={bankAccounts}
+          onOpenClientCollection={(safeObj, clientId, clientsList) => {
+            setCashVoucherModalContext({
+              initialType: 'collection',
+              initialClientId: clientId,
+              clientsList: clientsList || []
+            });
+            setCashVoucherModalSafe(safeObj);
+          }}
+        />
       ) : (
         <>
           {/* SUPPLIERS SUBTAB: KPI SUMMARY CARDS */}
@@ -2334,11 +2331,19 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
           safe={cashVoucherModalSafe}
           allSafes={cashSafes}
           suppliersList={suppliers}
+          clientsList={cashVoucherModalContext.clientsList || []}
           currentUser={currentUser}
           isOpen={Boolean(cashVoucherModalSafe)}
-          initialType="disbursement"
-          onClose={() => setCashVoucherModalSafe(null)}
-          onSuccess={() => setCashVoucherModalSafe(null)}
+          initialType={cashVoucherModalContext.initialType || 'disbursement'}
+          initialClientId={cashVoucherModalContext.initialClientId || ''}
+          onClose={() => {
+            setCashVoucherModalSafe(null);
+            setCashVoucherModalContext({ initialType: 'disbursement', initialClientId: '', clientsList: [] });
+          }}
+          onSuccess={() => {
+            setCashVoucherModalSafe(null);
+            setCashVoucherModalContext({ initialType: 'disbursement', initialClientId: '', clientsList: [] });
+          }}
         />
       )}
 
