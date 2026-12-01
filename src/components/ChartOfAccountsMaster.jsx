@@ -182,6 +182,36 @@ export default function ChartOfAccountsMaster({
   const [journalStartDate, setJournalStartDate] = useState('');
   const [journalEndDate, setJournalEndDate] = useState('');
   const [expandedJournalEntries, setExpandedJournalEntries] = useState({});
+  const [isBackfillingSalesGl, setIsBackfillingSalesGl] = useState(false);
+  const [salesGlBackfillNotice, setSalesGlBackfillNotice] = useState('');
+
+  const handleBackfillDeliveredSalesGl = async () => {
+    if (!isGeneralAdmin || isBackfillingSalesGl) return;
+    const confirmed = window.confirm(
+      isAr
+        ? 'هل تريد ترحيل قيود المبيعات والمستحقات التاريخية لجميع الأوامر المُسلّمة التي لم تُرحّل بعد إلى الأستاذ العام؟'
+        : 'Post GL revenue & receivable entries for all historical delivered orders that have not been posted yet?'
+    );
+    if (!confirmed) return;
+    setIsBackfillingSalesGl(true);
+    setSalesGlBackfillNotice('');
+    try {
+      const fn = httpsCallable(functions, 'salesBackfillDeliveredInvoicesGl');
+      const res = await fn({ currentUser });
+      const stats = res.data || {};
+      setSalesGlBackfillNotice(
+        isAr
+          ? `تمت المزامنة: فحص ${stats.scannedOrders || 0} أمر مُسلّم — ترحيل ${stats.postedCount || 0} قيداً جديداً${stats.suppressedCount ? ` — تسوية ${stats.suppressedCount} إذون` : ''}.`
+          : `Backfill complete: scanned ${stats.scannedOrders || 0} delivered order(s) — posted ${stats.postedCount || 0} new GL entries.`
+      );
+    } catch (err) {
+      setSalesGlBackfillNotice(
+        err?.message || (isAr ? 'تعذر تشغيل الترحيل التاريخي لقيود المبيعات' : 'Failed to run sales GL backfill')
+      );
+    } finally {
+      setIsBackfillingSalesGl(false);
+    }
+  };
 
   // Trial Balance Comprehensive Filters State
   const [tbSearchTerm, setTbSearchTerm] = useState('');
@@ -2434,6 +2464,27 @@ export default function ChartOfAccountsMaster({
                   </button>
                 </div>
 
+                {isGeneralAdmin && (
+                  <button
+                    type="button"
+                    onClick={handleBackfillDeliveredSalesGl}
+                    disabled={isBackfillingSalesGl}
+                    title={
+                      isAr
+                        ? 'ترحيل القيود التاريخية للفواتير المُسلّمة إلى الأستاذ العام (إدارة عامة فقط)'
+                        : 'Backfill historical delivered sales invoices to GL (General Admin only)'
+                    }
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Database className={`h-3.5 w-3.5 text-indigo-600 ${isBackfillingSalesGl ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isBackfillingSalesGl
+                        ? (isAr ? 'جاري الترحيل...' : 'Backfilling GL...')
+                        : (isAr ? 'ترحيل قيود المبيعات المُسلّمة' : 'Backfill Delivered GL')}
+                    </span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setIsManualEntryModalOpen(true)}
@@ -2444,6 +2495,19 @@ export default function ChartOfAccountsMaster({
                 </button>
               </div>
             </div>
+
+            {salesGlBackfillNotice && (
+              <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2 text-xs font-bold text-indigo-900 flex items-center justify-between gap-2">
+                <span>{salesGlBackfillNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setSalesGlBackfillNotice('')}
+                  className="p-1 rounded-lg hover:bg-indigo-100 text-indigo-700 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* Advanced Audit Filter Strip */}
             <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between flex-wrap gap-2.5">

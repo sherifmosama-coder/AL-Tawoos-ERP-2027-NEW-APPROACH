@@ -31,7 +31,6 @@ import {
   Send,
   WandSparkles,
   Pencil,
-  Database,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { openOrArchiveEtaPdf } from '../utils/etaPdfArchiveClient';
@@ -220,8 +219,6 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   // Popovers & Modals
   const [historyPopover, setHistoryPopover] = useState(null); // 'tax' | 'dn' | 'tax_gaps' | 'dn_gaps' | null
   const [openActionMenuDocId, setOpenActionMenuDocId] = useState(null);
-  const taxSeqAnchorRef = useRef(null);
-  const dnSeqAnchorRef = useRef(null);
   const actionMenuAnchorRefs = useRef({});
   const [previewContext, setPreviewContext] = useState(null);
   const [transformModalOrder, setTransformModalOrder] = useState(null);
@@ -232,36 +229,6 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [isVoiding, setIsVoiding] = useState(false);
   const [voidError, setVoidError] = useState('');
   const [profileModalTarget, setProfileModalTarget] = useState(null);
-  const [isBackfillingGl, setIsBackfillingGl] = useState(false);
-  const [glBackfillNotice, setGlBackfillNotice] = useState('');
-
-  const handleRunBackfillGl = async () => {
-    if (!isGeneralAdmin || isBackfillingGl) return;
-    const confirmed = window.confirm(
-      isAr
-        ? 'هل تريد ترحيل قيود المبيعات والمستحقات التاريخية لجميع الأوامر المُسلّمة التي لم تُرحّل بعد إلى الأستاذ العام؟'
-        : 'Post GL revenue & receivable entries for all historical delivered orders that have not been posted yet?'
-    );
-    if (!confirmed) return;
-    setIsBackfillingGl(true);
-    setGlBackfillNotice('');
-    try {
-      const fn = httpsCallable(functions, 'salesBackfillDeliveredInvoicesGl');
-      const res = await fn({ currentUser });
-      const stats = res.data || {};
-      setGlBackfillNotice(
-        isAr
-          ? `تمت المزامنة: فحص ${stats.scannedOrders || 0} أمر مُسلّم — ترحيل ${stats.postedCount || 0} قيداً جديداً${stats.suppressedCount ? ` — تسوية ${stats.suppressedCount} إذون` : ''}.`
-          : `Backfill complete: scanned ${stats.scannedOrders || 0} delivered order(s) — posted ${stats.postedCount || 0} new GL entries.`
-      );
-    } catch (err) {
-      setGlBackfillNotice(
-        err?.message || (isAr ? 'تعذر تشغيل المزامنة التاريخية للأستاذ العام' : 'Failed to run GL backfill')
-      );
-    } finally {
-      setIsBackfillingGl(false);
-    }
-  };
 
   useEffect(() => {
     if (!openActionMenuDocId && !historyPopover) return undefined;
@@ -1091,166 +1058,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             )}
           </button>
         </div>
-
-        {/* Sequence Health Trackers */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Tax Sequence Tracker Pill + History Popover */}
-          <div className="relative">
-            <button
-              ref={taxSeqAnchorRef}
-              data-popover-trigger="true"
-              type="button"
-              onClick={() => setHistoryPopover((p) => (p === 'tax' ? null : 'tax'))}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                historyPopover === 'tax'
-                  ? 'bg-indigo-50 border-indigo-400 text-indigo-950 ring-2 ring-indigo-500/20'
-                  : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
-              }`}
-            >
-              <Receipt className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-              <span>{isAr ? 'التسلسل الضريبي:' : 'Tax Seq:'}</span>
-              <span className="font-mono font-black text-indigo-700">
-                #{sequenceAudit.tax.maxSerial ? `${sequenceAudit.tax.prefix || ''}${sequenceAudit.tax.maxSerial}` : 0}
-              </span>
-              <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-black">
-                {isAr
-                  ? `التالي #${sequenceAudit.tax.suggestedNextSerialFormatted}`
-                  : `Next #${sequenceAudit.tax.suggestedNextSerialFormatted}`}
-              </span>
-              {sequenceAudit.tax.skippedCount > 0 && (
-                <span
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black"
-                  title={isAr ? 'أرقام متسلسلة متخطاة' : 'Skipped serial numbers'}
-                >
-                  <AlertTriangle className="w-3 h-3" />
-                  <span>{sequenceAudit.tax.skippedCount}</span>
-                </span>
-              )}
-              <History className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            <SequenceHistoryPopover
-              isOpen={historyPopover === 'tax'}
-              anchorRef={taxSeqAnchorRef}
-              title={
-                isAr
-                  ? 'سجل آخر الفواتير الضريبية (طاووس + خاصة)'
-                  : 'Recent Tax Invoices (Tawoos + PL)'
-              }
-              audit={sequenceAudit.tax}
-              isAr={isAr}
-              onClose={() => setHistoryPopover(null)}
-              onSelectDoc={(docItem) => {
-                const targetOrder = ordersMap[docItem.orderId];
-                setHistoryPopover(null);
-                if (targetOrder) {
-                  openSlotPreview({
-                    order: targetOrder,
-                    docType: docItem.docType,
-                    existingCommittedDoc: docItem,
-                    isRevisionMode: false,
-                  });
-                }
-              }}
-            />
-          </div>
-
-          {/* Delivery Note Sequence Tracker Pill + History Popover */}
-          <div className="relative">
-            <button
-              ref={dnSeqAnchorRef}
-              data-popover-trigger="true"
-              type="button"
-              onClick={() => setHistoryPopover((p) => (p === 'dn' ? null : 'dn'))}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                historyPopover === 'dn'
-                  ? 'bg-amber-50 border-amber-400 text-amber-950 ring-2 ring-amber-500/20'
-                  : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
-              }`}
-            >
-              <FileCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span>{isAr ? 'تسلسل الإذون:' : 'DN Seq:'}</span>
-              <span className="font-mono font-black text-amber-800">
-                #{sequenceAudit.dn.maxSerial ? `${sequenceAudit.dn.prefix || ''}${sequenceAudit.dn.maxSerial}` : 0}
-              </span>
-              <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-black">
-                {isAr
-                  ? `التالي #${sequenceAudit.dn.suggestedNextSerialFormatted}`
-                  : `Next #${sequenceAudit.dn.suggestedNextSerialFormatted}`}
-              </span>
-              {sequenceAudit.dn.skippedCount > 0 && (
-                <span
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black"
-                  title={isAr ? 'أرقام متسلسلة متخطاة' : 'Skipped serial numbers'}
-                >
-                  <AlertTriangle className="w-3 h-3" />
-                  <span>{sequenceAudit.dn.skippedCount}</span>
-                </span>
-              )}
-              <History className="w-3.5 h-3.5 text-slate-400" />
-            </button>
-
-            <SequenceHistoryPopover
-              isOpen={historyPopover === 'dn'}
-              anchorRef={dnSeqAnchorRef}
-              title={
-                isAr
-                  ? 'سجل آخر إذون التسليم (Delivery Notes)'
-                  : 'Recent Delivery Notes'
-              }
-              audit={sequenceAudit.dn}
-              isAr={isAr}
-              onClose={() => setHistoryPopover(null)}
-              onSelectDoc={(docItem) => {
-                const targetOrder = ordersMap[docItem.orderId];
-                setHistoryPopover(null);
-                if (targetOrder) {
-                  openSlotPreview({
-                    order: targetOrder,
-                    docType: docItem.docType,
-                    existingCommittedDoc: docItem,
-                    isRevisionMode: false,
-                  });
-                }
-              }}
-            />
-          </div>
-
-          {isGeneralAdmin && (
-            <button
-              type="button"
-              onClick={handleRunBackfillGl}
-              disabled={isBackfillingGl}
-              title={
-                isAr
-                  ? 'ترحيل القيود التاريخية للفواتير المُسلّمة إلى الأستاذ العام (إدارة عامة فقط)'
-                  : 'Backfill delivered invoices to GL (General Admin only)'
-              }
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-black transition cursor-pointer disabled:opacity-50"
-            >
-              <Database className={`w-3.5 h-3.5 text-indigo-600 ${isBackfillingGl ? 'animate-spin' : ''}`} />
-              <span>
-                {isBackfillingGl
-                  ? (isAr ? 'جاري الترحيل...' : 'Backfilling GL...')
-                  : (isAr ? 'ترحيل قيود المُسلّم التاريخي' : 'Backfill Delivered GL')}
-              </span>
-            </button>
-          )}
-        </div>
       </div>
-
-      {glBackfillNotice && (
-        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl px-4 py-2.5 text-xs font-bold text-indigo-900 flex items-center justify-between gap-2">
-          <span>{glBackfillNotice}</span>
-          <button
-            type="button"
-            onClick={() => setGlBackfillNotice('')}
-            className="p-1 rounded-lg hover:bg-indigo-100 text-indigo-700 cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* ===================================================================== */}
       {/* ISSUED DOCUMENTS VIEWS: TAX DOCUMENTS ISSUED / DNS ISSUED            */}
