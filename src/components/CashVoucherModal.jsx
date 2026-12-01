@@ -46,6 +46,13 @@ import {
   formatSerialWithPrefix,
   extractInvoiceSubtotalBreakdown
 } from '../utils/salesInvoicingEngine.js';
+import {
+  resolveMainClientDisplayName,
+  resolveHumanBranchLabel,
+  buildClientSubAccountOptions,
+  buildClientBranchOptions,
+  filterClientInvoicesByBranch,
+} from '../utils/clientDirectoryHelpers.js';
 
 export default function CashVoucherModal({
   safe,
@@ -150,6 +157,7 @@ export default function CashVoucherModal({
   // Clients specific state
   const [clientReference, setClientReference] = useState('');
   const [clientCollectionMode, setClientCollectionMode] = useState('invoices'); // 'invoices' | 'advance'
+  const [selectedClientBranchId, setSelectedClientBranchId] = useState('all');
   const [clientInvoices, setClientInvoices] = useState([]);
   const [selectedClientInvoices, setSelectedClientInvoices] = useState({});
   const [loadingClientInvoices, setLoadingClientInvoices] = useState(false);
@@ -315,22 +323,12 @@ export default function CashVoucherModal({
     }
 
     if (accountRole === 'client') {
-      const fromClients = clientsList.map((c) => ({
-        value: c.id,
-        label: isAr ? (c.tradeName || c.clientName || c.name || c.id) : (c.clientName || c.tradeName || c.name || c.id),
-        sublabel: c.id,
-        badgeText: isAr ? 'عميل معتمد' : 'Client',
-        isLinked: true
-      }));
-      const fromCOA = accountsMaster
-        .filter((a) => (a.subType === 'client' || a.parentAccountId === 'clients') && !clientsList.some((c) => c.id === a.id || c.id === a.code) && String(a.code || a.id) !== String(mainAccount))
-        .map((a) => ({
-          value: a.code || a.id,
-          label: isAr ? a.nameAr : (a.nameEn || a.nameAr),
-          sublabel: a.code || a.id,
-          badgeText: isAr ? 'عميل' : 'Client'
-        }));
-      return [...fromClients, ...fromCOA];
+      return buildClientSubAccountOptions({
+        clientsList,
+        accountsMaster,
+        mainAccount,
+        isAr,
+      });
     }
 
     if (voucherType === 'safe_transfer' || accountRole === 'safe') {
@@ -509,6 +507,7 @@ export default function CashVoucherModal({
 
   // Load Unpaid Sales Invoices / DNs when a client is selected on a collection voucher
   useEffect(() => {
+    setSelectedClientBranchId('all');
     if (voucherType !== 'collection' || accountRole !== 'client' || !subAccountId) {
       setClientInvoices([]);
       setSelectedClientInvoices({});
@@ -554,6 +553,8 @@ export default function CashVoucherModal({
               d.remainingAmount !== undefined
                 ? Math.max(0, Math.round(Number(d.remainingAmount) * 100) / 100)
                 : Math.max(0, Math.round((grandTotal - paidAmount) * 100) / 100);
+            const branchId = String(d.branchId || d.modelSnapshot?.buyer?.branchId || 'br_main').trim();
+            const rawBranchName = d.branchName || d.modelSnapshot?.buyer?.branchName || '';
             return {
               id: d.id,
               docId: d.id,
@@ -562,6 +563,8 @@ export default function CashVoucherModal({
               docType: d.docType,
               orderId: d.orderId || '',
               orderNo: d.orderNo || '',
+              branchId,
+              rawBranchName,
               date: d.invoiceDate || String(d.createdAt || '').slice(0, 10),
               grandTotal,
               paidAmount,
@@ -589,6 +592,50 @@ export default function CashVoucherModal({
       isMounted = false;
     };
   }, [voucherType, accountRole, subAccountId]);
+
+  const selectedClientDoc = useMemo(() => {
+    if (accountRole !== 'client' || !subAccountId) return null;
+    return clientsList.find((c) => c.id === subAccountId) || null;
+  }, [accountRole, subAccountId, clientsList]);
+
+  const clientInvoicesWithBranches = useMemo(() => {
+    const clientBranches = Array.isArray(selectedClientDoc?.branches) ? selectedClientDoc.branches : [];
+    return clientInvoices.map((inv) => {
+      const matchedBranch =
+        clientBranches.find((b) => String(b?.id || 'br_main').trim() === inv.branchId) || null;
+      const resolvedBranchName =
+        resolveHumanBranchLabel(matchedBranch || inv.rawBranchName, isAr) ||
+        (inv.branchId === 'br_main' ? (isAr ? 'الفرع الرئيسي' : 'Main Branch') : inv.branchId);
+      return {
+        ...inv,
+        branchName: resolvedBranchName,
+      };
+    });
+  }, [clientInvoices, selectedClientDoc, isAr]);
+
+  const clientBranchOptions = useMemo(() => {
+    return buildClientBranchOptions(selectedClientDoc, clientInvoicesWithBranches, isAr);
+  }, [selectedClientDoc, clientInvoicesWithBranches, isAr]);
+
+  const filteredClientInvoices = useMemo(() => {
+    return filterClientInvoicesByBranch(clientInvoicesWithBranches, selectedClientBranchId);
+  }, [clientInvoicesWithBranches, selectedClientBranchId]);
+
+  const handleClientBranchChange = (nextBranchId) => {
+    setSelectedClientBranchId(nextBranchId);
+    const nextVisibleIds = new Set(
+      filterClientInvoicesByBranch(clientInvoicesWithBranches, nextBranchId).map((d) => d.id)
+    );
+    setSelectedClientInvoices((prev) => {
+      const updated = {};
+      let changed = false;
+      Object.entries(prev).forEach(([k, v]) => {
+        if (nextVisibleIds.has(k)) updated[k] = v;
+        else changed = true;
+      });
+      return changed ? updated : prev;
+    });
+  };
 
   useEffect(() => {
     if (String(mainAccount).trim() === defaultClientAdvanceAccount) {
@@ -864,14 +911,27 @@ export default function CashVoucherModal({
         Object.entries(denominations).map(([k, v]) => [k, Number(v) || 0])
       );
 
+      const selectedBranchObj =
+        selectedClientBranchId !== 'all'
+          ? clientBranchOptions.find((b) => b.id === selectedClientBranchId) || null
+          : null;
+
       const clientAllocationPayload =
         voucherType === 'collection' && accountRole === 'client' && subAccountId
           ? isClientAdvanceMode
-            ? { mode: 'advance', clientId: subAccountId, allocations: [] }
+            ? {
+                mode: 'advance',
+                clientId: subAccountId,
+                branchId: selectedBranchObj?.id || null,
+                branchName: selectedBranchObj?.label || null,
+                allocations: [],
+              }
             : clientAllocatedTotal > 0
               ? {
                   mode: 'invoices',
                   clientId: subAccountId,
+                  branchId: selectedBranchObj?.id || null,
+                  branchName: selectedBranchObj?.label || null,
                   allocations: Object.entries(selectedClientInvoices)
                     .map(([docId, val]) => ({
                       docId,
@@ -1238,7 +1298,9 @@ export default function CashVoucherModal({
                     setMainAccount(val);
                     setSubAccountId('');
                     setSubAccountName('');
+                    setSelectedClientBranchId('all');
                     setSelectedInvoices({});
+                    setSelectedClientInvoices({});
                   }}
                   isAr={isAr}
                   disabled={voucherType === 'safe_transfer'}
@@ -1277,7 +1339,9 @@ export default function CashVoucherModal({
                       const opt = subAccountOptions.find((o) => String(o.value) === String(val));
                       setSubAccountId(val);
                       setSubAccountName(opt?.label || val);
+                      setSelectedClientBranchId('all');
                       setSelectedInvoices({});
+                      setSelectedClientInvoices({});
                     }}
                     isAr={isAr}
                     placeholder={
@@ -1380,12 +1444,37 @@ export default function CashVoucherModal({
                         </div>
                       </div>
                     ) : (
-                      <div className="space-y-2">
+                      <div className="space-y-2.5">
+                        {/* Branch Filter (optional narrowing when client has branches) */}
+                        {clientBranchOptions.length > 0 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2">
+                            <span className="text-[11px] font-bold text-slate-700">
+                              {isAr ? 'تحديد الفرع (لتصفية الفواتير):' : 'Filter by Branch (Optional):'}
+                            </span>
+                            <select
+                              value={selectedClientBranchId}
+                              onChange={(e) => handleClientBranchChange(e.target.value)}
+                              className="px-2.5 py-1 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 min-w-[190px]"
+                            >
+                              <option value="all">
+                                {isAr
+                                  ? `كل الفروع (${clientInvoicesWithBranches.length})`
+                                  : `All Branches (${clientInvoicesWithBranches.length})`}
+                              </option>
+                              {clientBranchOptions.map((br) => (
+                                <option key={br.id} value={br.id}>
+                                  {br.label} ({br.openCount})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="font-bold text-slate-600">
                             {loadingClientInvoices
                               ? (isAr ? 'جاري تحميل الفواتير وأذون التسليم المفتوحة...' : 'Loading open invoices & DNs...')
-                              : `${clientInvoices.length} ${isAr ? 'مستندا متاحاً للتحصيل' : 'open invoice(s) available'}`}
+                              : `${filteredClientInvoices.length} ${isAr ? 'مستندا متاحاً للتحصيل' : 'open invoice(s) available'}`}
                           </span>
                           {clientAllocatedTotal > 0 && Math.abs(clientAllocatedTotal - receiptEgpEquivalent) > 0.05 && (
                             <button
@@ -1401,15 +1490,19 @@ export default function CashVoucherModal({
                           )}
                         </div>
 
-                        {clientInvoices.length === 0 && !loadingClientInvoices ? (
+                        {filteredClientInvoices.length === 0 && !loadingClientInvoices ? (
                           <p className="text-slate-500 text-[11px] bg-white border border-slate-200 rounded-lg p-2.5">
-                            {isAr
-                              ? 'لا توجد فواتير أو أذون تسليم غير مدفوعة لهذا العميل حالياً (يمكن المتابعة كدفعة مفتوحة على الحساب أو اختيار "دفعة مقدمة").'
-                              : 'No unpaid invoices/DNs found for this client (you may proceed on account or switch to Advance Payment).'}
+                            {selectedClientBranchId !== 'all' && clientInvoicesWithBranches.length > 0
+                              ? (isAr
+                                  ? 'لا توجد فواتير غير مدفوعة لهذا الفرع تحديداً (يمكنك اختيار "كل الفروع" لعرض باقي فروع العميل).'
+                                  : 'No unpaid invoices found for this branch (select "All Branches" to see invoices for other branches).')
+                              : (isAr
+                                  ? 'لا توجد فواتير أو أذون تسليم غير مدفوعة لهذا العميل حالياً (يمكن المتابعة كدفعة مفتوحة على الحساب أو اختيار "دفعة مقدمة").'
+                                  : 'No unpaid invoices/DNs found for this client (you may proceed on account or switch to Advance Payment).')}
                           </p>
                         ) : (
                           <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
-                            {clientInvoices.map((inv) => {
+                            {filteredClientInvoices.map((inv) => {
                               const isSelected = selectedClientInvoices[inv.id] !== undefined;
                               const isDN = inv.docType === DOC_TYPES.DELIVERY_NOTE;
                               return (
@@ -1444,6 +1537,11 @@ export default function CashVoucherModal({
                                       >
                                         {isDN ? (isAr ? 'إذن' : 'DN') : (isAr ? 'ضريبية' : 'Tax')}
                                       </span>
+                                      {inv.branchName && (
+                                        <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
+                                          {inv.branchName}
+                                        </span>
+                                      )}
                                       {inv.orderNo && (
                                         <span className="text-[10px] font-mono text-slate-500">
                                           SO-{inv.orderNo}

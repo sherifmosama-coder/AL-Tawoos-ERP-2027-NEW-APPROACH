@@ -47,6 +47,7 @@ import {
   formatSerialWithPrefix,
   extractInvoiceSubtotalBreakdown
 } from '../utils/salesInvoicingEngine.js';
+import { resolveMainClientDisplayName } from '../utils/clientDirectoryHelpers.js';
 import { tafqeetArabic } from '../utils/tafqeet.js';
 import { triggerDatabaseRefresh } from '../utils/universalRefresh.js';
 
@@ -317,19 +318,26 @@ export default function PartnerStatementsMaster({ currentUser }) {
   // Options for SearchableSelect
   const partySelectOptions = useMemo(() => {
     const list = partyType === 'supplier' ? suppliersList : clientsList;
-    return list.map((p) => {
-      const name = p.name || p.tradeName || p.taxpayerLegalName || p.id;
-      const code = p.code || p.id;
-      const taxId = p.taxNumber || p.vatNumber || p.taxCardNumber || '';
-      return {
-        value: p.id,
-        label: name,
-        sublabel: code,
-        badgeText: taxId ? `ب.ض: ${taxId}` : '',
-        specs: `${taxId} ${p.phone || ''} ${p.address || ''}`,
-        group: partyType === 'supplier' ? (isAr ? 'قائمة الموردين' : 'Suppliers List') : (isAr ? 'قائمة العملاء' : 'Clients List')
-      };
-    });
+    return list
+      .filter((p) => p && (partyType === 'supplier' || p.isActive !== false))
+      .map((p) => {
+        const name =
+          partyType === 'supplier'
+            ? p.name || p.tradeName || p.taxpayerLegalName || p.id
+            : resolveMainClientDisplayName(p, isAr);
+        const code = p.code || p.id;
+        const taxId = p.taxNumber || p.vatNumber || p.taxCardNumber || '';
+        const legal = partyType === 'client' ? String(p.legalName || p.taxpayerLegalName || '').trim() : '';
+        return {
+          value: p.id,
+          label: name,
+          sublabel: legal && legal !== name ? `${code} • ${legal}` : code,
+          badgeText: taxId ? `ب.ض: ${taxId}` : '',
+          specs: `${taxId} ${p.phone || ''} ${p.address || ''} ${p.tradeNameAr || ''} ${p.tradeNameEn || ''} ${p.legalName || ''}`,
+          group: partyType === 'supplier' ? (isAr ? 'قائمة الموردين' : 'Suppliers List') : (isAr ? 'قائمة العملاء' : 'Clients List')
+        };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, isAr ? 'ar' : 'en'));
   }, [partyType, suppliersList, clientsList, isAr]);
 
   // Active Selected Party Object
@@ -342,7 +350,22 @@ export default function PartnerStatementsMaster({ currentUser }) {
   // Raw Unified Transaction Stream for the Selected Partner
   const rawPartnerTransactions = useMemo(() => {
     if (!selectedPartyId) return [];
-    const partyName = selectedParty?.name || selectedParty?.tradeName || '';
+    const partyName =
+      partyType === 'supplier'
+        ? selectedParty?.name || selectedParty?.tradeName || ''
+        : resolveMainClientDisplayName(selectedParty, isAr);
+    const partyAliasSet = new Set(
+      [
+        selectedParty?.name,
+        selectedParty?.tradeName,
+        selectedParty?.tradeNameAr,
+        selectedParty?.tradeNameEn,
+        selectedParty?.legalName,
+        selectedParty?.taxpayerLegalName,
+      ]
+        .filter(Boolean)
+        .map((s) => String(s).trim())
+    );
     const partyId = selectedPartyId;
     const items = [];
 
@@ -572,7 +595,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
       cashTransactions.forEach((tx) => {
         const matchesClient =
           tx.subAccountId === partyId ||
-          (partyName && tx.subAccountName === partyName) ||
+          (tx.subAccountName && partyAliasSet.has(String(tx.subAccountName).trim())) ||
           tx.clientId === partyId;
 
         if (!matchesClient) return;
@@ -641,15 +664,18 @@ export default function PartnerStatementsMaster({ currentUser }) {
         const matchesClient =
           je.subLedgerId === partyId ||
           je.clientId === partyId ||
-          (partyName && (je.subLedgerName === partyName || je.clientName === partyName)) ||
-          (je.lines || []).some((l) => l.subledgerId === partyId || (partyName && l.subledgerName === partyName));
+          (je.subLedgerName && partyAliasSet.has(String(je.subLedgerName).trim())) ||
+          (je.clientName && partyAliasSet.has(String(je.clientName).trim())) ||
+          (je.lines || []).some(
+            (l) => l.subledgerId === partyId || (l.subledgerName && partyAliasSet.has(String(l.subledgerName).trim()))
+          );
 
         if (!matchesClient) return;
 
         let debit = 0;
         let credit = 0;
         (je.lines || []).forEach((l) => {
-          if (l.subledgerId === partyId || (partyName && l.subledgerName === partyName)) {
+          if (l.subledgerId === partyId || (l.subledgerName && partyAliasSet.has(String(l.subledgerName).trim()))) {
             debit += Number(l.debit) || 0;
             credit += Number(l.credit) || 0;
           }
@@ -1068,7 +1094,9 @@ export default function PartnerStatementsMaster({ currentUser }) {
                   {selectedParty.code || selectedParty.id}
                 </span>
                 <h3 className="text-base font-black">
-                  {selectedParty.name || selectedParty.tradeName || selectedParty.id}
+                  {partyType === 'supplier'
+                    ? (selectedParty.name || selectedParty.tradeName || selectedParty.id)
+                    : resolveMainClientDisplayName(selectedParty, isAr)}
                 </h3>
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-300 font-medium">

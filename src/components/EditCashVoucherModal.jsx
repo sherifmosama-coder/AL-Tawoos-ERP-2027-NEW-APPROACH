@@ -15,6 +15,7 @@ import {
   Info
 } from 'lucide-react';
 import { MAIN_GL_ACCOUNTS, updateCashVoucher, normalizeAccountAttributes, resolveAccountMasterRole } from '../utils/cashLedgerEngine.js';
+import { buildClientSubAccountOptions } from '../utils/clientDirectoryHelpers.js';
 import SearchableSelect from './SearchableSelect.jsx';
 import { fileToDataUrl } from '../firebase.js';
 
@@ -193,22 +194,12 @@ export default function EditCashVoucherModal({
     }
 
     if (accountRole === 'client') {
-      const fromClients = clientsList.map((c) => ({
-        value: c.id,
-        label: isAr ? (c.tradeName || c.clientName || c.name || c.id) : (c.clientName || c.tradeName || c.name || c.id),
-        sublabel: c.id,
-        badgeText: isAr ? 'عميل معتمد' : 'Client',
-        isLinked: true
-      }));
-      const fromCOA = accountsMaster
-        .filter((a) => (a.subType === 'client' || a.parentAccountId === 'clients') && !clientsList.some((c) => c.id === a.id || c.id === a.code) && String(a.code || a.id) !== String(mainAccount))
-        .map((a) => ({
-          value: a.code || a.id,
-          label: isAr ? a.nameAr : (a.nameEn || a.nameAr),
-          sublabel: a.code || a.id,
-          badgeText: isAr ? 'عميل' : 'Client'
-        }));
-      return [...fromClients, ...fromCOA];
+      return buildClientSubAccountOptions({
+        clientsList,
+        accountsMaster,
+        mainAccount,
+        isAr,
+      });
     }
 
     if (voucher?.type === 'safe_transfer' || accountRole === 'safe') {
