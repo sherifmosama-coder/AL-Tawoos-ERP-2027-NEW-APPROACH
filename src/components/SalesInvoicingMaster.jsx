@@ -31,6 +31,7 @@ import {
   Send,
   WandSparkles,
   Pencil,
+  Database,
 } from 'lucide-react';
 import { db, functions } from '../firebase';
 import { openOrArchiveEtaPdf } from '../utils/etaPdfArchiveClient';
@@ -46,6 +47,7 @@ import AnchoredPortalPopover from './invoicing/AnchoredPortalPopover';
 import EtaSyncSubtab from './invoicing/EtaSyncSubtab';
 import BatchSerialPlacerModal from './invoicing/BatchSerialPlacerModal';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton';
+import PaymentStatusBadge from './invoicing/PaymentStatusBadge';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
@@ -230,6 +232,36 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [isVoiding, setIsVoiding] = useState(false);
   const [voidError, setVoidError] = useState('');
   const [profileModalTarget, setProfileModalTarget] = useState(null);
+  const [isBackfillingGl, setIsBackfillingGl] = useState(false);
+  const [glBackfillNotice, setGlBackfillNotice] = useState('');
+
+  const handleRunBackfillGl = async () => {
+    if (!isGeneralAdmin || isBackfillingGl) return;
+    const confirmed = window.confirm(
+      isAr
+        ? 'هل تريد ترحيل قيود المبيعات والمستحقات التاريخية لجميع الأوامر المُسلّمة التي لم تُرحّل بعد إلى الأستاذ العام؟'
+        : 'Post GL revenue & receivable entries for all historical delivered orders that have not been posted yet?'
+    );
+    if (!confirmed) return;
+    setIsBackfillingGl(true);
+    setGlBackfillNotice('');
+    try {
+      const fn = httpsCallable(functions, 'salesBackfillDeliveredInvoicesGl');
+      const res = await fn({ currentUser });
+      const stats = res.data || {};
+      setGlBackfillNotice(
+        isAr
+          ? `تمت المزامنة: فحص ${stats.scannedOrders || 0} أمر مُسلّم — ترحيل ${stats.postedCount || 0} قيداً جديداً${stats.suppressedCount ? ` — تسوية ${stats.suppressedCount} إذون` : ''}.`
+          : `Backfill complete: scanned ${stats.scannedOrders || 0} delivered order(s) — posted ${stats.postedCount || 0} new GL entries.`
+      );
+    } catch (err) {
+      setGlBackfillNotice(
+        err?.message || (isAr ? 'تعذر تشغيل المزامنة التاريخية للأستاذ العام' : 'Failed to run GL backfill')
+      );
+    } finally {
+      setIsBackfillingGl(false);
+    }
+  };
 
   useEffect(() => {
     if (!openActionMenuDocId && !historyPopover) return undefined;
@@ -1183,8 +1215,42 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               }}
             />
           </div>
+
+          {isGeneralAdmin && (
+            <button
+              type="button"
+              onClick={handleRunBackfillGl}
+              disabled={isBackfillingGl}
+              title={
+                isAr
+                  ? 'ترحيل القيود التاريخية للفواتير المُسلّمة إلى الأستاذ العام (إدارة عامة فقط)'
+                  : 'Backfill delivered invoices to GL (General Admin only)'
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-black transition cursor-pointer disabled:opacity-50"
+            >
+              <Database className={`w-3.5 h-3.5 text-indigo-600 ${isBackfillingGl ? 'animate-spin' : ''}`} />
+              <span>
+                {isBackfillingGl
+                  ? (isAr ? 'جاري الترحيل...' : 'Backfilling GL...')
+                  : (isAr ? 'ترحيل قيود المُسلّم التاريخي' : 'Backfill Delivered GL')}
+              </span>
+            </button>
+          )}
         </div>
       </div>
+
+      {glBackfillNotice && (
+        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl px-4 py-2.5 text-xs font-bold text-indigo-900 flex items-center justify-between gap-2">
+          <span>{glBackfillNotice}</span>
+          <button
+            type="button"
+            onClick={() => setGlBackfillNotice('')}
+            className="p-1 rounded-lg hover:bg-indigo-100 text-indigo-700 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* ===================================================================== */}
       {/* ISSUED DOCUMENTS VIEWS: TAX DOCUMENTS ISSUED / DNS ISSUED            */}
@@ -1906,6 +1972,34 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                               {renderFulfillmentPill(
                                 resolveOrderEffectiveFulfillmentStatus(parentOrder, orders),
                                 isAr
+                              )}
+                              {!isVoided && docItem.glPosted === true && (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-black"
+                                  title={docItem.glEntryId || 'JE-SINV'}
+                                >
+                                  <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
+                                  <span>{isAr ? 'مرحّل للأستاذ ✓' : 'GL ✓'}</span>
+                                </span>
+                              )}
+                              {!isVoided && docItem.glSuppressedByTax === true && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
+                                  <span>{isAr ? 'مُستبدل بضريبية (GL)' : 'GL Superseded'}</span>
+                                </span>
+                              )}
+                              {!isVoided && !docItem.glSuppressedByTax && (docItem.paymentStatus || docItem.glPosted === true) && (
+                                <PaymentStatusBadge
+                                  paymentStatus={docItem.paymentStatus || 'unpaid'}
+                                  paidAmount={docItem.paidAmount}
+                                  remainingAmount={
+                                    docItem.remainingAmount !== undefined
+                                      ? docItem.remainingAmount
+                                      : breakdown.grandTotal
+                                  }
+                                  totalAmount={breakdown.grandTotal}
+                                  showUnpaid={docItem.glPosted === true}
+                                  isAr={isAr}
+                                />
                               )}
                               {printCnt === 0 ? (
                                 <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">

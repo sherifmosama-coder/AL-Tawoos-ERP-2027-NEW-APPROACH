@@ -90,6 +90,9 @@ rules_version = '2';
 //    - `sales_invoices` is strictly server-owned (Admin SDK Cloud Functions `salesCommitInvoiceDocument`
 //      and `salesVoidInvoiceDocument` only): readable by active ERP users (`isSignedIn()`), with
 //      all client writes (`create`, `update`, `delete`) denied (`if false`).
+//    - `client_advances/{advanceId}` is strictly server-owned (Admin SDK Cloud Functions in
+//      `clientReceivablesEngine.js` only): readable by active ERP users (`isSignedIn()`), with
+//      all client writes (`write`) denied (`if false`).
 //    - `eta_portal_documents/{docId}` is a server-synced cache of Egypt ETA Portal e-Invoicing
 //      documents populated only by Cloud Functions (`salesSyncEtaDocuments` /
 //      `salesSubmitInvoiceToEta`): readable by active ERP users (`isSignedIn()`), with all client
@@ -817,6 +820,10 @@ service cloud.firestore {
     match /sales_invoices/{docId} {
       allow read: if isSignedIn();
       allow create, update, delete: if false;
+    }
+    match /client_advances/{advanceId} {
+      allow read: if isSignedIn();
+      allow write: if false;
     }
     match /eta_portal_documents/{docId} {
       allow read: if isSignedIn();

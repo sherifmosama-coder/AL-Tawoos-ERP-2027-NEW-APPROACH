@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { db } from '../../firebase';
+import { syncOrdersDeliveryGlNonBlocking } from '../../utils/salesGlSyncClient';
 import {
   collection,
   doc,
@@ -1630,6 +1631,12 @@ export function SalesOrderEditorModal({
       }
 
       await setDoc(orderRef, payload, { merge: true });
+      if (
+        ['delivered', 'paid'].includes(payload.fulfillmentStatus) ||
+        ['delivered', 'paid'].includes(editingOrder?.fulfillmentStatus)
+      ) {
+        void syncOrdersDeliveryGlNonBlocking([orderRef.id], currentUser);
+      }
       if (onSaved) await onSaved(payload);
       onClose();
     } catch (err) {

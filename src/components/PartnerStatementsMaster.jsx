@@ -26,7 +26,8 @@ import {
   Layers,
   ArrowUpRight,
   ArrowDownLeft,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Wallet
 } from 'lucide-react';
 import {
   collection,
@@ -34,11 +35,18 @@ import {
   query,
   orderBy
 } from 'firebase/firestore';
-import { db } from '../firebase.js';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebase.js';
 import SearchableSelect from './SearchableSelect.jsx';
 import PartnerStatementPrintSlip from './PartnerStatementPrintSlip.jsx';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton.jsx';
+import ClientAdvanceSettlementModal from './invoicing/ClientAdvanceSettlementModal.jsx';
+import {
+  DOC_TYPES,
+  formatSerialWithPrefix,
+  extractInvoiceSubtotalBreakdown
+} from '../utils/salesInvoicingEngine.js';
 import { tafqeetArabic } from '../utils/tafqeet.js';
 import { triggerDatabaseRefresh } from '../utils/universalRefresh.js';
 
@@ -92,7 +100,13 @@ export default function PartnerStatementsMaster({ currentUser }) {
   const [journalEntries, setJournalEntries] = useState([]);
   const [purchaseOrders, setPurchaseOrders] = useState([]);
   const [salesInvoices, setSalesInvoices] = useState([]);
+  const [clientAdvances, setClientAdvances] = useState([]);
   const [loading, setLoading] = useState(true);
+  const isGeneralAdmin = Boolean(
+    currentUser?.isGeneralAdmin ||
+    currentUser?.role === 'general_admin' ||
+    currentUser?.role === 'admin'
+  );
 
   // 2. Selection & Filter State (Synchronized with URL hash subTab)
   const [partyType, setPartyType] = useState(() => {
@@ -130,10 +144,12 @@ export default function PartnerStatementsMaster({ currentUser }) {
   const [taxFilter, setTaxFilter] = useState('all'); // 'all' | 'tax' | 'non_tax'
   const [searchQuery, setSearchQuery] = useState('');
 
-  // 3. Print Slip Modal State
+  // 3. Print Slip Modal & Advance Settlement State
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [quickDocPreview, setQuickDocPreview] = useState(null);
+  const [settlingAdvance, setSettlingAdvance] = useState(null);
+  const [reversingSettlementKey, setReversingSettlementKey] = useState('');
 
   // Real-time Firestore Subscriptions
   useEffect(() => {
@@ -152,6 +168,9 @@ export default function PartnerStatementsMaster({ currentUser }) {
     });
     const unsubJe = onSnapshot(collection(db, 'journal_entries'), (snap) => {
       setJournalEntries(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    const unsubAdv = onSnapshot(collection(db, 'client_advances'), (snap) => {
+      setClientAdvances(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
     const unsubInv = onSnapshot(collection(db, 'sales_invoices'), (snap) => {
       setSalesInvoices(
@@ -176,15 +195,18 @@ export default function PartnerStatementsMaster({ currentUser }) {
       unsubGrn();
       unsubCash();
       unsubJe();
+      unsubAdv();
       unsubInv();
       unsubPo();
     };
   }, []);
 
-  const { invoicesByOrderId, invoicesBySerial } = useMemo(() => {
+  const { invoicesByOrderId, invoicesBySerial, invoicesById } = useMemo(() => {
     const byOrder = {};
     const bySerial = {};
+    const byId = {};
     salesInvoices.forEach((inv) => {
+      byId[inv.docId || inv.id] = inv;
       if (inv.orderId) {
         if (!byOrder[inv.orderId]) byOrder[inv.orderId] = [];
         byOrder[inv.orderId].push(inv);
@@ -192,8 +214,87 @@ export default function PartnerStatementsMaster({ currentUser }) {
       const s = String(inv.serialNo || '').trim().toLowerCase();
       if (s && !bySerial[s]) bySerial[s] = inv;
     });
-    return { invoicesByOrderId: byOrder, invoicesBySerial: bySerial };
+    return { invoicesByOrderId: byOrder, invoicesBySerial: bySerial, invoicesById: byId };
   }, [salesInvoices]);
+
+  const clientOpenAdvances = useMemo(() => {
+    if (partyType !== 'client' || !selectedPartyId) return [];
+    return clientAdvances
+      .filter(
+        (adv) =>
+          adv.clientId === selectedPartyId &&
+          ['open', 'partially_applied'].includes(String(adv.status || '').toLowerCase()) &&
+          Number(adv.remainingAmount || 0) > 0.01
+      )
+      .sort((a, b) => String(a.date || a.createdAt || '').localeCompare(String(b.date || b.createdAt || '')));
+  }, [partyType, selectedPartyId, clientAdvances]);
+
+  const clientRecentSettlements = useMemo(() => {
+    if (partyType !== 'client' || !selectedPartyId) return [];
+    const list = [];
+    clientAdvances
+      .filter((adv) => adv.clientId === selectedPartyId)
+      .forEach((adv) => {
+        (Array.isArray(adv.settlements) ? adv.settlements : []).forEach((s) => {
+          if (!s.reversed) {
+            list.push({ ...s, advanceId: adv.id });
+          }
+        });
+      });
+    return list.sort((a, b) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')));
+  }, [partyType, selectedPartyId, clientAdvances]);
+
+  const clientOpenInvoicesForSettlement = useMemo(() => {
+    if (partyType !== 'client' || !selectedPartyId) return [];
+    const clientDocs = salesInvoices.filter((d) => d.clientId === selectedPartyId);
+    const taxOrderIds = new Set(
+      clientDocs
+        .filter((d) => d.docType !== DOC_TYPES.DELIVERY_NOTE && d.orderId)
+        .map((d) => String(d.orderId))
+    );
+    return clientDocs
+      .filter((d) => !(d.docType === DOC_TYPES.DELIVERY_NOTE && d.orderId && taxOrderIds.has(String(d.orderId))))
+      .map((d) => {
+        const breakdown = extractInvoiceSubtotalBreakdown(d);
+        const grandTotal = Math.round((Number(breakdown.grandTotal) || 0) * 100) / 100;
+        const paidAmount = Math.round((Number(d.paidAmount) || 0) * 100) / 100;
+        const remainingAmount =
+          d.remainingAmount !== undefined
+            ? Math.max(0, Math.round(Number(d.remainingAmount) * 100) / 100)
+            : Math.max(0, Math.round((grandTotal - paidAmount) * 100) / 100);
+        return {
+          docId: d.docId || d.id,
+          serialNo: d.serialNo,
+          formattedSerial: formatSerialWithPrefix(d.serialNo, d.docType),
+          docType: d.docType,
+          orderNo: d.orderNo || '',
+          date: d.invoiceDate || String(d.createdAt || '').slice(0, 10),
+          remainingAmount,
+        };
+      })
+      .filter((d) => d.remainingAmount > 0.01)
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }, [partyType, selectedPartyId, salesInvoices]);
+
+  const handleReverseAdvanceSettlement = async (advanceId, settlementId) => {
+    if (!isGeneralAdmin || reversingSettlementKey) return;
+    const reason = window.prompt(
+      isAr
+        ? 'أدخل سبب عكس تسوية الدفعة المقدمة (إجراء إداري):'
+        : 'Enter reason for reversing advance settlement (Admin action):',
+      ''
+    );
+    if (reason === null) return;
+    setReversingSettlementKey(`${advanceId}::${settlementId}`);
+    try {
+      const fn = httpsCallable(functions, 'financeReverseClientAdvanceSettlement');
+      await fn({ advanceId, settlementId, reason: reason.trim(), currentUser });
+    } catch (err) {
+      alert(err?.message || (isAr ? 'تعذر عكس تسوية الدفعة المقدمة' : 'Failed to reverse advance settlement'));
+    } finally {
+      setReversingSettlementKey('');
+    }
+  };
 
   // Update Period Dates when Preset changes
   const handlePeriodPresetChange = (presetKey) => {
@@ -507,10 +608,14 @@ export default function PartnerStatementsMaster({ currentUser }) {
         const isTaxOfficial = tx.taxDocumentType === 'taxable' || tx.isTaxOfficial === true || Boolean(taxDocNumber);
         const etaPortalRegistered = Boolean(tx.etaPortalRegistered || tx.taxDetails?.etaPortalRegistered);
 
+        const isAdvanceReceipt = tx.clientAllocation?.mode === 'advance' || String(tx.mainAccount || '') === '2020205';
+
         items.push({
           id: tx.id,
           sourceDocType: 'collection',
-          typeLabel: tx.typeAr || (isInflow ? (isAr ? 'سند تحصيل نقدية' : 'Cash Receipt') : (isAr ? 'سند صرف نقدية' : 'Cash Disbursement')),
+          typeLabel: isAdvanceReceipt
+            ? (isAr ? 'دفعة مقدمة من عميل (2020205)' : 'Customer Advance (2020205)')
+            : (tx.typeAr || (isInflow ? (isAr ? 'سند تحصيل نقدية' : 'Cash Receipt') : (isAr ? 'سند صرف نقدية' : 'Cash Disbursement'))),
           docNo: tx.voucherNumber || tx.id,
           reference: tx.referenceNumber || tx.id,
           date,
@@ -571,24 +676,43 @@ export default function PartnerStatementsMaster({ currentUser }) {
           taxDocType = 'debit_note';
           taxDocNumber = je.debitNoteNumber || je.referenceNumber;
           taxDocDate = je.debitNoteDate || date;
-        } else if (je.taxInvoiceNumber || je.invoiceNumber || refLower.includes('inv-') || refLower.includes('فاتورة')) {
-          taxDocType = 'invoice';
-          taxDocNumber = je.taxInvoiceNumber || je.invoiceNumber || je.referenceNumber;
-          taxDocDate = je.taxInvoiceDate || date;
+        } else if (je.taxInvoiceNumber || je.invoiceNumber || je.serialNo || refLower.includes('inv-') || refLower.includes('فاتورة')) {
+          const isDnDoc = je.docType === DOC_TYPES.DELIVERY_NOTE;
+          if (!isDnDoc || je.isTaxOfficial) {
+            taxDocType = 'invoice';
+            taxDocNumber = je.taxInvoiceNumber || je.invoiceNumber || (je.serialNo ? formatSerialWithPrefix(je.serialNo, je.docType) : je.referenceNumber);
+            taxDocDate = je.taxInvoiceDate || date;
+          }
         }
 
         const isTaxOfficial = Boolean(je.isTaxOfficial || taxDocNumber);
         const etaPortalRegistered = Boolean(je.etaPortalRegistered);
 
+        let resolvedTypeLabel = isRev
+          ? (isAr ? 'قيد عكسي' : 'Reversal Journal')
+          : (isAr ? 'قيد يومية ومبيعات' : 'Sales Journal');
+        if (!isRev) {
+          if (je.sourceDocType === 'sales_invoice') {
+            resolvedTypeLabel =
+              je.docType === DOC_TYPES.DELIVERY_NOTE
+                ? (isAr ? 'إذن تسليم مبيعات' : 'Sales Delivery Note')
+                : (isAr ? 'فاتورة مبيعات' : 'Sales Invoice');
+          } else if (je.sourceDocType === 'client_advance_settlement') {
+            resolvedTypeLabel = isAr ? 'تسوية دفعة مقدمة' : 'Advance Settlement';
+          } else if (je.sourceDocType === 'client_advance_reclass') {
+            resolvedTypeLabel = isAr ? 'ترحيل فائض كدفعة مقدمة' : 'Overpayment -> Advance';
+          }
+        }
+
         items.push({
           id: je.id,
           sourceDocType: 'journal',
-          typeLabel: isRev ? (isAr ? 'قيد عكسي' : 'Reversal Journal') : (isAr ? 'قيد يومية ومبيعات' : 'Sales Journal'),
+          typeLabel: resolvedTypeLabel,
           docNo: je.entryNumber || je.id,
-          reference: je.referenceNumber || je.id,
+          reference: je.serialNo ? `#${formatSerialWithPrefix(je.serialNo, je.docType)}` : (je.referenceNumber || je.id),
           date,
           createdAt: je.createdAt || date,
-          description: je.descriptionAr || je.description || `قيد عميل - ${partyName}`,
+          description: (isAr ? je.descriptionAr : (je.descriptionEn || je.descriptionAr)) || je.description || `قيد عميل - ${partyName}`,
           taxDocType,
           taxDocNumber,
           taxDocDate,
@@ -1299,6 +1423,94 @@ export default function PartnerStatementsMaster({ currentUser }) {
         </div>
       )}
 
+      {/* 4B. Open Customer Advances (2020205) Card for Clients */}
+      {partyType === 'client' && selectedParty && (clientOpenAdvances.length > 0 || clientRecentSettlements.length > 0) && (
+        <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 shadow-2xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-amber-600 text-white flex items-center justify-center">
+                <Wallet className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-black text-amber-950">
+                  {isAr ? 'دفعات العملاء المقدمة المفتوحة (حساب 2020205)' : 'Open Customer Advances (Account 2020205)'}
+                </h4>
+                <p className="text-[11px] text-amber-800 font-bold">
+                  {isAr
+                    ? `الرصيد المتاح للتسوية: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م`
+                    : `Total Open Balance: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP`}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {clientOpenAdvances.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {clientOpenAdvances.map((adv) => (
+                <div
+                  key={adv.id}
+                  className="bg-white border border-amber-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-black text-slate-900">{adv.id}</span>
+                      <span className="text-[10px] font-mono text-slate-400">{adv.date}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 font-bold mt-0.5">
+                      {isAr ? 'المتاح:' : 'Available:'}{' '}
+                      <strong className="font-mono text-amber-800">
+                        {Number(adv.remainingAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP
+                      </strong>
+                      {Number(adv.appliedAmount || 0) > 0 && (
+                        <span className="text-slate-400 mx-1">
+                          ({isAr ? 'مُسوّى:' : 'Applied:'} {Number(adv.appliedAmount || 0).toLocaleString()})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSettlingAdvance(adv)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] shadow-xs cursor-pointer"
+                  >
+                    {isAr ? 'تسوية على فواتير' : 'Settle Against Invoices'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {isGeneralAdmin && clientRecentSettlements.length > 0 && (
+            <div className="pt-2 border-t border-amber-200/70 space-y-1.5">
+              <div className="text-[10px] font-black text-amber-900 uppercase tracking-wide">
+                {isAr ? 'التسويات المنفذة (إمكانية العكس للإدارة العامة):' : 'Applied Settlements (General Admin Reversal):'}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {clientRecentSettlements.slice(0, 6).map((s) => (
+                  <div
+                    key={s.settlementId}
+                    className="inline-flex items-center gap-2 bg-white border border-amber-200 rounded-lg px-2.5 py-1 text-[11px]"
+                  >
+                    <span className="font-mono font-bold text-slate-800">{s.date}</span>
+                    <span className="font-mono font-black text-emerald-700">
+                      {Number(s.totalAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP
+                    </span>
+                    <button
+                      type="button"
+                      disabled={reversingSettlementKey === `${s.advanceId}::${s.settlementId}`}
+                      onClick={() => handleReverseAdvanceSettlement(s.advanceId, s.settlementId)}
+                      className="text-rose-600 hover:text-rose-800 font-black underline cursor-pointer disabled:opacity-50"
+                    >
+                      {isAr ? 'عكس' : 'Reverse'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 5. Main Statement Ledger Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
         {!selectedParty ? (
@@ -1495,6 +1707,51 @@ export default function PartnerStatementsMaster({ currentUser }) {
                         </td>
                         <td className={`py-2.5 px-2.5 text-slate-800 break-words ${isRev ? 'line-through text-slate-400' : ''}`}>
                           <div className="leading-relaxed whitespace-pre-wrap">{tx.description}</div>
+                          {partyType === 'client' && (() => {
+                            const allocList =
+                              tx.raw?.clientAllocation?.allocations ||
+                              (tx.raw?.sourceDocType === 'client_advance_settlement' ? tx.raw?.allocations : null) ||
+                              [];
+                            const advAmt = Number(tx.raw?.clientAllocation?.advanceAmount || 0);
+                            if (allocList.length === 0 && advAmt <= 0) return null;
+                            return (
+                              <div className="flex flex-wrap items-center gap-1 mt-1.5">
+                                {allocList.map((a, aIdx) => {
+                                  const linkedInv = invoicesById[a.docId] || null;
+                                  const label = a.formattedSerial || (linkedInv ? formatSerialWithPrefix(linkedInv.serialNo, linkedInv.docType) : a.serialNo || a.docId);
+                                  return (
+                                    <button
+                                      key={`${a.docId}-${aIdx}`}
+                                      type="button"
+                                      onClick={() =>
+                                        setQuickDocPreview({
+                                          kind: 'invoice',
+                                          docId: a.docId,
+                                          orderId: a.orderId || linkedInv?.orderId || '',
+                                          serialNo: a.serialNo || linkedInv?.serialNo || '',
+                                          docNumber: `#${label}`,
+                                          routeHash: (a.orderId || linkedInv?.orderId)
+                                            ? `#sales_invoicing?highlight=${encodeURIComponent(a.orderId || linkedInv?.orderId)}`
+                                            : '#sales_invoicing',
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-mono font-bold cursor-pointer"
+                                    >
+                                      <span>#{label}:</span>
+                                      <span>{Number(a.amount || 0).toLocaleString()}</span>
+                                    </button>
+                                  );
+                                })}
+                                {advAmt > 0 && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                                    {isAr
+                                      ? `دفعة مقدمة (2020205): ${advAmt.toLocaleString()} ج.م`
+                                      : `Advance (2020205): ${advAmt.toLocaleString()} EGP`}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className={`py-2.5 px-2.5 text-end font-mono ${isRev ? 'line-through text-slate-400' : 'text-slate-900'}`}>
                           {Number(tx.debit) > 0 ? Number(tx.debit).toLocaleString(undefined, { minimumFractionDigits: 2 }) : '—'}
@@ -1577,6 +1834,15 @@ export default function PartnerStatementsMaster({ currentUser }) {
         previewState={quickDocPreview}
         onClose={() => setQuickDocPreview(null)}
         isAr={isAr}
+      />
+
+      <ClientAdvanceSettlementModal
+        isOpen={Boolean(settlingAdvance)}
+        onClose={() => setSettlingAdvance(null)}
+        advance={settlingAdvance}
+        openInvoices={clientOpenInvoicesForSettlement}
+        isAr={isAr}
+        currentUser={currentUser}
       />
     </div>
   );

@@ -85,6 +85,7 @@ import {
   evaluateOrderInvoicingStatus,
   extractDocsFromOrderInvoicing
 } from '../utils/salesInvoicingEngine.js';
+import { syncOrdersDeliveryGlNonBlocking } from '../utils/salesGlSyncClient.js';
 import { formatDateKey } from '../utils/pricingEngine.js';
 import { getCairoTodayDateKey } from '../utils/cairoTime.js';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster.jsx';
@@ -3546,6 +3547,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       let returnedCount = 0;
       const shippedTripIds = new Set();
       const failedByTripId = {};
+      const syncGlOrderIds = new Set();
 
       const resolveOrderTripId = (ord) => {
         if (ord?.fgWarehouseDispatchId) return ord.fgWarehouseDispatchId;
@@ -3567,6 +3569,9 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         if (isChecked) {
           advancedCount++;
           const newStatus = targetStep.id;
+          if (['delivered', 'paid'].includes(oldStatus) || ['delivered', 'paid'].includes(newStatus)) {
+            syncGlOrderIds.add(order.id);
+          }
           const shouldClearAssignment = newStatus === 'not_yet' && Boolean(unassignOnRevertToPending);
 
           const metadataChanges = [
@@ -3732,6 +3737,19 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       await batch.commit();
 
+      if (syncGlOrderIds.size > 0) {
+        void syncOrdersDeliveryGlNonBlocking(Array.from(syncGlOrderIds), currentUser).then((res) => {
+          if (res.errors?.length > 0) {
+            showToast(
+              isAr
+                ? `تم حفظ التسليم، ولكن تعذر ترحيل ${res.errors.length} قيد محاسبي تلقائياً`
+                : `Saved dispatch, but ${res.errors.length} delivery GL sync warning(s) occurred`,
+              'info'
+            );
+          }
+        });
+      }
+
       // Sync stagedAssignments in memory
       setStagedAssignments((prev) => {
         const updated = { ...prev };
@@ -3873,6 +3891,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       const batch = writeBatch(db);
       const nowIso = new Date().toISOString();
       let updatedCount = 0;
+      const planSyncGlOrderIds = new Set();
 
       for (const [orderId, staged] of Object.entries(stagedAssignments)) {
         const orderRef = doc(db, 'sales_orders', orderId);
@@ -3992,10 +4011,27 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         if (metaDiffs.length > 0) {
           batch.update(orderRef, updatePayload);
           updatedCount++;
+          const prevSt = originalOrder?.fulfillmentStatus || 'not_yet';
+          if (prevSt !== finalStatus && (['delivered', 'paid'].includes(prevSt) || ['delivered', 'paid'].includes(finalStatus))) {
+            planSyncGlOrderIds.add(orderId);
+          }
         }
       }
 
       await batch.commit();
+
+      if (planSyncGlOrderIds.size > 0) {
+        void syncOrdersDeliveryGlNonBlocking(Array.from(planSyncGlOrderIds), currentUser).then((res) => {
+          if (res.errors?.length > 0) {
+            showToast(
+              isAr
+                ? `تم حفظ الخطة، ولكن تعذر ترحيل ${res.errors.length} قيد محاسبي تلقائياً`
+                : `Plan saved, but ${res.errors.length} delivery GL sync warning(s) occurred`,
+              'info'
+            );
+          }
+        });
+      }
 
       setStagedAssignments({});
       setIsIntentionalDiscrepancyModalOpen(false);

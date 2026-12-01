@@ -1576,6 +1576,7 @@ export async function postCashVoucher({
   costCenterId = null,
   costCenterName = '',
   supplierAllocation = null,
+  clientAllocation = null,
   taxDocumentType = 'no_document',
   taxDetails = {},
   description = '',
@@ -1649,6 +1650,7 @@ export async function postCashVoucher({
     costCenterId,
     costCenterName,
     supplierAllocation,
+    clientAllocation,
     taxDocumentType,
     taxDetails,
     description,
@@ -2421,7 +2423,7 @@ export function resolveAccountMasterRole(accountCodeOrId, accountsMaster = [], a
       if (linkedCodes.includes(cleanId) || primary === cleanId || cleanId === linkConfig.role) {
         return linkConfig.subType || (
           key === 'suppliersAccount' ? 'supplier' :
-          key === 'clientsAccount' ? 'client' :
+          (key === 'clientsAccount' || key === 'customerAdvancesAccount') ? 'client' :
           key === 'workersCustodyAccount' ? 'worker' :
           key === 'cashSafesAccount' ? 'safe' :
           key === 'corporateBanksAccount' ? 'bank' :
@@ -2431,6 +2433,7 @@ export function resolveAccountMasterRole(accountCodeOrId, accountsMaster = [], a
       }
     }
   }
+  if (cleanId === '2020205') return 'client';
 
   // 2. Check directly against Chart of Accounts account definition (Tab 3)
   const acc = Array.isArray(accountsMaster)
@@ -2656,6 +2659,45 @@ export const DEFAULT_ACCOUNTING_LINKS = {
     labelEn: 'Output Value Added Tax (Sales)',
     descAr: 'حساب ضريبة القيمة المضافة المحصلة من العملاء على مبيعات المنتجات التامة.',
     subType: 'liability'
+  },
+  // 10.1 Sales Revenue (Operating Revenues - Income Statement Credit)
+  salesRevenueAccount: {
+    primaryCode: '4010101',
+    linkedCodes: ['4010101'],
+    code: '4010101',
+    nameAr: 'إيراد مبيعات إنتاج تام',
+    nameEn: 'Sales of Finished Goods',
+    role: 'sales_revenue',
+    labelAr: 'إيرادات مبيعات الإنتاج التام (قائمة الدخل)',
+    labelEn: 'Finished Goods Sales Revenue (P&L)',
+    descAr: 'حساب إيرادات المبيعات المعترف بها دائن عند تسليم الطلبات وإصدار الفواتير أو إذون التسليم.',
+    subType: 'revenue'
+  },
+  // 10.2 Withholding Tax (WHT 1% Tax Asset - Deducted by Clients)
+  whtReceivableAccount: {
+    primaryCode: '1020405',
+    linkedCodes: ['1020405'],
+    code: '1020405',
+    nameAr: 'ضريبة أرباح تجارية وصناعية',
+    nameEn: 'Withholding Tax (WHT) Receivable',
+    role: 'wht_receivable',
+    labelAr: 'ضريبة الخصم والإضافة المستقطعة لدى العملاء (١٪)',
+    labelEn: 'Withholding Tax (1%) Receivable',
+    descAr: 'حساب ضريبة أ.ت.ص المستقطعة بمعرفة العملاء على فواتير المبيعات الضريبية.',
+    subType: 'asset'
+  },
+  // 10.3 Customer Advances / Unearned Revenue (Current Liability)
+  customerAdvancesAccount: {
+    primaryCode: '2020205',
+    linkedCodes: ['2020205'],
+    code: '2020205',
+    nameAr: 'دفعات مقدمة من العملاء',
+    nameEn: 'Customer Advances (Unearned Revenue)',
+    role: 'customer_advances',
+    labelAr: 'الدفعات المقدمة والمحصلة من العملاء قبل الفوترة',
+    labelEn: 'Customer Advance Payments Liability',
+    descAr: 'التزام متداول يتتبع المبالغ المحصلة مقدماً من العملاء وتُسوى يدوياً مقابل الفواتير المسلمة.',
+    subType: 'client'
   },
   // 11. Raw Materials Direct Purchases (COGS)
   rawMaterialsPurchasesAccount: {

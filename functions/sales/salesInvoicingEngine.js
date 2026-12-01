@@ -17,6 +17,8 @@ import {
   resolveActorIdentity,
   writeAuditLogInTx,
 } from "../shared/serverAuthAndAudit.js";
+import { computeInvoicePaymentRollup } from "./salesAccountingHelpers.js";
+import { syncOrderDeliveryGlCore } from "./salesAccountingEngine.js";
 
 const VALID_DOC_TYPES = new Set(["Tawoos", "PL", "DeliveryNote"]);
 const DEFAULT_ETA_CASH_SALES_CAP = 25000;
@@ -433,6 +435,26 @@ export const salesCommitInvoiceDocument = onCall(
         sourceOrderFingerprint,
       };
 
+      // Carry forward any active payment allocations from previous version of this exact slot
+      const sameSlotActiveOldDocs = orderAllDocs.filter(
+        (existingDoc) =>
+          matchesSameSlot(existingDoc) &&
+          String(existingDoc.status || "issued").toLowerCase() !== "voided" &&
+          existingDoc.isLatestVersion !== false
+      );
+      const carriedAllocations = [];
+      sameSlotActiveOldDocs.forEach((oldDoc) => {
+        if (Array.isArray(oldDoc.paymentAllocations)) {
+          oldDoc.paymentAllocations.forEach((a) => {
+            if (a && !a.reversed) carriedAllocations.push(a);
+          });
+        }
+      });
+      const initialPaymentRollup = computeInvoicePaymentRollup(
+        snapshotTotals.grandTotal,
+        carriedAllocations
+      );
+
       const newInvoiceDoc = {
         id: newDocId,
         docId: newDocId,
@@ -464,6 +486,11 @@ export const salesCommitInvoiceDocument = onCall(
         poNumber: String(modelSnapshot?.poNumber || ""),
         totals: snapshotTotals,
         modelSnapshot: frozenModelSnapshot,
+        // Payment tracking (independent from logistics fulfillmentStatus)
+        paymentAllocations: carriedAllocations,
+        paidAmount: initialPaymentRollup.paidAmount,
+        remainingAmount: initialPaymentRollup.remainingAmount,
+        paymentStatus: initialPaymentRollup.paymentStatus,
         // Print & PDF usage tracking
         printCount: 0,
         pdfCount: 0,
@@ -583,8 +610,15 @@ export const salesCommitInvoiceDocument = onCall(
         version,
         invoiceDate,
         orderInvoiceDateSynced: orderDateChanged,
+        shouldSyncDeliveryGl:
+          ["delivered", "paid"].includes(String(order.fulfillmentStatus || "").toLowerCase()) ||
+          orderAllDocs.some((d) => Boolean(d.glPosted)),
       };
     });
+
+    if (result?.shouldSyncDeliveryGl) {
+      await syncOrderDeliveryGlCore(db, result.orderId, actor);
+    }
 
     return result;
   }

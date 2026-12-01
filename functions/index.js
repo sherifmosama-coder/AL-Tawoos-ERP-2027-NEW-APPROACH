@@ -76,6 +76,14 @@ import {
   scheduledEtaSyncAndArchive,
 } from "./sales/etaIntegrationEngine.js";
 import {
+  salesSyncOrderDeliveryGl,
+  salesBackfillDeliveredInvoicesGl,
+} from "./sales/salesAccountingEngine.js";
+import {
+  financeApplyClientAdvanceToInvoices,
+  financeReverseClientAdvanceSettlement,
+} from "./finance/clientReceivablesEngine.js";
+import {
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
 } from "./aggregates/rollupsEngine.js";
@@ -135,6 +143,10 @@ export {
   salesVerifyEtaCodes,
   salesArchiveEtaPdf,
   scheduledEtaSyncAndArchive,
+  salesSyncOrderDeliveryGl,
+  salesBackfillDeliveredInvoicesGl,
+  financeApplyClientAdvanceToInvoices,
+  financeReverseClientAdvanceSettlement,
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
   systemSoftDeleteDocument,

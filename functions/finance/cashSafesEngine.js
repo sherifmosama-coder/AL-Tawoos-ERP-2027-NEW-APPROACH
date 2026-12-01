@@ -23,6 +23,15 @@ import {
   normalizeAccountAttributesServer,
   applyCustodyLedgerUpdateInTx,
 } from "./financeValidators.js";
+import {
+  prefetchClientAllocationContext,
+  readClientAllocationSnapsInTx,
+  applyClientAllocationWritesInTx,
+  prefetchClientReversalContext,
+  readClientReversalSnapsInTx,
+  applyClientReversalWritesInTx,
+} from "./clientReceivablesEngine.js";
+import { ensureCustomerAdvancesCoaExists } from "../sales/salesAccountingEngine.js";
 
 const CUSTODY_VOUCHER_TYPES = new Set([
   "custody_issue",
@@ -191,6 +200,18 @@ export const financePostCashVoucher = onCall(
 
     const db = getFirestore();
 
+    const hasCustodySideEffect = Boolean(subAccountId && CUSTODY_VOUCHER_TYPES.has(type));
+    const clientPrefetch =
+      type === "collection" && data.clientAllocation
+        ? await prefetchClientAllocationContext(db, {
+            ...data.clientAllocation,
+            clientId: data.clientAllocation.clientId || subAccountId,
+          })
+        : null;
+    if (clientPrefetch) {
+      await ensureCustomerAdvancesCoaExists(db);
+    }
+
     // Resolve COA hierarchy attributes server-side
     const accountsMaster = Array.isArray(data.accountsMaster) ? data.accountsMaster : [];
     const subCodeCandidate = String(subAccountId || "").trim();
@@ -198,15 +219,31 @@ export const financePostCashVoucher = onCall(
       subCodeCandidate &&
         accountsMaster.some((a) => String(a.code || a.id).trim() === subCodeCandidate)
     );
-    const effectiveMainAccount = isSubRegisteredInCoa ? subCodeCandidate : mainAccount;
-    const effectiveParentAccountCode = isSubRegisteredInCoa ? mainAccount : null;
+    const advCode =
+      clientPrefetch?.accountingLinks?.customerAdvancesAccount?.primaryCode ||
+      clientPrefetch?.accountingLinks?.customerAdvancesAccount?.code ||
+      "2020205";
+    const advNameAr =
+      clientPrefetch?.accountingLinks?.customerAdvancesAccount?.nameAr ||
+      "دفعات مقدمة من العملاء";
+    const isDirectClientAdvance = clientPrefetch?.mode === "advance";
+    const effectiveMainAccount = isDirectClientAdvance
+      ? advCode
+      : isSubRegisteredInCoa
+        ? subCodeCandidate
+        : mainAccount;
+    const effectiveParentAccountCode = isDirectClientAdvance
+      ? "20202"
+      : isSubRegisteredInCoa
+        ? mainAccount
+        : null;
 
     const coaMeta = normalizeAccountAttributesServer({
       code: effectiveMainAccount,
-      statement: data.statement,
-      reportCategory: data.reportCategory,
-      cashFlowCategory: data.cashFlowCategory,
-      nature: data.nature,
+      statement: isDirectClientAdvance ? "balance_sheet" : data.statement,
+      reportCategory: isDirectClientAdvance ? "current_liability" : data.reportCategory,
+      cashFlowCategory: isDirectClientAdvance ? "operating" : data.cashFlowCategory,
+      nature: isDirectClientAdvance ? "credit" : data.nature,
     });
 
     const baseVoucherFields = {
@@ -225,11 +262,12 @@ export const financePostCashVoucher = onCall(
       denominations: isBank ? {} : denominations,
       mainAccount: effectiveMainAccount,
       parentAccountCode: effectiveParentAccountCode,
-      mainAccountAr:
-        (isSubRegisteredInCoa ? subAccountName : null) ||
-        data.mainAccountNameAr ||
-        data.mainAccountName ||
-        effectiveMainAccount,
+      mainAccountAr: isDirectClientAdvance
+        ? advNameAr
+        : (isSubRegisteredInCoa ? subAccountName : null) ||
+          data.mainAccountNameAr ||
+          data.mainAccountName ||
+          effectiveMainAccount,
       statement: coaMeta.statement,
       reportCategory: coaMeta.reportCategory,
       cashFlowCategory: coaMeta.cashFlowCategory,
@@ -241,6 +279,7 @@ export const financePostCashVoucher = onCall(
       subAccountId,
       subAccountName,
       supplierAllocation: data.supplierAllocation || null,
+      clientAllocation: data.clientAllocation || null,
       taxDocumentType: data.taxDocumentType || "no_document",
       taxDetails: data.taxDetails || {},
       description,
@@ -252,7 +291,7 @@ export const financePostCashVoucher = onCall(
       updatedAt: nowIso,
     };
 
-    const hasCustodySideEffect = Boolean(subAccountId && CUSTODY_VOUCHER_TYPES.has(type));
+    const voucherDate = String(data.date || nowIso.slice(0, 10)).slice(0, 10);
 
     const resultStatus = await db.runTransaction(async (tx) => {
       const voucherRef = db.collection("cash_transactions").doc(voucherId);
@@ -282,11 +321,35 @@ export const financePostCashVoucher = onCall(
       const safeSnap = safeRef ? await tx.get(safeRef) : null;
       const targetSafeSnap = targetSafeRef ? await tx.get(targetSafeRef) : null;
       const custodySnap = custodyRef ? await tx.get(custodyRef) : null;
+      const clientPreRead =
+        clientPrefetch && (isBank || !requiresApproval)
+          ? await readClientAllocationSnapsInTx(tx, db, {
+              voucherId,
+              prefetch: clientPrefetch,
+            })
+          : null;
 
       if (isBank) {
         const bankAccount = CORPORATE_BANK_ACCOUNTS.find((b) => b.id === safeId);
+        const appliedClientAlloc =
+          clientPrefetch && clientPreRead
+            ? applyClientAllocationWritesInTx(tx, db, {
+                voucherId,
+                voucherDate,
+                safeId,
+                safeName: bankAccount?.bankNameAr || safeId,
+                amountInEGP: baseVoucherFields.amountInEGP,
+                clientId: subAccountId,
+                clientName: subAccountName,
+                prefetch: clientPrefetch,
+                preRead: clientPreRead,
+                actor,
+                nowIso,
+              })
+            : null;
         const voucherDoc = {
           ...baseVoucherFields,
+          clientAllocation: appliedClientAlloc || baseVoucherFields.clientAllocation || null,
           bankAccountId: safeId,
           bankAccountNameAr: bankAccount?.bankNameAr || safeId,
           bankAccountNameEn: bankAccount?.bankNameEn || safeId,
@@ -359,8 +422,27 @@ export const financePostCashVoucher = onCall(
 
       tx.update(safeRef, buildSafeUpdatePayload(currency, newBal, newDenoms, nowIso));
 
+      const safeDataObj = safeSnap.data() || {};
+      const appliedClientAlloc =
+        clientPrefetch && clientPreRead
+          ? applyClientAllocationWritesInTx(tx, db, {
+              voucherId,
+              voucherDate,
+              safeId,
+              safeName: safeDataObj.nameAr || safeDataObj.name || safeId,
+              amountInEGP: baseVoucherFields.amountInEGP,
+              clientId: subAccountId,
+              clientName: subAccountName,
+              prefetch: clientPrefetch,
+              preRead: clientPreRead,
+              actor,
+              nowIso,
+            })
+          : null;
+
       const postedDoc = {
         ...baseVoucherFields,
+        clientAllocation: appliedClientAlloc || baseVoucherFields.clientAllocation || null,
         status: "posted",
         approvedByUserId: actor.effectiveUserId,
         approvedByName: actor.effectiveUserName,
@@ -443,6 +525,16 @@ export const financeApproveCashVoucher = onCall(
     const db = getFirestore();
     const nowIso = new Date().toISOString();
 
+    const preVoucherSnap = await db.collection("cash_transactions").doc(voucherId).get();
+    const preVoucherData = preVoucherSnap.exists ? preVoucherSnap.data() : null;
+    const clientPrefetch =
+      preVoucherData?.type === "collection" && preVoucherData?.clientAllocation
+        ? await prefetchClientAllocationContext(db, {
+            ...preVoucherData.clientAllocation,
+            clientId: preVoucherData.clientAllocation.clientId || preVoucherData.subAccountId,
+          })
+        : null;
+
     const finalNewBal = await db.runTransaction(async (tx) => {
       const voucherRef = db.collection("cash_transactions").doc(voucherId);
       const voucherSnap = await tx.get(voucherRef);
@@ -480,11 +572,18 @@ export const financeApproveCashVoucher = onCall(
         ? db.collection("custodies_and_advances").doc(ssotRefId)
         : null;
       const custodySnap = custodyRef ? await tx.get(custodyRef) : null;
+      const clientPreRead = clientPrefetch
+        ? await readClientAllocationSnapsInTx(tx, db, {
+            voucherId,
+            prefetch: clientPrefetch,
+          })
+        : null;
 
       const currency = voucherData.currency || "EGP";
       const numAmount = Number(voucherData.amount) || 0;
+      const safeDataObj = safeSnap.data() || {};
       const { newBal, newDenoms } = validateAndComputeSafeMutation({
-        safeData: safeSnap.data(),
+        safeData: safeDataObj,
         safeId: voucherData.safeId,
         currency,
         numAmount,
@@ -496,6 +595,25 @@ export const financeApproveCashVoucher = onCall(
 
       tx.update(safeRef, buildSafeUpdatePayload(currency, newBal, newDenoms, nowIso));
 
+      const appliedClientAlloc =
+        clientPrefetch && clientPreRead
+          ? applyClientAllocationWritesInTx(tx, db, {
+              voucherId,
+              voucherDate: String(voucherData.date || voucherData.createdAt || nowIso).slice(0, 10),
+              safeId: voucherData.safeId,
+              safeName: safeDataObj.nameAr || safeDataObj.name || voucherData.safeId,
+              amountInEGP:
+                Number(voucherData.amountInEGP) ||
+                numAmount * (Number(voucherData.exchangeRate) || 1),
+              clientId: voucherData.subAccountId,
+              clientName: voucherData.subAccountName,
+              prefetch: clientPrefetch,
+              preRead: clientPreRead,
+              actor,
+              nowIso,
+            })
+          : null;
+
       const updatePayload = {
         status: "posted",
         approvedByUserId: actor.effectiveUserId,
@@ -504,6 +622,7 @@ export const financeApproveCashVoucher = onCall(
         balanceAfter: newBal,
         approvalNotes,
         updatedAt: nowIso,
+        ...(appliedClientAlloc ? { clientAllocation: appliedClientAlloc } : {}),
       };
       tx.update(voucherRef, updatePayload);
 
@@ -617,6 +736,12 @@ export const financeReverseCashVoucher = onCall(
     const db = getFirestore();
     const nowIso = new Date().toISOString();
 
+    const preVoucherSnap = await db.collection("cash_transactions").doc(voucherId).get();
+    const preVoucherData = preVoucherSnap.exists ? preVoucherSnap.data() : null;
+    const clientRevPrefetch = preVoucherData
+      ? await prefetchClientReversalContext(db, voucherId, preVoucherData)
+      : null;
+
     await db.runTransaction(async (tx) => {
       const voucherRef = db.collection("cash_transactions").doc(voucherId);
       const voucherSnap = await tx.get(voucherRef);
@@ -637,6 +762,9 @@ export const financeReverseCashVoucher = onCall(
           throw new HttpsError("not-found", "الخزينة غير موجودة");
         }
       }
+      const clientRevPreRead = clientRevPrefetch
+        ? await readClientReversalSnapsInTx(tx, db, clientRevPrefetch)
+        : null;
 
       if (safeRef && safeSnap) {
         const safeData = safeSnap.data();
@@ -668,6 +796,17 @@ export const financeReverseCashVoucher = onCall(
           }
         }
         tx.update(safeRef, buildSafeUpdatePayload(currency, restoredBal, currentDenoms, nowIso));
+      }
+
+      if (clientRevPrefetch && clientRevPreRead) {
+        applyClientReversalWritesInTx(tx, db, {
+          voucherId,
+          preRead: clientRevPreRead,
+          prefetch: clientRevPrefetch,
+          actor,
+          reason,
+          nowIso,
+        });
       }
 
       const revFields = {

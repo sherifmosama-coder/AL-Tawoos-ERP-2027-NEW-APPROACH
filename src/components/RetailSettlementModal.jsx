@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, getDoc, setDoc, updateDoc, collection, getDocs, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
+import { syncOrdersDeliveryGlNonBlocking } from '../utils/salesGlSyncClient';
 import { createNotification, createActionRequired, completeActionRequired } from '../utils/notificationEngine';
 import { makeTripDispatchDocId, resolveProductAndOption } from '../utils/truckDispatchUtils';
 import { roundQty } from '../utils/fgStockEngine';
@@ -518,6 +519,7 @@ export default function RetailSettlementModal({
       })();
 
       if (onSuccess) onSuccess({ mode: isForceSyncEdit ? 'force_synced' : 'settled', payload: { ...order, ...payload } });
+      void syncOrdersDeliveryGlNonBlocking([order.id], currentUser);
       onClose();
     } catch (err) {
       console.error('Error saving retail settlement:', err);
@@ -561,6 +563,7 @@ export default function RetailSettlementModal({
       };
 
       await updateDoc(doc(db, 'sales_orders', order.id), deferredPayload);
+      void syncOrdersDeliveryGlNonBlocking([order.id], currentUser);
       if (onSuccess) onSuccess({ mode: 'deferred', payload: deferredPayload });
       onClose();
     } catch (err) {

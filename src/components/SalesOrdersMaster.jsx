@@ -141,6 +141,7 @@ import {
 } from './salesOrders/salesOrderConstants';
 import { SalesOrderEditorModal } from './salesOrders/SalesOrderEditorModal';
 import TruckNameBadge from './TruckNameBadge';
+import PaymentStatusBadge from './invoicing/PaymentStatusBadge';
 
 export { SalesOrderEditorModal };
 
@@ -2532,6 +2533,16 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                       </span>
                                     )}
                                   </>
+                                )}
+                                {!order.isSplitParent && (
+                                  <PaymentStatusBadge
+                                    paymentStatus={order.paymentStatus}
+                                    paidAmount={order.paidAmount}
+                                    remainingAmount={order.remainingAmount}
+                                    totalAmount={order.totalInvoicedAmount || order.grandTotal}
+                                    showUnpaid={['delivered', 'paid'].includes(order.fulfillmentStatus)}
+                                    isAr={isAr}
+                                  />
                                 )}
                                 {order.hasPartialRejection && Number(order.returnedCartons || 0) > 0 && (
                                   <span
