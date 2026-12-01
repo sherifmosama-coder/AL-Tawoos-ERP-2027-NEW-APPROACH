@@ -82,6 +82,7 @@ export default function TopNavbar({
   onSelectModule,
   currentUser,
   testUsers,
+  onlineTeammates = [],
   onSelectUser,
   onSignOut = null,
   effectivePermissions = null,
@@ -1344,7 +1345,7 @@ export default function TopNavbar({
 
           {/* 4. Online Teammates Header Presence Pill */}
           <HeaderPresencePill 
-            onlineUsers={testUsers.filter((u) => u.id !== currentUser.id)} 
+            onlineUsers={onlineTeammates} 
             currentUser={currentUser} 
             isAr={isAr} 
           />

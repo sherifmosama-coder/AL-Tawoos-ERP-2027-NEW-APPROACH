@@ -33,6 +33,15 @@ rules_version = '2';
 //              departmentIds, allowedModules, permissions, defaultModuleTabs, fcmTokens,
 //              createdAt (immutable after create), updatedAt, lastPushTokenRefresh.
 //
+// 3b. user_presence/{uid}
+//    - Document ID: Firebase Auth UID (`request.auth.uid`).
+//    - Access: Active ERP users (`isSignedIn()`) can read live presence state.
+//              Create/Update/Delete restricted strictly to the owning Firebase Auth user
+//              (`request.auth.uid == uid`), with schema & size validation on create/update.
+//    - Fields: uid, status ('active' | 'idle' | 'offline'), lastSeenMs, sessionStartedMs,
+//              erpUserId, name, nameAr, role, department, activeTab, activeTabLabelAr,
+//              activeTabLabelEn, activeModule, photoURL.
+//
 // 4. departments/{deptId}
 //    - Document ID: Department ID.
 //    - Access: Read by active ERP users; Create/Update/Delete by General Admin only.
@@ -301,6 +310,26 @@ service cloud.firestore {
         ]);
     }
 
+    function isValidUserPresence(data, uid) {
+      return data is map &&
+        data.keys().size() <= 20 &&
+        'uid' in data && data.uid is string && data.uid == uid &&
+        'status' in data && data.status is string && data.status in ['active', 'idle', 'offline'] &&
+        'lastSeenMs' in data && data.lastSeenMs is number && data.lastSeenMs >= 0 &&
+        'sessionStartedMs' in data && data.sessionStartedMs is number && data.sessionStartedMs >= 0 &&
+        isValidOptionalStringOrNull(data, 'erpUserId', 0, 160) &&
+        isValidOptionalStringOrNull(data, 'name', 0, 160) &&
+        isValidOptionalStringOrNull(data, 'nameAr', 0, 160) &&
+        isValidOptionalStringOrNull(data, 'role', 0, 160) &&
+        isValidOptionalStringOrNull(data, 'department', 0, 160) &&
+        isValidOptionalStringOrNull(data, 'activeTab', 0, 160) &&
+        isValidOptionalStringOrNull(data, 'activeTabLabelAr', 0, 160) &&
+        isValidOptionalStringOrNull(data, 'activeTabLabelEn', 0, 160) &&
+        isValidOptionalStringOrNull(data, 'activeModule', 0, 160) &&
+        isValidOptionalStringOrNull(data, 'photoURL', 0, 2048) &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
     function isValidDepartment(data) {
       return data is map &&
         data.keys().size() <= 40 &&
@@ -532,6 +561,14 @@ service cloud.firestore {
       allow update: if (isGeneralAdmin() && isValidUserAdminWrite(request.resource.data)) ||
         isValidUserSelfUpdate(userId);
       allow delete: if isGeneralAdmin();
+    }
+
+    match /user_presence/{uid} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+        request.auth.uid == uid &&
+        isValidUserPresence(request.resource.data, uid);
+      allow delete: if isSignedIn() && request.auth.uid == uid;
     }
 
     match /departments/{deptId} {

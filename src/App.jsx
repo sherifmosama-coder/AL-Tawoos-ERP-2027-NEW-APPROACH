@@ -101,6 +101,7 @@ import FinanceUpcomingView from './components/FinanceUpcomingView';
 import AdminControlPanel from './components/AdminControlPanel';
 import ScopedPermissionMatrixModal from './components/ScopedPermissionMatrixModal';
 import { useHeaderAlerts } from './hooks/useHeaderAlerts';
+import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
 import { syncOneSignalUser } from './utils/oneSignalEngine';
@@ -377,7 +378,14 @@ export default function App() {
     };
   }, []);
 
+  const markOfflineRef = useRef(async () => {});
+
   const handleSignOut = async () => {
+    try {
+      await markOfflineRef.current();
+    } catch {
+      // non-blocking
+    }
     try {
       await signOut(auth);
     } catch (err) {
@@ -680,6 +688,20 @@ export default function App() {
     departmentsList
   );
 
+  // Live Real-Time Authenticated User Presence & Teammates Tracking
+  const { onlineTeammates, markOfflineNow } = useUserPresence({
+    isAuthenticated: authState.status === 'authenticated',
+    firebaseUser: authState.firebaseUser,
+    authenticatedErpUser,
+    activeTab,
+    activeModule,
+    isAr: i18n.language === 'ar',
+  });
+
+  useEffect(() => {
+    markOfflineRef.current = markOfflineNow;
+  }, [markOfflineNow]);
+
   // Compute Effective Permissions Dynamically (3-Layer Cascade: Role Defaults -> Multi-Dept Union -> User Overrides)
   const effectivePermissions = useMemo(() => {
     const resolvedDeptIds = getRecordDepartmentIds(currentUser, departmentsList);
@@ -958,6 +980,7 @@ export default function App() {
         onSelectModule={handleSelectModule}
         currentUser={currentUser}
         testUsers={usersList}
+        onlineTeammates={onlineTeammates}
         onSelectUser={canUsePersonaSwitcher ? handleSwitchUser : null}
         onSignOut={handleSignOut}
         effectivePermissions={effectivePermissions}

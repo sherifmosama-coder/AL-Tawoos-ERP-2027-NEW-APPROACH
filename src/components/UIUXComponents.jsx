@@ -403,10 +403,14 @@ export const HeaderPresencePill = ({
 
         {/* Online Count Section */}
         <div className="flex items-center gap-1.5">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-          </span>
+          {activeUsers.length > 0 ? (
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+            </span>
+          ) : (
+            <span className="inline-flex rounded-full h-2 w-2 bg-slate-400" />
+          )}
           <span className="text-xs font-black font-mono tracking-tight">{activeUsers.length}</span>
           <ChevronDown className={`w-3 h-3 text-slate-500 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
         </div>
@@ -421,48 +425,68 @@ export const HeaderPresencePill = ({
         >
           <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
             <div className="flex items-center gap-1.5">
-              <Activity className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <Activity className={`w-4 h-4 ${activeUsers.length > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`} />
               <span className="text-xs font-black text-slate-800 dark:text-slate-100">
                 {isAr ? 'فريق العمل المتواجد' : 'Active Teammates'}
               </span>
             </div>
-            <span className="text-[10px] font-mono font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-800">
+            <span
+              className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                activeUsers.length > 0
+                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                  : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+              }`}
+            >
               {activeUsers.length} {isAr ? 'نشط' : 'Online'}
             </span>
           </div>
 
-          <div className="grid grid-cols-4 gap-3 py-1 place-items-center">
-            {activeUsers.map((u) => {
-              const isHovered = activeTooltip?.user && (activeTooltip.user.id || activeTooltip.user.name) === (u.id || u.name);
+          {activeUsers.length === 0 ? (
+            <div className="py-5 px-2 text-center space-y-1 text-slate-500 dark:text-slate-400">
+              <p className="text-xs font-bold">
+                {isAr ? 'لا يوجد زملاء متصلون حالياً' : 'No other teammates online right now'}
+              </p>
+              <p className="text-[10px] opacity-80">
+                {isAr
+                  ? 'سيظهر هنا المستخدمون المسجلون فور دخولهم إلى النظام'
+                  : 'Signed-in teammates will appear here live when active'}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-4 gap-3 py-1 place-items-center">
+              {activeUsers.map((u) => {
+                const displayName = u.name || u.nameAr || 'User';
+                const isHovered = activeTooltip?.user && (activeTooltip.user.id || activeTooltip.user.name) === (u.id || u.name);
 
-              return (
-                <div
-                  key={u.id || u.name}
-                  className="relative flex flex-col items-center gap-1 group"
-                  onMouseEnter={(e) => handleAvatarHover(u, e.currentTarget)}
-                  onMouseLeave={() => setActiveTooltip(null)}
-                  onClick={(e) => {
-                    if (isHovered) {
-                      setActiveTooltip(null);
-                    } else {
-                      handleAvatarHover(u, e.currentTarget);
-                    }
-                  }}
-                >
-                  <UserAvatar
-                    name={u.name}
-                    src={u.avatar || u.photoURL || null}
-                    size="md"
-                    status={u.status || 'active'}
-                    className="cursor-pointer transition-transform hover:scale-110"
-                  />
-                  <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate max-w-[60px] text-center block">
-                    {u.name.split(' ')[0]}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+                return (
+                  <div
+                    key={u.id || u.uid || displayName}
+                    className="relative flex flex-col items-center gap-1 group"
+                    onMouseEnter={(e) => handleAvatarHover(u, e.currentTarget)}
+                    onMouseLeave={() => setActiveTooltip(null)}
+                    onClick={(e) => {
+                      if (isHovered) {
+                        setActiveTooltip(null);
+                      } else {
+                        handleAvatarHover(u, e.currentTarget);
+                      }
+                    }}
+                  >
+                    <UserAvatar
+                      name={displayName}
+                      src={u.avatar || u.photoURL || null}
+                      size="md"
+                      status={u.status || 'active'}
+                      className="cursor-pointer transition-transform hover:scale-110"
+                    />
+                    <span className="text-[10px] font-bold text-slate-700 dark:text-slate-300 truncate max-w-[60px] text-center block">
+                      {displayName.split(' ')[0]}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -479,7 +503,7 @@ export const HeaderPresencePill = ({
         >
           <div>
             <div className="flex items-center justify-between gap-1">
-              <h5 className="text-xs font-black text-white truncate">{activeTooltip.user.name}</h5>
+              <h5 className="text-xs font-black text-white truncate">{activeTooltip.user.name || activeTooltip.user.nameAr}</h5>
               <span
                 className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full flex items-center gap-1 ${
                   activeTooltip.user.status === 'active'
@@ -492,7 +516,7 @@ export const HeaderPresencePill = ({
               </span>
             </div>
             <span className="text-[10px] text-slate-400 block truncate font-medium">
-              {activeTooltip.user.role || activeTooltip.user.department || 'Staff Member'}
+              {activeTooltip.user.role || activeTooltip.user.department || (isAr ? 'عضو فريق العمل' : 'Staff Member')}
             </span>
           </div>
 
@@ -501,7 +525,7 @@ export const HeaderPresencePill = ({
               <Timer className="w-3 h-3 text-blue-400 shrink-0" />
               <div className="truncate">
                 <span className="block text-[8px] text-slate-500">{isAr ? 'الجلسة' : 'Session'}</span>
-                <span className="font-mono font-bold">{activeTooltip.user.sessionDuration || '45m'}</span>
+                <span className="font-mono font-bold">{activeTooltip.user.sessionDuration || (isAr ? '<1 د' : '<1m')}</span>
               </div>
             </div>
 
