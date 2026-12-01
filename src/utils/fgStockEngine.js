@@ -385,6 +385,21 @@ export function buildFgStockMatrix({
         const obDate = opt.openingProdDate || formatDateStr(prod.createdAt) || formatDateStr(prod.updatedAt) || '2025-01-01';
         const obSortMs = parseTimestampMs(opt.openingProdDate || prod.createdAt || prod.updatedAt, 1);
 
+        const openingCostPerLarge = Math.max(0, Number(opt.openingCostPerLarge || 0));
+        const obCostPerSmall =
+          openingCostPerLarge > 0 && optBucket.packagingRatio > 0
+            ? openingCostPerLarge / optBucket.packagingRatio
+            : 0;
+        const obTotalCost = openingCostPerLarge > 0 ? roundQty(qtyLarge * openingCostPerLarge) : 0;
+
+        const obTracking = prod.openingLotTracking?.[optBucket.optionCode] || {};
+        const obDispatchedLarge = Math.max(0, Number(obTracking.dispatchedQtyLarge || 0));
+        const obReturnedLarge = Math.max(0, Number(obTracking.returnedQtyLarge || 0));
+        const obRemainingLarge =
+          obTracking.remainingQtyLarge !== undefined
+            ? Math.max(0, Number(obTracking.remainingQtyLarge || 0))
+            : roundQty(Math.max(0, qtyLarge - obDispatchedLarge + obReturnedLarge));
+
         const obLot = {
           lotType: 'opening',
           palletId: `OB-${optBucket.optionCode}`,
@@ -395,11 +410,23 @@ export function buildFgStockMatrix({
           warehouse: opt.openingWarehouse || '',
           qtySmall,
           qtyLarge,
+          dispatchedQtyLarge: roundQty(obDispatchedLarge),
+          returnedQtyLarge: roundQty(obReturnedLarge),
+          remainingQtyLarge: roundQty(obRemainingLarge),
           packagingRatio: optBucket.packagingRatio,
-          totalCost: 0,
+          costPerLarge: openingCostPerLarge,
+          costPerSmall: obCostPerSmall,
+          totalCost: obTotalCost,
           acceptedAt: obDate,
         };
         optBucket.pallets.push(obLot);
+
+        if (obTotalCost > 0 && qtySmall > 0) {
+          entry.totalInwardCost += obTotalCost;
+          entry.totalInwardSmallQty += qtySmall;
+          optBucket.totalInwardCost += obTotalCost;
+          optBucket.totalInwardSmallQty += qtySmall;
+        }
 
         const obMovement = {
           id: `OB-${optBucket.optionCode}`,
@@ -536,8 +563,28 @@ export function buildFgStockMatrix({
         }
 
         if (win === 'in_period' && opt) {
+          const palDispatchedLarge = Math.max(0, Number(pallet.dispatchedQtyLarge || 0));
+          const palReturnedLarge = Math.max(0, Number(pallet.returnedQtyLarge || 0));
+          const palRemainingLarge =
+            pallet.remainingQtyLarge !== undefined
+              ? Math.max(0, Number(pallet.remainingQtyLarge || 0))
+              : roundQty(Math.max(0, qtyLarge - palDispatchedLarge + palReturnedLarge));
+          const resolvedCostPerLarge =
+            costPerLarge > 0
+              ? costPerLarge
+              : qtyLarge > 0 && palletCost > 0
+              ? palletCost / qtyLarge
+              : 0;
+          const resolvedCostPerSmall =
+            costPerSmall > 0
+              ? costPerSmall
+              : qtySmall > 0 && palletCost > 0
+              ? palletCost / qtySmall
+              : 0;
+
           opt.pallets.push({
-            lotType: 'pallet',
+            lotType: pallet.isReturnPallet ? 'return_pallet' : 'pallet',
+            isReturnPallet: Boolean(pallet.isReturnPallet),
             palletId: pallet.palletId || pallet.id,
             palletNumber: pallet.palletNumber || '',
             orderNumber: pallet.orderNumber || '',
@@ -547,7 +594,12 @@ export function buildFgStockMatrix({
             warehouse: pallet.targetWarehouse || pallet.warehouseName || '',
             qtySmall,
             qtyLarge,
+            dispatchedQtyLarge: roundQty(palDispatchedLarge),
+            returnedQtyLarge: roundQty(palReturnedLarge),
+            remainingQtyLarge: roundQty(palRemainingLarge),
             packagingRatio: opt.packagingRatio,
+            costPerLarge: resolvedCostPerLarge,
+            costPerSmall: resolvedCostPerSmall,
             totalCost: roundQty(palletCost),
             acceptedAt: eventDate,
           });
@@ -575,6 +627,50 @@ export function buildFgStockMatrix({
       };
       entry.movements.push(mov);
       if (opt) opt.movements.push(mov);
+    } else if (
+      pallet.isReturnPallet &&
+      (pallet.status === 'return_accepted' || pallet.status === 'accepted')
+    ) {
+      // Dedicated Return Pallets (`RET-PAL-*`) track live balance & unit cost without double-counting producedIn
+      if (opt) {
+        const palDispatchedLarge = Math.max(0, Number(pallet.dispatchedQtyLarge || 0));
+        const palReturnedLarge = Math.max(0, Number(pallet.returnedQtyLarge || 0));
+        const palRemainingLarge =
+          pallet.remainingQtyLarge !== undefined
+            ? Math.max(0, Number(pallet.remainingQtyLarge || 0))
+            : roundQty(Math.max(0, qtyLarge - palDispatchedLarge + palReturnedLarge));
+        const costPerLargeVal = Number(pallet.costPerLarge || 0);
+        const costPerSmallVal =
+          Number(pallet.costPerSmall || 0) > 0
+            ? Number(pallet.costPerSmall)
+            : opt.packagingRatio > 0 && costPerLargeVal > 0
+            ? costPerLargeVal / opt.packagingRatio
+            : 0;
+        const explicitTotalCost = Number(pallet.palletTotalCost || 0);
+        const palletCost = explicitTotalCost > 0 ? explicitTotalCost : roundQty(qtyLarge * costPerLargeVal);
+
+        opt.pallets.push({
+          lotType: 'return_pallet',
+          isReturnPallet: true,
+          palletId: pallet.palletId || pallet.id,
+          palletNumber: pallet.palletNumber || '',
+          orderNumber: pallet.orderNumber || '',
+          batchRangeDisplay: pallet.batchRangeDisplay || pallet.batchNo || '',
+          prodDate: formatDateStr(pallet.prodDate || pallet.productionDate || pallet.acceptedAt),
+          expDate: formatDateStr(pallet.expDate || pallet.expiryDate),
+          warehouse: pallet.targetWarehouse || pallet.warehouseName || '',
+          qtySmall,
+          qtyLarge,
+          dispatchedQtyLarge: roundQty(palDispatchedLarge),
+          returnedQtyLarge: roundQty(palReturnedLarge),
+          remainingQtyLarge: roundQty(palRemainingLarge),
+          packagingRatio: opt.packagingRatio,
+          costPerLarge: costPerLargeVal,
+          costPerSmall: costPerSmallVal,
+          totalCost: roundQty(palletCost),
+          acceptedAt: formatDateStr(pallet.acceptedAt || pallet.createdAt),
+        });
+      }
     } else if (
       pallet.status === 'staged_on_floor' &&
       !pallet.isWaitingMaterials &&

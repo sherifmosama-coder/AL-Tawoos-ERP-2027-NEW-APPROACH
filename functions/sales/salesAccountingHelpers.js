@@ -296,3 +296,194 @@ export function buildSalesInvoiceJournalEntry(
     createdBy: actorName,
   };
 }
+
+export function computeInvoiceCogsFromTrip(
+  invData = {},
+  { tripSkuCostsByCol = {}, fallbackOpeningCostsByCode = {} } = {}
+) {
+  const lines = Array.isArray(invData.modelSnapshot?.lines)
+    ? invData.modelSnapshot.lines
+    : Array.isArray(invData.lines)
+    ? invData.lines
+    : [];
+
+  let totalCogs = 0;
+  const lineBreakdown = [];
+
+  lines.forEach((line) => {
+    if (!line) return;
+    // Verified: qty, bonus, totalQty in Tawoos sales orders & invoices are already in LARGE UNITS (cartons)
+    const qtyCartons = Math.max(
+      0,
+      Number(
+        line.totalQty !== undefined
+          ? line.totalQty
+          : Number(line.qty || 0) + Number(line.bonus || 0)
+      )
+    );
+    if (qtyCartons <= 0) return;
+
+    const prodCode = String(
+      line.productCode || line.code || line.productId || ""
+    ).trim();
+    const prodId = String(line.productId || prodCode).trim();
+    const optSuffix = String(
+      line.packagingOptionSuffix || line.optionSuffix || "A"
+    ).trim();
+
+    let unitCostPerLarge = 0;
+    let costSource = "none";
+
+    const exactKey = `${prodCode}::${optSuffix}`;
+    if (
+      tripSkuCostsByCol?.[exactKey] &&
+      Number(tripSkuCostsByCol[exactKey].weightedCostPerLarge || 0) > 0
+    ) {
+      unitCostPerLarge = Number(tripSkuCostsByCol[exactKey].weightedCostPerLarge);
+      costSource = "trip_pallet_exact";
+    } else if (tripSkuCostsByCol && typeof tripSkuCostsByCol === "object") {
+      const matchedEntry = Object.values(tripSkuCostsByCol).find(
+        (entry) =>
+          entry &&
+          Number(entry.weightedCostPerLarge || 0) > 0 &&
+          ((prodCode && String(entry.productCode || "") === prodCode) ||
+            (prodId && String(entry.productId || "") === prodId))
+      );
+      if (matchedEntry) {
+        unitCostPerLarge = Number(matchedEntry.weightedCostPerLarge);
+        costSource = "trip_pallet_sku_fallback";
+      }
+    }
+
+    if (unitCostPerLarge <= 0) {
+      const obCost =
+        Number(fallbackOpeningCostsByCode?.[exactKey] || 0) ||
+        Number(fallbackOpeningCostsByCode?.[prodCode] || 0) ||
+        Number(fallbackOpeningCostsByCode?.[prodId] || 0) ||
+        0;
+      if (obCost > 0) {
+        unitCostPerLarge = obCost;
+        costSource = "opening_stock_fallback";
+      }
+    }
+
+    const lineCogs = r2(qtyCartons * unitCostPerLarge);
+    if (lineCogs > 0) {
+      totalCogs = r2(totalCogs + lineCogs);
+    }
+
+    lineBreakdown.push({
+      productCode: prodCode,
+      productId: prodId,
+      optionSuffix: optSuffix,
+      qtyCartons,
+      unitCostPerLarge,
+      lineCogs,
+      costSource,
+    });
+  });
+
+  return {
+    totalCogs: r2(totalCogs),
+    lineBreakdown,
+  };
+}
+
+export function buildSalesCogsJournalEntry(
+  invData = {},
+  {
+    totalCogs = 0,
+    lineBreakdown = [],
+    accountingLinks = {},
+    actorName = "System",
+    nowIso = new Date().toISOString(),
+  } = {}
+) {
+  const cogsAmt = r2(totalCogs);
+  if (cogsAmt <= 0) return null;
+
+  const docId = String(invData.docId || invData.id || "").trim();
+  if (!docId) {
+    throw new Error("Invoice docId is required to build a sales COGS journal entry.");
+  }
+
+  const docType = String(invData.docType || "Tawoos").trim();
+  const isDN = docType === "DeliveryNote";
+  const isTaxOfficial = !isDN;
+
+  const cogsCode =
+    accountingLinks?.rawMaterialsPurchasesAccount?.primaryCode ||
+    accountingLinks?.rawMaterialsPurchasesAccount?.code ||
+    "3010101";
+  const cogsNameAr = "تكلفة البضاعة المباعة (المبيعات)";
+
+  const fgInvCode =
+    accountingLinks?.finishedGoodsInventoryAccount?.primaryCode ||
+    accountingLinks?.finishedGoodsInventoryAccount?.code ||
+    "1020203";
+  const fgInvNameAr =
+    accountingLinks?.finishedGoodsInventoryAccount?.nameAr || "مخزون الإنتاج التام";
+
+  const clientId = invData.clientId ? String(invData.clientId).trim() : null;
+  const clientName = String(
+    invData.clientName || invData.modelSnapshot?.buyer?.nameAr || ""
+  ).trim();
+  const serialClean = String(invData.serialNo || "").trim();
+  const orderNo = String(invData.orderNo || invData.orderId || "").trim();
+  const entryDate = String(invData.invoiceDate || nowIso.slice(0, 10)).slice(0, 10);
+  const jeId = `JE-COGS-${docId}`;
+
+  return {
+    id: jeId,
+    entryNumber: jeId,
+    sourceDocType: "sales_invoice_cogs",
+    sourceDocId: docId,
+    orderId: String(invData.orderId || "").trim(),
+    orderNo,
+    docType,
+    docLabelAr: isDN ? "قيد تكلفة مبيعات (إذن تسليم)" : "قيد تكلفة البضاعة المباعة (ضريبي)",
+    docLabelEn: isDN ? "COGS Recognition (Delivery Note)" : "COGS Recognition (Tax Invoice)",
+    entryDate,
+    descriptionAr: `إثبات تكلفة البضاعة المباعة — ${isDN ? "إذن تسليم" : "فاتورة"} #${serialClean} (${clientName || "عميل"} • أمر ${orderNo})`,
+    descriptionEn: `COGS for ${isDN ? "Delivery Note" : "Tax Invoice"} #${serialClean} — ${clientName || "Client"} (SO-${orderNo})`,
+    referenceNumber: isDN ? `COGS-DN-${serialClean}` : `COGS-INV-${serialClean}`,
+    clientId: clientId || "",
+    clientName,
+    subLedgerId: clientId || "",
+    subLedgerName: clientName,
+    status: "posted",
+    isTaxOfficial,
+    cogsBreakdown: lineBreakdown,
+    financials: { totalCogs: cogsAmt },
+    lines: [
+      {
+        accountCode: cogsCode,
+        accountNameAr: cogsNameAr,
+        nature: "debit",
+        debit: cogsAmt,
+        credit: 0,
+        subledgerId: null,
+        subledgerName: null,
+        subledgerType: null,
+        notes: `تكلفة مبيعات #${serialClean} (أمر ${orderNo})`,
+      },
+      {
+        accountCode: fgInvCode,
+        accountNameAr: fgInvNameAr,
+        nature: "credit",
+        debit: 0,
+        credit: cogsAmt,
+        subledgerId: null,
+        subledgerName: null,
+        subledgerType: null,
+        notes: `صرف مخزون إنتاج تام بتكلفة الباليتات — #${serialClean}`,
+      },
+    ],
+    totalDebit: cogsAmt,
+    totalCredit: cogsAmt,
+    isBalanced: true,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    createdBy: actorName,
+  };
+}

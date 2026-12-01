@@ -46,6 +46,7 @@ import {
   inventoryApproveStockCountLines,
   inventoryPostSparePartsConsumption,
   inventoryCancelSparePartsConsumption,
+  inventoryAcceptFgTransfer,
 } from "./inventory/stockControlEngine.js";
 import {
   inventoryRegisterWorkOrderPallet,
@@ -78,6 +79,7 @@ import {
 import {
   salesSyncOrderDeliveryGl,
   salesBackfillDeliveredInvoicesGl,
+  financeSyncOpeningFgInventoryGl,
 } from "./sales/salesAccountingEngine.js";
 import {
   financeApplyClientAdvanceToInvoices,
@@ -123,6 +125,7 @@ export {
   inventoryApproveStockCountLines,
   inventoryPostSparePartsConsumption,
   inventoryCancelSparePartsConsumption,
+  inventoryAcceptFgTransfer,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
   salesConfirmTruckDispatch,
@@ -145,6 +148,7 @@ export {
   scheduledEtaSyncAndArchive,
   salesSyncOrderDeliveryGl,
   salesBackfillDeliveredInvoicesGl,
+  financeSyncOpeningFgInventoryGl,
   financeApplyClientAdvanceToInvoices,
   financeReverseClientAdvanceSettlement,
   aggregatesRebuildAll,

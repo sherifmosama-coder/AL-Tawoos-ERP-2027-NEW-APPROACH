@@ -183,7 +183,40 @@ export default function ChartOfAccountsMaster({
   const [journalEndDate, setJournalEndDate] = useState('');
   const [expandedJournalEntries, setExpandedJournalEntries] = useState({});
   const [isBackfillingSalesGl, setIsBackfillingSalesGl] = useState(false);
+  const [isSyncingOpeningFgGl, setIsSyncingOpeningFgGl] = useState(false);
   const [salesGlBackfillNotice, setSalesGlBackfillNotice] = useState('');
+
+  const handleSyncOpeningFgGl = async () => {
+    if (!isGeneralAdmin || isSyncingOpeningFgGl) return;
+    const confirmed = window.confirm(
+      isAr
+        ? 'هل تريد مزامنة القيد الافتتاحي لمخزون الإنتاج التام (1020203) بناءً على تكلفة الأرصدة الافتتاحية والباليتات التاريخية المعتمدة؟'
+        : 'Sync the Opening Finished Goods Inventory GL entry (1020203) from priced opening stock & pre-cutoff accepted pallets?'
+    );
+    if (!confirmed) return;
+    setIsSyncingOpeningFgGl(true);
+    setSalesGlBackfillNotice('');
+    try {
+      const fn = httpsCallable(functions, 'financeSyncOpeningFgInventoryGl');
+      const res = await fn({ currentUser });
+      const stats = res.data || {};
+      setSalesGlBackfillNotice(
+        stats.totalAmount > 0
+          ? isAr
+            ? `تمت مزامنة مخزون الإنتاج التام (${stats.jeId}) بإجمالي ${(stats.totalAmount || 0).toLocaleString()} ج.م (افتتاحي: ${(stats.openingStockVal || 0).toLocaleString()} + باليتات سابقة: ${(stats.historicalPalletVal || 0).toLocaleString()}).`
+            : `Synced Opening FG Inventory GL (${stats.jeId}): Total ${(stats.totalAmount || 0).toLocaleString()} EGP.`
+          : isAr
+          ? 'لا توجد أرصدة افتتاحية مسعّرة أو باليتات تاريخية غير مرحلة في مخزون التام.'
+          : 'No priced opening FG inventory or unposted historical pallets found.'
+      );
+    } catch (err) {
+      setSalesGlBackfillNotice(
+        err?.message || (isAr ? 'تعذر مزامنة القيد الافتتاحي لمخزون الإنتاج التام' : 'Failed to sync opening FG GL')
+      );
+    } finally {
+      setIsSyncingOpeningFgGl(false);
+    }
+  };
 
   const handleBackfillDeliveredSalesGl = async () => {
     if (!isGeneralAdmin || isBackfillingSalesGl) return;
@@ -2465,24 +2498,45 @@ export default function ChartOfAccountsMaster({
                 </div>
 
                 {isGeneralAdmin && (
-                  <button
-                    type="button"
-                    onClick={handleBackfillDeliveredSalesGl}
-                    disabled={isBackfillingSalesGl}
-                    title={
-                      isAr
-                        ? 'ترحيل القيود التاريخية للفواتير المُسلّمة إلى الأستاذ العام (إدارة عامة فقط)'
-                        : 'Backfill historical delivered sales invoices to GL (General Admin only)'
-                    }
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
-                  >
-                    <Database className={`h-3.5 w-3.5 text-indigo-600 ${isBackfillingSalesGl ? 'animate-spin' : ''}`} />
-                    <span>
-                      {isBackfillingSalesGl
-                        ? (isAr ? 'جاري الترحيل...' : 'Backfilling GL...')
-                        : (isAr ? 'ترحيل قيود المبيعات المُسلّمة' : 'Backfill Delivered GL')}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSyncOpeningFgGl}
+                      disabled={isSyncingOpeningFgGl}
+                      title={
+                        isAr
+                          ? 'مزامنة قيد الرصيد الافتتاحي والباليتات التاريخية لمخزون الإنتاج التام 1020203 (إدارة عامة فقط)'
+                          : 'Sync Opening FG Inventory GL 1020203 (General Admin only)'
+                      }
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Database className={`h-3.5 w-3.5 text-emerald-600 ${isSyncingOpeningFgGl ? 'animate-spin' : ''}`} />
+                      <span>
+                        {isSyncingOpeningFgGl
+                          ? (isAr ? 'جاري المزامنة...' : 'Syncing Opening FG...')
+                          : (isAr ? 'مزامنة رصيد مخزون التام الافتتاحي' : 'Sync Opening FG GL')}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleBackfillDeliveredSalesGl}
+                      disabled={isBackfillingSalesGl}
+                      title={
+                        isAr
+                          ? 'ترحيل القيود التاريخية للفواتير المُسلّمة إلى الأستاذ العام (إدارة عامة فقط)'
+                          : 'Backfill historical delivered sales invoices to GL (General Admin only)'
+                      }
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Database className={`h-3.5 w-3.5 text-indigo-600 ${isBackfillingSalesGl ? 'animate-spin' : ''}`} />
+                      <span>
+                        {isBackfillingSalesGl
+                          ? (isAr ? 'جاري الترحيل...' : 'Backfilling GL...')
+                          : (isAr ? 'ترحيل قيود المبيعات المُسلّمة' : 'Backfill Delivered GL')}
+                      </span>
+                    </button>
+                  </div>
                 )}
 
                 <button

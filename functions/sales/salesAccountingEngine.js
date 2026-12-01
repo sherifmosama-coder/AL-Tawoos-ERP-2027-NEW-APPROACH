@@ -21,7 +21,10 @@ import { assertBalancedJournalEntryServer } from "../finance/financeValidators.j
 import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
 import {
   buildSalesInvoiceJournalEntry,
+  buildSalesCogsJournalEntry,
+  computeInvoiceCogsFromTrip,
   computeOrderPaymentRollup,
+  r2,
   shouldSuppressDeliveryNoteGl,
 } from "./salesAccountingHelpers.js";
 
@@ -62,13 +65,33 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
     throw new HttpsError("invalid-argument", "orderId is required.");
   }
 
-  // Pre-query order invoices & accounting links outside transaction
-  const [invQuerySnap, linksSnap] = await Promise.all([
+  // Pre-query order invoices, accounting links & catalog opening costs outside transaction
+  const [invQuerySnap, linksSnap, prodsSnap] = await Promise.all([
     db.collection("sales_invoices").where("orderId", "==", cleanOrderId).get(),
     db.collection("system_config").doc("accounting_links").get(),
+    db.collection("finished_products").get(),
   ]);
   const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
   const invIds = invQuerySnap.docs.map((d) => d.id);
+  const fallbackOpeningCostsByCode = {};
+  prodsSnap.docs.forEach((pSnap) => {
+    const pData = pSnap.data() || {};
+    const code = String(pData.code || pSnap.id || "").trim();
+    const opts = Array.isArray(pData.packagingOptions) ? pData.packagingOptions : [];
+    opts.forEach((opt) => {
+      const obCost = Math.max(0, Number(opt?.openingCostPerLarge || 0));
+      if (obCost <= 0) return;
+      const sfx = String(opt?.suffix || "A").trim();
+      if (code) {
+        fallbackOpeningCostsByCode[`${code}::${sfx}`] = obCost;
+        if (!fallbackOpeningCostsByCode[code]) fallbackOpeningCostsByCode[code] = obCost;
+      }
+      if (pSnap.id && pSnap.id !== code) {
+        fallbackOpeningCostsByCode[`${pSnap.id}::${sfx}`] = obCost;
+        if (!fallbackOpeningCostsByCode[pSnap.id]) fallbackOpeningCostsByCode[pSnap.id] = obCost;
+      }
+    });
+  });
 
   return db.runTransaction(async (tx) => {
     const orderRef = db.collection("sales_orders").doc(cleanOrderId);
@@ -77,27 +100,48 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
       throw new HttpsError("not-found", `Sales Order ${cleanOrderId} does not exist.`);
     }
     const orderData = { id: orderSnap.id, ...orderSnap.data() };
+    const dispatchId = String(orderData.fgWarehouseDispatchId || "").trim();
+    const dispatchRef = dispatchId ? db.collection("truck_dispatches").doc(dispatchId) : null;
+
     const invRefs = invIds.map((id) => db.collection("sales_invoices").doc(id));
-    const invSnaps = invRefs.length > 0 ? await Promise.all(invRefs.map((r) => tx.get(r))) : [];
+    const [dispatchSnap, ...invSnaps] = await Promise.all([
+      dispatchRef ? tx.get(dispatchRef) : Promise.resolve(null),
+      ...invRefs.map((r) => tx.get(r)),
+    ]);
+    const dispatchData = dispatchSnap?.exists ? dispatchSnap.data() || {} : {};
+    const tripSkuCostsByCol =
+      dispatchData.tripSkuCostsByCol ||
+      orderData.dispatchCogsSnapshot?.tripSkuCostsByCol ||
+      {};
+
     const allDocs = invSnaps
       .filter((s) => s.exists)
       .map((s) => ({ id: s.id, docId: s.id, ref: s.ref, ...s.data() }));
 
-    // Also pre-read potential JE & reversal JE docs inside transaction read phase
+    // Also pre-read potential JE, COGS JE & reversal JE docs inside transaction read phase
     const jeRefsToCheck = [];
     allDocs.forEach((d) => {
-      const jeId = `JE-SINV-${d.id}`;
+      const jeId = String(d.glEntryId || `JE-SINV-${d.id}`).trim();
       const revId = `JE-REV-SINV-${d.id}`;
+      const cogsJeId = String(d.cogsEntryId || `JE-COGS-${d.id}`).trim();
+      const cogsRevId = `JE-REV-COGS-${d.id}`;
       jeRefsToCheck.push({
         docId: d.id,
         jeRef: db.collection("journal_entries").doc(jeId),
         revRef: db.collection("journal_entries").doc(revId),
+        cogsRef: db.collection("journal_entries").doc(cogsJeId),
+        cogsRevRef: db.collection("journal_entries").doc(cogsRevId),
       });
     });
     const jeCheckResults = await Promise.all(
       jeRefsToCheck.map(async (item) => {
-        const [jeSnap, revSnap] = await Promise.all([tx.get(item.jeRef), tx.get(item.revRef)]);
-        return { ...item, jeSnap, revSnap };
+        const [jeSnap, revSnap, cogsSnap, cogsRevSnap] = await Promise.all([
+          tx.get(item.jeRef),
+          tx.get(item.revRef),
+          tx.get(item.cogsRef),
+          tx.get(item.cogsRevRef),
+        ]);
+        return { ...item, jeSnap, revSnap, cogsSnap, cogsRevSnap };
       })
     );
     const jeCheckMap = new Map(jeCheckResults.map((x) => [x.docId, x]));
@@ -117,13 +161,61 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
     let reversedCount = 0;
     let skippedCount = 0;
 
+    const orderTypeClean = String(orderData.orderType || "supply").toLowerCase();
+    const isOutboundForCogs = !["return_deduct", "return_no_deduct"].includes(orderTypeClean);
+
     const reverseDocGlIfActive = (docObj, reasonText) => {
       const jeEntryInfo = jeCheckMap.get(docObj.id);
-      if (!docObj.glPosted && !jeEntryInfo?.jeSnap?.exists) return false;
+      let didReverseAny = false;
+      const invUpdatePatch = {};
+
+      // A. Reverse COGS GL in lockstep if active
+      if ((docObj.cogsPosted || jeEntryInfo?.cogsSnap?.exists) && !jeEntryInfo?.cogsRevSnap?.exists) {
+        if (jeEntryInfo?.cogsSnap?.exists) {
+          const origCogsData = { id: jeEntryInfo.cogsSnap.id, ...jeEntryInfo.cogsSnap.data() };
+          const revCogsJe = buildServerReversalJournalEntry(
+            origCogsData,
+            reasonText,
+            actor.effectiveUserName
+          );
+          if (revCogsJe) {
+            revCogsJe.id = `JE-REV-COGS-${docObj.id}`;
+            revCogsJe.entryNumber = revCogsJe.id;
+            revCogsJe.sourceDocType = "sales_invoice_cogs_reversal";
+            revCogsJe.orderId = cleanOrderId;
+            revCogsJe.clientId = docObj.clientId || orderData.clientId || "";
+            revCogsJe.clientName = docObj.clientName || orderData.clientName || "";
+            revCogsJe.subLedgerId = revCogsJe.clientId;
+            revCogsJe.subLedgerName = revCogsJe.clientName;
+            revCogsJe.isTaxOfficial = Boolean(origCogsData.isTaxOfficial);
+            assertBalancedJournalEntryServer(revCogsJe);
+            tx.set(jeEntryInfo.cogsRevRef, revCogsJe);
+            invUpdatePatch.cogsPosted = false;
+            invUpdatePatch.cogsReversed = true;
+            invUpdatePatch.cogsReversalEntryId = revCogsJe.id;
+            invUpdatePatch.cogsReversedAt = nowIso;
+          }
+        }
+      } else if (jeEntryInfo?.cogsRevSnap?.exists && docObj.cogsPosted) {
+        invUpdatePatch.cogsPosted = false;
+        invUpdatePatch.cogsReversed = true;
+      }
+
+      if (!docObj.glPosted && !jeEntryInfo?.jeSnap?.exists) {
+        if (Object.keys(invUpdatePatch).length > 0) {
+          tx.update(docObj.ref, { ...invUpdatePatch, updatedAt: nowIso });
+        }
+        return false;
+      }
       if (jeEntryInfo?.revSnap?.exists) {
         // Reversal already written previously; ensure invoice flag stays consistent
-        if (docObj.glPosted) {
-          tx.update(docObj.ref, { glPosted: false, glReversed: true, updatedAt: nowIso });
+        if (docObj.glPosted || Object.keys(invUpdatePatch).length > 0) {
+          tx.update(docObj.ref, {
+            glPosted: false,
+            glReversed: true,
+            ...invUpdatePatch,
+            updatedAt: nowIso,
+          });
         }
         return false;
       }
@@ -136,6 +228,8 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
           });
       const revJe = buildServerReversalJournalEntry(origJeData, reasonText, actor.effectiveUserName);
       if (revJe) {
+        revJe.id = `JE-REV-SINV-${docObj.id}`;
+        revJe.entryNumber = revJe.id;
         revJe.orderId = cleanOrderId;
         revJe.clientId = docObj.clientId || orderData.clientId || "";
         revJe.clientName = docObj.clientName || orderData.clientName || "";
@@ -150,6 +244,7 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
           glReversed: true,
           glReversalEntryId: revJe.id,
           glReversedAt: nowIso,
+          ...invUpdatePatch,
           updatedAt: nowIso,
         });
         writeAuditLogInTx(tx, db, {
@@ -161,9 +256,11 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
           summary: `Reversed GL ${origJeData.id} for ${docObj.docType} #${docObj.serialNo} (${reasonText})`,
         });
         reversedCount += 1;
-        return true;
+        didReverseAny = true;
+      } else if (Object.keys(invUpdatePatch).length > 0) {
+        tx.update(docObj.ref, { ...invUpdatePatch, updatedAt: nowIso });
       }
-      return false;
+      return didReverseAny;
     };
 
     if (isDelivered) {
@@ -171,7 +268,7 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
       for (const d of allDocs) {
         const st = String(d.status || "issued").toLowerCase();
         const isSupersededOrVoided = st === "voided" || st === "superseded" || d.isLatestVersion === false;
-        if (isSupersededOrVoided && d.glPosted) {
+        if (isSupersededOrVoided && (d.glPosted || d.cogsPosted)) {
           reverseDocGlIfActive(d, st === "voided" ? "إلغاء المستند" : "تحديث نسخة الفاتورة");
         }
       }
@@ -179,7 +276,7 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
       // 2. Post or suppress active docs
       for (const d of activeDocs) {
         if (d.docType === "DeliveryNote" && hasTaxDocs) {
-          if (d.glPosted) {
+          if (d.glPosted || d.cogsPosted) {
             reverseDocGlIfActive(d, "تحويل ضريبي داخلي — إحلال فواتير ضريبية");
           } else {
             skippedCount += 1;
@@ -191,50 +288,97 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
         }
 
         const jeEntryInfo = jeCheckMap.get(d.id);
-        if (d.glPosted && jeEntryInfo?.jeSnap?.exists && !jeEntryInfo?.revSnap?.exists) {
+        const sinvAlreadyPosted =
+          d.glPosted && jeEntryInfo?.jeSnap?.exists && !jeEntryInfo?.revSnap?.exists;
+
+        const cogsCalc = isOutboundForCogs
+          ? computeInvoiceCogsFromTrip(d, {
+              tripSkuCostsByCol,
+              fallbackOpeningCostsByCode,
+            })
+          : { totalCogs: 0, lineBreakdown: [] };
+        const hasCogsToPost =
+          cogsCalc.totalCogs > 0 &&
+          (!d.cogsPosted || !jeEntryInfo?.cogsSnap?.exists || jeEntryInfo?.cogsRevSnap?.exists);
+
+        if (sinvAlreadyPosted && !hasCogsToPost) {
           skippedCount += 1;
           continue;
         }
 
-        // If previously reversed (e.g. order reverted and then re-delivered), use fresh re-post ID or JE-SINV
-        const canReuseCanonicalId = !jeEntryInfo?.jeSnap?.exists && !jeEntryInfo?.revSnap?.exists;
-        const jePayload = buildSalesInvoiceJournalEntry(d, {
-          accountingLinks,
-          actorName: actor.effectiveUserName,
-          nowIso,
-        });
-        if (!canReuseCanonicalId) {
-          // Order was delivered -> reverted -> re-delivered: allocate a clean deterministic re-delivery ID
-          const repostId = `JE-SINV-${d.id}-R${Date.now()}`;
-          jePayload.id = repostId;
-          jePayload.entryNumber = repostId;
+        const docUpdatePatch = {};
+
+        if (!sinvAlreadyPosted) {
+          const canReuseCanonicalId = !jeEntryInfo?.jeSnap?.exists && !jeEntryInfo?.revSnap?.exists;
+          const jePayload = buildSalesInvoiceJournalEntry(d, {
+            accountingLinks,
+            actorName: actor.effectiveUserName,
+            nowIso,
+          });
+          if (!canReuseCanonicalId) {
+            const repostId = `JE-SINV-${d.id}-R${Date.now()}`;
+            jePayload.id = repostId;
+            jePayload.entryNumber = repostId;
+          }
+          assertBalancedJournalEntryServer(jePayload);
+          const targetJeRef = db.collection("journal_entries").doc(jePayload.id);
+          tx.set(targetJeRef, jePayload);
+          Object.assign(docUpdatePatch, {
+            glPosted: true,
+            glReversed: false,
+            glEntryId: jePayload.id,
+            glJournalEntryId: jePayload.id,
+            glPostedAt: nowIso,
+            glPostedBy: actor.effectiveUserId,
+            glPostedByName: actor.effectiveUserName,
+          });
+          writeAuditLogInTx(tx, db, {
+            action: "SALES_INVOICE_GL_POSTED",
+            module: "sales",
+            collectionName: "journal_entries",
+            docId: jePayload.id,
+            actor,
+            summary: `Posted GL ${jePayload.id} on delivery for ${d.docType} #${d.serialNo} (Order #${orderData.orderNo || cleanOrderId}, Total: ${jePayload.totalDebit} EGP)`,
+          });
+          postedCount += 1;
         }
-        assertBalancedJournalEntryServer(jePayload);
-        const targetJeRef = db.collection("journal_entries").doc(jePayload.id);
-        tx.set(targetJeRef, jePayload);
-        tx.update(d.ref, {
-          glPosted: true,
-          glReversed: false,
-          glEntryId: jePayload.id,
-          glJournalEntryId: jePayload.id,
-          glPostedAt: nowIso,
-          glPostedBy: actor.effectiveUserId,
-          glPostedByName: actor.effectiveUserName,
-        });
-        writeAuditLogInTx(tx, db, {
-          action: "SALES_INVOICE_GL_POSTED",
-          module: "sales",
-          collectionName: "journal_entries",
-          docId: jePayload.id,
-          actor,
-          summary: `Posted GL ${jePayload.id} on delivery for ${d.docType} #${d.serialNo} (Order #${orderData.orderNo || cleanOrderId}, Total: ${jePayload.totalDebit} EGP)`,
-        });
-        postedCount += 1;
+
+        if (hasCogsToPost) {
+          const canReuseCogsId =
+            !jeEntryInfo?.cogsSnap?.exists && !jeEntryInfo?.cogsRevSnap?.exists;
+          const cogsJePayload = buildSalesCogsJournalEntry(d, {
+            totalCogs: cogsCalc.totalCogs,
+            lineBreakdown: cogsCalc.lineBreakdown,
+            accountingLinks,
+            actorName: actor.effectiveUserName,
+            nowIso,
+          });
+          if (cogsJePayload) {
+            if (!canReuseCogsId) {
+              const repostCogsId = `JE-COGS-${d.id}-R${Date.now()}`;
+              cogsJePayload.id = repostCogsId;
+              cogsJePayload.entryNumber = repostCogsId;
+            }
+            assertBalancedJournalEntryServer(cogsJePayload);
+            tx.set(db.collection("journal_entries").doc(cogsJePayload.id), cogsJePayload);
+            Object.assign(docUpdatePatch, {
+              cogsPosted: true,
+              cogsReversed: false,
+              cogsEntryId: cogsJePayload.id,
+              cogsAmount: cogsCalc.totalCogs,
+              cogsPostedAt: nowIso,
+            });
+          }
+        }
+
+        if (Object.keys(docUpdatePatch).length > 0) {
+          tx.update(d.ref, docUpdatePatch);
+        }
       }
     } else {
       // Order is NOT delivered (or reverted/canceled) -> reverse any posted active/inactive GL entries
       for (const d of allDocs) {
-        if (d.glPosted) {
+        if (d.glPosted || d.cogsPosted) {
           reverseDocGlIfActive(
             d,
             isCanceled ? "إلغاء أمر البيع" : "إرجاع حالة التسليم قبل التسليم النهائي"
@@ -353,6 +497,176 @@ export const salesBackfillDeliveredInvoicesGl = onCall(
       postedCount,
       reversedCount,
       skippedCount,
+    };
+  }
+);
+
+export const financeSyncOpeningFgInventoryGl = onCall(
+  { region: "me-central1", cors: true, timeoutSeconds: 120, maxInstances: 5 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError(
+        "permission-denied",
+        "Only General Admin can sync opening Finished Goods inventory GL."
+      );
+    }
+
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const [prodsSnap, palletsSnap, linksSnap, fgiEntriesSnap] = await Promise.all([
+      db.collection("finished_products").get(),
+      db.collection("staged_floor_pallets").get(),
+      db.collection("system_config").doc("accounting_links").get(),
+      db.collection("journal_entries").where("sourceDocType", "==", "fg_inward_pallet").get(),
+    ]);
+
+    const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+    const existingFgiPalletIds = new Set(
+      fgiEntriesSnap.docs
+        .map((d) => String(d.data()?.sourceDocId || "").trim())
+        .filter(Boolean)
+    );
+
+    let openingStockVal = 0;
+    prodsSnap.docs.forEach((docSnap) => {
+      const p = docSnap.data() || {};
+      const opts = Array.isArray(p.packagingOptions) ? p.packagingOptions : [];
+      opts.forEach((opt) => {
+        const qtyLarge = Math.max(0, Number(opt?.openingQtyLarge || 0));
+        const costPerLarge = Math.max(0, Number(opt?.openingCostPerLarge || 0));
+        if (qtyLarge > 0 && costPerLarge > 0) {
+          openingStockVal += qtyLarge * costPerLarge;
+        }
+      });
+    });
+
+    let historicalPalletVal = 0;
+    let historicalPalletCount = 0;
+    const acceptedStatuses = new Set(["transferred_to_fg", "accepted_in_fg"]);
+    palletsSnap.docs.forEach((pSnap) => {
+      const pal = pSnap.data() || {};
+      if (pal.isReturnPallet) return;
+      const st = String(pal.status || "").toLowerCase();
+      const stg = String(pal.stagingStatus || "").toLowerCase();
+      if (!acceptedStatuses.has(st) && stg !== "transferred_to_fg") return;
+      const pid = String(pal.palletId || pSnap.id).trim();
+      if (existingFgiPalletIds.has(pid)) return;
+
+      const qtyLarge = Math.max(0, Number(pal.qtyLarge || 0));
+      const explicitTotal = Math.max(0, Number(pal.palletTotalCost || 0));
+      const costPerLarge = Math.max(0, Number(pal.costPerLarge || 0));
+      const val = explicitTotal > 0 ? explicitTotal : qtyLarge * costPerLarge;
+      if (val > 0) {
+        historicalPalletVal += val;
+        historicalPalletCount += 1;
+      }
+    });
+
+    const totalAmount = r2(openingStockVal + historicalPalletVal);
+    if (totalAmount <= 0) {
+      return {
+        success: true,
+        openingStockVal: 0,
+        historicalPalletVal: 0,
+        historicalPalletCount: 0,
+        totalAmount: 0,
+        jeId: null,
+        message: "No priced opening FG inventory or unposted historical FG pallets found.",
+      };
+    }
+
+    const fgInvCode =
+      accountingLinks?.finishedGoodsInventoryAccount?.primaryCode ||
+      accountingLinks?.finishedGoodsInventoryAccount?.code ||
+      "1020203";
+    const fgInvNameAr =
+      accountingLinks?.finishedGoodsInventoryAccount?.nameAr || "مخزون الإنتاج التام";
+    const equityCode =
+      accountingLinks?.retainedEarningsAccount?.primaryCode ||
+      accountingLinks?.retainedEarningsAccount?.code ||
+      "20102";
+    const equityNameAr =
+      accountingLinks?.retainedEarningsAccount?.nameAr ||
+      "الأرباح المحتجزة / الأرصدة الافتتاحية";
+
+    const jeId = "JE-OB-FG-INIT";
+    const jeDoc = {
+      id: jeId,
+      entryNumber: jeId,
+      sourceDocType: "fg_opening_inventory_sync",
+      sourceDocId: "OB-FG-INIT",
+      docLabelAr: "قيد إثبات مخزون الإنتاج التام الافتتاحي",
+      docLabelEn: "Opening & Pre-Cutoff FG Inventory GL Sync",
+      entryDate: nowIso.slice(0, 10),
+      descriptionAr: `قيد مزامنة الأرصدة الافتتاحية والباليتات التاريخية بمخزون الإنتاج التام (أرصدة افتتاحية: ${r2(openingStockVal)} + باليتات سابقة: ${r2(historicalPalletVal)})`,
+      descriptionEn: `Opening & Historical Accepted FG Inventory GL Sync (OB: ${r2(openingStockVal)} + Pallets: ${r2(historicalPalletVal)})`,
+      referenceNumber: "OB-FG-INIT",
+      status: "posted",
+      isTaxOfficial: true,
+      financials: {
+        openingStockVal: r2(openingStockVal),
+        historicalPalletVal: r2(historicalPalletVal),
+        historicalPalletCount,
+        totalAmount,
+      },
+      lines: [
+        {
+          accountCode: fgInvCode,
+          accountNameAr: fgInvNameAr,
+          nature: "debit",
+          debit: totalAmount,
+          credit: 0,
+          subledgerId: null,
+          subledgerName: null,
+          subledgerType: null,
+          notes: "إثبات الرصيد الافتتاحي والباليتات التاريخية لمخزون الإنتاج التام",
+        },
+        {
+          accountCode: equityCode,
+          accountNameAr: equityNameAr,
+          nature: "credit",
+          debit: 0,
+          credit: totalAmount,
+          subledgerId: null,
+          subledgerName: null,
+          subledgerType: null,
+          notes: "مقابل الأرصدة الافتتاحية للمخزون قبل بدء التشغيل",
+        },
+      ],
+      totalDebit: totalAmount,
+      totalCredit: totalAmount,
+      isBalanced: true,
+      updatedAt: nowIso,
+      createdBy: actor.effectiveUserName,
+    };
+    assertBalancedJournalEntryServer(jeDoc);
+
+    await db.runTransaction(async (tx) => {
+      const jeRef = db.collection("journal_entries").doc(jeId);
+      const jeSnap = await tx.get(jeRef);
+      const prevCreatedAt = jeSnap.exists ? jeSnap.data()?.createdAt || nowIso : nowIso;
+      tx.set(jeRef, { ...jeDoc, createdAt: prevCreatedAt });
+      writeAuditLogInTx(tx, db, {
+        action: "FINANCE_SYNC_OPENING_FG_GL",
+        module: "finance",
+        collectionName: "journal_entries",
+        docId: jeId,
+        actor,
+        summary: `Synced Opening FG Inventory GL ${jeId} = ${totalAmount} EGP (OB ${r2(openingStockVal)}, Hist ${r2(historicalPalletVal)})`,
+      });
+    });
+
+    return {
+      success: true,
+      openingStockVal: r2(openingStockVal),
+      historicalPalletVal: r2(historicalPalletVal),
+      historicalPalletCount,
+      totalAmount,
+      jeId,
     };
   }
 );

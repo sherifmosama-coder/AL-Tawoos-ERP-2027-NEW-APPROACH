@@ -1179,26 +1179,55 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                         {/* Option-Specific Received Pallets / OB Lots */}
                                         {opt.pallets.length > 0 && (
                                           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 pt-0.5">
-                                            {opt.pallets.map((pal, pIdx) => (
-                                              <div
-                                                key={`${pal.palletId}-${pIdx}`}
-                                                className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px]"
-                                              >
-                                                <div className="min-w-0">
-                                                  <div className="font-mono font-extrabold text-slate-800 truncate">
-                                                    {pal.palletId}
+                                            {opt.pallets.map((pal, pIdx) => {
+                                              const remLarge = pal.remainingQtyLarge !== undefined ? pal.remainingQtyLarge : pal.qtyLarge;
+                                              const isDepleted = Number(remLarge) <= 0.0001;
+                                              return (
+                                                <div
+                                                  key={`${pal.palletId}-${pIdx}`}
+                                                  className={`flex items-center justify-between p-2 rounded-lg border text-[11px] ${
+                                                    isDepleted
+                                                      ? 'bg-slate-100/70 border-slate-200 opacity-75'
+                                                      : pal.isReturnPallet
+                                                      ? 'bg-amber-50/70 border-amber-200'
+                                                      : 'bg-slate-50 border-slate-200'
+                                                  }`}
+                                                >
+                                                  <div className="min-w-0">
+                                                    <div className="font-mono font-extrabold text-slate-800 truncate flex items-center gap-1.5">
+                                                      <span>{pal.palletId}</span>
+                                                      {pal.isReturnPallet && (
+                                                        <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                                          {isAr ? 'مرتجع' : 'RET'}
+                                                        </span>
+                                                      )}
+                                                    </div>
+                                                    <div className="text-[10px] text-slate-500 truncate">
+                                                      {pal.orderNumber ? `${pal.orderNumber} • ` : ''}
+                                                      {pal.batchRangeDisplay ? `Batch: ${pal.batchRangeDisplay}` : pal.acceptedAt || '—'}
+                                                    </div>
+                                                    {Number(pal.costPerLarge || 0) > 0 && (
+                                                      <div className="text-[9px] font-mono font-bold text-indigo-700">
+                                                        {fmtNum(pal.costPerLarge, 2)} {isAr ? `ج.م/${sku.largeUnitName}` : `EGP/${sku.largeUnitName}`}
+                                                      </div>
+                                                    )}
                                                   </div>
-                                                  <div className="text-[10px] text-slate-500 truncate">
-                                                    {pal.orderNumber ? `${pal.orderNumber} • ` : ''}
-                                                    {pal.batchRangeDisplay ? `Batch: ${pal.batchRangeDisplay}` : pal.acceptedAt || '—'}
+                                                  <div className="text-end font-mono shrink-0 ms-2">
+                                                    <div className={`font-extrabold ${isDepleted ? 'text-slate-400' : 'text-emerald-700'}`}>
+                                                      {fmtNum(remLarge)} / {fmtNum(pal.qtyLarge)} {sku.largeUnitName}
+                                                    </div>
+                                                    <div className="text-[9px] text-slate-500">
+                                                      {fmtNum(pal.qtySmall, 0)} {sku.smallUnit}
+                                                      {Number(pal.dispatchedQtyLarge || 0) > 0 && (
+                                                        <span className="ms-1 text-amber-700">
+                                                          ({isAr ? 'صرف:' : 'Out:'} {fmtNum(pal.dispatchedQtyLarge)})
+                                                        </span>
+                                                      )}
+                                                    </div>
                                                   </div>
                                                 </div>
-                                                <div className="text-end font-mono font-bold text-emerald-700 shrink-0 ms-2">
-                                                  +{fmtNum(pal.qtyLarge)} {sku.largeUnitName}
-                                                  <div className="text-[9px] text-slate-500">{fmtNum(pal.qtySmall, 0)} {sku.smallUnit}</div>
-                                                </div>
-                                              </div>
-                                            ))}
+                                              );
+                                            })}
                                           </div>
                                         )}
                                       </div>

@@ -202,6 +202,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
         openingWarehouse: '',
         openingQtySmall: '',
         openingQtyLarge: '',
+        openingCostPerLarge: '',
         openingBatchNo: '',
         openingProdDate: '',
         openingExpDate: '',
@@ -467,6 +468,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
           openingWarehouse: defaultWh,
           openingQtySmall: '',
           openingQtyLarge: '',
+          openingCostPerLarge: '',
           openingBatchNo: '',
           openingProdDate: '',
           openingExpDate: '',
@@ -510,6 +512,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
             openingWarehouse: opt.openingWarehouse || defaultWh,
             openingQtySmall: Number(opt.openingQtySmall || 0) > 0 ? opt.openingQtySmall : '',
             openingQtyLarge: Number(opt.openingQtyLarge || 0) > 0 ? opt.openingQtyLarge : '',
+            openingCostPerLarge: Number(opt.openingCostPerLarge || 0) > 0 ? opt.openingCostPerLarge : '',
             openingBatchNo: opt.openingBatchNo || '',
             openingProdDate: opt.openingProdDate || '',
             openingExpDate: opt.openingExpDate || '',
@@ -531,6 +534,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
               openingWarehouse: defaultWh,
               openingQtySmall: '',
               openingQtyLarge: '',
+              openingCostPerLarge: '',
               openingBatchNo: '',
               openingProdDate: '',
               openingExpDate: '',
@@ -592,6 +596,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
           openingWarehouse: primaryOption.openingWarehouse || warehousesList[0]?.id || '',
           openingQtySmall: '',
           openingQtyLarge: '',
+          openingCostPerLarge: '',
           openingBatchNo: '',
           openingProdDate: '',
           openingExpDate: '',
@@ -726,6 +731,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
             openingWarehouse: opt.openingWarehouse || '',
             openingQtySmall: Number(opt.openingQtySmall || 0),
             openingQtyLarge: Number(opt.openingQtyLarge || 0),
+            openingCostPerLarge: Number(opt.openingCostPerLarge || 0),
             openingBatchNo: opt.openingBatchNo || '',
             openingProdDate: opt.openingProdDate || '',
             openingExpDate: opt.openingExpDate || '',
@@ -2125,8 +2131,31 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
                           </div>
 
-                          {/* Batch & Auto-Populated Expiry Date */}
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-emerald-100">
+                          {/* Batch, Opening Cost & Auto-Populated Expiry Date */}
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1 border-t border-emerald-100">
+                            <div>
+                              <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                                {isAr ? `تكلفة ${formData.largeUnitName} الافتتاحية (ج.م):` : `Opening Cost / ${formData.largeUnitName || 'Case'} (EGP):`}
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                placeholder="0.00"
+                                value={opt.openingCostPerLarge || ''}
+                                onChange={(e) => {
+                                  const raw = e.target.value === '' ? '' : Math.max(0, Number(e.target.value));
+                                  handlePackagingOptionChange(optIdx, 'openingCostPerLarge', raw);
+                                }}
+                                className="w-full p-1 border border-emerald-300 rounded bg-white text-xs font-mono font-bold text-emerald-950"
+                              />
+                              {Number(opt.openingQtyLarge || 0) > 0 && Number(opt.openingCostPerLarge || 0) > 0 && (
+                                <div className="text-[8px] font-mono font-bold text-emerald-800 mt-0.5">
+                                  {isAr ? 'الإجمالي:' : 'Total:'} {(Number(opt.openingQtyLarge) * Number(opt.openingCostPerLarge)).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
+                                </div>
+                              )}
+                            </div>
+
                             <div>
                               <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
                                 {isAr ? 'رقم التشغيلة / اللوط (اختياري):' : 'Batch / Lot # (Optional):'}

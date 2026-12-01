@@ -34,7 +34,8 @@ import {
   Activity
 } from 'lucide-react';
 import { collection, doc, getDoc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebase';
 import { getWarehouseDisplayName, getFinishedGoodsWarehouses } from '../utils/warehouseClassifier';
 import { buildLiveStockMatrix, resolveItemOrLotCost } from '../utils/stockResolver';
 import { useNotification } from '../context/NotificationContext';
@@ -1164,120 +1165,32 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
     });
 
     try {
-      const nowIso = new Date().toISOString();
-      const trnRef = doc(db, 'stock_transfers', transfer.id);
-      const auditTrail = [...(transfer.auditTrail || [])];
-
-      auditTrail.push({
-        version: '1.0',
-        action: 'fg_inward_custodian_accepted',
-        status: 'completed',
-        performedBy: currentUserName,
-        timestamp: nowIso,
-        noteAr: `تم فحص واستلام الباليتة (#${palletItem.palletId}) رسمياً في عهدة المستودع بواسطة أمين العهدة (${currentUserName})`,
-        noteEn: `Pallet #${palletItem.palletId} inspected and accepted in warehouse custody by (${currentUserName})`,
-      });
-
       const linesToAccept = applyToAll
         ? (transfer.lines || [])
         : [(transfer.lines || []).find((l) => l.palletId === palletItem.palletId) || palletItem];
 
-      // 1. Update staged_floor_pallets
-      for (const line of linesToAccept) {
-        if (line.palletId) {
-          const stagedP = stagedPallets.find((p) => p.id === line.palletId || p.palletId === line.palletId) || {};
-          const pMatData = resolvePalletMaterialsAndCosts(stagedP);
-
-          await updateDoc(doc(db, 'staged_floor_pallets', line.palletId), {
-            status: 'transferred_to_fg',
-            stagingStatus: 'transferred_to_fg',
-            transferAcceptedAt: nowIso,
-            verifiedBy: currentUserName,
-            verifiedById: currentUserId,
-            targetWarehouseId: transfer.targetWarehouse,
-            palletTotalCost: pMatData.totalCost,
-            costPerLarge: pMatData.costPerLarge,
-            costPerSmall: pMatData.costPerSmall,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-
-          // Also sync in work_orders and production_work_orders
-          if (line.workOrderId) {
-            for (const col of ['work_orders', 'production_work_orders']) {
-              try {
-                const woRef = doc(db, col, line.workOrderId);
-                const woSnap = await getDoc(woRef);
-                if (woSnap.exists()) {
-                  const woData = woSnap.data();
-                  if (Array.isArray(woData.pallets)) {
-                    const updatedPallets = woData.pallets.map((pl) => {
-                      if (pl.palletId === line.palletId || (pl.palletNumber && String(pl.palletNumber) === String(line.palletNumber))) {
-                        return {
-                          ...pl,
-                          stagingStatus: 'transferred_to_fg',
-                          targetWarehouseId: transfer.targetWarehouse,
-                          transferAcceptedAt: nowIso,
-                          palletTotalCost: pMatData.totalCost,
-                          costPerLarge: pMatData.costPerLarge,
-                          costPerSmall: pMatData.costPerSmall,
-                        };
-                      }
-                      return pl;
-                    });
-                    await updateDoc(woRef, {
-                      pallets: updatedPallets,
-                      updatedAt: serverTimestamp(),
-                    });
-                  }
-                }
-              } catch (_) {}
-            }
-          }
-        }
-      }
-
-      // 2. Update transfer voucher lines with accurate unitPrice (costPerLarge), totalPrice, and accepted status
-      const updatedLines = (transfer.lines || []).map((line) => {
-        const isAccepted = applyToAll || line.palletId === palletItem.palletId;
-        if (isAccepted) {
-          const stagedP = stagedPallets.find((p) => p.id === line.palletId || p.palletId === line.palletId) || {};
-          const pMatData = resolvePalletMaterialsAndCosts(stagedP);
-          const ctnCost = pMatData.costPerLarge > 0 ? pMatData.costPerLarge : Number(line.unitPrice || 0);
-          const pQtyL = Number(line.qtyLargeUnits) || 0;
-          const lineVal = pMatData.totalCost > 0 ? pMatData.totalCost : Number((pQtyL * ctnCost).toFixed(2));
-
-          return {
-            ...line,
-            status: 'accepted',
-            isAccepted: true,
-            stagingStatus: 'transferred_to_fg',
-            acceptedAt: nowIso,
-            acceptedBy: currentUserName,
-            unitPrice: ctnCost,
-            totalPrice: lineVal,
-            palletTotalCost: lineVal,
-            costPerLarge: ctnCost,
-            costPerSmall: pMatData.costPerSmall,
-          };
-        }
-        return line;
+      const resolvedCostsByPalletId = {};
+      linesToAccept.forEach((line) => {
+        if (!line?.palletId) return;
+        const stagedP = stagedPallets.find((p) => p.id === line.palletId || p.palletId === line.palletId) || {};
+        const pMatData = resolvePalletMaterialsAndCosts(stagedP);
+        resolvedCostsByPalletId[line.palletId] = {
+          totalCost: pMatData.totalCost || 0,
+          costPerLarge: pMatData.costPerLarge || 0,
+          costPerSmall: pMatData.costPerSmall || 0,
+        };
       });
 
-      const remainingPending = updatedLines.filter(
-        (l) => !l.isAccepted && l.status !== 'accepted' && !l.isRejected && l.status !== 'rejected'
-      );
-
-      await updateDoc(trnRef, {
-        lines: updatedLines,
-        status: remainingPending.length === 0 ? 'completed' : 'pending_custodian_verification',
-        verifiedBy: currentUserName,
-        verifiedById: currentUserId,
-        verifiedAt: nowIso,
-        auditTrail,
-        updatedAt: serverTimestamp(),
+      const acceptFn = httpsCallable(functions, 'inventoryAcceptFgTransfer');
+      const res = await acceptFn({
+        transferId: transfer.id,
+        palletId: palletItem.palletId,
+        applyToAll,
+        resolvedCostsByPalletId,
+        currentUser: currentUser ? { id: currentUser.id || currentUserId, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
 
-      if (remainingPending.length === 0) {
+      if ((res?.data?.remainingCount ?? 0) === 0) {
         await completeActionRequired({
           actionType: 'fg_inward_verification',
           docId: transfer.id,

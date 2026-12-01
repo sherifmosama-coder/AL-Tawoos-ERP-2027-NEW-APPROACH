@@ -2114,6 +2114,7 @@ export default function TruckDispatchMaster({
           onClose={() => setActiveDispatchTripId(null)}
           trip={activeDispatchTrip}
           finishedProducts={products}
+          stagedPallets={stagedPallets}
           workerPool={workerPool}
           stockMatrixSkuMap={stockMatrixSkuMap}
           currentUser={currentUser}
@@ -2143,6 +2144,7 @@ export default function TruckDispatchMaster({
           onClose={() => setActiveReturnTripId(null)}
           trip={activeReturnTrip}
           finishedProducts={products}
+          stagedPallets={stagedPallets}
           allOrders={orders}
           clients={clients}
           vehicles={vehicles}

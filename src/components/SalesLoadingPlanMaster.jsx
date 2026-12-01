@@ -85,6 +85,7 @@ import {
   evaluateOrderInvoicingStatus,
   extractDocsFromOrderInvoicing
 } from '../utils/salesInvoicingEngine.js';
+import { evaluateOrderAdvanceGate } from '../utils/fulfillmentGateHelpers.js';
 import { syncOrdersDeliveryGlNonBlocking } from '../utils/salesGlSyncClient.js';
 import { formatDateKey } from '../utils/pricingEngine.js';
 import { getCairoTodayDateKey } from '../utils/cairoTime.js';
@@ -2083,6 +2084,8 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
   // Status Jump Confirmation Modal (for admin jump or reverting delivered status)
   const [statusJumpConfirmModal, setStatusJumpConfirmModal] = useState(null);
+  const [gateOverrideModal, setGateOverrideModal] = useState(null);
+  const gateOverrideReasonsRef = useRef({});
 
   // Filter Bar & Trucks Fleet Operational Dashboard visibility (both hidden by default)
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -2652,6 +2655,15 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
     setDateMismatchModal(null);
   };
 
+  // Fast lookup map for truck_dispatches by tripId
+  const truckDispatchesMap = useMemo(() => {
+    const map = {};
+    (truckDispatches || []).forEach((td) => {
+      if (td?.id) map[td.id] = td;
+    });
+    return map;
+  }, [truckDispatches]);
+
   // Stepper status change handler - GOING BACKWARD BYPASSES VERIFICATIONS!
   const handleStepStatusClick = (order, step, currentIndex, targetIndex) => {
     // Clicking current status -> do nothing
@@ -2679,6 +2691,30 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         'info'
       );
       return;
+    }
+
+    // Gate: Cannot advance past 'prepare' ('Preparing') until Dispatch Document AND Invoice/DN exist
+    if (['shipped', 'delivered', 'paid'].includes(step.id)) {
+      const effOrder = { ...order, ...getEffectiveAssignment(order) };
+      const gate = evaluateOrderAdvanceGate(effOrder, {
+        truckDispatchesMap,
+        invoicesByOrderId,
+      });
+      if (!gate.canAdvance) {
+        if (!isGeneralAdmin) {
+          showToast(isAr ? gate.reasonAr : gate.reasonEn, 'error');
+          return;
+        }
+        setGateOverrideModal({
+          order,
+          targetStep: step,
+          currentIndex,
+          targetIndex,
+          gate,
+          reason: gateOverrideReasonsRef.current[order.id] || '',
+        });
+        return;
+      }
     }
 
     // Retail Van-Sales Arrival Gate: intercept forward move to 'delivered' if not yet settled
@@ -3122,6 +3158,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       if (changedCount > 0) {
         await batch.commit();
+      gateOverrideReasonsRef.current = {};
         showToast(
           overrideClear
             ? (isAr ? 'تم إعادة ترتيب التسليم إلى الوضع التلقائي' : 'Delivery sequence reset to Auto')
@@ -3532,11 +3569,40 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   const handleConfirmTruckFulfillmentTransition = async () => {
     if (!truckStatusModal || !truckStatusModal.targetStep || !Array.isArray(truckStatusModal.affectedOrders) || truckStatusModal.affectedOrders.length === 0) return;
 
-    const { truck, targetStep, affectedOrders, selectedOrderIds, unassignOnRevertToPending, loadingOrderNumber } = truckStatusModal;
+    const { truck, targetStep, affectedOrders, selectedOrderIds, unassignOnRevertToPending, loadingOrderNumber, adminOverrideReason } = truckStatusModal;
     const truckLabel = resolveVehicleDisplayName(truck, truck?.code || (isAr ? 'شاحنة' : 'Truck'));
     const selectedSet = Array.isArray(selectedOrderIds)
       ? new Set(selectedOrderIds)
       : new Set(affectedOrders.map((o) => o.id));
+
+    // Gate check when advancing selected orders past Preparing ('shipped' / 'delivered')
+    const blockedGateByOrderId = {};
+    if (['shipped', 'delivered', 'paid'].includes(targetStep.id)) {
+      affectedOrders.forEach((ord) => {
+        if (!selectedSet.has(ord.id)) return;
+        const normOld = normalizeFulfillmentStatus(ord.fulfillmentStatus);
+        if (normOld === 'not_yet' || normOld === 'prepare') {
+          const gate = evaluateOrderAdvanceGate(ord, { truckDispatchesMap, invoicesByOrderId });
+          if (!gate.canAdvance) blockedGateByOrderId[ord.id] = gate;
+        }
+      });
+      const blockedList = Object.values(blockedGateByOrderId);
+      if (blockedList.length > 0) {
+        if (!isGeneralAdmin) {
+          showToast(isAr ? blockedList[0].reasonAr : blockedList[0].reasonEn, 'error');
+          return;
+        }
+        if (!String(adminOverrideReason || '').trim()) {
+          showToast(
+            isAr
+              ? 'يرجى إدخال سبب التجاوز الإداري الإلزامي لبوابة الصرف والفوترة قبل المتابعة'
+              : 'Mandatory Admin Override Reason is required before bypassing Dispatch/Invoice gate',
+            'error'
+          );
+          return;
+        }
+      }
+    }
 
     setTruckStatusModal((prev) => ({ ...prev, isExecuting: true }));
 
@@ -3577,6 +3643,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
           const metadataChanges = [
             { labelAr: 'حالة التنفيذ', labelEn: 'Fulfillment Status', oldValue: oldStatus, newValue: newStatus }
           ];
+          if (blockedGateByOrderId[order.id] && isGeneralAdmin && String(adminOverrideReason || '').trim()) {
+            metadataChanges.push({
+              labelAr: 'تجاوز إداري لبوابة الصرف والفوترة',
+              labelEn: 'Admin Dispatch & Invoice Gate Override',
+              oldValue: 'Blocked',
+              newValue: String(adminOverrideReason).trim(),
+            });
+          }
           if (shouldClearAssignment) {
             metadataChanges.push({
               labelAr: 'إلغاء تسكين الرحلة والشاحنة',
@@ -3736,6 +3810,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       });
 
       await batch.commit();
+      gateOverrideReasonsRef.current = {};
 
       if (syncGlOrderIds.size > 0) {
         void syncOrdersDeliveryGlNonBlocking(Array.from(syncGlOrderIds), currentUser).then((res) => {
@@ -3964,6 +4039,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         const finalStatus = updatePayload.fulfillmentStatus || originalOrder?.fulfillmentStatus || 'not_yet';
         if ((originalOrder?.fulfillmentStatus || 'not_yet') !== finalStatus) {
           metaDiffs.push({ labelAr: 'حالة التنفيذ', labelEn: 'Fulfillment Status', oldValue: originalOrder?.fulfillmentStatus || 'not_yet', newValue: finalStatus });
+          if (gateOverrideReasonsRef.current[orderId]) {
+            metaDiffs.push({
+              labelAr: 'تجاوز إداري لبوابة الصرف والفوترة',
+              labelEn: 'Admin Dispatch & Invoice Gate Override',
+              oldValue: 'Blocked',
+              newValue: gateOverrideReasonsRef.current[orderId],
+            });
+          }
         }
         if (updatePayload.invoiceDate && updatePayload.invoiceDate !== originalOrder?.invoiceDate) {
           metaDiffs.push({ labelAr: 'تاريخ الفاتورة', labelEn: 'Invoice Date', oldValue: originalOrder?.invoiceDate || '—', newValue: updatePayload.invoiceDate });
@@ -4019,6 +4102,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       }
 
       await batch.commit();
+      gateOverrideReasonsRef.current = {};
 
       if (planSyncGlOrderIds.size > 0) {
         void syncOrdersDeliveryGlNonBlocking(Array.from(planSyncGlOrderIds), currentUser).then((res) => {
@@ -6840,6 +6924,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                 ? truckStatusModal.selectedOrderIds
                 : truckStatusModal.affectedOrders.map((o) => o.id);
               const uncheckedCount = truckStatusModal.affectedOrders.length - selectedIds.length;
+              const gateBlockedOrders = ['shipped', 'delivered', 'paid'].includes(truckStatusModal.targetStep?.id)
+                ? truckStatusModal.affectedOrders.filter((ord) => {
+                    if (!selectedIds.includes(ord.id)) return false;
+                    const normOld = normalizeFulfillmentStatus(ord.fulfillmentStatus);
+                    if (normOld !== 'not_yet' && normOld !== 'prepare') return false;
+                    return !evaluateOrderAdvanceGate(ord, { truckDispatchesMap, invoicesByOrderId }).canAdvance;
+                  })
+                : [];
 
               return (
                 <div className="space-y-2">
@@ -6944,6 +7036,38 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                       </span>
                     </label>
                   )}
+
+                  {gateBlockedOrders.length > 0 && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-bold space-y-2">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        <div>
+                          {isAr
+                            ? `لا يمكن تخطي "جاري التجهيز" لعدد (${gateBlockedOrders.length}) طلب لعدم اكتمال إذن صرف الشاحنة و/أو إصدار الفاتورة/الإذن:`
+                            : `${gateBlockedOrders.length} selected order(s) cannot pass Preparing without both a confirmed Dispatch Doc and issued Invoice/DN:`}{' '}
+                          <span className="font-mono">
+                            {gateBlockedOrders.map((o) => `#${resolveOrderSerial(o, orders)}`).join(', ')}
+                          </span>
+                        </div>
+                      </div>
+                      {isGeneralAdmin && (
+                        <div>
+                          <label className="block text-[10px] font-black text-rose-800 mb-1">
+                            {isAr ? 'سبب التجاوز الإداري (إلزامي للإدارة العامة):' : 'Mandatory Admin Override Reason:'}
+                          </label>
+                          <input
+                            type="text"
+                            value={truckStatusModal.adminOverrideReason || ''}
+                            onChange={(e) =>
+                              setTruckStatusModal((prev) => ({ ...prev, adminOverrideReason: e.target.value }))
+                            }
+                            placeholder={isAr ? 'أدخل سبب التجاوز للتسجيل في سجل المراجعة...' : 'Enter audit override reason...'}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-rose-300 bg-white text-slate-900 text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -6960,7 +7084,20 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
               <button
                 type="button"
                 onClick={handleConfirmTruckFulfillmentTransition}
-                disabled={truckStatusModal.isExecuting}
+                disabled={
+                  truckStatusModal.isExecuting ||
+                  (['shipped', 'delivered', 'paid'].includes(truckStatusModal.targetStep?.id) &&
+                    !isGeneralAdmin &&
+                    (truckStatusModal.affectedOrders || []).some((ord) => {
+                      const sel = Array.isArray(truckStatusModal.selectedOrderIds)
+                        ? truckStatusModal.selectedOrderIds
+                        : truckStatusModal.affectedOrders.map((o) => o.id);
+                      if (!sel.includes(ord.id)) return false;
+                      const normOld = normalizeFulfillmentStatus(ord.fulfillmentStatus);
+                      if (normOld !== 'not_yet' && normOld !== 'prepare') return false;
+                      return !evaluateOrderAdvanceGate(ord, { truckDispatchesMap, invoicesByOrderId }).canAdvance;
+                    }))
+                }
                 className="inline-flex items-center gap-1.5 px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black shadow-xs transition cursor-pointer disabled:opacity-50"
               >
                 {truckStatusModal.isExecuting ? (
@@ -7172,6 +7309,76 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         onClose={() => setQuickDocPreview(null)}
         isAr={isAr}
       />
+
+      {/* General Admin Dispatch & Invoice Gate Override Modal */}
+      {gateOverrideModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden text-start">
+            <div className="px-5 py-4 border-b border-rose-200 bg-rose-50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+                <h3 className="font-black text-rose-950 text-sm">
+                  {isAr ? 'بوابة التحقق: الصرف والفوترة غير مكتملين' : 'Dispatch & Invoice Gate Blocked'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGateOverrideModal(null)}
+                className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <p className="font-bold text-slate-800">
+                #{resolveOrderSerial(gateOverrideModal.order, orders)} — {gateOverrideModal.order?.clientName || '—'}
+              </p>
+              <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 text-rose-900 font-bold">
+                {isAr ? gateOverrideModal.gate.reasonAr : gateOverrideModal.gate.reasonEn}
+              </div>
+              <div>
+                <label className="block font-black text-slate-700 mb-1">
+                  {isAr ? 'سبب التجاوز الإداري (إلزامي للمتابعة بصلاحية الإدارة العامة):' : 'Mandatory Admin Override Reason:'}
+                </label>
+                <input
+                  type="text"
+                  value={gateOverrideModal.reason}
+                  onChange={(e) => setGateOverrideModal((p) => (p ? { ...p, reason: e.target.value } : null))}
+                  placeholder={isAr ? 'أدخل سبب التجاوز للتوثيق في سجل المراجعة...' : 'Enter audit reason...'}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setGateOverrideModal(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!gateOverrideModal.reason.trim()}
+                  onClick={() => {
+                    const { order, targetStep, reason } = gateOverrideModal;
+                    gateOverrideReasonsRef.current[order.id] = reason.trim();
+                    handleStageChange(order.id, 'fulfillmentStatus', targetStep.id);
+                    setGateOverrideModal(null);
+                    showToast(
+                      isAr
+                        ? `تم جدولة التجاوز الإداري إلى (${targetStep.labelAr})`
+                        : `Admin override staged to (${targetStep.labelEn})`
+                    );
+                  }}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white font-black cursor-pointer"
+                >
+                  {isAr ? 'تجاوز إداري وتحديث الحالة' : 'Admin Override & Stage'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

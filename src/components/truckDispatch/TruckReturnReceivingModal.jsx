@@ -47,6 +47,7 @@ export default function TruckReturnReceivingModal({
   onClose,
   trip,
   finishedProducts = [],
+  stagedPallets = [],
   allOrders = [],
   clients = [],
   vehicles = [],
@@ -94,6 +95,7 @@ export default function TruckReturnReceivingModal({
 
   const [actorMode, setActorMode] = useState(defaultActorRole);
   const [returnByCol, setReturnByCol] = useState({});
+  const [returnPalletDestinations, setReturnPalletDestinations] = useState({});
   const [stockReturnDate, setStockReturnDate] = useState(todayStr || formatDateStr(new Date()));
   const [returnNotes, setReturnNotes] = useState('');
   const [whAmendReason, setWhAmendReason] = useState('');
@@ -123,6 +125,29 @@ export default function TruckReturnReceivingModal({
   useEffect(() => {
     if (!isOpen || !trip) return;
     setReturnByCol(initialReturnByCol);
+    const initDest = {};
+    const dispCols = Array.isArray(dispatchDoc?.columns) && dispatchDoc.columns.length > 0 ? dispatchDoc.columns : columns;
+    dispCols.forEach((col) => {
+      const saved = dispatchDoc?.returnPalletDestinations?.[col.colKey];
+      if (saved) {
+        initDest[col.colKey] = { ...saved };
+      } else {
+        const firstTripPal = Array.isArray(col.palletAllocations) && col.palletAllocations[0]?.palletId
+          ? String(col.palletAllocations[0].palletId)
+          : '';
+        const tripCost = Number(
+          col.weightedCostPerLarge ||
+            dispatchDoc?.tripSkuCostsByCol?.[col.colKey]?.weightedCostPerLarge ||
+            0
+        );
+        initDest[col.colKey] = {
+          mode: firstTripPal ? 'existing_pallet' : 'new_return_pallet',
+          targetPalletId: firstTripPal,
+          whCostPerLarge: tripCost,
+        };
+      }
+    });
+    setReturnPalletDestinations(initDest);
     setStockReturnDate(formatDateStr(dispatchDoc?.stockReturnDate) || todayStr || formatDateStr(new Date()));
     setReturnNotes(dispatchDoc?.returnNotes || '');
     setWhAmendReason('');
@@ -917,12 +942,14 @@ export default function TruckReturnReceivingModal({
         payload.whReturnConfirmedBy = actorId;
         payload.whReturnConfirmedByName = actorName;
         payload.whReturnConfirmedAt = nowIso;
+        payload.returnPalletDestinations = returnPalletDestinations;
         if (returnNotes.trim()) payload.whReturnNotes = returnNotes.trim();
       } else if (submitRole === 'admin_settle_both' || submitRole === 'admin_writeoff') {
         if (!dispatchDoc?.whReturnConfirmedAt) {
           payload.whReturnConfirmedBy = actorId;
           payload.whReturnConfirmedByName = actorName;
           payload.whReturnConfirmedAt = nowIso;
+          payload.returnPalletDestinations = returnPalletDestinations;
         }
         payload.accountantReturnSubmittedBy = actorId;
         payload.accountantReturnSubmittedByName = actorName;
@@ -1996,6 +2023,160 @@ export default function TruckReturnReceivingModal({
                       ))}
                     </div>
                   )}
+                </div>
+              </div>
+            )}
+
+          {/* WH Return Pallet Destination Card (Restore Existing Pallet OR Create New Return Pallet) */}
+          {actorMode === 'warehouse' &&
+            columns.some((c) => Number(returnByCol[c.colKey]?.whReceivedTotal || 0) > 0) && (
+              <div className="p-3.5 rounded-2xl bg-teal-50/70 border-2 border-teal-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-200/70 pb-1.5">
+                  <span className="text-xs font-black text-teal-950 flex items-center gap-1.5">
+                    <PackageCheck className="w-4 h-4 text-teal-700" />
+                    <span>
+                      {isAr
+                        ? 'توجيه باليتات المرتجع الفعلي بالمخزن (إرجاع على باليتة قائمة أو إنشاء باليتة مرتجع جديدة)'
+                        : 'Warehouse Return Pallet Allocation (Restore Existing Pallet or Create RET-PAL)'}
+                    </span>
+                  </span>
+                  <span className="text-[10px] font-bold text-teal-700">
+                    {isAr ? 'تُحدّث الأرصدة وتُحمل بالتكلفة تلقائياً عند التثبيت' : 'Updates live pallet balances & carries trip cost'}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  {columns
+                    .filter((c) => Number(returnByCol[c.colKey]?.whReceivedTotal || 0) > 0)
+                    .map((col) => {
+                      const whQty = Number(returnByCol[col.colKey]?.whReceivedTotal || 0);
+                      const dest = returnPalletDestinations[col.colKey] || {
+                        mode: 'new_return_pallet',
+                        targetPalletId: '',
+                        whCostPerLarge: 0,
+                      };
+                      const dispCol = (dispatchDoc?.columns || []).find((dc) => dc.colKey === col.colKey);
+                      const tripAllocatedIds = new Set(
+                        (Array.isArray(dispCol?.palletAllocations) ? dispCol.palletAllocations : [])
+                          .map((a) => String(a.palletId || ''))
+                          .filter(Boolean)
+                      );
+                      const tripWeightedCost = Number(
+                        dispCol?.weightedCostPerLarge ||
+                          dispatchDoc?.tripSkuCostsByCol?.[col.colKey]?.weightedCostPerLarge ||
+                          0
+                      );
+                      const acceptedSet = new Set([
+                        'transferred_to_fg',
+                        'accepted_in_fg',
+                        'accepted',
+                        'return_accepted',
+                      ]);
+                      const skuPallets = (Array.isArray(stagedPallets) ? stagedPallets : []).filter((p) => {
+                        const st = String(p.status || '').toLowerCase();
+                        const stg = String(p.stagingStatus || '').toLowerCase();
+                        if (!acceptedSet.has(st) && stg !== 'transferred_to_fg') return false;
+                        const pCode = String(
+                          p.finishedProductId || p.productCode || p.itemId || p.productId || ''
+                        ).trim();
+                        if (pCode !== col.productCode && (!col.productId || pCode !== col.productId)) return false;
+                        const pSuffix = String(
+                          p.packagingOptionSuffix || p.optionSuffix || p.variantSuffix || 'A'
+                        ).trim();
+                        return col.optionSuffix === 'ANY' || pSuffix === col.optionSuffix;
+                      });
+                      const existingOptions = [
+                        ...(Array.isArray(dispCol?.palletAllocations)
+                          ? dispCol.palletAllocations.map((a) => ({
+                              id: String(a.palletId),
+                              label: `${a.palletId} (${isAr ? 'منصرف بالرحلة:' : 'Trip:'} ${a.pickedQtyLarge})`,
+                            }))
+                          : []),
+                        ...skuPallets
+                          .filter((p) => !tripAllocatedIds.has(String(p.palletId || p.id)))
+                          .map((p) => ({
+                            id: String(p.palletId || p.id),
+                            label: `${p.palletId || p.id} (${isAr ? 'متاح:' : 'Rem:'} ${
+                              p.remainingQtyLarge !== undefined ? p.remainingQtyLarge : p.qtyLarge
+                            })`,
+                          })),
+                      ];
+
+                      return (
+                        <div
+                          key={col.colKey}
+                          className="bg-white rounded-xl border border-teal-200 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-[180px]">
+                            <div className="font-black text-slate-900">
+                              {isAr ? col.nameAr : col.nameEn}{' '}
+                              <span className="font-mono text-[10px] text-slate-500">[{col.optionCode}]</span>
+                            </div>
+                            <div className="text-[10px] font-mono font-bold text-teal-800">
+                              {isAr ? 'المستلم:' : 'WH Received:'} {fmtCtn(whQty)} •{' '}
+                              {isAr ? 'تكلفة الرحلة:' : 'Trip Cost:'} {tripWeightedCost.toFixed(2)}{' '}
+                              {isAr ? 'ج.م' : 'EGP'}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+                            <select
+                              disabled={!fieldLocks.canEditWhFields}
+                              value={dest.mode || 'new_return_pallet'}
+                              onChange={(e) => {
+                                const nextMode = e.target.value;
+                                setReturnPalletDestinations((prev) => ({
+                                  ...prev,
+                                  [col.colKey]: {
+                                    ...dest,
+                                    mode: nextMode,
+                                    targetPalletId:
+                                      nextMode === 'existing_pallet'
+                                        ? dest.targetPalletId || existingOptions[0]?.id || ''
+                                        : '',
+                                    whCostPerLarge: tripWeightedCost,
+                                  },
+                                }));
+                              }}
+                              className="text-xs font-bold border border-slate-300 rounded-lg px-2 py-1 bg-slate-50"
+                            >
+                              {existingOptions.length > 0 && (
+                                <option value="existing_pallet">
+                                  {isAr ? 'إرجاع لباليتة قائمة' : 'Restore to Existing Pallet'}
+                                </option>
+                              )}
+                              <option value="new_return_pallet">
+                                {isAr ? 'إنشاء باليتة مرتجع جديدة (RET-PAL)' : 'Create New Return Pallet (RET-PAL)'}
+                              </option>
+                            </select>
+
+                            {dest.mode === 'existing_pallet' && existingOptions.length > 0 ? (
+                              <select
+                                disabled={!fieldLocks.canEditWhFields}
+                                value={dest.targetPalletId || existingOptions[0]?.id || ''}
+                                onChange={(e) =>
+                                  setReturnPalletDestinations((prev) => ({
+                                    ...prev,
+                                    [col.colKey]: { ...dest, targetPalletId: e.target.value },
+                                  }))
+                                }
+                                className="text-xs font-mono font-bold border border-teal-300 rounded-lg px-2 py-1 bg-white max-w-[260px]"
+                              >
+                                {existingOptions.map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-mono font-bold text-amber-900">
+                                RET-PAL • {tripWeightedCost.toFixed(2)} {isAr ? 'ج.م/وحدة' : 'EGP/unit'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
             )}

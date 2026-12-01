@@ -11,6 +11,8 @@ import {
   resolveActorIdentity,
   writeAuditLogInTx,
 } from "../shared/serverAuthAndAudit.js";
+import { assertBalancedJournalEntryServer, round2 } from "../finance/financeValidators.js";
+import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
 
 export const inventoryRegisterWorkOrderPallet = onCall(
   { region: "me-central1", cors: true, maxInstances: 10 },
@@ -43,12 +45,16 @@ export const inventoryRegisterWorkOrderPallet = onCall(
       const prodWoRef = db.collection("production_work_orders").doc(workOrderId);
       const stagedRef = db.collection("staged_floor_pallets").doc(palletId);
       const transRef = db.collection("production_transformations").doc(pTransId);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const wipJeRef = db.collection("journal_entries").doc(`JE-WIP-${palletId}`);
 
       const vesselKeys = Object.keys(vesselPatches);
-      const [woSnap, prodWoSnap, existingStagedSnap, ...vesselSnaps] = await Promise.all([
+      const [woSnap, prodWoSnap, existingStagedSnap, linksSnap, wipJeSnap, ...vesselSnaps] = await Promise.all([
         tx.get(woRef),
         tx.get(prodWoRef),
         tx.get(stagedRef),
+        tx.get(linksRef),
+        tx.get(wipJeRef),
         ...vesselKeys.map((matCode) => tx.get(db.collection("floor_liquid_vessels").doc(matCode))),
       ]);
 
@@ -61,6 +67,11 @@ export const inventoryRegisterWorkOrderPallet = onCall(
           `Pallet ${palletId} is already staged (${existingStagedSnap.data()?.status}).`
         );
       }
+
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+      const palletCost = round2(Number(stagedPalletDoc.palletTotalCost || 0));
+      const qtyLargeInit = Number(stagedPalletDoc.qtyLarge || 0);
+      const nowIso = new Date().toISOString();
 
       // --- WRITE PHASE ---
       vesselKeys.forEach((matCode, idx) => {
@@ -102,11 +113,80 @@ export const inventoryRegisterWorkOrderPallet = onCall(
           ...stagedPalletDoc,
           id: palletId,
           palletId,
+          dispatchedQtyLarge: 0,
+          returnedQtyLarge: 0,
+          remainingQtyLarge: qtyLargeInit,
           materializedBy: stagedPalletDoc.materializedBy || actor.effectiveUserName,
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
       );
+
+      if (palletCost > 0) {
+        const wipCode =
+          accountingLinks?.wipInventoryAccount?.primaryCode ||
+          accountingLinks?.wipInventoryAccount?.code ||
+          "1020202";
+        const wipNameAr =
+          accountingLinks?.wipInventoryAccount?.nameAr || "مخزون المواد تحت التشغيل";
+        const rmCode =
+          accountingLinks?.rawMaterialsInventoryAccount?.primaryCode ||
+          accountingLinks?.rawMaterialsInventoryAccount?.code ||
+          "1020201";
+        const rmNameAr =
+          accountingLinks?.rawMaterialsInventoryAccount?.nameAr || "مخزون خامات ومواد تعبئة";
+        const wipJeId = wipJeSnap.exists ? `JE-WIP-${palletId}-R${Date.now()}` : `JE-WIP-${palletId}`;
+        const orderLabel = stagedPalletDoc.orderNumber || workOrderId;
+        const wipJe = {
+          id: wipJeId,
+          entryNumber: wipJeId,
+          sourceDocType: "work_order_pallet",
+          sourceDocId: palletId,
+          workOrderId,
+          orderNumber: stagedPalletDoc.orderNumber || "",
+          docLabelAr: "قيد سحب خامات وتعبئة تحت التشغيل",
+          docLabelEn: "WIP Production Pallet Materialization",
+          entryDate: nowIso.slice(0, 10),
+          descriptionAr: `صرف خامات ومواد تعبئة لتصنيع باليتة #${palletId} (أمر تشغيل ${orderLabel})`,
+          descriptionEn: `WIP Materialization for Pallet #${palletId} (WO ${orderLabel})`,
+          referenceNumber: palletId,
+          status: "posted",
+          isTaxOfficial: true,
+          financials: { totalCost: palletCost },
+          lines: [
+            {
+              accountCode: wipCode,
+              accountNameAr: wipNameAr,
+              nature: "debit",
+              debit: palletCost,
+              credit: 0,
+              subledgerId: null,
+              subledgerName: null,
+              subledgerType: null,
+              notes: `إثبات تكلفة تحت التشغيل — باليتة #${palletId}`,
+            },
+            {
+              accountCode: rmCode,
+              accountNameAr: rmNameAr,
+              nature: "credit",
+              debit: 0,
+              credit: palletCost,
+              subledgerId: null,
+              subledgerName: null,
+              subledgerType: null,
+              notes: `صرف خامات وتعبئة — باليتة #${palletId}`,
+            },
+          ],
+          totalDebit: palletCost,
+          totalCredit: palletCost,
+          isBalanced: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          createdBy: actor.effectiveUserName,
+        };
+        assertBalancedJournalEntryServer(wipJe);
+        tx.set(db.collection("journal_entries").doc(wipJeId), wipJe);
+      }
 
       if (woSnap.exists) {
         tx.update(woRef, {
@@ -179,16 +259,36 @@ export const inventoryReverseWorkOrderPallet = onCall(
       const prodWoRef = db.collection("production_work_orders").doc(workOrderId);
       const transRef = db.collection("production_transformations").doc(transId);
       const stagedRef = db.collection("staged_floor_pallets").doc(palletId);
+      const wipJeRef = db.collection("journal_entries").doc(`JE-WIP-${palletId}`);
+      const wipRevRef = db.collection("journal_entries").doc(`JE-REV-WIP-${palletId}`);
 
       const vesselKeys = Object.keys(vesselUpdates);
-      const [woSnap, prodWoSnap, ...vesselSnaps] = await Promise.all([
+      const [woSnap, prodWoSnap, stagedSnap, wipJeSnap, wipRevSnap, ...vesselSnaps] = await Promise.all([
         tx.get(woRef),
         tx.get(prodWoRef),
+        tx.get(stagedRef),
+        tx.get(wipJeRef),
+        tx.get(wipRevRef),
         ...vesselKeys.map((vId) => tx.get(db.collection("floor_liquid_vessels").doc(vId))),
       ]);
 
       if (!woSnap.exists && !prodWoSnap.exists) {
         throw new HttpsError("not-found", `Work order ${workOrderId} not found.`);
+      }
+      if (stagedSnap.exists) {
+        const sData = stagedSnap.data() || {};
+        if (Number(sData.dispatchedQtyLarge || 0) > 0) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Cannot reverse Pallet ${palletId} because ${sData.dispatchedQtyLarge} ctn have already been dispatched.`
+          );
+        }
+        if (sData.status === "transferred_to_fg" || sData.stagingStatus === "transferred_to_fg") {
+          throw new HttpsError(
+            "failed-precondition",
+            `Cannot reverse Pallet ${palletId} after FG Warehouse acceptance.`
+          );
+        }
       }
 
       // Restore vessels
@@ -236,6 +336,21 @@ export const inventoryReverseWorkOrderPallet = onCall(
         },
         { merge: true }
       );
+
+      if (wipJeSnap.exists && !wipRevSnap.exists) {
+        const revWipJe = buildServerReversalJournalEntry(
+          { id: wipJeSnap.id, ...wipJeSnap.data() },
+          reason,
+          actor.effectiveUserName
+        );
+        if (revWipJe) {
+          revWipJe.id = `JE-REV-WIP-${palletId}`;
+          revWipJe.entryNumber = revWipJe.id;
+          revWipJe.sourceDocType = "work_order_pallet_reversal";
+          assertBalancedJournalEntryServer(revWipJe);
+          tx.set(wipRevRef, revWipJe);
+        }
+      }
 
       const orderUpdatePayload = {
         pallets: updatedPallets,
