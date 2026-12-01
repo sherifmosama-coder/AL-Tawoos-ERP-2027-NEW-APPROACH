@@ -851,44 +851,40 @@ export default function OrderSplitModal({
                 <button
                   type="button"
                   onClick={() => setInvoiceSplitMode('split_per_portion')}
-                  className={`p-3 rounded-xl border text-start transition cursor-pointer flex items-start gap-2.5 ${
+                  title={
+                    isAr
+                      ? `يصدر مستند مالي مستقل لكل شحنة (${baseSerial} (1/${columns.length})..)`
+                      : `Generate separate invoice / delivery note per truck (${baseSerial} (1/${columns.length})..)`
+                  }
+                  className={`p-3 rounded-xl border text-start transition cursor-pointer flex items-center gap-2.5 ${
                     invoiceSplitMode === 'split_per_portion'
                       ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm ring-2 ring-indigo-400/30'
                       : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
                   }`}
                 >
-                  <FileText className={`w-4 h-4 shrink-0 mt-0.5 ${invoiceSplitMode === 'split_per_portion' ? 'text-indigo-200' : 'text-indigo-600'}`} />
-                  <div>
-                    <div className="font-extrabold text-xs">
-                      {isAr ? 'تقسيم الفاتورة / إذن التسليم لكل جزء' : 'Split Financial Documents Per Portion'}
-                    </div>
-                    <p className={`text-[10px] mt-0.5 leading-snug ${invoiceSplitMode === 'split_per_portion' ? 'text-indigo-100' : 'text-slate-500'}`}>
-                      {isAr
-                        ? `يصدر مستند مالي مستقل لكل شحنة (${baseSerial} (1/${columns.length})..)`
-                        : `Generate separate invoice / delivery note per truck (${baseSerial} (1/${columns.length})..)`}
-                    </p>
+                  <FileText className={`w-4 h-4 shrink-0 ${invoiceSplitMode === 'split_per_portion' ? 'text-indigo-200' : 'text-indigo-600'}`} />
+                  <div className="font-extrabold text-xs">
+                    {isAr ? `تقسيم الفاتورة / إذن التسليم (${columns.length} أجزاء)` : `Split Invoices Per Portion (${columns.length})`}
                   </div>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setInvoiceSplitMode('merged_on_parent')}
-                  className={`p-3 rounded-xl border text-start transition cursor-pointer flex items-start gap-2.5 ${
+                  title={
+                    isAr
+                      ? 'تقسم الكميات لوجستياً على الشاحنات مع إصدار مستند مالي موحد للأصل'
+                      : 'Split logistics across trucks while keeping 1 consolidated financial document'
+                  }
+                  className={`p-3 rounded-xl border text-start transition cursor-pointer flex items-center gap-2.5 ${
                     invoiceSplitMode === 'merged_on_parent'
                       ? 'bg-slate-900 text-white border-slate-950 shadow-sm ring-2 ring-slate-400/30'
                       : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
                   }`}
                 >
-                  <Sparkles className={`w-4 h-4 shrink-0 mt-0.5 ${invoiceSplitMode === 'merged_on_parent' ? 'text-amber-300' : 'text-slate-500'}`} />
-                  <div>
-                    <div className="font-extrabold text-xs">
-                      {isAr ? `فاتورة / إذن تسليم واحد موحد للأمر #${baseSerial}` : `Single Merged Invoice on Parent #${baseSerial}`}
-                    </div>
-                    <p className={`text-[10px] mt-0.5 leading-snug ${invoiceSplitMode === 'merged_on_parent' ? 'text-slate-300' : 'text-slate-500'}`}>
-                      {isAr
-                        ? 'تقسم الكميات لوجستياً على الشاحنات مع إصدار مستند مالي موحد للأصل'
-                        : 'Split logistics across trucks while keeping 1 consolidated financial document'}
-                    </p>
+                  <Sparkles className={`w-4 h-4 shrink-0 ${invoiceSplitMode === 'merged_on_parent' ? 'text-amber-300' : 'text-slate-500'}`} />
+                  <div className="font-extrabold text-xs">
+                    {isAr ? `مستند واحد موحد للأصل #${baseSerial}` : `Merged Invoice on Parent #${baseSerial}`}
                   </div>
                 </button>
               </div>

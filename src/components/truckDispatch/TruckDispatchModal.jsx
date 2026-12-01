@@ -13,12 +13,17 @@ import { db, functions } from '../../firebase.js';
 import { httpsCallable } from 'firebase/functions';
 import { roundQty } from '../../utils/fgStockEngine.js';
 import {
+  buildAvailableLotsByCol,
+  validateManualPalletAllocations,
+} from '../../utils/palletCogsHelpers.js';
+import {
   buildTripDispatchMatrix,
   sumWorkerEffortPct,
   resolveProductAndOption,
   detectPostDispatchPlanChanges,
 } from '../../utils/truckDispatchUtils.js';
 import { ORDER_TYPE_META, fmtCtn } from './truckDispatchConstants.js';
+import { isBannedDefaultPackingLabel } from '../../utils/packingOptionUtils.js';
 import LabourEffortRosterEditor from './LabourEffortRosterEditor.jsx';
 import TruckNameBadge from '../TruckNameBadge.jsx';
 
@@ -29,6 +34,7 @@ export default function TruckDispatchModal({
   onClose,
   trip,
   finishedProducts = [],
+  stagedPallets = [],
   workerPool = [],
   stockMatrixSkuMap = {},
   currentUser = {},
@@ -50,6 +56,7 @@ export default function TruckDispatchModal({
 
   const [columns, setColumns] = useState([]);
   const [extrasByCol, setExtrasByCol] = useState({});
+  const [palletPicksByCol, setPalletPicksByCol] = useState({});
   const [loadingWorkers, setLoadingWorkers] = useState([]);
   const [offloadingWorkers, setOffloadingWorkers] = useState([]);
   const [extraCatalogPick, setExtraCatalogPick] = useState('');
@@ -60,15 +67,63 @@ export default function TruckDispatchModal({
     if (!isOpen || !trip) return;
     setColumns(initialColumns);
     const extMap = {};
+    const picksMap = {};
     initialColumns.forEach((c) => {
       extMap[c.colKey] = Number(c.extraQty || 0);
+      const savedCol = (existing?.columns || []).find((ec) => ec.colKey === c.colKey);
+      picksMap[c.colKey] = Array.isArray(savedCol?.palletAllocations)
+        ? savedCol.palletAllocations.map((a) => ({
+            palletId: a.palletId,
+            lotType: a.lotType || (String(a.palletId).startsWith('OB-') ? 'opening' : 'pallet'),
+            palletNumber: a.palletNumber || '',
+            orderNumber: a.orderNumber || '',
+            batchRangeDisplay: a.batchRangeDisplay || '',
+            pickedQtyLarge: Number(a.pickedQtyLarge || 0),
+            costPerLarge: Number(a.costPerLarge || 0),
+          }))
+        : [];
     });
     setExtrasByCol(extMap);
+    setPalletPicksByCol(picksMap);
     setLoadingWorkers(Array.isArray(existing?.loadingWorkers) ? existing.loadingWorkers : []);
     setOffloadingWorkers(Array.isArray(existing?.offloadingWorkers) ? existing.offloadingWorkers : []);
     setDispatchNotes(existing?.dispatchNotes || '');
     setExtraCatalogPick('');
   }, [isOpen, trip?.id]);
+
+  const effectiveColsWithTotals = useMemo(
+    () =>
+      columns.map((c) => {
+        const extraQty = roundQty(Math.max(0, Number(extrasByCol[c.colKey] || 0)));
+        return {
+          ...c,
+          extraQty,
+          totalDispatchedQty: roundQty((c.lockedQty || 0) + extraQty),
+        };
+      }),
+    [columns, extrasByCol]
+  );
+
+  const availableLotsByCol = useMemo(
+    () =>
+      buildAvailableLotsByCol({
+        columns: effectiveColsWithTotals,
+        stagedPallets,
+        finishedProducts,
+        existingDispatch: existing,
+      }),
+    [effectiveColsWithTotals, stagedPallets, finishedProducts, existing]
+  );
+
+  const palletValidation = useMemo(
+    () =>
+      validateManualPalletAllocations({
+        columns: effectiveColsWithTotals,
+        palletPicksByCol,
+        availableLotsByCol,
+      }),
+    [effectiveColsWithTotals, palletPicksByCol, availableLotsByCol]
+  );
 
   // All catalog SKU::Option variants not already in matrix for "+ Add Extra Variant"
   const extraColumnOptions = useMemo(() => {
@@ -111,6 +166,7 @@ export default function TruckDispatchModal({
         productCode: meta.productCode,
         optionSuffix: meta.optionSuffix,
         optionCode: meta.optionCode,
+        hasMultiplePackingOptions: meta.hasMultiplePackingOptions,
         packagingRatio: meta.packagingRatio,
         nameAr: meta.nameAr,
         nameEn: meta.nameEn,
@@ -147,8 +203,34 @@ export default function TruckDispatchModal({
   const totalExtrasAll = roundQty(columns.reduce((s, c) => s + Number(extrasByCol[c.colKey] || 0), 0));
   const totalDispatchedAll = roundQty(totalLockedAll + totalExtrasAll);
 
+  const handlePalletPickQtyChange = (colKey, lot, rawValue) => {
+    const qty = rawValue === '' ? 0 : roundQty(Math.max(0, Number(rawValue) || 0));
+    setPalletPicksByCol((prev) => {
+      const list = Array.isArray(prev[colKey]) ? [...prev[colKey]] : [];
+      const idx = list.findIndex((p) => p.palletId === lot.palletId);
+      if (qty <= 0) {
+        return {
+          ...prev,
+          [colKey]: idx >= 0 ? list.filter((_, i) => i !== idx) : list,
+        };
+      }
+      const nextEntry = {
+        palletId: lot.palletId,
+        lotType: lot.lotType,
+        palletNumber: lot.palletNumber || '',
+        orderNumber: lot.orderNumber || '',
+        batchRangeDisplay: lot.batchRangeDisplay || '',
+        pickedQtyLarge: qty,
+        costPerLarge: Number(lot.costPerLarge || 0),
+      };
+      if (idx >= 0) list[idx] = nextEntry;
+      else list.push(nextEntry);
+      return { ...prev, [colKey]: list };
+    });
+  };
+
   const handleConfirmDispatch = async () => {
-    if (!canConfirmDispatch || !crewsValid) return;
+    if (!canConfirmDispatch || !crewsValid || !palletValidation.isValid) return;
     setIsSaving(true);
     try {
       const nowIso = new Date().toISOString();
@@ -157,8 +239,26 @@ export default function TruckDispatchModal({
         ? (currentUser?.nameAr || currentUser?.name || actorId)
         : (currentUser?.name || currentUser?.nameAr || actorId);
 
+      const tripSkuCostsByCol = {};
       const savedCols = columns.map((c) => {
         const extraQty = roundQty(Math.max(0, Number(extrasByCol[c.colKey] || 0)));
+        const colRes = palletValidation.colResultsByCol[c.colKey] || {
+          allocations: [],
+          weightedCostPerLarge: 0,
+          totalCost: 0,
+        };
+        const totalDispatchedQty = roundQty((c.lockedQty || 0) + extraQty);
+        tripSkuCostsByCol[c.colKey] = {
+          colKey: c.colKey,
+          productId: c.productId,
+          productCode: c.productCode,
+          optionSuffix: c.optionSuffix,
+          optionCode: c.optionCode,
+          packagingRatio: c.packagingRatio,
+          totalDispatchedQty,
+          weightedCostPerLarge: colRes.weightedCostPerLarge,
+          totalPalletCost: colRes.totalCost,
+        };
         return {
           colKey: c.colKey,
           productId: c.productId,
@@ -170,7 +270,10 @@ export default function TruckDispatchModal({
           nameEn: c.nameEn,
           lockedQty: roundQty(c.lockedQty || 0),
           extraQty,
-          totalDispatchedQty: roundQty((c.lockedQty || 0) + extraQty),
+          totalDispatchedQty,
+          palletAllocations: colRes.allocations,
+          weightedCostPerLarge: colRes.weightedCostPerLarge,
+          totalPalletCost: colRes.totalCost,
         };
       });
 
@@ -449,6 +552,7 @@ export default function TruckDispatchModal({
         orderSequencesSnapshot,
         dispatchStatus: nextDispatchStatus,
         columns: savedCols,
+        tripSkuCostsByCol,
         clientRowsSnapshot: clientRows.map((r) => ({
           orderId: r.orderId,
           serial: r.serial,
@@ -649,6 +753,11 @@ export default function TruckDispatchModal({
                   </th>
                   {columns.map((col) => {
                     const availShelf = getAvailableOnShelfForCol(col);
+                    const rawOptDisp = isAr ? col.optionNameAr : (col.optionNameEn || col.optionNameAr);
+                    const optDisp =
+                      col.hasMultiplePackingOptions === false || isBannedDefaultPackingLabel(rawOptDisp)
+                        ? ''
+                        : rawOptDisp;
                     return (
                       <th key={col.colKey} className="py-2 px-2.5 text-center min-w-[130px] border-e border-slate-200/70 align-top">
                         <div className="flex flex-col items-center gap-1">
@@ -662,9 +771,11 @@ export default function TruckDispatchModal({
                           <span className="font-extrabold text-slate-900 leading-tight text-[11px] line-clamp-2">
                             {isAr ? col.shortNameAr : col.shortNameEn}
                           </span>
-                          <span className="px-1.5 py-0.2 rounded bg-white border border-slate-200 text-[10px] font-bold text-indigo-800">
-                            {isAr ? col.optionNameAr : col.optionNameEn}
-                          </span>
+                          {optDisp && (
+                            <span className="px-1.5 py-0.2 rounded bg-white border border-slate-200 text-[10px] font-bold text-indigo-800">
+                              {optDisp}
+                            </span>
+                          )}
                           <span className="text-[9px] font-mono text-slate-400">
                             {col.optionCode} • {isAr ? 'متاح:' : 'Shelf:'} {fmtCtn(availShelf)}
                           </span>
@@ -828,6 +939,197 @@ export default function TruckDispatchModal({
             </table>
           </div>
 
+          {/* MANUAL PALLET PICKING PER SKU (Strict Manual Selection for Exact COGS) */}
+          <div className="rounded-2xl border-2 border-indigo-200 bg-indigo-50/40 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200/80 pb-2">
+              <div>
+                <div className="text-xs font-black text-indigo-950 flex items-center gap-1.5">
+                  <PackageCheck className="w-4 h-4 text-indigo-700 shrink-0" />
+                  <span>
+                    {isAr
+                      ? 'انتقاء الباليتات يدوياً لحساب التكلفة الفعلية (Manual Pallet Picking)'
+                      : 'Manual Pallet Picking per SKU (Required for Exact COGS)'}
+                  </span>
+                </div>
+                <div className="text-[10px] text-indigo-700 font-medium mt-0.5">
+                  {isAr
+                    ? 'حدد الكمية المسحوبة من كل باليتة يدوياً حتى يتطابق الإجمالي مع المنصرف بالسيارة (بدون سحب تلقائي).'
+                    : 'Enter picked cartons per pallet manually until Total Picked equals Total Dispatched (no auto-FIFO).'}
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-black border ${
+                  palletValidation.isValid
+                    ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                    : 'bg-rose-100 text-rose-900 border-rose-300'
+                }`}
+              >
+                {palletValidation.isValid
+                  ? (isAr ? 'اكتمل انتقاء جميع الباليتات ✓' : 'All Pallets Allocated ✓')
+                  : (isAr
+                      ? `يتبقى استكمال (${palletValidation.invalidCols.length}) صنف`
+                      : `${palletValidation.invalidCols.length} SKU(s) incomplete`)}
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {effectiveColsWithTotals
+                .filter((c) => c.totalDispatchedQty > 0)
+                .map((col) => {
+                  const res = palletValidation.colResultsByCol[col.colKey] || {
+                    requiredQty: col.totalDispatchedQty,
+                    pickedQty: 0,
+                    remainingToPick: col.totalDispatchedQty,
+                    weightedCostPerLarge: 0,
+                    totalCost: 0,
+                    isComplete: false,
+                    reason: null,
+                  };
+                  const lots = availableLotsByCol[col.colKey] || [];
+                  const pickMap = {};
+                  (palletPicksByCol[col.colKey] || []).forEach((p) => {
+                    pickMap[p.palletId] = p.pickedQtyLarge;
+                  });
+                  const totalAvailOnPallets = roundQty(
+                    lots.reduce((s, l) => s + Number(l.remainingQtyLarge || 0), 0)
+                  );
+
+                  return (
+                    <div
+                      key={col.colKey}
+                      className={`bg-white rounded-xl border p-3 space-y-2 ${
+                        res.isComplete ? 'border-emerald-200' : 'border-rose-300'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-black text-slate-900">
+                          {isAr ? col.nameAr : col.nameEn}{' '}
+                          <span className="font-mono text-[10px] text-slate-500">[{col.optionCode}]</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono font-bold">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800">
+                            {isAr ? 'المطلوب:' : 'Req:'} {fmtCtn(res.requiredQty)}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800">
+                            {isAr ? 'المسحوب:' : 'Picked:'} {fmtCtn(res.pickedQty)}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded ${
+                              res.isComplete
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : 'bg-rose-100 text-rose-900'
+                            }`}
+                          >
+                            {res.isComplete
+                              ? (isAr ? 'مطابق ✓' : 'Matched ✓')
+                              : `${isAr ? 'الفرق:' : 'Diff:'} ${fmtCtn(res.remainingToPick)}`}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
+                            {isAr ? 'متوسط التكلفة:' : 'Avg Cost:'} {res.weightedCostPerLarge.toFixed(2)}{' '}
+                            {isAr ? 'ج.م' : 'EGP'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {lots.length === 0 ? (
+                        <div className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                          {isAr
+                            ? 'لا توجد باليتات مستلمة أو رصيد افتتاحي متاح لهذا الصنف حالياً.'
+                            : 'No accepted pallets or opening lots with remaining stock available for this SKU.'}
+                        </div>
+                      ) : (
+                        <>
+                          {totalAvailOnPallets + 0.001 < res.requiredQty && (
+                            <div className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+                              {isAr
+                                ? `تحذير: إجمالي المتاح بالباليتات (${fmtCtn(totalAvailOnPallets)}) أقل من المطلوب (${fmtCtn(res.requiredQty)}).`
+                                : `Warning: Total available on pallets (${fmtCtn(totalAvailOnPallets)}) is less than required (${fmtCtn(res.requiredQty)}).`}
+                            </div>
+                          )}
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-[11px] border-collapse">
+                              <thead>
+                                <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                                  <th className="py-1.5 px-2 text-start">{isAr ? 'رقم الباليتة / اللوط' : 'Pallet / Lot ID'}</th>
+                                  <th className="py-1.5 px-2 text-start">{isAr ? 'التشغيلة / الصلاحية' : 'Batch / Expiry'}</th>
+                                  <th className="py-1.5 px-2 text-center">{isAr ? 'المتاح' : 'Available'}</th>
+                                  <th className="py-1.5 px-2 text-center">{isAr ? 'تكلفة الوحدة' : 'Unit Cost'}</th>
+                                  <th className="py-1.5 px-2 text-center">{isAr ? 'المسحوب يدوياً' : 'Manual Pick'}</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {lots.map((lot) => {
+                                  const pickedVal = pickMap[lot.palletId] ?? '';
+                                  return (
+                                    <tr key={lot.palletId} className={pickedVal > 0 ? 'bg-indigo-50/40' : ''}>
+                                      <td className="py-1.5 px-2 font-mono font-bold text-slate-800">
+                                        {lot.palletId}
+                                        {lot.isReturnPallet && (
+                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px]">
+                                            {isAr ? 'مرتجع' : 'RET'}
+                                          </span>
+                                        )}
+                                        {lot.lotType === 'opening' && (
+                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[9px]">
+                                            OB
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="py-1.5 px-2 text-slate-600">
+                                        {lot.batchRangeDisplay || '—'} {lot.expDate ? `• ${lot.expDate}` : ''}
+                                      </td>
+                                      <td className="py-1.5 px-2 text-center font-mono font-bold text-emerald-700">
+                                        {fmtCtn(lot.remainingQtyLarge)}
+                                      </td>
+                                      <td className="py-1.5 px-2 text-center font-mono font-bold text-slate-700">
+                                        {Number(lot.costPerLarge || 0) > 0
+                                          ? `${Number(lot.costPerLarge).toFixed(2)}`
+                                          : <span className="text-amber-600">0.00</span>}
+                                      </td>
+                                      <td className="py-1.5 px-2 text-center">
+                                        <div className="inline-flex items-center gap-1">
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            max={lot.remainingQtyLarge}
+                                            step="any"
+                                            disabled={!canConfirmDispatch}
+                                            placeholder="0"
+                                            value={pickedVal}
+                                            onChange={(e) => handlePalletPickQtyChange(col.colKey, lot, e.target.value)}
+                                            className="w-20 text-center font-mono text-xs font-black bg-white border border-indigo-300 rounded-lg py-0.5 px-1.5 outline-none focus:ring-2 focus:ring-indigo-200"
+                                          />
+                                          {canConfirmDispatch && res.remainingToPick > 0 && (
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const cur = Number(pickMap[lot.palletId] || 0);
+                                                const fill = roundQty(
+                                                  Math.min(lot.remainingQtyLarge, cur + res.remainingToPick)
+                                                );
+                                                handlePalletPickQtyChange(col.colKey, lot, fill);
+                                              }}
+                                              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-indigo-800 text-[9px] font-bold cursor-pointer"
+                                            >
+                                              {isAr ? 'استكمال' : 'Fill'}
+                                            </button>
+                                          )}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+
           {/* DUAL LABOUR ROSTER & EFFORT % REGISTRATION */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <LabourEffortRosterEditor
@@ -876,12 +1178,19 @@ export default function TruckDispatchModal({
 
         {/* Footer */}
         <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="text-[11px] font-bold text-slate-500">
+          <div className="text-[11px] font-bold text-slate-500 flex flex-wrap items-center gap-3">
             {!crewsValid && (
               <span className="text-rose-700">
                 {isAr
                   ? 'يجب أن يساوي مجموع نسب مجهود العمالة 100% لكل مهمة مسجلة.'
                   : 'Worker effort percentages must total exactly 100% for each assigned crew.'}
+              </span>
+            )}
+            {!palletValidation.isValid && (
+              <span className="text-rose-700">
+                {isAr
+                  ? 'يجب انتقاء الباليتات يدوياً لكل صنف منصرف بنسبة 100% قبل الاعتماد.'
+                  : 'Manual pallet picking must match 100% of dispatched qty for every SKU.'}
               </span>
             )}
           </div>
@@ -896,7 +1205,7 @@ export default function TruckDispatchModal({
             {canConfirmDispatch && (
               <button
                 type="button"
-                disabled={isSaving || !crewsValid}
+                disabled={isSaving || !crewsValid || !palletValidation.isValid}
                 onClick={handleConfirmDispatch}
                 className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
               >

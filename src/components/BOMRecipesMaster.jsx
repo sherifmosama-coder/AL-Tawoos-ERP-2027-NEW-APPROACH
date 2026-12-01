@@ -58,6 +58,7 @@ import SearchableSelect from './SearchableSelect';
 import PeacockLoader from './PeacockLoader';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import { resolveDisplayPackingOptionLabel, isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
 export default function BOMRecipesMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -540,7 +541,12 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                 finishedProductNameEn: prod.nameEn || prod.nameAr,
                 scopeType: 'option_specific',
                 packagingOptionSuffix: optSuffix,
-                packagingOptionNameAr: opt.nameAr || `خيار ${optSuffix}`,
+                packagingOptionNameAr: resolveDisplayPackingOptionLabel({
+                  product: prod,
+                  suffix: optSuffix,
+                  rawNameAr: opt.nameAr,
+                  isAr: true,
+                }),
                 nameAr: optNames.nameAr,
                 nameEn: optNames.nameEn,
                 validityType: 'open',
@@ -575,7 +581,12 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                   finishedProductNameEn: prod.nameEn || prod.nameAr,
                   scopeType: 'option_specific',
                   packagingOptionSuffix: optSuffix,
-                  packagingOptionNameAr: opt.nameAr || `خيار ${optSuffix}`,
+                  packagingOptionNameAr: resolveDisplayPackingOptionLabel({
+                    product: prod,
+                    suffix: optSuffix,
+                    rawNameAr: opt.nameAr,
+                    isAr: true,
+                  }),
                   nameAr: r.nameAr || generateAutoRecipeName(prod, 'option_specific', optSuffix).nameAr,
                   nameEn: r.nameEn || generateAutoRecipeName(prod, 'option_specific', optSuffix).nameEn,
                   validityType: r.validityType || 'open',
@@ -1645,12 +1656,16 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                   <Grid className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? 'مصفوفة تركيبات الإنتاج الشاملة (2D BOM Matrix Workspace)' : '2D BOM Formulation Matrix Workspace'}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={
+                      isAr
+                        ? 'تنقل بالأسهم ⬆️⬇️⬅️➡️ • انسخ والصق أي سطر كامل • متابعة حالة الخامات والتعديل فورياً'
+                        : 'Navigate via Arrow Keys • Copy/Paste Entire Rows • Live Formulation Progress'
+                    }
+                  >
+                    {isAr ? 'مصفوفة تركيبات الإنتاج (2D BOM)' : '2D BOM Matrix'}
                   </h3>
-                  <span className="text-xs text-slate-500 font-medium">
-                    {isAr ? 'تنقل بالأسهم ⬆️⬇️⬅️➡️ • انسخ والصق أي سطر كامل • متابعة حالة الخامات والتعديل فورياً' : 'Navigate via Arrow Keys • Copy/Paste Entire Rows • Live Formulation Progress'}
-                  </span>
                 </div>
               </div>
 
@@ -1831,7 +1846,11 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                             <div className="space-y-1">
                               {row.scopeType === 'option_specific' ? (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 text-blue-900 border border-blue-200 rounded-md text-[10px] font-bold">
-                                  {isAr ? `خاص بالخيار: ${row.packagingOptionNameAr}` : `Option (${row.packagingOptionSuffix})`}
+                                  {isAr
+                                    ? (row.packagingOptionNameAr && !isBannedDefaultPackingLabel(row.packagingOptionNameAr)
+                                        ? `خاص بالخيار: ${row.packagingOptionNameAr}`
+                                        : `خيار (${row.packagingOptionSuffix})`)
+                                    : `Option (${row.packagingOptionSuffix})`}
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md text-[10px] font-medium">

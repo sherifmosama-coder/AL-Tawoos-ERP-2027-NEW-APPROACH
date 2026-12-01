@@ -153,14 +153,14 @@ export default function AuditLogsHub({ isAr = false }) {
               <Database className="w-5 h-5 text-indigo-300" />
             </div>
             <div>
-              <h3 className="font-black text-sm">
-                {isAr ? 'ملخصات الأرصدة السحابية السريعة (Aggregates)' : 'Cloud Materialized Balance Rollups'}
-              </h3>
-              <p className="text-[11px] text-slate-300">
-                {isAr
+              <h3
+                className="font-black text-sm"
+                title={isAr
                   ? 'ملخصات مجمعة من الخادم لتقليل قراءات قاعدة البيانات وتسريع لوحات المتابعة'
                   : 'Server-maintained rollup summaries (me-central1) minimizing Firestore read load'}
-              </p>
+              >
+                {isAr ? 'ملخصات الأرصدة السحابية' : 'Cloud Balance Rollups'}
+              </h3>
             </div>
           </div>
 
@@ -250,14 +250,14 @@ export default function AuditLogsHub({ isAr = false }) {
               <ShieldCheck className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-slate-900">
-                {isAr ? 'سجل التدقيق والمراجعة غير القابل للتعديل' : 'Immutable Server Audit Logs'}
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                {isAr
+              <h3
+                className="text-sm font-black text-slate-900"
+                title={isAr
                   ? `عرض أحدث ${filteredLogs.length} سجل من العمليات الموثقة على الخادم`
                   : `Showing ${filteredLogs.length} server-stamped transactional audit entries`}
-              </p>
+              >
+                {isAr ? 'سجل التدقيق والمراجعة' : 'Server Audit Logs'} ({filteredLogs.length})
+              </h3>
             </div>
           </div>
 

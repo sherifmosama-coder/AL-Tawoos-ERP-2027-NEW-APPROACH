@@ -20,6 +20,7 @@ import {
   resolveLocationInfo,
   buildProposedTripRoute,
 } from './locationUtils.js';
+import { isBannedDefaultPackingLabel } from './packingOptionUtils.js';
 
 export const ORDER_TYPE_AR = {
   supply: { label: 'توريد', bg: '#e0f2fe', color: '#0369a1', border: '#bae6fd' },
@@ -216,7 +217,10 @@ export function buildDispatchDocumentModel({
     .map((c) => ({
       colKey: c.colKey,
       productName: c.shortNameAr || c.nameAr || c.productCode,
-      optionName: c.optionNameAr || c.optionCode,
+      optionName:
+        c.hasMultiplePackingOptions === false || isBannedDefaultPackingLabel(c.optionNameAr)
+          ? ''
+          : (c.optionNameAr || ''),
       qty: Number(c.dispatchedExtrasQty || 0),
     }));
 
@@ -225,7 +229,10 @@ export function buildDispatchDocumentModel({
       .map((c) => ({
         colKey: c.colKey,
         productName: c.shortNameAr || c.nameAr || c.productCode,
-        optionName: c.optionNameAr || c.optionCode,
+        optionName:
+          c.hasMultiplePackingOptions === false || isBannedDefaultPackingLabel(c.optionNameAr)
+            ? ''
+            : (c.optionNameAr || ''),
         qty: Number(cr.quantitiesByCol?.[c.colKey] || 0),
       }))
       .filter((it) => it.qty > 0);
@@ -420,13 +427,17 @@ export function renderDispatchDocumentHtml(model, qrAssets = {}, versionMeta = n
 
   // Matrix rows HTML
   const matrixHeaderCols = columns
-    .map(
-      (col) => `
+    .map((col) => {
+      const optDisp =
+        col.hasMultiplePackingOptions === false || isBannedDefaultPackingLabel(col.optionNameAr)
+          ? ''
+          : (col.optionNameAr || '');
+      return `
       <th>
         <div class="col-prod">${escapeHtml(col.shortNameAr || col.nameAr || col.productCode)}</div>
-        <div class="col-opt">${escapeHtml(col.optionNameAr || col.optionCode)}</div>
-      </th>`
-    )
+        ${optDisp ? `<div class="col-opt">${escapeHtml(optDisp)}</div>` : ''}
+      </th>`;
+    })
     .join('');
 
   const matrixBodyRows = clientRows.length > 0
@@ -467,26 +478,28 @@ export function renderDispatchDocumentHtml(model, qrAssets = {}, versionMeta = n
 
   // Expected Returns HTML (with handwritten empty boxes per product/packing option + signature box)
   const expectedReturnRowsHtml = [
-    ...expectedExtrasReturn.map(
-      (ex) => `
+    ...expectedExtrasReturn.map((ex) => {
+      const exOpt = ex.optionName && !isBannedDefaultPackingLabel(ex.optionName) ? ex.optionName : '';
+      return `
       <tr>
         <td><span class="badge" style="background:#f0fdfa;color:#0f766e;border-color:#99f6e4;">زيادات</span></td>
-        <td><strong>${escapeHtml(ex.productName)}</strong> <span class="col-opt">(${escapeHtml(ex.optionName)})</span></td>
+        <td><strong>${escapeHtml(ex.productName)}</strong>${exOpt ? ` <span class="col-opt">(${escapeHtml(exOpt)})</span>` : ''}</td>
         <td class="num">${fmtNum(ex.qty)}</td>
         <td class="num"><span class="write-box"></span></td>
-      </tr>`
-    ),
+      </tr>`;
+    }),
     ...expectedClientReturns.flatMap((cr) => {
       if (cr.items && cr.items.length > 0) {
-        return cr.items.map(
-          (it) => `
+        return cr.items.map((it) => {
+          const itOpt = it.optionName && !isBannedDefaultPackingLabel(it.optionName) ? it.optionName : '';
+          return `
           <tr>
             <td>${renderOrderTypeBadge(cr.orderType)} <span class="ret-client">${escapeHtml(cr.clientName)}</span> <span class="order-serial">#${escapeHtml(cr.serial)}</span></td>
-            <td><strong>${escapeHtml(it.productName)}</strong> <span class="col-opt">(${escapeHtml(it.optionName)})</span></td>
+            <td><strong>${escapeHtml(it.productName)}</strong>${itOpt ? ` <span class="col-opt">(${escapeHtml(itOpt)})</span>` : ''}</td>
             <td class="num">${fmtNum(it.qty)}</td>
             <td class="num"><span class="write-box"></span></td>
-          </tr>`
-        );
+          </tr>`;
+        });
       }
       return [
         `<tr>

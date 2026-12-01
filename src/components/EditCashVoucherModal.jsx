@@ -15,6 +15,7 @@ import {
   Info
 } from 'lucide-react';
 import { MAIN_GL_ACCOUNTS, updateCashVoucher, normalizeAccountAttributes, resolveAccountMasterRole } from '../utils/cashLedgerEngine.js';
+import { buildClientSubAccountOptions } from '../utils/clientDirectoryHelpers.js';
 import SearchableSelect from './SearchableSelect.jsx';
 import { fileToDataUrl } from '../firebase.js';
 
@@ -193,22 +194,12 @@ export default function EditCashVoucherModal({
     }
 
     if (accountRole === 'client') {
-      const fromClients = clientsList.map((c) => ({
-        value: c.id,
-        label: isAr ? (c.tradeName || c.clientName || c.name || c.id) : (c.clientName || c.tradeName || c.name || c.id),
-        sublabel: c.id,
-        badgeText: isAr ? 'عميل معتمد' : 'Client',
-        isLinked: true
-      }));
-      const fromCOA = accountsMaster
-        .filter((a) => (a.subType === 'client' || a.parentAccountId === 'clients') && !clientsList.some((c) => c.id === a.id || c.id === a.code) && String(a.code || a.id) !== String(mainAccount))
-        .map((a) => ({
-          value: a.code || a.id,
-          label: isAr ? a.nameAr : (a.nameEn || a.nameAr),
-          sublabel: a.code || a.id,
-          badgeText: isAr ? 'عميل' : 'Client'
-        }));
-      return [...fromClients, ...fromCOA];
+      return buildClientSubAccountOptions({
+        clientsList,
+        accountsMaster,
+        mainAccount,
+        isAr,
+      });
     }
 
     if (voucher?.type === 'safe_transfer' || accountRole === 'safe') {
@@ -356,14 +347,16 @@ export default function EditCashVoucherModal({
             <div className="inline-flex p-3 bg-rose-50 text-rose-600 rounded-full border border-rose-200">
               <ShieldAlert className="h-10 w-10" />
             </div>
-            <h4 className="text-base font-extrabold text-slate-900">
-              {isAr ? 'غير مصرح لك بتعديل بيانات السندات' : 'Access Restricted: Permission Required'}
+            <h4
+              className="text-base font-extrabold text-slate-900"
+              title={
+                isAr
+                  ? 'تعديل السندات المالية بعد ترحيلها يتطلب صلاحيات رقابية خاصة (المدير العام، مدير الخزانة، أو المدير المالي).'
+                  : 'Editing posted financial vouchers requires audit privileges (General Admin, Treasury Manager, or Financial Manager).'
+              }
+            >
+              {isAr ? 'صلاحية رقابية مطلوبة للتعديل' : 'Audit Permission Required'}
             </h4>
-            <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-              {isAr
-                ? 'تعديل السندات المالية بعد ترحيلها يتطلب صلاحيات رقابية خاصة (المدير العام، مدير الخزانة، أو المدير المالي) لضمان النزاهة المحاسبية وتتبع الأثر المالي.'
-                : 'Editing posted financial vouchers requires audit privileges (General Admin, Treasury Manager, or Financial Manager) to maintain accounting integrity.'}
-            </p>
             <button
               type="button"
               onClick={onClose}

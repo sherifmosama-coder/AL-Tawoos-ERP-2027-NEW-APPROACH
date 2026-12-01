@@ -1356,7 +1356,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               ) : sessions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-8 text-center text-slate-400">
-                    {isAr ? 'لا توجد دورات جرد مسجلة حتى الآن. انقر على "بدء دورة جرد جديدة" للبدء.' : 'No stock count sessions recorded yet.'}
+                    {isAr ? 'لا توجد دورات جرد مسجلة' : 'No stock count sessions'}
                   </td>
                 </tr>
               ) : (
@@ -1861,12 +1861,16 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                   <SlidersHorizontal className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900">
-                    {isAr ? 'تحديد نطاق دورة الجرد الفعلي المتدرج (Smart Cascaded Scope)' : 'Configure Sequential Stock Count Scope'}
+                  <h3
+                    className="font-extrabold text-base text-slate-900"
+                    title={
+                      isAr
+                        ? 'فلترة تتابعية ذكية: المستودعات ← التصنيفات ← الخامات ← التنوعات ← اللوطات'
+                        : 'Sequential Filter Tree: Warehouses ➔ Categories ➔ Items ➔ Variants ➔ Lots'
+                    }
+                  >
+                    {isAr ? 'تحديد نطاق دورة الجرد' : 'Configure Stock Count Scope'}
                   </h3>
-                  <span className="text-xs text-slate-500 font-medium">
-                    {isAr ? 'فلترة تتابعية ذكية: المستودعات ← التصنيفات ← الخامات ← التنوعات ← اللوطات' : 'Sequential Filter Tree: Warehouses ➔ Categories ➔ Items ➔ Variants ➔ Lots'}
-                  </span>
                 </div>
               </div>
               <button onClick={() => setShowCreateModal(false)} className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer">
@@ -3252,7 +3256,14 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                 {/* 4. Supplier Financial Impact Toggle (Default: False) */}
                 <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
-                  <div className="flex items-center justify-between">
+                  <div
+                    className="flex items-center justify-between"
+                    title={
+                      isAr
+                        ? 'القيمة الافتراضية غير مفعلة (تسوية مخزنية داخلية بحتة دون المساس بحساب المورد). قم بالتفعيل فقط إذا كان الفارق سيتم قيده أو خصمه من كشف حساب المورد المعتمد.'
+                        : 'Default: Pure inventory adjustment without altering vendor balance. Enable only if variance affects accounts payable.'
+                    }
+                  >
                     <label className="flex items-center gap-2 cursor-pointer font-bold text-slate-900 select-none">
                       <input
                         type="checkbox"
@@ -3262,20 +3273,14 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       />
                       <span className="flex items-center gap-1.5">
                         <CreditCard className="h-4 w-4 text-indigo-600" />
-                        <span>{isAr ? 'التأثير المالي على مديونية وحساب المورد (Affect Supplier Due Balance)' : 'Post Financial Effect to Supplier Balance'}</span>
+                        <span>{isAr ? 'تأثير مالي على حساب المورد' : 'Affect Supplier Balance'}</span>
                       </span>
                     </label>
 
                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded border bg-white text-slate-700">
-                      {affectSupplierBalance ? (isAr ? '⚠️ مفعل (يؤثر على الحساب)' : 'Enabled') : (isAr ? 'غير مفعل (تسوية داخلية)' : 'No Effect (Default)')}
+                      {affectSupplierBalance ? (isAr ? 'مفعل' : 'Enabled') : (isAr ? 'تسوية داخلية' : 'Internal Only')}
                     </span>
                   </div>
-
-                  <p className="text-[10px] text-slate-500 leading-relaxed ps-6">
-                    {isAr
-                      ? '💡 القيمة الافتراضية غير مفعلة (تسوية مخزنية داخلية بحتة دون المساس بحساب المورد). قم بالتفعيل فقط إذا كان الفارق سيتم قيده أو خصمه من كشف حساب المورد المعتمد.'
-                      : 'Default: Pure inventory adjustment without altering vendor balance. Enable only if variance affects accounts payable.'}
-                  </p>
 
                   {affectSupplierBalance && (() => {
                     const activeSupplierId = supplierId || selectedVariant.supplierId || '';

@@ -237,12 +237,12 @@ export default function PricingStrategiesModal({
               <SlidersHorizontal className="w-5 h-5 text-blue-400" />
             </div>
             <div>
-              <h3 className="text-base font-black">
-                {isAr ? 'إعداد استراتيجيات التسعير' : 'Configure Pricing Strategies'}
+              <h3
+                className="text-base font-black"
+                title={isAr ? 'تخصيص تصنيفات وهوية بطاقات الأسعار في النظام' : 'Manage strategy labels, themes, and badges'}
+              >
+                {isAr ? 'استراتيجيات التسعير' : 'Pricing Strategies'}
               </h3>
-              <p className="text-xs text-slate-400 font-medium">
-                {isAr ? 'تخصيص تصنيفات وهوية بطاقات الأسعار في النظام' : 'Manage strategy labels, themes, and badges'}
-              </p>
             </div>
           </div>
           <button
@@ -533,12 +533,12 @@ export default function PricingStrategiesModal({
               <AlertTriangle className="w-5 h-5" />
             </div>
             <h4 className="font-black text-slate-800 text-sm">
-              {isAr ? 'تأكيد حذف الاستراتيجية؟' : 'Confirm Strategy Deletion?'}
+              {isAr ? 'حذف الاستراتيجية؟' : 'Delete Strategy?'}
             </h4>
             <p className="text-xs text-slate-500">
               {isAr
-                ? 'سيتم حذف هذه الاستراتيجية من قوائم الاختيار. العملاء المرتبطين بها لن يتأثروا فورياً.'
-                : 'This strategy will be removed. Clients linked to it will not be modified immediately.'}
+                ? 'سيتم إزالتها من القوائم دون تعديل العملاء المرتبطين.'
+                : 'Removed from dropdowns; linked clients stay unchanged.'}
             </p>
             <div className="flex items-center justify-center gap-2 pt-2">
               <button

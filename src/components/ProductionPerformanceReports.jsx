@@ -28,6 +28,7 @@ import {
   Scale
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
+import { isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
 
 // Helper time converters
 const timeToMins = (timeStr) => {
@@ -512,7 +513,10 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
     const tableData = displayedRows.map((r) => ({
       [isAr ? 'كود الصنف' : 'Product Code']: r.productId,
       [isAr ? 'اسم الصنف' : 'Product Name']: r.productNameAr,
-      [isAr ? 'شكل التعبئة' : 'Packaging Option']: r.packagingOptionNameAr || '—',
+      [isAr ? 'شكل التعبئة' : 'Packaging Option']:
+        r.packagingOptionNameAr && !isBannedDefaultPackingLabel(r.packagingOptionNameAr)
+          ? r.packagingOptionNameAr
+          : '—',
       [isAr ? 'الكمية بالكرتونة' : 'Cartons']: r.totalProducedCartons,
       [isAr ? 'الكمية بالعبوة' : 'Units']: r.totalProducedUnits,
       [isAr ? 'وقت التشغيل الفعلي (دقيقة)' : 'Physical Runtime (Mins)']: Math.round(r.rawOperationalMins),
@@ -1008,7 +1012,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
                           </div>
                           <div className="text-[11px] text-slate-400 font-mono flex items-center gap-1.5 mt-0.5">
                             <span>[{row.productId}]</span>
-                            {row.packagingOptionNameAr && (
+                            {row.packagingOptionNameAr && !isBannedDefaultPackingLabel(row.packagingOptionNameAr) && (
                               <>
                                 <span>•</span>
                                 <span className="text-indigo-700 font-semibold">{row.packagingOptionNameAr}</span>

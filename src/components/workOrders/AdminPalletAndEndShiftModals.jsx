@@ -542,9 +542,16 @@ export default function AdminPalletAndEndShiftModals({
                   <h3 className="font-extrabold text-sm text-slate-900">
                     {isAr ? 'رصيد الصالة غير كافٍ - يتطلب تحويل مستودعي' : 'Floor Shortage - Transfer Required'}
                   </h3>
-                  <span className="text-[11px] text-amber-600 font-bold">
-                    {isAr ? 'الكمية متوفرة في المستودعات المركزية ولكنها لم تحول لصالة الإنتاج بعد' : 'Stock exists in central warehouses but not transferred to floor'}
-                  </span>
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={
+                      isAr
+                        ? 'تم إيقاف حفظ تعديل الباليتة لمنع تسجيل أرصدة سالبة بصالة الإنتاج؛ يلزم تحويل الكميات التالية من المستودعات المركزية.'
+                        : 'Pallet edit halted to prevent negative floor stock; please transfer the shortfall below from central warehouses.'
+                    }
+                  >
+                    {isAr ? 'يلزم تحويل خامات للصالة' : 'Floor Transfer Required'}
+                  </h3>
                 </div>
               </div>
               <button
@@ -556,10 +563,10 @@ export default function AdminPalletAndEndShiftModals({
               </button>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 font-semibold">
               {isAr
-                ? 'تم إيقاف حفظ تعديل الباليتة بأمان للحفاظ على نزاهة الأرصدة ومنع تسجيل أرصدة سالبة بصالة الإنتاج. الخامات متوفرة في المستودعات المركزية ويمكن تغطية العجز بإجراء تحويل مخزني بالكميات الموضحة أدناه:'
-                : 'Pallet edit safely halted to prevent negative stock on the floor. Stock is available in central warehouses; please transfer the following amounts to the floor:'}
+                ? 'تم إيقاف التعديل لمنع الرصيد السالب — الخامات متوفرة بالمستودعات المركزية:'
+                : 'Edit halted to prevent negative stock — stock available in central warehouses:'}
             </p>
 
             {/* Breakdown Table */}
@@ -625,12 +632,16 @@ export default function AdminPalletAndEndShiftModals({
                   <AlertTriangle className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? 'عجز خامات بالصالة - حفظ بحالة «بانتظار توفر الخامات»' : 'Floor Shortage - Save as Waiting Materials'}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={
+                      isAr
+                        ? 'الرصيد المتاح بصالة الإنتاج لا يغطي هذه الباليتة؛ يمكنك حفظها كمعلقة دون خصم أو طلب تحويل خامات.'
+                        : 'Floor stock is insufficient; save as "Waiting Materials" without deducting stock or request a transfer.'
+                    }
+                  >
+                    {isAr ? 'عجز خامات بالصالة' : 'Floor Materials Shortage'}
                   </h3>
-                  <span className="text-[11px] text-amber-600 font-bold">
-                    {isAr ? 'الرصيد المتاح حالياً بصالة الإنتاج لا يغطي كمية هذه الباليتة' : 'Floor stock is insufficient for this pallet'}
-                  </span>
                 </div>
               </div>
               <button
@@ -642,10 +653,10 @@ export default function AdminPalletAndEndShiftModals({
               </button>
             </div>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-slate-600 font-semibold">
               {isAr
-                ? 'لا يتوفر رصيد كافٍ من الخامات بصالة الإنتاج لخصم هذه الباليتة في الوقت الحالي. يمكنك حفظ الباليتة كمعلقة («بانتظار توفر الخامات») دون خصم أي خامات ودون ترحيلها للتام، أو طلب تحويل خامات من المستودعات المركزية:'
-                : 'Insufficient floor stock to deduct this pallet right now. You can save it as "Waiting Materials" (no stock deducted & not staged to FG), or request warehouse transfer:'}
+                ? 'رصيد الصالة غير كافٍ — احفظ كـ «بانتظار الخامات» أو اطلب تحويلاً:'
+                : 'Insufficient floor stock — save as Waiting Materials or request transfer:'}
             </p>
 
             {/* Breakdown Table */}
@@ -994,13 +1005,17 @@ export default function AdminPalletAndEndShiftModals({
 
                   {unprintedPallets.length > 0 ? (
                     <div className="p-3 bg-amber-100/70 border border-amber-300 rounded-xl space-y-2 mt-2">
-                      <div className="flex items-center gap-2 text-amber-950 font-bold text-xs">
+                      <div
+                        className="flex items-center gap-2 text-amber-950 font-bold text-xs"
+                        title={
+                          isAr
+                            ? 'قوانين التشغيل تلزم طباعة استيكر الباليتة لتسهيل استلامها بمستودع التام.'
+                            : 'Rules require label printing before transferring to FG.'
+                        }
+                      >
                         <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
-                        <span>{isAr ? `يوجد (${unprintedPallets.length}) باليتة بانتظار طباعة الاستيكر الإلزامي قبل الترحيل!` : `${unprintedPallets.length} unprinted pallets!`}</span>
+                        <span>{isAr ? `(${unprintedPallets.length}) باليتة بانتظار طباعة الملصق` : `${unprintedPallets.length} unprinted pallets`}</span>
                       </div>
-                      <p className="text-[11px] text-amber-800">
-                        {isAr ? 'قوانين التشغيل تلزم طباعة استيكر الباليتة لتسهيل استلامها بمستودع التام.' : 'Rules require label printing before transferring to FG.'}
-                      </p>
                       <button
                         type="button"
                         onClick={() => handleOpenBatchPrintStickers(unprintedPallets)}

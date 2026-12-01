@@ -254,14 +254,14 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
     return (
       <div className="p-8 bg-rose-50 border border-rose-200 rounded-3xl text-center space-y-2">
         <Lock className="h-8 w-8 text-rose-600 mx-auto" />
-        <h3 className="text-sm font-black text-rose-900">
-          {isAr ? 'مقصور على المدير العام فقط' : 'Restricted to General Admin Only'}
-        </h3>
-        <p className="text-xs text-rose-700 font-medium">
-          {isAr
+        <h3
+          className="text-sm font-black text-rose-900"
+          title={isAr
             ? 'أداة آلة الزمن واستعادة النظام متاحة فقط لحساب المدير العام.'
             : 'Automated System Restore (Time Machine) is exclusively restricted to the General Admin account.'}
-        </p>
+        >
+          {isAr ? 'مقصور على المدير العام فقط' : 'Restricted to General Admin Only'}
+        </h3>
       </div>
     );
   }
@@ -523,7 +523,11 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
             <div className="p-2.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-2xl shadow-2xs">
               <History className="h-6 w-6" />
             </div>
-            <div>
+            <div
+              title={isAr
+                ? 'نقاط استعادة تلقائية مضغوطة مع عزل كامل وتراجع مترابط على مستوى النظام أو الموديول أو التبويب.'
+                : 'Deduplicated compressed snapshots with relational cascade rollback by System, Module, or Tab.'}
+            >
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-black text-slate-900">
                   {isAr ? 'آلة الزمن واستعادة النظام التلقائية' : 'Automated System Restore (Time Machine)'}
@@ -543,11 +547,6 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                   </span>
                 </span>
               </div>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {isAr
-                  ? 'نقاط استعادة تلقائية مضغوطة مع عزل كامل وتراجع مترابط على مستوى النظام أو الموديول أو التبويب.'
-                  : 'Deduplicated compressed snapshots with relational cascade rollback by System, Module, or Tab.'}
-              </p>
             </div>
           </div>
 

@@ -16,6 +16,20 @@ export const DEFAULT_COMPANY_PROFILE = {
   standardShiftHours: 8,
   contactEmail: 'operations@tawoos.com',
   contactPhone: '+20 2 3833 0000',
+  etaCashSalesCapEgp: 25000,
+  taxSerialPrefix: '',
+  taxStartingSerial: '',
+  taxStartingSerialLocked: false,
+  dnSerialPrefix: '',
+  dnStartingSerial: '',
+  dnStartingSerialLocked: false,
+  etaEnvironment: 'preprod',
+  etaActivityCode: '1079',
+  etaBranchCode: '0',
+  etaPreprodClientIdMasked: '',
+  etaProdClientIdMasked: '',
+  etaPreprodConfigured: false,
+  etaProdConfigured: false,
 };
 
 /**

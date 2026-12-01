@@ -268,16 +268,18 @@ export default function WhtNotePrintSlip({
           <div className="flex items-center gap-2.5">
             <FileText className="h-5 w-5 text-emerald-400" />
             <div>
-              <h3 className="font-bold text-sm">
+              <h3
+                className="font-bold text-sm"
+                title={
+                  isAr
+                    ? 'مقسمة إلى نصفين متماثلين (أصل للمورد + صورة توقع بالاستلام وتحفظ بالأرشيف)'
+                    : 'Split into 2 identical halves on a single A4 page with dashed cut line'
+                }
+              >
                 {isAr
-                  ? `شهادة إشعار خصم وتحصيل تحت حساب الضريبة (1%) — ${whtData.serialNumber}`
-                  : `1% WHT Certificate (A4 Dual-Half Slip) — ${whtData.serialNumber}`}
+                  ? `إشعار خصم أ.ت.ص (1%) — ${whtData.serialNumber}`
+                  : `1% WHT Certificate — ${whtData.serialNumber}`}
               </h3>
-              <p className="text-[11px] text-slate-400">
-                {isAr
-                  ? 'مقسمة إلى نصفين متماثلين (أصل للمورد + صورة توقع بالاستلام وتحفظ بالأرشيف)'
-                  : 'Split into 2 identical halves on a single A4 page with dashed cut line'}
-              </p>
             </div>
           </div>
 
@@ -286,6 +288,11 @@ export default function WhtNotePrintSlip({
               <button
                 type="button"
                 onClick={() => onToggleDelivered(whtData)}
+                title={
+                  isAr
+                    ? 'تأكيد تسليم الأصل للمورد وتوقيع الصورة للأرشيف'
+                    : 'Mark original handed to supplier & copy signed'
+                }
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer border ${
                   whtData.isDeliveredToSupplier
                     ? 'bg-emerald-600 text-white border-emerald-500'
@@ -295,12 +302,8 @@ export default function WhtNotePrintSlip({
                 <CheckCircle2 className="h-4 w-4" />
                 <span>
                   {whtData.isDeliveredToSupplier
-                    ? isAr
-                      ? 'تم تسليم الأصل للمورد وتوقيع الصورة'
-                      : 'Original Handed & Copy Signed'
-                    : isAr
-                    ? 'تأكيد تسليم الإشعار للمورد'
-                    : 'Mark Handed to Supplier'}
+                    ? (isAr ? 'تم التسليم للمورد ✓' : 'Handed ✓')
+                    : (isAr ? 'تسليم للمورد' : 'Mark Handed')}
                 </span>
               </button>
             )}
@@ -308,10 +311,15 @@ export default function WhtNotePrintSlip({
             <button
               type="button"
               onClick={() => window.print()}
+              title={
+                isAr
+                  ? 'طباعة شهادة نموذج 41 مقسمة إلى نصفين متماثلين على A4'
+                  : 'Print Form 41 split into 2 identical halves on A4'
+              }
               className="flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-xs"
             >
               <Printer className="h-4 w-4" />
-              <span>{isAr ? 'طباعة A4 (نصفين)' : 'Print A4 Dual-Half'}</span>
+              <span>{isAr ? 'طباعة A4' : 'Print A4'}</span>
             </button>
 
             <button

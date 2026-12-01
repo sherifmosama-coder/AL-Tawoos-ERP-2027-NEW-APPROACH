@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { db } from '../../firebase';
+import { syncOrdersDeliveryGlNonBlocking } from '../../utils/salesGlSyncClient';
 import {
   collection,
   doc,
@@ -58,6 +59,11 @@ import {
 } from '../../utils/salesOrderUtils';
 import ClientProfileModal from '../ClientProfileModal';
 import { normalizeLocationUrl } from '../../utils/locationUtils';
+import {
+  hasMultiplePackingOptions,
+  resolveDisplayPackingOptionLabel,
+  sanitizePackingOptionNameForSave,
+} from '../../utils/packingOptionUtils';
 import { SEGMENT_ICON_MAP, PRESET_DEFAULT_SEGMENTS } from '../ClientSegmentsMaster';
 import {
   DEFAULT_PRICING_STRATEGIES,
@@ -309,6 +315,14 @@ export function SalesOrderEditorModal({
     }
     return VAT_MODES;
   }, [formData.orderType]);
+
+  // Lock VAT transition from None -> Taxable in Sales Orders once a Delivery Note has already been committed;
+  // Internal Tax Transformation must be performed from Sales Invoicing (#sales_invoicing).
+  const hasLockedDeliveryNote = Boolean(
+    editingOrder &&
+      (editingOrder.vatMode || 'none') === 'none' &&
+      (editingOrder.deliveryNoteNo || editingOrder.invoicing?.deliveryNote?.serialNo)
+  );
 
   // Client strategy
   const clientStrategy = useMemo(() => {
@@ -854,7 +868,8 @@ export function SalesOrderEditorModal({
 
     const opts = prod.packagingOptions || [];
     const primaryOpt = opts[0] || {};
-    const defaultSuffix = opts.length > 1 ? 'any' : (primaryOpt.suffix || 'A');
+    const hasMulti = hasMultiplePackingOptions(prod);
+    const defaultSuffix = hasMulti ? 'any' : (primaryOpt.suffix || 'A');
     const effectiveSuffix =
       requestedSuffix && (requestedSuffix === 'any' || opts.some((o) => o.suffix === requestedSuffix))
         ? requestedSuffix
@@ -874,14 +889,16 @@ export function SalesOrderEditorModal({
         productNameAr: prod.nameAr,
         productNameEn: prod.nameEn || prod.nameAr,
         packagingOptionSuffix: effectiveSuffix,
-        packagingOptionNameAr:
-          effectiveSuffix === 'any'
-            ? 'أي تعبئة (Any)'
-            : matchedOpt.nameAr || `تعبئة ${effectiveSuffix}`,
-        packagingOptionNameEn:
-          effectiveSuffix === 'any'
-            ? 'Any Packing'
-            : matchedOpt.nameEn || matchedOpt.nameAr || `Option ${effectiveSuffix}`,
+        packagingOptionNameAr: hasMulti
+          ? (effectiveSuffix === 'any'
+              ? 'أي تعبئة (Any)'
+              : sanitizePackingOptionNameForSave(matchedOpt.nameAr) || `تعبئة ${effectiveSuffix}`)
+          : '',
+        packagingOptionNameEn: hasMulti
+          ? (effectiveSuffix === 'any'
+              ? 'Any Packing'
+              : sanitizePackingOptionNameForSave(matchedOpt.nameEn) || sanitizePackingOptionNameForSave(matchedOpt.nameAr) || `Pack ${effectiveSuffix}`)
+          : '',
         isPrivateLabel: isProductPrivateLabel(prod),
         vatRate: prod.vatRate || '14%',
         smallUnit: prod.smallUnit || 'زجاجة',
@@ -1069,15 +1086,22 @@ export function SalesOrderEditorModal({
       if (field === 'packagingOptionSuffix') {
         const prod = products.find((p) => p.id === existing.productId);
         const opts = prod?.packagingOptions || [];
+        const hasMulti = hasMultiplePackingOptions(prod);
         const primaryOpt = opts[0] || {};
         const matchedOpt = value === 'any' ? primaryOpt : opts.find((o) => o.suffix === value) || primaryOpt;
         target = {
           ...existing,
           packagingOptionSuffix: value || 'any',
-          packagingOptionNameAr:
-            value === 'any' ? 'أي تعبئة (Any)' : matchedOpt.nameAr || `تعبئة ${value}`,
-          packagingOptionNameEn:
-            value === 'any' ? 'Any Packing' : matchedOpt.nameEn || matchedOpt.nameAr || `Option ${value}`,
+          packagingOptionNameAr: hasMulti
+            ? (value === 'any'
+                ? 'أي تعبئة (Any)'
+                : sanitizePackingOptionNameForSave(matchedOpt.nameAr) || `تعبئة ${value}`)
+            : '',
+          packagingOptionNameEn: hasMulti
+            ? (value === 'any'
+                ? 'Any Packing'
+                : sanitizePackingOptionNameForSave(matchedOpt.nameEn) || sanitizePackingOptionNameForSave(matchedOpt.nameAr) || `Pack ${value}`)
+            : '',
           packagingRatio: Number(matchedOpt.packagingRatio || primaryOpt.packagingRatio || prod?.packagingRatio || existing.packagingRatio || 12),
           largeUnitWeightKg: Number(matchedOpt.largeUnitWeightKg || primaryOpt.largeUnitWeightKg || prod?.weight || existing.largeUnitWeightKg || 0),
         };
@@ -1607,6 +1631,12 @@ export function SalesOrderEditorModal({
       }
 
       await setDoc(orderRef, payload, { merge: true });
+      if (
+        ['delivered', 'paid'].includes(payload.fulfillmentStatus) ||
+        ['delivered', 'paid'].includes(editingOrder?.fulfillmentStatus)
+      ) {
+        void syncOrdersDeliveryGlNonBlocking([orderRef.id], currentUser);
+      }
       if (onSaved) await onSaved(payload);
       onClose();
     } catch (err) {
@@ -1762,14 +1792,16 @@ export function SalesOrderEditorModal({
               <div className="w-8 h-8 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0">
                 <Lock className="w-4 h-4" />
               </div>
-              <div className="text-xs text-violet-950 space-y-0.5">
-                <p className="font-extrabold">
-                  {isAr ? 'أمر أب مقسم (مرجعي فقط — مقفل ضد التعديل)' : 'Split Parent Reference (Immutable Structural Lock)'}
-                </p>
-                <p className="text-[11px] text-violet-800">
-                  {isAr
+              <div
+                className="text-xs text-violet-950 flex items-center"
+                title={
+                  isAr
                     ? 'تم تقسيم هذا الطلب إلى شحنات فرعية. لتعديل الأصناف أو الكميات أو التسليم، يرجى التعديل في الشحنات الفرعية المقسمة.'
-                    : 'This order has been split into child portions. Edit individual split child orders for dispatch or quantity adjustments.'}
+                    : 'This order has been split into child portions. Edit individual split child orders for dispatch or quantity adjustments.'
+                }
+              >
+                <p className="font-extrabold">
+                  {isAr ? 'أمر أب مقسم (مرجعي فقط — مقفل ضد التعديل)' : 'Split Parent Reference (Locked)'}
                 </p>
               </div>
             </div>
@@ -1782,20 +1814,15 @@ export function SalesOrderEditorModal({
                 ? 'bg-gradient-to-r from-amber-50 via-rose-50/60 to-amber-50 border-amber-300'
                 : 'bg-slate-100 border-slate-300'
             }`}>
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-center gap-2.5">
                 <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
                   adjustmentMode ? 'bg-amber-600 text-white' : 'bg-slate-700 text-white'
                 }`}>
                   {adjustmentMode ? <PackageMinus className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                 </div>
-                <div className="space-y-0.5">
-                  <p className="font-extrabold text-xs text-slate-900">
-                    {adjustmentMode
-                      ? (isAr ? 'وضع مزامنة الكميات المستلمة فعلياً (مرتجع جزئي من العميل)' : 'Post-Dispatch Actual Received Qty Sync Mode Active')
-                      : (isAr ? 'تم إقفال تعديل الأصناف والكميات والضريبة بعد خروج الشحنة' : 'Products, Quantities & Tax Treatment Locked (Post-Dispatch)')}
-                  </p>
-                  <p className="text-[11px] text-slate-600 leading-snug">
-                    {adjustmentMode
+                <div
+                  title={
+                    adjustmentMode
                       ? (isAr
                           ? 'أدخل الكميات التي استلمها العميل فعلياً (من 0 حتى الكمية المنصرفة). عند الحفظ سيتم حساب المرتجع للمخزن وتعديل إجمالي الفاتورة.'
                           : 'Adjust Qty / Bonus down to what the client actually accepted (0 to dispatched). Saving updates warehouse return estimate & adjusted invoice.')
@@ -1805,7 +1832,13 @@ export function SalesOrderEditorModal({
                           : 'Order is Out for Delivery or later. You can edit comments/PO attachments, or enable Partial Client Rejection Sync.')
                       : (isAr
                           ? 'أمر البيع في مرحلة (جاري التوصيل / تم التسليم / مدفوع). تعديل الكميات يتطلب صلاحية مزامنة المرتجع بعد التحميل.'
-                          : 'Order is Out for Delivery or later. Modifying quantities requires post-dispatch adjustment permission (canAdjustDispatchedQuantities).')}
+                          : 'Order is Out for Delivery or later. Modifying quantities requires post-dispatch adjustment permission (canAdjustDispatchedQuantities).')
+                  }
+                >
+                  <p className="font-extrabold text-xs text-slate-900">
+                    {adjustmentMode
+                      ? (isAr ? 'وضع مزامنة المستلم فعلياً (مرتجع جزئي)' : 'Actual Received Qty Sync (Partial Return)')
+                      : (isAr ? 'مقفل بعد خروج الشحنة (الأصناف والكميات والضريبة)' : 'Post-Dispatch Lock (Items, Qty & Tax)')}
                   </p>
                 </div>
               </div>
@@ -2318,9 +2351,20 @@ export function SalesOrderEditorModal({
                 )}
               </div>
 
+              {hasLockedDeliveryNote && (
+                <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs font-bold flex items-center justify-between gap-2">
+                  <span>
+                    {isAr
+                      ? 'تم إصدار إذن تسليم لهذا الطلب: التحويل إلى فاتورة ضريبية يتم حصراً من شاشة الفواتير وإذون التسليم.'
+                      : 'Delivery Note already issued: Transforming this order to Taxable must be done from Sales Invoicing.'}
+                  </span>
+                </div>
+              )}
+
               <div className={`grid grid-cols-1 sm:grid-cols-2 ${availableVatModes.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-5'} gap-2 pt-1`}>
                 {availableVatModes.map((v) => {
                   const isSelected = formData.vatMode === v.id;
+                  const isVatOptionLocked = isStructureLocked || (hasLockedDeliveryNote && v.id !== 'none');
                   let activeClasses = '';
                   let inactiveClasses = '';
 
@@ -2345,11 +2389,11 @@ export function SalesOrderEditorModal({
                     <button
                       key={v.id}
                       type="button"
-                      disabled={isStructureLocked}
+                      disabled={isVatOptionLocked}
                       onClick={() => handleVatModeChange(v.id)}
                       className={`p-2.5 rounded-xl border text-start transition flex flex-col justify-between gap-1 ${
                         isSelected ? activeClasses : inactiveClasses
-                      } ${isStructureLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'}`}
+                      } ${isVatOptionLocked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'}`}
                     >
                       <div className="flex items-center justify-between gap-1 w-full">
                         <span className="font-extrabold text-xs truncate">
@@ -2923,7 +2967,14 @@ export function SalesOrderEditorModal({
                                         <option value="any">{isAr ? 'أي تعبئة (Any Packing)' : 'Any Packing'}</option>
                                         {packingOpts.map((opt) => (
                                           <option key={opt.suffix} value={opt.suffix}>
-                                            {isAr ? (opt.nameAr || `تعبئة ${opt.suffix}`) : (opt.nameEn || opt.nameAr || `Option ${opt.suffix}`)} ({opt.optionCode || `${catalogProd.code}-${opt.suffix}`}) — 1×{opt.packagingRatio || catalogProd.packagingRatio}
+                                            {resolveDisplayPackingOptionLabel({
+                                              product: catalogProd,
+                                              suffix: opt.suffix,
+                                              code: opt.optionCode,
+                                              rawNameAr: opt.nameAr,
+                                              rawNameEn: opt.nameEn,
+                                              isAr,
+                                            }) || (isAr ? `تعبئة ${opt.suffix}` : `Pack ${opt.suffix}`)} ({opt.optionCode || `${catalogProd.code}-${opt.suffix}`}) — 1×{opt.packagingRatio || catalogProd.packagingRatio}
                                           </option>
                                         ))}
                                       </select>

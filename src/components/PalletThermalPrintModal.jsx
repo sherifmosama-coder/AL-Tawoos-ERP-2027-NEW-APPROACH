@@ -36,6 +36,10 @@ import {
   saveStoredPalletThermalConfig,
   PALLET_THERMAL_PRESETS,
 } from '../utils/thermalLabelGenerator';
+import {
+  hasMultiplePackingOptions,
+  resolveDisplayPackingOptionLabel,
+} from '../utils/packingOptionUtils';
 
 /**
  * Pallet Shrink Machine Resolver
@@ -76,19 +80,22 @@ export const resolvePalletPackagingOptionInfo = (pallet, order, finishedProducts
   const prod = Array.isArray(finishedProducts)
     ? finishedProducts.find((fp) => fp.id === prodId || fp.code === prodCode || fp.id === prodCode)
     : null;
-  const hasMultiplePackaging = Array.isArray(prod?.packagingOptions) && prod.packagingOptions.length > 1;
+  const hasMultiplePackaging = hasMultiplePackingOptions(prod);
   const suffix = pallet?.packagingOptionSuffix || order?.packagingOptionSuffix || 'A';
   const opt = (prod?.packagingOptions || []).find((o) => o.suffix === suffix || o.code === suffix);
-  const rawName = opt?.nameAr || pallet?.packagingOptionNameAr || order?.packagingOptionNameAr || suffix;
-
-  let displayName = String(rawName || '')
-    .replace(/^خيار\s*[:\-_]?\s*/i, '')
-    .replace(/^option\s*[:\-_]?\s*/i, '')
-    .trim();
-  if (!displayName) displayName = suffix;
+  const displayName = hasMultiplePackaging
+    ? resolveDisplayPackingOptionLabel({
+        product: prod,
+        suffix,
+        code: opt?.optionCode,
+        rawNameAr: opt?.nameAr || pallet?.packagingOptionNameAr || order?.packagingOptionNameAr,
+        isAr: true,
+        stripPrefix: true,
+      })
+    : '';
 
   return {
-    hasMultiplePackaging,
+    hasMultiplePackaging: Boolean(hasMultiplePackaging && displayName),
     suffix,
     displayName,
   };
@@ -410,19 +417,21 @@ export default function PalletThermalPrintModal({
                 <Printer className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                  <span>{isAr ? 'طباعة استيكر الباليتة (رول حراري)' : 'Pallet Thermal Label Print'}</span>
+                <h3
+                  className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                  title={
+                    isAr
+                      ? 'رول حراري مباشر • معاينة فعلية • غير مضغوط وواضح الخطوط'
+                      : 'Direct thermal roll • Real-scale preview • Spacious & crisp layout'
+                  }
+                >
+                  <span>{isAr ? 'ملصق الباليتة الحراري' : 'Pallet Thermal Label'}</span>
                   {items.length > 1 && (
                     <span className="px-2 py-0.5 bg-indigo-100 text-indigo-900 rounded-full font-mono text-xs font-black">
-                      {items.length} {isAr ? 'ملصقات' : 'labels'}
+                      {items.length} {isAr ? 'ملصق' : 'labels'}
                     </span>
                   )}
                 </h3>
-                <p className="text-xs text-slate-400">
-                  {isAr
-                    ? 'رول حراري مباشر • معاينة فعلية • غير مضغوط وواضح الخطوط'
-                    : 'Direct thermal roll • Real-scale preview • Spacious & crisp layout'}
-                </p>
               </div>
             </div>
 

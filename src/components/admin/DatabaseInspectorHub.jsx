@@ -266,12 +266,12 @@ export default function DatabaseInspectorHub({ isAr = true }) {
                   <Database className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-extrabold text-slate-900">
-                    {isAr ? 'مستعرض ومحرر قواعد البيانات السحابية (Schema-Free DB Inspector)' : 'Universal Firestore Database Inspector & Editor'}
+                  <h3
+                    className="text-sm font-extrabold text-slate-900"
+                    title={isAr ? 'فحص واكتشاف الجداول، معاينة المستندات الحية، وتعديل وتصحيح الحقول مباشرة' : 'Auto-discover collections, inspect real-time documents, and edit schema fields'}
+                  >
+                    {isAr ? 'مستعرض ومحرر قواعد البيانات السحابية' : 'Firestore Database Inspector'}
                   </h3>
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    {isAr ? 'فحص واكتشاف الجداول، معاينة المستندات الحية، وتعديل وتصحيح الحقول مباشرة' : 'Auto-discover collections, inspect real-time documents, and edit schema fields'}
-                  </span>
                 </div>
               </div>
 

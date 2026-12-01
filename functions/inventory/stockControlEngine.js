@@ -11,6 +11,7 @@ import {
   writeAuditLogInTx,
   prepareSequentialCounterFromSnap,
 } from "../shared/serverAuthAndAudit.js";
+import { assertBalancedJournalEntryServer, round2 } from "../finance/financeValidators.js";
 
 export const inventoryCreateStockTransfer = onCall(
   { region: "me-central1", cors: true, maxInstances: 10 },
@@ -693,5 +694,348 @@ export const inventoryCancelSparePartsConsumption = onCall(
     });
 
     return { success: true, voucherId, status: "cancelled" };
+  }
+);
+
+export const inventoryAcceptFgTransfer = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+
+    const transferId = String(data.transferId || "").trim();
+    const palletId = String(data.palletId || "").trim();
+    const applyToAll = Boolean(data.applyToAll);
+    const resolvedCostsByPalletId =
+      data.resolvedCostsByPalletId && typeof data.resolvedCostsByPalletId === "object"
+        ? data.resolvedCostsByPalletId
+        : {};
+
+    if (!transferId || (!palletId && !applyToAll)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "transferId and either palletId or applyToAll=true are required."
+      );
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const txResult = await db.runTransaction(async (tx) => {
+      const trnRef = db.collection("stock_transfers").doc(transferId);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+
+      const [trnSnap, linksSnap] = await Promise.all([
+        tx.get(trnRef),
+        tx.get(linksRef),
+      ]);
+      if (!trnSnap.exists) {
+        throw new HttpsError("not-found", `Stock transfer ${transferId} not found.`);
+      }
+      const transfer = trnSnap.data() || {};
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+      const trnLines = Array.isArray(transfer.lines) ? transfer.lines : [];
+
+      const targetLines = applyToAll
+        ? trnLines.filter((l) => !l.isAccepted && l.status !== "accepted")
+        : trnLines.filter((l) => l.palletId === palletId);
+
+      const palletIds = [
+        ...new Set(targetLines.map((l) => String(l.palletId || "").trim()).filter(Boolean)),
+      ];
+      const workOrderIds = [
+        ...new Set(targetLines.map((l) => String(l.workOrderId || "").trim()).filter(Boolean)),
+      ];
+
+      // Strict READ PHASE before any writes
+      const [stagedSnaps, fgiJeSnaps, woSnaps, prodWoSnaps] = await Promise.all([
+        palletIds.length > 0
+          ? Promise.all(palletIds.map((pid) => tx.get(db.collection("staged_floor_pallets").doc(pid))))
+          : Promise.resolve([]),
+        palletIds.length > 0
+          ? Promise.all(palletIds.map((pid) => tx.get(db.collection("journal_entries").doc(`JE-FGI-${pid}`))))
+          : Promise.resolve([]),
+        workOrderIds.length > 0
+          ? Promise.all(workOrderIds.map((wid) => tx.get(db.collection("work_orders").doc(wid))))
+          : Promise.resolve([]),
+        workOrderIds.length > 0
+          ? Promise.all(workOrderIds.map((wid) => tx.get(db.collection("production_work_orders").doc(wid))))
+          : Promise.resolve([]),
+      ]);
+
+      const stagedMap = {};
+      const fgiJeSnapMap = {};
+      palletIds.forEach((pid, i) => {
+        stagedMap[pid] = stagedSnaps[i];
+        fgiJeSnapMap[pid] = fgiJeSnaps[i];
+      });
+      const woMap = {};
+      const prodWoMap = {};
+      workOrderIds.forEach((wid, i) => {
+        woMap[wid] = woSnaps[i];
+        prodWoMap[wid] = prodWoSnaps[i];
+      });
+
+      const fgInvCode =
+        accountingLinks?.finishedGoodsInventoryAccount?.primaryCode ||
+        accountingLinks?.finishedGoodsInventoryAccount?.code ||
+        "1020203";
+      const fgInvNameAr =
+        accountingLinks?.finishedGoodsInventoryAccount?.nameAr || "مخزون الإنتاج التام";
+      const wipInvCode =
+        accountingLinks?.wipInventoryAccount?.primaryCode ||
+        accountingLinks?.wipInventoryAccount?.code ||
+        "1020202";
+      const wipInvNameAr =
+        accountingLinks?.wipInventoryAccount?.nameAr || "مخزون المواد تحت التشغيل";
+
+      // --- WRITE PHASE ---
+      const woPalletPatchById = {};
+      const acceptedPalletIds = [];
+
+      for (const line of targetLines) {
+        const pid = String(line.palletId || "").trim();
+        if (!pid) continue;
+        if (line.isAccepted || line.status === "accepted") continue;
+        acceptedPalletIds.push(pid);
+
+        const stagedSnap = stagedMap[pid];
+        const stagedData = stagedSnap?.exists ? stagedSnap.data() || {} : {};
+        const clientCost = resolvedCostsByPalletId[pid] || {};
+
+        const qtyLarge = Number(stagedData.qtyLarge ?? line.qtyLargeUnits ?? line.qtyLarge ?? 0);
+        const totalCost = round2(
+          Number(clientCost.totalCost || 0) > 0
+            ? Number(clientCost.totalCost)
+            : Number(stagedData.palletTotalCost || 0) > 0
+            ? Number(stagedData.palletTotalCost)
+            : Number(line.totalPrice || 0)
+        );
+        const costPerLarge =
+          Number(clientCost.costPerLarge || 0) > 0
+            ? Number(clientCost.costPerLarge)
+            : Number(stagedData.costPerLarge || 0) > 0
+            ? Number(stagedData.costPerLarge)
+            : qtyLarge > 0 && totalCost > 0
+            ? totalCost / qtyLarge
+            : Number(line.unitPrice || 0);
+        const costPerSmall =
+          Number(clientCost.costPerSmall || 0) > 0
+            ? Number(clientCost.costPerSmall)
+            : Number(stagedData.costPerSmall || 0);
+
+        const prevDisp = Number(stagedData.dispatchedQtyLarge || 0);
+        const prevRet = Number(stagedData.returnedQtyLarge || 0);
+        const remLarge =
+          stagedData.remainingQtyLarge !== undefined
+            ? Number(stagedData.remainingQtyLarge)
+            : Math.max(0, Math.round((qtyLarge - prevDisp + prevRet) * 1000) / 1000);
+
+        if (stagedSnap?.exists) {
+          tx.update(stagedSnap.ref, {
+            status: "transferred_to_fg",
+            stagingStatus: "transferred_to_fg",
+            transferAcceptedAt: nowIso,
+            verifiedBy: actor.effectiveUserName,
+            verifiedById: actor.effectiveUserId,
+            targetWarehouseId: transfer.targetWarehouse || "",
+            palletTotalCost: totalCost,
+            costPerLarge,
+            costPerSmall,
+            dispatchedQtyLarge: prevDisp,
+            returnedQtyLarge: prevRet,
+            remainingQtyLarge: remLarge,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+
+        if (line.workOrderId) {
+          const wid = String(line.workOrderId).trim();
+          if (!woPalletPatchById[wid]) woPalletPatchById[wid] = {};
+          woPalletPatchById[wid][pid] = {
+            palletNumber: line.palletNumber,
+            patch: {
+              stagingStatus: "transferred_to_fg",
+              targetWarehouseId: transfer.targetWarehouse || "",
+              transferAcceptedAt: nowIso,
+              palletTotalCost: totalCost,
+              costPerLarge,
+              costPerSmall,
+            },
+          };
+        }
+
+        const fgiJeId = `JE-FGI-${pid}`;
+        if (totalCost > 0 && !fgiJeSnapMap[pid]?.exists) {
+          const fgiJe = {
+            id: fgiJeId,
+            entryNumber: fgiJeId,
+            sourceDocType: "fg_inward_pallet",
+            sourceDocId: pid,
+            transferId,
+            workOrderId: line.workOrderId || "",
+            orderNumber: line.orderNumber || transfer.workOrderNumber || "",
+            docLabelAr: "قيد استلام إنتاج تام بالمستودع",
+            docLabelEn: "FG Warehouse Pallet Acceptance",
+            entryDate: nowIso.slice(0, 10),
+            descriptionAr: `استلام باليتة منتج تام #${pid} (إذن تحويل ${transferId})`,
+            descriptionEn: `Accepted FG Pallet #${pid} (Transfer ${transferId})`,
+            referenceNumber: pid,
+            status: "posted",
+            isTaxOfficial: true,
+            financials: { totalCost },
+            lines: [
+              {
+                accountCode: fgInvCode,
+                accountNameAr: fgInvNameAr,
+                nature: "debit",
+                debit: totalCost,
+                credit: 0,
+                subledgerId: null,
+                subledgerName: null,
+                subledgerType: null,
+                notes: `إضافة لمخزون الإنتاج التام — باليتة #${pid}`,
+              },
+              {
+                accountCode: wipInvCode,
+                accountNameAr: wipInvNameAr,
+                nature: "credit",
+                debit: 0,
+                credit: totalCost,
+                subledgerId: null,
+                subledgerName: null,
+                subledgerType: null,
+                notes: `إقفال تحت التشغيل بالاستلام — باليتة #${pid}`,
+              },
+            ],
+            totalDebit: totalCost,
+            totalCredit: totalCost,
+            isBalanced: true,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            createdBy: actor.effectiveUserName,
+          };
+          assertBalancedJournalEntryServer(fgiJe);
+          tx.set(db.collection("journal_entries").doc(fgiJeId), fgiJe);
+        }
+      }
+
+      // Apply Work Order pallet array syncs (at most once per WO doc)
+      Object.entries(woPalletPatchById).forEach(([wid, patchByPid]) => {
+        const applyToSnap = (woSnap) => {
+          if (!woSnap?.exists) return;
+          const woData = woSnap.data() || {};
+          if (!Array.isArray(woData.pallets)) return;
+          const nextPallets = woData.pallets.map((pl) => {
+            const matched = Object.entries(patchByPid).find(
+              ([pid, info]) =>
+                pl.palletId === pid ||
+                (pl.palletNumber &&
+                  info.palletNumber &&
+                  String(pl.palletNumber) === String(info.palletNumber))
+            );
+            return matched ? { ...pl, ...matched[1].patch } : pl;
+          });
+          tx.update(woSnap.ref, {
+            pallets: nextPallets,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        };
+        applyToSnap(woMap[wid]);
+        applyToSnap(prodWoMap[wid]);
+      });
+
+      const acceptedSet = new Set(acceptedPalletIds);
+      const updatedLines = trnLines.map((line) => {
+        const isAcceptedNow =
+          applyToAll ? !line.isAccepted && line.status !== "accepted" : line.palletId === palletId;
+        if (!isAcceptedNow || line.isAccepted || line.status === "accepted") return line;
+
+        const pid = String(line.palletId || "").trim();
+        const stagedData = stagedMap[pid]?.exists ? stagedMap[pid].data() || {} : {};
+        const clientCost = resolvedCostsByPalletId[pid] || {};
+        const pQtyL = Number(line.qtyLargeUnits ?? line.qtyLarge ?? stagedData.qtyLarge ?? 0);
+        const totalVal = round2(
+          Number(clientCost.totalCost || 0) > 0
+            ? Number(clientCost.totalCost)
+            : Number(stagedData.palletTotalCost || 0) > 0
+            ? Number(stagedData.palletTotalCost)
+            : Number(line.totalPrice || 0)
+        );
+        const unitCtn =
+          Number(clientCost.costPerLarge || 0) > 0
+            ? Number(clientCost.costPerLarge)
+            : Number(stagedData.costPerLarge || 0) > 0
+            ? Number(stagedData.costPerLarge)
+            : pQtyL > 0 && totalVal > 0
+            ? totalVal / pQtyL
+            : Number(line.unitPrice || 0);
+        const cSmall =
+          Number(clientCost.costPerSmall || 0) > 0
+            ? Number(clientCost.costPerSmall)
+            : Number(stagedData.costPerSmall || 0);
+
+        return {
+          ...line,
+          status: "accepted",
+          isAccepted: true,
+          stagingStatus: "transferred_to_fg",
+          acceptedAt: nowIso,
+          acceptedBy: actor.effectiveUserName,
+          unitPrice: unitCtn,
+          totalPrice: totalVal,
+          palletTotalCost: totalVal,
+          costPerLarge: unitCtn,
+          costPerSmall: cSmall,
+        };
+      });
+
+      const remainingPending = updatedLines.filter(
+        (l) => !l.isAccepted && l.status !== "accepted" && !l.isRejected && l.status !== "rejected"
+      );
+      const finalStatus =
+        remainingPending.length === 0 ? "completed" : "pending_custodian_verification";
+
+      const prevAudit = Array.isArray(transfer.auditTrail) ? transfer.auditTrail : [];
+      const notePid = palletId || acceptedPalletIds[0] || transferId;
+      const newAudit = {
+        version: "1.0",
+        action: "fg_inward_custodian_accepted",
+        status: finalStatus,
+        performedBy: actor.effectiveUserName,
+        timestamp: nowIso,
+        noteAr: applyToAll
+          ? `تم فحص واستلام كافة باليتات التحويل (#${transferId}) رسمياً في عهدة المستودع بواسطة (${actor.effectiveUserName})`
+          : `تم فحص واستلام الباليتة (#${notePid}) رسمياً في عهدة المستودع بواسطة أمين العهدة (${actor.effectiveUserName})`,
+        noteEn: applyToAll
+          ? `All pallets in transfer #${transferId} inspected and accepted by (${actor.effectiveUserName})`
+          : `Pallet #${notePid} inspected and accepted in warehouse custody by (${actor.effectiveUserName})`,
+      };
+
+      tx.update(trnRef, {
+        lines: updatedLines,
+        status: finalStatus,
+        verifiedBy: actor.effectiveUserName,
+        verifiedById: actor.effectiveUserId,
+        verifiedAt: nowIso,
+        auditTrail: [...prevAudit, newAudit],
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      writeAuditLogInTx(tx, db, {
+        action: "accept_fg_transfer_pallet",
+        module: "inventory",
+        collectionName: "stock_transfers",
+        docId: transferId,
+        actor,
+        summary: `Accepted FG transfer ${transferId} (${acceptedSet.size} pallet(s)) -> ${finalStatus}`,
+        after: { status: finalStatus, acceptedPallets: [...acceptedSet] },
+      });
+
+      return { finalStatus, remainingCount: remainingPending.length, acceptedCount: acceptedSet.size };
+    });
+
+    return { success: true, transferId, ...txResult };
   }
 );

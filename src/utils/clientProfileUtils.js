@@ -3,6 +3,7 @@
  */
 
 import { parseOrderSerialParts } from './salesOrderUtils.js';
+import { isBannedDefaultPackingLabel } from './packingOptionUtils.js';
 
 export const CLIENT_SETTLEMENT_MODES = [
   { id: 'cod', labelAr: 'نقدي', labelEn: 'Cash' },
@@ -199,10 +200,12 @@ export function buildClientPastOrdersSummary(
             productNameAr: l.productNameAr || l.productName || '—',
             productNameEn: l.productNameEn || l.productNameAr || '—',
             packagingOptionSuffix: l.packagingOptionSuffix || l.optionSuffix || '',
-            packagingOptionNameAr:
-              l.packagingOptionNameAr || (l.packagingOptionSuffix ? `تعبئة ${l.packagingOptionSuffix}` : '—'),
-            packagingOptionNameEn:
-              l.packagingOptionNameEn || (l.packagingOptionSuffix ? `Pack ${l.packagingOptionSuffix}` : '—'),
+            packagingOptionNameAr: isBannedDefaultPackingLabel(l.packagingOptionNameAr)
+              ? ''
+              : String(l.packagingOptionNameAr || '').trim(),
+            packagingOptionNameEn: isBannedDefaultPackingLabel(l.packagingOptionNameEn)
+              ? ''
+              : String(l.packagingOptionNameEn || '').trim(),
             qty,
             bonus,
             unitPrice,

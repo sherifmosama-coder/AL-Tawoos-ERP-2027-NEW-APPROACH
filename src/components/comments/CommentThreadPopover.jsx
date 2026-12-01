@@ -1169,13 +1169,13 @@ export default function CommentThreadPopover() {
           ) : (
             <div className="py-6 text-center text-slate-400 space-y-1">
               <AtSign className="h-6 w-6 text-slate-300 mx-auto" />
-              <p className="text-xs font-semibold text-slate-600">
-                {isAr ? 'لا توجد تعليقات سابقة على هذا الحقل' : 'No comments yet on this target'}
-              </p>
-              <p className="text-[11px]">
-                {isAr
+              <p
+                className="text-xs font-semibold text-slate-600"
+                title={isAr
                   ? 'أضف تعليقك أدناه، واستخدم @ للإشارة، أو الصق لقطات الشاشة مباشرة (Ctrl+V).'
                   : 'Add your comment below, use @ to mention, or paste screenshots directly (Ctrl+V).'}
+              >
+                {isAr ? 'لا توجد تعليقات' : 'No comments yet'}
               </p>
             </div>
           )}

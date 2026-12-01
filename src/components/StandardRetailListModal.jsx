@@ -236,14 +236,16 @@ export default function StandardRetailListModal({
               <Store className="w-5 h-5 text-cyan-300" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-black truncate">
-                {isAr ? 'القائمة القياسية لتحميل التجزئة' : 'Standard Retail Load List'}
+              <h3
+                className="text-sm sm:text-base font-black truncate"
+                title={
+                  isAr
+                    ? 'اضبط الأصناف والكميات القياسية مرة واحدة لتعبئة طلبات التجزئة بضغطة زر (مع إمكانية التعديل لاحقاً).'
+                    : 'Define default products and carton quantities once to auto-fill Retail route orders (editable per order).'
+                }
+              >
+                {isAr ? 'القائمة القياسية للتجزئة' : 'Standard Retail Load List'}
               </h3>
-              <p className="text-[11px] text-slate-300 truncate">
-                {isAr
-                  ? 'اضبط الأصناف والكميات القياسية مرة واحدة لتعبئة طلبات التجزئة بضغطة زر (مع إمكانية التعديل لاحقاً).'
-                  : 'Define default products and carton quantities once to auto-fill Retail route orders (editable per order).'}
-              </p>
             </div>
           </div>
 
@@ -314,14 +316,7 @@ export default function StandardRetailListModal({
             <div className="border-2 border-dashed border-slate-200 rounded-2xl p-8 text-center space-y-2 bg-slate-50/50">
               <Boxes className="w-8 h-8 text-slate-300 mx-auto" />
               <p className="text-xs font-extrabold text-slate-600">
-                {isAr
-                  ? 'القائمة القياسية فارغة حالياً'
-                  : 'Standard Retail Load List is currently empty'}
-              </p>
-              <p className="text-[11px] text-slate-400">
-                {isAr
-                  ? 'اختر الأصناف من شريط الإضافة أعلاه وحدد الكمية الافتراضية لكل صنف.'
-                  : 'Use the selector above to add products and define default carton quantities.'}
+                {isAr ? 'القائمة القياسية فارغة' : 'Standard Retail List is empty'}
               </p>
             </div>
           ) : (

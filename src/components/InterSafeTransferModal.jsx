@@ -293,14 +293,14 @@ export default function InterSafeTransferModal({
               <ArrowRightLeft className="h-5 w-5 text-blue-200" />
             </div>
             <div>
-              <h3 className="text-base font-extrabold">
-                {isAr ? 'تحويل نقدية بين الخزائن (اعتماد مشترك)' : 'Inter-Safe Transfer (Two-Party Handshake)'}
-              </h3>
-              <p className="text-xs text-blue-200 mt-0.5">
-                {isAr
+              <h3
+                className="text-base font-extrabold"
+                title={isAr
                   ? 'يتم خصم النقدية من الخزينة المصدر فوراً وإرسال إشعار للمسؤول عن الخزينة المستلمة لتأكيد الاستلام'
                   : 'Funds are deducted from source vault immediately and sent to receiver custodian for receipt confirmation'}
-              </p>
+              >
+                {isAr ? 'تحويل نقدية بين الخزائن' : 'Inter-Safe Transfer'}
+              </h3>
             </div>
           </div>
           <button

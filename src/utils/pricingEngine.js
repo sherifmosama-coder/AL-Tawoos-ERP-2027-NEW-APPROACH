@@ -4,6 +4,8 @@
  * and promotional discount detection.
  */
 
+import { formatCairoDateKey } from './cairoTime.js';
+
 export const DEFAULT_PRICING_STRATEGIES = [
   {
     id: 'wholesalers',
@@ -90,22 +92,7 @@ export const isProductAllowedForClient = (product, clientId = '', clientName = '
 /**
  * Format a Date object or ISO string to 'YYYY-MM-DD'
  */
-export const formatDateKey = (dateInput) => {
-  if (!dateInput) return '';
-  if (dateInput instanceof Date) {
-    const y = dateInput.getFullYear();
-    const m = String(dateInput.getMonth() + 1).padStart(2, '0');
-    const d = String(dateInput.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
-  if (typeof dateInput === 'string') {
-    return dateInput.slice(0, 10);
-  }
-  if (dateInput.toDate && typeof dateInput.toDate === 'function') {
-    return formatDateKey(dateInput.toDate());
-  }
-  return '';
-};
+export const formatDateKey = (dateInput) => formatCairoDateKey(dateInput);
 
 /**
  * Determines whether a price list period is active for a given date.

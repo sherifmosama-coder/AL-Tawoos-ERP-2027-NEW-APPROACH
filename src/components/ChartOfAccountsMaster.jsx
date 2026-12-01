@@ -182,6 +182,69 @@ export default function ChartOfAccountsMaster({
   const [journalStartDate, setJournalStartDate] = useState('');
   const [journalEndDate, setJournalEndDate] = useState('');
   const [expandedJournalEntries, setExpandedJournalEntries] = useState({});
+  const [isBackfillingSalesGl, setIsBackfillingSalesGl] = useState(false);
+  const [isSyncingOpeningFgGl, setIsSyncingOpeningFgGl] = useState(false);
+  const [salesGlBackfillNotice, setSalesGlBackfillNotice] = useState('');
+
+  const handleSyncOpeningFgGl = async () => {
+    if (!isGeneralAdmin || isSyncingOpeningFgGl) return;
+    const confirmed = window.confirm(
+      isAr
+        ? 'هل تريد مزامنة القيد الافتتاحي لمخزون الإنتاج التام (1020203) بناءً على تكلفة الأرصدة الافتتاحية والباليتات التاريخية المعتمدة؟'
+        : 'Sync the Opening Finished Goods Inventory GL entry (1020203) from priced opening stock & pre-cutoff accepted pallets?'
+    );
+    if (!confirmed) return;
+    setIsSyncingOpeningFgGl(true);
+    setSalesGlBackfillNotice('');
+    try {
+      const fn = httpsCallable(functions, 'financeSyncOpeningFgInventoryGl');
+      const res = await fn({ currentUser });
+      const stats = res.data || {};
+      setSalesGlBackfillNotice(
+        stats.totalAmount > 0
+          ? isAr
+            ? `تمت مزامنة مخزون الإنتاج التام (${stats.jeId}) بإجمالي ${(stats.totalAmount || 0).toLocaleString()} ج.م (افتتاحي: ${(stats.openingStockVal || 0).toLocaleString()} + باليتات سابقة: ${(stats.historicalPalletVal || 0).toLocaleString()}).`
+            : `Synced Opening FG Inventory GL (${stats.jeId}): Total ${(stats.totalAmount || 0).toLocaleString()} EGP.`
+          : isAr
+          ? 'لا توجد أرصدة افتتاحية مسعّرة أو باليتات تاريخية غير مرحلة في مخزون التام.'
+          : 'No priced opening FG inventory or unposted historical pallets found.'
+      );
+    } catch (err) {
+      setSalesGlBackfillNotice(
+        err?.message || (isAr ? 'تعذر مزامنة القيد الافتتاحي لمخزون الإنتاج التام' : 'Failed to sync opening FG GL')
+      );
+    } finally {
+      setIsSyncingOpeningFgGl(false);
+    }
+  };
+
+  const handleBackfillDeliveredSalesGl = async () => {
+    if (!isGeneralAdmin || isBackfillingSalesGl) return;
+    const confirmed = window.confirm(
+      isAr
+        ? 'هل تريد ترحيل قيود المبيعات والمستحقات التاريخية لجميع الأوامر المُسلّمة التي لم تُرحّل بعد إلى الأستاذ العام؟'
+        : 'Post GL revenue & receivable entries for all historical delivered orders that have not been posted yet?'
+    );
+    if (!confirmed) return;
+    setIsBackfillingSalesGl(true);
+    setSalesGlBackfillNotice('');
+    try {
+      const fn = httpsCallable(functions, 'salesBackfillDeliveredInvoicesGl');
+      const res = await fn({ currentUser });
+      const stats = res.data || {};
+      setSalesGlBackfillNotice(
+        isAr
+          ? `تمت المزامنة: فحص ${stats.scannedOrders || 0} أمر مُسلّم — ترحيل ${stats.postedCount || 0} قيداً جديداً${stats.suppressedCount ? ` — تسوية ${stats.suppressedCount} إذون` : ''}.`
+          : `Backfill complete: scanned ${stats.scannedOrders || 0} delivered order(s) — posted ${stats.postedCount || 0} new GL entries.`
+      );
+    } catch (err) {
+      setSalesGlBackfillNotice(
+        err?.message || (isAr ? 'تعذر تشغيل الترحيل التاريخي لقيود المبيعات' : 'Failed to run sales GL backfill')
+      );
+    } finally {
+      setIsBackfillingSalesGl(false);
+    }
+  };
 
   // Trial Balance Comprehensive Filters State
   const [tbSearchTerm, setTbSearchTerm] = useState('');
@@ -1958,14 +2021,16 @@ export default function ChartOfAccountsMaster({
               <div className="flex items-center gap-2.5">
                 <BookOpen className="h-5 w-5 text-emerald-400 shrink-0" />
                 <div>
-                  <h4 className="text-xs sm:text-sm font-black">
-                    {isAr ? 'دليل إعداد وتبويب شجرة الحسابات للقوائم المالية' : 'Chart of Accounts Architecture & Financial Statement Mapping'}
+                  <h4
+                    className="text-xs sm:text-sm font-black"
+                    title={
+                      isAr
+                        ? 'تحديد خصائص كل حساب (القائمة، التبويب، التدفقات النقدية، والطبيعة) يتيح إعداد القوائم الختامية آلياً دون تدخل بشري.'
+                        : 'Configuring statement, category, cash flow, and nature allows automatic, zero-friction financial statement preparation.'
+                    }
+                  >
+                    {isAr ? 'دليل إعداد شجرة الحسابات' : 'Chart of Accounts Setup Guide'}
                   </h4>
-                  <p className="text-[11px] text-slate-300">
-                    {isAr
-                      ? 'تحديد خصائص كل حساب (القائمة، التبويب، التدفقات النقدية، والطبيعة) يتيح إعداد القوائم الختامية آلياً دون تدخل بشري.'
-                      : 'Configuring statement, category, cash flow, and nature allows automatic, zero-friction financial statement preparation.'}
-                  </p>
                 </div>
               </div>
               <button
@@ -2387,14 +2452,16 @@ export default function ChartOfAccountsMaster({
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3 text-xs">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div>
-                <h4 className="font-extrabold text-slate-800 text-sm">
-                  {isAr ? 'سجل قيود اليومية العامة وسندات الصرف والتحصيل وتوريدات المشتريات' : 'Unified General Ledger & Journal Entries Stream'}
+                <h4
+                  className="font-extrabold text-slate-800 text-sm"
+                  title={
+                    isAr
+                      ? 'متابعة شاملة لجميع القيود المحاسبية: سندات الصرف والتحصيل النقدية، وقيود استحقاق فواتير التوريد الآلية بأطرافها الأربعة، مع إمكانية عكس وإلغاء القيود.'
+                      : 'Complete audit trail of posted cash vouchers and 4-leg procurement accrual entries, with authorized reversal actions.'
+                  }
+                >
+                  {isAr ? 'سجل قيود اليومية العامة' : 'General Ledger & Journal Stream'}
                 </h4>
-                <p className="text-slate-500 text-[11px]">
-                  {isAr
-                    ? 'متابعة شاملة لجميع القيود المحاسبية: سندات الصرف والتحصيل النقدية، وقيود استحقاق فواتير التوريد الآلية بأطرافها الأربعة، مع إمكانية عكس وإلغاء القيود.'
-                    : 'Complete audit trail of posted cash vouchers and 4-leg procurement accrual entries, with authorized reversal actions.'}
-                </p>
               </div>
 
               {/* Stream Filter Pills & New Manual Entry Button */}
@@ -2430,6 +2497,48 @@ export default function ChartOfAccountsMaster({
                   </button>
                 </div>
 
+                {isGeneralAdmin && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSyncOpeningFgGl}
+                      disabled={isSyncingOpeningFgGl}
+                      title={
+                        isAr
+                          ? 'مزامنة قيد الرصيد الافتتاحي والباليتات التاريخية لمخزون الإنتاج التام 1020203 (إدارة عامة فقط)'
+                          : 'Sync Opening FG Inventory GL 1020203 (General Admin only)'
+                      }
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Database className={`h-3.5 w-3.5 text-emerald-600 ${isSyncingOpeningFgGl ? 'animate-spin' : ''}`} />
+                      <span>
+                        {isSyncingOpeningFgGl
+                          ? (isAr ? 'جاري المزامنة...' : 'Syncing Opening FG...')
+                          : (isAr ? 'مزامنة رصيد مخزون التام الافتتاحي' : 'Sync Opening FG GL')}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleBackfillDeliveredSalesGl}
+                      disabled={isBackfillingSalesGl}
+                      title={
+                        isAr
+                          ? 'ترحيل القيود التاريخية للفواتير المُسلّمة إلى الأستاذ العام (إدارة عامة فقط)'
+                          : 'Backfill historical delivered sales invoices to GL (General Admin only)'
+                      }
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Database className={`h-3.5 w-3.5 text-indigo-600 ${isBackfillingSalesGl ? 'animate-spin' : ''}`} />
+                      <span>
+                        {isBackfillingSalesGl
+                          ? (isAr ? 'جاري الترحيل...' : 'Backfilling GL...')
+                          : (isAr ? 'ترحيل قيود المبيعات المُسلّمة' : 'Backfill Delivered GL')}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setIsManualEntryModalOpen(true)}
@@ -2440,6 +2549,19 @@ export default function ChartOfAccountsMaster({
                 </button>
               </div>
             </div>
+
+            {salesGlBackfillNotice && (
+              <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2 text-xs font-bold text-indigo-900 flex items-center justify-between gap-2">
+                <span>{salesGlBackfillNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setSalesGlBackfillNotice('')}
+                  className="p-1 rounded-lg hover:bg-indigo-100 text-indigo-700 cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
 
             {/* Advanced Audit Filter Strip */}
             <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between flex-wrap gap-2.5">

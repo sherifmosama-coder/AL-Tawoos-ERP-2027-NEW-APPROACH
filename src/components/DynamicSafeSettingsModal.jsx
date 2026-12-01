@@ -144,12 +144,12 @@ export default function DynamicSafeSettingsModal({
               <Vault className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-slate-900 text-base">
-                {isAr ? 'إدارة وتكوين الخزائن النقدية' : 'Manage Cash Vaults Configuration'}
+              <h3
+                className="font-extrabold text-slate-900 text-base"
+                title={isAr ? 'ضبط حدود الأمان، أمناء العهدة، والألوان المميزة للخزائن' : 'Configure safety limits, custodians, and vault themes'}
+              >
+                {isAr ? 'إعدادات الخزائن النقدية' : 'Cash Vaults Settings'}
               </h3>
-              <p className="text-xs text-slate-500 font-medium">
-                {isAr ? 'ضبط حدود الأمان، أمناء العهدة، والألوان المميزة للخزائن' : 'Configure safety limits, custodians, and vault themes'}
-              </p>
             </div>
           </div>
           <button

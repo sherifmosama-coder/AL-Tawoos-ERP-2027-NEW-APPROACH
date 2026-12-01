@@ -34,7 +34,8 @@ import {
   Activity
 } from 'lucide-react';
 import { collection, doc, getDoc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebase';
 import { getWarehouseDisplayName, getFinishedGoodsWarehouses } from '../utils/warehouseClassifier';
 import { buildLiveStockMatrix, resolveItemOrLotCost } from '../utils/stockResolver';
 import { useNotification } from '../context/NotificationContext';
@@ -46,6 +47,10 @@ import {
   createNotification
 } from '../utils/notificationEngine';
 import { RowCommentButton } from './comments';
+import {
+  resolveDisplayPackingOptionLabel,
+  isBannedDefaultPackingLabel,
+} from '../utils/packingOptionUtils';
 
 export default function FinishedGoodsInward({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -1057,7 +1062,13 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
           const catalogOpt = catalogProd?.packagingOptions?.find(
             (o) => o.suffix === firstP?.packagingOptionSuffix || o.code === firstP?.packagingOptionCode
           );
-          const optionNameAr = catalogOpt?.nameAr || firstP?.packagingOptionNameAr || optKey;
+          const optionNameAr = resolveDisplayPackingOptionLabel({
+            product: catalogProd,
+            suffix: firstP?.packagingOptionSuffix,
+            code: firstP?.packagingOptionCode,
+            rawNameAr: catalogOpt?.nameAr || firstP?.packagingOptionNameAr,
+            isAr: true,
+          });
           const ratio = Number(firstP?.packagingRatio || catalogOpt?.piecesPerCarton || 12);
           const totalLarge = palletsInOption.reduce((s, p) => s + (Number(p.qtyLarge) || 0), 0);
           const totalSmall = palletsInOption.reduce((s, p) => s + (Number(p.qtySmall) || 0), 0);
@@ -1154,120 +1165,32 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
     });
 
     try {
-      const nowIso = new Date().toISOString();
-      const trnRef = doc(db, 'stock_transfers', transfer.id);
-      const auditTrail = [...(transfer.auditTrail || [])];
-
-      auditTrail.push({
-        version: '1.0',
-        action: 'fg_inward_custodian_accepted',
-        status: 'completed',
-        performedBy: currentUserName,
-        timestamp: nowIso,
-        noteAr: `تم فحص واستلام الباليتة (#${palletItem.palletId}) رسمياً في عهدة المستودع بواسطة أمين العهدة (${currentUserName})`,
-        noteEn: `Pallet #${palletItem.palletId} inspected and accepted in warehouse custody by (${currentUserName})`,
-      });
-
       const linesToAccept = applyToAll
         ? (transfer.lines || [])
         : [(transfer.lines || []).find((l) => l.palletId === palletItem.palletId) || palletItem];
 
-      // 1. Update staged_floor_pallets
-      for (const line of linesToAccept) {
-        if (line.palletId) {
-          const stagedP = stagedPallets.find((p) => p.id === line.palletId || p.palletId === line.palletId) || {};
-          const pMatData = resolvePalletMaterialsAndCosts(stagedP);
-
-          await updateDoc(doc(db, 'staged_floor_pallets', line.palletId), {
-            status: 'transferred_to_fg',
-            stagingStatus: 'transferred_to_fg',
-            transferAcceptedAt: nowIso,
-            verifiedBy: currentUserName,
-            verifiedById: currentUserId,
-            targetWarehouseId: transfer.targetWarehouse,
-            palletTotalCost: pMatData.totalCost,
-            costPerLarge: pMatData.costPerLarge,
-            costPerSmall: pMatData.costPerSmall,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
-
-          // Also sync in work_orders and production_work_orders
-          if (line.workOrderId) {
-            for (const col of ['work_orders', 'production_work_orders']) {
-              try {
-                const woRef = doc(db, col, line.workOrderId);
-                const woSnap = await getDoc(woRef);
-                if (woSnap.exists()) {
-                  const woData = woSnap.data();
-                  if (Array.isArray(woData.pallets)) {
-                    const updatedPallets = woData.pallets.map((pl) => {
-                      if (pl.palletId === line.palletId || (pl.palletNumber && String(pl.palletNumber) === String(line.palletNumber))) {
-                        return {
-                          ...pl,
-                          stagingStatus: 'transferred_to_fg',
-                          targetWarehouseId: transfer.targetWarehouse,
-                          transferAcceptedAt: nowIso,
-                          palletTotalCost: pMatData.totalCost,
-                          costPerLarge: pMatData.costPerLarge,
-                          costPerSmall: pMatData.costPerSmall,
-                        };
-                      }
-                      return pl;
-                    });
-                    await updateDoc(woRef, {
-                      pallets: updatedPallets,
-                      updatedAt: serverTimestamp(),
-                    });
-                  }
-                }
-              } catch (_) {}
-            }
-          }
-        }
-      }
-
-      // 2. Update transfer voucher lines with accurate unitPrice (costPerLarge), totalPrice, and accepted status
-      const updatedLines = (transfer.lines || []).map((line) => {
-        const isAccepted = applyToAll || line.palletId === palletItem.palletId;
-        if (isAccepted) {
-          const stagedP = stagedPallets.find((p) => p.id === line.palletId || p.palletId === line.palletId) || {};
-          const pMatData = resolvePalletMaterialsAndCosts(stagedP);
-          const ctnCost = pMatData.costPerLarge > 0 ? pMatData.costPerLarge : Number(line.unitPrice || 0);
-          const pQtyL = Number(line.qtyLargeUnits) || 0;
-          const lineVal = pMatData.totalCost > 0 ? pMatData.totalCost : Number((pQtyL * ctnCost).toFixed(2));
-
-          return {
-            ...line,
-            status: 'accepted',
-            isAccepted: true,
-            stagingStatus: 'transferred_to_fg',
-            acceptedAt: nowIso,
-            acceptedBy: currentUserName,
-            unitPrice: ctnCost,
-            totalPrice: lineVal,
-            palletTotalCost: lineVal,
-            costPerLarge: ctnCost,
-            costPerSmall: pMatData.costPerSmall,
-          };
-        }
-        return line;
+      const resolvedCostsByPalletId = {};
+      linesToAccept.forEach((line) => {
+        if (!line?.palletId) return;
+        const stagedP = stagedPallets.find((p) => p.id === line.palletId || p.palletId === line.palletId) || {};
+        const pMatData = resolvePalletMaterialsAndCosts(stagedP);
+        resolvedCostsByPalletId[line.palletId] = {
+          totalCost: pMatData.totalCost || 0,
+          costPerLarge: pMatData.costPerLarge || 0,
+          costPerSmall: pMatData.costPerSmall || 0,
+        };
       });
 
-      const remainingPending = updatedLines.filter(
-        (l) => !l.isAccepted && l.status !== 'accepted' && !l.isRejected && l.status !== 'rejected'
-      );
-
-      await updateDoc(trnRef, {
-        lines: updatedLines,
-        status: remainingPending.length === 0 ? 'completed' : 'pending_custodian_verification',
-        verifiedBy: currentUserName,
-        verifiedById: currentUserId,
-        verifiedAt: nowIso,
-        auditTrail,
-        updatedAt: serverTimestamp(),
+      const acceptFn = httpsCallable(functions, 'inventoryAcceptFgTransfer');
+      const res = await acceptFn({
+        transferId: transfer.id,
+        palletId: palletItem.palletId,
+        applyToAll,
+        resolvedCostsByPalletId,
+        currentUser: currentUser ? { id: currentUser.id || currentUserId, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
 
-      if (remainingPending.length === 0) {
+      if ((res?.data?.remainingCount ?? 0) === 0) {
         await completeActionRequired({
           actionType: 'fg_inward_verification',
           docId: transfer.id,
@@ -1526,17 +1449,19 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2">
-                <span>{isAr ? 'بوابة فحص واعتماد باليتات المنتج التام (أمين العهدة)' : 'Finished Goods Custodian Inward Gate'}</span>
+              <h3
+                className="font-extrabold text-sm sm:text-base text-slate-900 flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'باليتات المنتج التام الموردة من صالة الإنتاج. اضغط على أي بطاقة لفحص تفاصيل الباليتة واتخاذ قرار الاعتماد أو الرفض والإرجاع للصالة فورياً.'
+                    : 'Pending pallets dispatched from production floor. Click any card to inspect and accept or reject.'
+                }
+              >
+                <span>{isAr ? 'بوابة استلام المنتج التام' : 'FG Custodian Inward Gate'}</span>
                 <span className="px-2 py-0.5 bg-amber-200 text-amber-950 font-mono font-black text-xs rounded-full">
-                  {pendingInwardPallets.length} {isAr ? 'بالتات بانتظار الفحص' : 'pending pallets'}
+                  {pendingInwardPallets.length} {isAr ? 'بالتات' : 'pending'}
                 </span>
               </h3>
-              <p className="text-[11px] text-amber-900/80 mt-0.5">
-                {isAr
-                  ? 'باليتات المنتج التام الموردة من صالة الإنتاج. اضغط على أي بطاقة لفحص تفاصيل الباليتة واتخاذ قرار الاعتماد أو الرفض والإرجاع للصالة فورياً.'
-                  : 'Pending pallets dispatched from production floor. Click any card to inspect and accept or reject.'}
-              </p>
             </div>
           </div>
         </div>
@@ -1575,12 +1500,14 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                         />
                       )}
                     </div>
-                    <div
-                      className="text-[10px] text-slate-500 font-semibold line-clamp-1"
-                      title={item.packagingOptionNameAr}
-                    >
-                      {item.packagingOptionNameAr || '—'}
-                    </div>
+                    {item.packagingOptionNameAr && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
+                      <div
+                        className="text-[10px] text-slate-500 font-semibold line-clamp-1"
+                        title={item.packagingOptionNameAr}
+                      >
+                        {item.packagingOptionNameAr}
+                      </div>
+                    )}
 
                     {/* Quantity of Large Units Shown Prominently From Outside */}
                     <div className="flex items-center justify-between gap-1 text-xs pt-0.5">
@@ -1710,17 +1637,19 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               <Boxes className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                <span>{isAr ? 'سجل جوازات البالتات المستلمة بمستودع التام (الأرشيف الدائم)' : 'Permanent Finished Goods Pallet Ledger'}</span>
+              <h3
+                className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                title={
+                  isAr
+                    ? 'سجل دائم مبوب حسب التاريخ ثم الصنف ثم خيار التعبئة، مع تفاصيل جواز الباليتة، الخامات المستهلكة، ومسار التشغيل وطاقم العمل.'
+                    : '3-tier historical ledger grouped by Date -> Product -> Packaging Option with complete lifetime pallet passport.'
+                }
+              >
+                <span>{isAr ? 'أرشيف جوازات البالتات المستلمة' : 'Accepted Pallets Ledger'}</span>
                 <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-900 rounded-full font-mono text-xs font-black">
-                  {filteredAcceptedPallets.length} {isAr ? 'بالتات' : 'pallets'}
+                  {filteredAcceptedPallets.length}
                 </span>
               </h3>
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {isAr
-                  ? 'سجل دائم مبوب حسب التاريخ ثم الصنف ثم خيار التعبئة، مع تفاصيل جواز الباليتة، الخامات المستهلكة، ومسار التشغيل وطاقم العمل.'
-                  : '3-tier historical ledger grouped by Date -> Product -> Packaging Option with complete lifetime pallet passport.'}
-              </p>
             </div>
           </div>
         </div>
@@ -1917,9 +1846,11 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                     {/* Option Subheader */}
                                     <div className="flex items-center justify-between text-xs px-1">
                                       <div className="flex items-center gap-1.5">
-                                        <span className="font-bold text-slate-800">
-                                          {optGroup.optionNameAr}
-                                        </span>
+                                        {optGroup.optionNameAr && !isBannedDefaultPackingLabel(optGroup.optionNameAr) && (
+                                          <span className="font-bold text-slate-800">
+                                            {optGroup.optionNameAr}
+                                          </span>
+                                        )}
                                         <span className="px-1.5 py-0.2 bg-slate-100 text-slate-500 rounded text-[10px] font-mono">
                                           (1 كرتونة = {optGroup.ratio} عبوة)
                                         </span>
@@ -2103,7 +2034,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                     </h3>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-0.5">
                       <span className="font-bold text-slate-800">{respondingPallet.productNameAr}</span>
-                      {respondingPallet.packagingOptionNameAr && (
+                      {respondingPallet.packagingOptionNameAr && !isBannedDefaultPackingLabel(respondingPallet.packagingOptionNameAr) && (
                         <span className="text-slate-500">• {respondingPallet.packagingOptionNameAr}</span>
                       )}
                     </div>

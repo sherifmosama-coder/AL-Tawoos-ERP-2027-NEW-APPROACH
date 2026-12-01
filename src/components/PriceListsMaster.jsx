@@ -1979,15 +1979,15 @@ function PriceListEditorModal({
                 <span className="font-mono text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">
                   #{formData.serial || formData.id}
                 </span>
-                <h3 className="text-base font-black">
+                <h3
+                  className="text-base font-black"
+                  title={isAr ? 'تحديد نطاق التطبيق، الفترات الزمنية، وجدول أسعار المنتجات التامة' : 'Configure strategy, dates, and finished goods prices'}
+                >
                   {editingPeriod
-                    ? (isAr ? 'تعديل فترة وأسعار المنتجات' : 'Edit Price List Period')
-                    : (isAr ? 'إنشاء فترة أسعار جديدة' : 'New Price List Period')}
+                    ? (isAr ? 'تعديل فترة الأسعار' : 'Edit Price Period')
+                    : (isAr ? 'فترة أسعار جديدة' : 'New Price Period')}
                 </h3>
               </div>
-              <p className="text-xs text-slate-400 font-medium">
-                {isAr ? 'تحديد نطاق التطبيق، الفترات الزمنية، وجدول أسعار المنتجات التامة' : 'Configure strategy, dates, and finished goods prices'}
-              </p>
             </div>
           </div>
 

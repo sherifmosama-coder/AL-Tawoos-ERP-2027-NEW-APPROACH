@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
 import {
   collection,
   doc,
@@ -1598,8 +1599,15 @@ export default function TruckDispatchMaster({
                                                   {isAr ? col.shortNameAr : col.shortNameEn}
                                                 </div>
                                                 <div className="text-[9px] text-indigo-700 font-bold truncate">
-                                                  {isAr ? col.optionNameAr : col.optionNameEn}
-                                                  <span className="font-mono text-slate-400 ms-1">{col.optionCode}</span>
+                                                  {(() => {
+                                                    const rawOpt = isAr ? col.optionNameAr : (col.optionNameEn || col.optionNameAr);
+                                                    const showOpt =
+                                                      col.hasMultiplePackingOptions !== false &&
+                                                      rawOpt &&
+                                                      !isBannedDefaultPackingLabel(rawOpt);
+                                                    return showOpt ? <span>{rawOpt} </span> : null;
+                                                  })()}
+                                                  <span className="font-mono text-slate-400">{col.optionCode}</span>
                                                 </div>
                                               </div>
                                             </div>
@@ -2106,6 +2114,7 @@ export default function TruckDispatchMaster({
           onClose={() => setActiveDispatchTripId(null)}
           trip={activeDispatchTrip}
           finishedProducts={products}
+          stagedPallets={stagedPallets}
           workerPool={workerPool}
           stockMatrixSkuMap={stockMatrixSkuMap}
           currentUser={currentUser}
@@ -2135,6 +2144,7 @@ export default function TruckDispatchMaster({
           onClose={() => setActiveReturnTripId(null)}
           trip={activeReturnTrip}
           finishedProducts={products}
+          stagedPallets={stagedPallets}
           allOrders={orders}
           clients={clients}
           vehicles={vehicles}

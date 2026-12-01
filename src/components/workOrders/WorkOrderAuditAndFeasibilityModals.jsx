@@ -11,6 +11,7 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react';
+import { isBannedDefaultPackingLabel } from '../../utils/packingOptionUtils';
 
 export default function WorkOrderAuditAndFeasibilityModals({
   auditOrderData,
@@ -165,8 +166,12 @@ export default function WorkOrderAuditAndFeasibilityModals({
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1 font-mono">
                       <span className="font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">أمر #{order.orderNumber}</span>
                       <span>[{order.finishedProductId}]</span>
-                      <span>•</span>
-                      <span>{order.packagingOptionNameAr}</span>
+                      {order.packagingOptionNameAr && !isBannedDefaultPackingLabel(order.packagingOptionNameAr) && (
+                        <>
+                          <span>•</span>
+                          <span>{order.packagingOptionNameAr}</span>
+                        </>
+                      )}
                       <span>•</span>
                       <span>{order.plannedQtyLarge} {order.outputLargeUnit} ({Number(order.plannedQtySmall).toLocaleString()} {order.outputSmallUnit})</span>
                       {order.isRework && (() => {

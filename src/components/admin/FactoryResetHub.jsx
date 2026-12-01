@@ -673,18 +673,18 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-extrabold text-sm text-emerald-950">
-                      {isAr ? 'أداة ضخ وتوليد الأرصدة الافتتاحية للمخزون' : 'Opening Stock Balances Seeder Tool'}
+                    <h3
+                      className="font-extrabold text-sm text-emerald-950"
+                      title={isAr
+                        ? 'أداة متقدمة لتسهيل مرحلة التطوير والتأسيس: إضافة وتوزيع أرصدة واقعية لكافة الخامات دفعة واحدة على المستودعات مع تسعيرها، أو تعديلها يدوياً عبر جدول مصفوفة تفاعلية، وتوثيق كافة العمليات في سجل الحركات الدفتري العام (Stock Ledger) كمرجع وحيد للرصيد.'
+                        : 'Developer & onboarding utility: seed realistic stock balances across warehouses with prices in 1-click Fast-Auto mode or via interactive Manual Matrix, with SSOT audit logging in Stock Ledger.'}
+                    >
+                      {isAr ? 'توليد الأرصدة الافتتاحية للمخزون' : 'Opening Stock Seeder'}
                     </h3>
                     <span className="text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-300">
-                      {isAr ? 'توليد سريع + مصفوفة يدوية' : 'Fast-Auto + Manual Matrix'}
+                      {isAr ? 'توليد سريع + مصفوفة' : 'Auto + Matrix'}
                     </span>
                   </div>
-                  <p className="text-xs text-emerald-800 mt-1 leading-relaxed max-w-2xl">
-                    {isAr
-                      ? 'أداة متقدمة لتسهيل مرحلة التطوير والتأسيس: إضافة وتوزيع أرصدة واقعية لكافة الخامات دفعة واحدة على المستودعات مع تسعيرها، أو تعديلها يدوياً عبر جدول مصفوفة تفاعلية، وتوثيق كافة العمليات في سجل الحركات الدفتري العام (Stock Ledger) كمرجع وحيد للرصيد.'
-                      : 'Developer & onboarding utility: seed realistic stock balances across warehouses with prices in 1-click Fast-Auto mode or via interactive Manual Matrix, with SSOT audit logging in Stock Ledger.'}
-                  </p>
                 </div>
               </div>
 
@@ -705,14 +705,14 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
               <div className="flex items-center gap-2 text-indigo-950">
                 <ShieldCheck className="h-5 w-5 text-indigo-600 shrink-0" />
                 <div>
-                  <h3 className="text-sm font-bold">
-                    {isAr ? 'أداة تدقيق ومطابقة أرقام التشغيلات واللوطات (Lot Integrity Audit)' : 'Lot Integrity & Historical Patcher'}
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    {isAr
+                  <h3
+                    className="text-sm font-bold"
+                    title={isAr
                       ? 'فحص كافة أذون الاستلام التاريخية وتوليد أرقام اللوطات التلقائية لضمان عمل محرك FIFO بنسبة 100% بدون أي مساس بالكميات أو الأسعار.'
                       : 'Audit all historical receipts and backfill structured lot numbers to guarantee 100% FIFO compatibility.'}
-                  </p>
+                  >
+                    {isAr ? 'تدقيق أرقام التشغيلات واللوطات (FIFO)' : 'Lot Integrity & Patcher (FIFO)'}
+                  </h3>
                 </div>
               </div>
 
@@ -735,18 +735,18 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
             )}
           </div>
 
-          <div className="p-5 bg-rose-50/60 border border-rose-200 rounded-2xl space-y-2">
-            <div className="flex items-center gap-2 text-rose-950">
-              <AlertOctagon className="h-5 w-5 text-rose-600 shrink-0" />
-              <h3 className="text-sm font-bold">
-                {isAr ? 'منطقة العمليات الحساسة: تصفير الجداول واستعادة ضبط المصنع' : 'Danger Zone: Metadata-Driven Database Purge'}
-              </h3>
-            </div>
-            <p className="text-xs text-rose-900 leading-relaxed">
-              {isAr
+          <div className="p-5 bg-rose-50/60 border border-rose-200 rounded-2xl">
+            <div
+              className="flex items-center gap-2 text-rose-950"
+              title={isAr
                 ? 'حدد النطاق المراد تصفيره من القائمة أدناه لمعاينة التأثير والمسح السحابي الآمن.'
                 : 'Select the purge target from the dropdown to review cascade effects and execute cloud reset.'}
-            </p>
+            >
+              <AlertOctagon className="h-5 w-5 text-rose-600 shrink-0" />
+              <h3 className="text-sm font-bold">
+                {isAr ? 'منطقة العمليات الحساسة: تصفير الجداول' : 'Danger Zone: Database Purge'}
+              </h3>
+            </div>
           </div>
 
           <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-4 max-w-3xl">
@@ -986,10 +986,10 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
                   ? `${isAr ? targetEntry.labelAr : targetEntry.labelEn} [${targetEntry.collectionsLabel}]`
                   : selectedPurgeTargetKey;
               return (
-                <p className="text-xs text-slate-700 leading-relaxed">
+                <p className="text-xs text-slate-700 font-semibold">
                   {isAr
-                    ? `أنت على وشك مسح (${labelText}) وكافة السجلات التلقائية المرتبطة به نهائياً من قاعدة البيانات السحابية. لا يمكن التراجع عن هذا الإجراء.`
-                    : `You are about to permanently purge (${labelText}) and all its auto-generated linked records from Firestore cloud. This action cannot be undone.`}
+                    ? `تحذير: مسح (${labelText}) وكافة ارتباطاته نهائياً — لا يمكن التراجع.`
+                    : `Warning: Permanently purge (${labelText}) and linked records — cannot be undone.`}
                 </p>
               );
             })()}

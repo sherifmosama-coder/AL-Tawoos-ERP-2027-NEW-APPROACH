@@ -1767,8 +1767,10 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                         </label>
                       </div>
 
-                      {/* Stockless Utility / Continuous Supply Checkbox */}
-                      <label className={`mt-2 flex items-center justify-between p-2 rounded-xl border transition cursor-pointer select-none ${formData.isStocklessUtility ? 'bg-cyan-50 border-cyan-400 text-cyan-950 font-bold shadow-2xs' : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:bg-slate-100'}`}>
+                      <label
+                        className={`mt-2 flex items-center justify-between p-2 rounded-xl border transition cursor-pointer select-none ${formData.isStocklessUtility ? 'bg-cyan-50 border-cyan-400 text-cyan-950 font-bold shadow-2xs' : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
+                        title={isAr ? 'تُستخدم في معادلات الـ BOM كمدخل (R) بدون فحص أرصدة المستودعات أو تقييم FIFO' : 'Used as component (R) without warehouse stock validation or FIFO cost'}
+                      >
                         <div className="flex items-center gap-2">
                           <input
                             type="checkbox"
@@ -1776,14 +1778,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                             onChange={(e) => setFormData({ ...formData, isStocklessUtility: e.target.checked })}
                             className="accent-cyan-600 h-4 w-4 rounded"
                           />
-                          <div className="text-start">
-                            <span className="text-xs block">
-                              {isAr ? 'خامة خدمية متجددة (مياه بلدية / غاز - بدون رصيد أو تكلفة مخزنية)' : 'Stockless Utility (Continuous supply, untracked inventory)'}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-normal">
-                              {isAr ? 'تُستخدم في معادلات الـ BOM كمدخل (R) بدون فحص أرصدة المستودعات أو تقييم FIFO' : 'Used as component (R) without warehouse stock validation or FIFO cost'}
-                            </span>
-                          </div>
+                          <span className="text-xs">
+                            {isAr ? 'خامة خدمية متجددة (بدون رصيد)' : 'Stockless Utility'}
+                          </span>
                         </div>
                         <span className="font-mono text-xs font-extrabold text-cyan-700 bg-white px-2 py-0.5 rounded border border-cyan-200">
                           ∞ Stockless
@@ -1792,7 +1789,10 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                       {/* 1. Skip Ordinary Stock Transfer Checkbox & Source Warehouse */}
                       <div className={`mt-2 p-2.5 rounded-xl border transition ${formData.skipOrdinaryStockTransfer ? 'bg-amber-50 border-amber-300' : 'bg-slate-50/70 border-slate-200'}`}>
-                        <label className="flex items-center justify-between cursor-pointer select-none">
+                        <label
+                          className="flex items-center justify-between cursor-pointer select-none"
+                          title={isAr ? 'يتم استبعاد الصنف من أذون التحويل العادية، وتصنيعه وضخه مباشرة عبر خطوط الأنابيب' : 'Excludes item from casual transfers and handles via liquid tanks'}
+                        >
                           <div className="flex items-center gap-2">
                             <input
                               type="checkbox"
@@ -1800,14 +1800,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                               onChange={(e) => setFormData({ ...formData, skipOrdinaryStockTransfer: e.target.checked })}
                               className="accent-amber-600 h-4 w-4 rounded"
                             />
-                            <div>
-                              <span className="text-xs font-bold text-slate-800 block">
-                                {isAr ? 'استبعاد من التحويل المخزني العادي (تحويل عبر المواسير / تانكات)' : 'Skip Ordinary Stock Transfer (Piped / Bulk Tank)'}
-                              </span>
-                              <span className="text-[10px] text-slate-500 font-normal">
-                                {isAr ? 'يتم استبعاد الصنف من أذون التحويل العادية، وتصنيعه وضخه مباشرة عبر خطوط الأنابيب' : 'Excludes item from casual transfers and handles via liquid tanks'}
-                              </span>
-                            </div>
+                            <span className="text-xs font-bold text-slate-800">
+                              {isAr ? 'ضخ عبر المواسير / تانكات (بدون تحويل عادي)' : 'Piped / Bulk Tank (Skip Transfer)'}
+                            </span>
                           </div>
                           <span className="font-mono text-[10px] font-bold text-amber-800 bg-white px-2 py-0.5 rounded border border-amber-200">
                             Piped M-Item
@@ -1837,7 +1832,10 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                       </div>
 
                       {/* 2. Needs QA Checkbox */}
-                      <label className={`mt-2 flex items-center justify-between p-2 rounded-xl border transition cursor-pointer select-none ${formData.needsQA ? 'bg-indigo-50 border-indigo-300 text-indigo-950 font-bold shadow-2xs' : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:bg-slate-100'}`}>
+                      <label
+                        className={`mt-2 flex items-center justify-between p-2 rounded-xl border transition cursor-pointer select-none ${formData.needsQA ? 'bg-indigo-50 border-indigo-300 text-indigo-950 font-bold shadow-2xs' : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:bg-slate-100'}`}
+                        title={isAr ? 'يلزم تسجيل واعتماد نتائج التحليل الكيميائي/الفيزيائي قبل السماح بضخ التانك لصالة الإنتاج' : 'Mandatory lab verification before pump release'}
+                      >
                         <div className="flex items-center gap-2">
                           <input
                             type="checkbox"
@@ -1845,14 +1843,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                             onChange={(e) => setFormData({ ...formData, needsQA: e.target.checked })}
                             className="accent-indigo-600 h-4 w-4 rounded"
                           />
-                          <div className="text-start">
-                            <span className="text-xs block">
-                              {isAr ? 'يتطلب فحص وتحليل معملي (QA) وتتبع بسيريال التانك' : 'Requires QA Lab Analysis & Serial Tracking'}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-normal">
-                              {isAr ? 'يلزم تسجيل واعتماد نتائج التحليل الكيميائي/الفيزيائي قبل السماح بضخ التانك لصالة الإنتاج' : 'Mandatory lab verification before pump release'}
-                            </span>
-                          </div>
+                          <span className="text-xs">
+                            {isAr ? 'فحص جودة وتتبع بسيريال التانك' : 'Requires QA & Serial Tracking'}
+                          </span>
                         </div>
                         <span className="font-mono text-[10px] font-extrabold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200">
                           QA Gated
@@ -1950,30 +1943,30 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
                     {/* Fraction Acceptance Toggle */}
                     <div className="sm:col-span-2 p-3 bg-white border border-slate-200 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-800">
-                            {isAr ? 'قابلية التجزئة والكسور العشرية (Fractional Quantities)' : 'Accepts Fractional Decimals'}
-                          </span>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            formData.allowFractions 
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                              : 'bg-blue-100 text-blue-800 border border-blue-300'
-                          }`}>
-                            {formData.allowFractions 
-                              ? (isAr ? '🟢 يقبل كسور عشرية' : '🟢 Decimals Allowed')
-                              : (isAr ? '🔵 أعداد صحيحة فقط' : '🔵 Whole Integers Only')}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-500">
-                          {formData.allowFractions
-                            ? (isAr 
-                                ? 'الخامة تقبل مقادير عشرية في الصرف والجرد والتحويل (سوائل، أوزان، أطوال كاللتر والكجم).' 
+                      <div
+                        className="flex items-center gap-2"
+                        title={
+                          formData.allowFractions
+                            ? (isAr
+                                ? 'الخامة تقبل مقادير عشرية في الصرف والجرد والتحويل (سوائل، أوزان، أطوال كاللتر والكجم).'
                                 : 'Material allows decimal quantities (liquids, weights, lengths such as Liters and Kg).')
-                            : (isAr 
-                                ? 'الخامة غير قابلة للتجزئة وتُقيد كأعداد صحيحة فقط (عبوات، كراتين، أغطية، قطع، زجاجات).' 
-                                : 'Material is indivisible and strictly restricted to whole integer numbers (bottles, cartons, caps).')}
-                        </p>
+                            : (isAr
+                                ? 'الخامة غير قابلة للتجزئة وتُقيد كأعداد صحيحة فقط (عبوات، كراتين، أغطية، قطع، زجاجات).'
+                                : 'Material is indivisible and strictly restricted to whole integer numbers (bottles, cartons, caps).')
+                        }
+                      >
+                        <span className="text-xs font-bold text-slate-800">
+                          {isAr ? 'الكسور العشرية' : 'Fractional Decimals'}
+                        </span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          formData.allowFractions 
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                            : 'bg-blue-100 text-blue-800 border border-blue-300'
+                        }`}>
+                          {formData.allowFractions 
+                            ? (isAr ? 'كسور عشرية' : 'Decimals')
+                            : (isAr ? 'أعداد صحيحة' : 'Integers')}
+                        </span>
                       </div>
 
                       <label className="relative inline-flex items-center cursor-pointer select-none">
@@ -2157,13 +2150,17 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                 <div className="space-y-3">
                   <div className="flex justify-between items-center">
                     <div>
-                      <h4 className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
+                      <h4
+                        className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5"
+                        title={
+                          isAr
+                            ? 'تم استيراد المواصفات الفنية تلقائياً من الخطوة ١. يمكنك تخصيص مورد ومعدل شدة لكل تنوع.'
+                            : 'Specs inherited from Step 1. Assign suppliers and packaging ratios.'
+                        }
+                      >
                         <Boxes className="h-4 w-4 text-emerald-600" />
-                        <span>{isAr ? 'تنوعات الخامة والموردين ومعدل التعبئة (الشدة)' : 'Variations, Vendors & Packaging Ratios'}</span>
+                        <span>{isAr ? 'التنوعات والموردون' : 'Variations & Vendors'}</span>
                       </h4>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {isAr ? 'تم استيراد المواصفات الفنية تلقائياً من الخطوة ١. يمكنك تخصيص مورد ومعدل شدة لكل تنوع.' : 'Specs inherited from Step 1. Assign suppliers and packaging ratios.'}
-                      </p>
                     </div>
 
                     <button

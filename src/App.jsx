@@ -64,6 +64,7 @@ import ClientSegmentsMaster from './components/ClientSegmentsMaster';
 import SalesOrdersMaster from './components/SalesOrdersMaster';
 import SalesLoadingPlanMaster from './components/SalesLoadingPlanMaster';
 import TruckDispatchMaster from './components/TruckDispatchMaster';
+import SalesInvoicingMaster from './components/SalesInvoicingMaster';
 import PriceListsMaster from './components/PriceListsMaster';
 import CategoriesMaster from './components/CategoriesMaster';
 import FinishedProductsMaster from './components/FinishedProductsMaster';
@@ -100,6 +101,7 @@ import FinanceUpcomingView from './components/FinanceUpcomingView';
 import AdminControlPanel from './components/AdminControlPanel';
 import ScopedPermissionMatrixModal from './components/ScopedPermissionMatrixModal';
 import { useHeaderAlerts } from './hooks/useHeaderAlerts';
+import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
 import { syncOneSignalUser } from './utils/oneSignalEngine';
@@ -376,7 +378,14 @@ export default function App() {
     };
   }, []);
 
+  const markOfflineRef = useRef(async () => {});
+
   const handleSignOut = async () => {
+    try {
+      await markOfflineRef.current();
+    } catch {
+      // non-blocking
+    }
     try {
       await signOut(auth);
     } catch (err) {
@@ -493,6 +502,9 @@ export default function App() {
             if (tripId) highlightTargetRow(tripId);
           }, 450);
         }
+      } else if (targetTab === 'sales_invoicing') {
+        setActiveModule('sales');
+        setActiveTab('sales_invoicing');
       } else if (targetTab === 'cash_safes' || targetTab === 'cash_safes_hub' || targetTab === 'custodies_advances' || voucherId || recordId) {
         setActiveModule('finance');
         setActiveTab('cash_safes');
@@ -676,6 +688,20 @@ export default function App() {
     departmentsList
   );
 
+  // Live Real-Time Authenticated User Presence & Teammates Tracking
+  const { onlineTeammates, markOfflineNow } = useUserPresence({
+    isAuthenticated: authState.status === 'authenticated',
+    firebaseUser: authState.firebaseUser,
+    authenticatedErpUser,
+    activeTab,
+    activeModule,
+    isAr: i18n.language === 'ar',
+  });
+
+  useEffect(() => {
+    markOfflineRef.current = markOfflineNow;
+  }, [markOfflineNow]);
+
   // Compute Effective Permissions Dynamically (3-Layer Cascade: Role Defaults -> Multi-Dept Union -> User Overrides)
   const effectivePermissions = useMemo(() => {
     const resolvedDeptIds = getRecordDepartmentIds(currentUser, departmentsList);
@@ -768,6 +794,7 @@ export default function App() {
       { id: 'sales_orders', labelAr: 'أوامر البيع والتوريد', labelEn: 'Sales Orders', icon: ShoppingCart, moduleKey: 'sales_orders' },
       { id: 'loading_plan', labelAr: 'خطة التحميل', labelEn: 'Loading Plan', icon: Truck, moduleKey: 'loading_plan' },
       { id: 'truck_dispatch', labelAr: 'تسليم واستلام الشاحنات', labelEn: 'Truck Dispatch & Receiving', icon: PackageCheck, moduleKey: 'truck_dispatch' },
+      { id: 'sales_invoicing', labelAr: 'الفواتير وإذون التسليم', labelEn: 'Sales Invoicing', icon: Receipt, moduleKey: 'sales_invoicing' },
       { id: 'price_lists', labelAr: 'قوائم الأسعار', labelEn: 'Price Lists', icon: BadgeDollarSign, moduleKey: 'price_lists' },
       { id: 'client_contracts', labelAr: 'عقود وخصومات العملاء', labelEn: 'Client Contracts', icon: Handshake, moduleKey: 'client_contracts' },
     ],
@@ -909,7 +936,7 @@ export default function App() {
     );
   }
 
-  if (authState.status === 'checking' && !authState.firebaseUser) {
+  if (authState.status === 'checking') {
     return (
       <PeacockLoader
         fullScreen
@@ -953,6 +980,7 @@ export default function App() {
         onSelectModule={handleSelectModule}
         currentUser={currentUser}
         testUsers={usersList}
+        onlineTeammates={onlineTeammates}
         onSelectUser={canUsePersonaSwitcher ? handleSwitchUser : null}
         onSignOut={handleSignOut}
         effectivePermissions={effectivePermissions}
@@ -1676,6 +1704,12 @@ export default function App() {
                 departmentOverrides={cloudDeptPermissions}
                 userOverrides={cloudPermissions}
                 usersList={usersList}
+              />
+            )}
+            {activeTab === 'sales_invoicing' && (
+              <SalesInvoicingMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
               />
             )}
             {activeTab === 'price_lists' && (

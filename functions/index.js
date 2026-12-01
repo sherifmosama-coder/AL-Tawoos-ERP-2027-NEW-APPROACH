@@ -46,6 +46,7 @@ import {
   inventoryApproveStockCountLines,
   inventoryPostSparePartsConsumption,
   inventoryCancelSparePartsConsumption,
+  inventoryAcceptFgTransfer,
 } from "./inventory/stockControlEngine.js";
 import {
   inventoryRegisterWorkOrderPallet,
@@ -58,6 +59,32 @@ import {
   salesMintPrintDocNumber,
   salesCommitPrintedDocument,
 } from "./sales/truckDispatchEngine.js";
+import {
+  salesCommitInvoiceDocument,
+  salesVoidInvoiceDocument,
+  salesRecordInvoiceOutputEvent,
+  salesUpdateInvoiceSerialAndDate,
+} from "./sales/salesInvoicingEngine.js";
+import {
+  salesGetEtaClockStatus,
+  salesSaveEtaCredentials,
+  salesSwitchEtaEnvironment,
+  salesTestEtaConnection,
+  salesSubmitInvoiceToEta,
+  salesSyncEtaDocuments,
+  salesVerifyEtaCodes,
+  salesArchiveEtaPdf,
+  scheduledEtaSyncAndArchive,
+} from "./sales/etaIntegrationEngine.js";
+import {
+  salesSyncOrderDeliveryGl,
+  salesBackfillDeliveredInvoicesGl,
+  financeSyncOpeningFgInventoryGl,
+} from "./sales/salesAccountingEngine.js";
+import {
+  financeApplyClientAdvanceToInvoices,
+  financeReverseClientAdvanceSettlement,
+} from "./finance/clientReceivablesEngine.js";
 import {
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
@@ -98,6 +125,7 @@ export {
   inventoryApproveStockCountLines,
   inventoryPostSparePartsConsumption,
   inventoryCancelSparePartsConsumption,
+  inventoryAcceptFgTransfer,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
   salesConfirmTruckDispatch,
@@ -105,6 +133,24 @@ export {
   salesFinalizeReturnHandshake,
   salesMintPrintDocNumber,
   salesCommitPrintedDocument,
+  salesCommitInvoiceDocument,
+  salesVoidInvoiceDocument,
+  salesRecordInvoiceOutputEvent,
+  salesUpdateInvoiceSerialAndDate,
+  salesGetEtaClockStatus,
+  salesSaveEtaCredentials,
+  salesSwitchEtaEnvironment,
+  salesTestEtaConnection,
+  salesSubmitInvoiceToEta,
+  salesSyncEtaDocuments,
+  salesVerifyEtaCodes,
+  salesArchiveEtaPdf,
+  scheduledEtaSyncAndArchive,
+  salesSyncOrderDeliveryGl,
+  salesBackfillDeliveredInvoicesGl,
+  financeSyncOpeningFgInventoryGl,
+  financeApplyClientAdvanceToInvoices,
+  financeReverseClientAdvanceSettlement,
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
   systemSoftDeleteDocument,

@@ -87,14 +87,16 @@ export default function DispatchDocumentsHistoryModal({
               <FileText className="w-5 h-5 text-teal-300" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-base font-black truncate">
-                {isAr ? 'سجل مستندات الصرف المطبوعة (الأرشيف الكامل)' : 'Dispatch Documents Registry (Full History)'}
+              <h3
+                className="text-base font-black truncate"
+                title={
+                  isAr
+                    ? 'ترقيم تسلسلي محفوظ بالكامل لجميع أذون الصرف السارية والقديمة — بما فيها الرحلات الملغاة أو المعادة لمعلق'
+                    : 'Intact sequential numbering for all Valid & Legacy dispatch documents — including unlinked, cancelled, or reversed trips'
+                }
+              >
+                {isAr ? 'سجل مستندات الصرف' : 'Dispatch Documents Registry'}
               </h3>
-              <p className="text-[11px] text-slate-300 font-semibold truncate">
-                {isAr
-                  ? 'ترقيم تسلسلي محفوظ بالكامل لجميع أذون الصرف السارية والقديمة — بما فيها الرحلات الملغاة أو المعادة لمعلق'
-                  : 'Intact sequential numbering for all Valid & Legacy dispatch documents — including unlinked, cancelled, or reversed trips'}
-              </p>
             </div>
           </div>
 
@@ -190,12 +192,7 @@ export default function DispatchDocumentsHistoryModal({
             <div className="py-16 text-center bg-white rounded-2xl border border-dashed border-slate-300">
               <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <p className="text-sm font-black text-slate-700">
-                {isAr ? 'لا توجد مستندات صرف مطبوعة في هذا التاريخ' : 'No printed dispatch documents found for this date'}
-              </p>
-              <p className="text-xs text-slate-400 font-semibold mt-1">
-                {isAr
-                  ? 'سيتم تسجيل كل إذن صرف يتم طباعته تلقائياً برقم تسلسلي ثابت هنا'
-                  : 'Every printed dispatch document is automatically archived here with an intact unique number'}
+                {isAr ? 'لا توجد مستندات صرف لهذا التاريخ' : 'No dispatch documents found'}
               </p>
             </div>
           ) : (

@@ -2613,14 +2613,16 @@ export default function CustodiesAdvancesMaster({
                   <Clock className="h-4 w-4" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-extrabold text-amber-950">
-                    {isAr ? 'مسودات السندات بانتظار توقيع المستفيد وإتمام الصرف' : 'Drafts Pending Beneficiary Signature & Issuance'}
+                  <h4
+                    className="text-xs font-extrabold text-amber-950"
+                    title={
+                      isAr
+                        ? 'العمليات المحفوظة كمسودة لا تؤثر على رصيد الخزينة حتى يتم طباعة الإقرار وتوقيعه حياً من المستفيد ورفعه ثم اعتماد الصرف.'
+                        : 'Drafts do not impact vault balance until printed, signed, uploaded, and approved.'
+                    }
+                  >
+                    {isAr ? 'مسودات بانتظار التوقيع والاعتماد' : 'Drafts Pending Signature'}
                   </h4>
-                  <p className="text-[11px] text-amber-800">
-                    {isAr
-                      ? 'العمليات المحفوظة كمسودة لا تؤثر على رصيد الخزينة حتى يتم طباعة الإقرار وتوقيعه حياً من المستفيد ورفعه ثم اعتماد الصرف.'
-                      : 'Drafts do not impact vault balance until printed, signed, uploaded, and approved.'}
-                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -3054,14 +3056,16 @@ export default function CustodiesAdvancesMaster({
                       1
                     </div>
                     <div>
-                      <h4 className="font-black text-slate-900 text-xs">
-                        {isAr ? 'إقرار وتعهد استلام المستفيد (شرط إلزامي للاعتماد)' : 'Beneficiary Acknowledgment & Signature (Mandatory)'}
+                      <h4
+                        className="font-black text-slate-900 text-xs"
+                        title={
+                          isAr
+                            ? 'يلزم طباعة الإقرار وتوقيعه حياً من المستفيد ثم إعادة رفعه قبل السماح بترحيل سند الصرف.'
+                            : 'You must print the form, obtain physical signature, and re-upload before voucher issuance.'
+                        }
+                      >
+                        {isAr ? 'إقرار المستفيد (إلزامي)' : 'Beneficiary Acknowledgment (Required)'}
                       </h4>
-                      <p className="text-[11px] text-slate-600">
-                        {isAr
-                          ? 'يلزم طباعة الإقرار وتوقيعه حياً من المستفيد ثم إعادة رفعه قبل السماح بترحيل سند الصرف.'
-                          : 'You must print the form, obtain physical signature, and re-upload before voucher issuance.'}
-                      </p>
                     </div>
                   </div>
 
@@ -3080,20 +3084,24 @@ export default function CustodiesAdvancesMaster({
                   {/* Step 1: Print */}
                   <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2 flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between mb-1">
+                      <div
+                        className="flex items-center justify-between mb-1"
+                        title={
+                          isAr
+                            ? 'طباعة نموذج A4 رسمي يتضمن التفقيط والبيانات والتعهد القانوني.'
+                            : 'Print standard A4 form with Tafqeet and legal pledge.'
+                        }
+                      >
                         <span className="font-extrabold text-slate-800 text-xs">
-                          {isAr ? 'الخطوة 1: طباعة مستند الإقرار' : 'Step 1: Print Form'}
+                          {isAr ? '1: طباعة الإقرار' : '1: Print Form'}
                         </span>
                         {hasPrinted && (
                           <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-0.5">
                             <Check className="h-3 w-3" />
-                            {isAr ? 'تمت الطباعة' : 'Printed'}
+                            {isAr ? 'مطبوع' : 'Printed'}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500">
-                        {isAr ? 'طباعة نموذج A4 رسمي يتضمن التفقيط والبيانات والتعهد القانوني.' : 'Print standard A4 form with Tafqeet and legal pledge.'}
-                      </p>
                     </div>
 
                     <button
@@ -3102,27 +3110,31 @@ export default function CustodiesAdvancesMaster({
                       className="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
                     >
                       <Printer className="h-3.5 w-3.5" />
-                      <span>{hasPrinted ? (isAr ? 'إعادة طباعة المستند' : 'Re-print Form') : (isAr ? 'طباعة إقرار الاستلام والتعهد' : 'Print Acknowledgment Form')}</span>
+                      <span>{hasPrinted ? (isAr ? 'إعادة الطباعة' : 'Re-print') : (isAr ? 'طباعة الإقرار' : 'Print Form')}</span>
                     </button>
                   </div>
 
                   {/* Step 2: Upload Signed Document */}
                   <div className="bg-white p-3 rounded-xl border border-slate-200 space-y-2 flex flex-col justify-between">
                     <div>
-                      <div className="flex items-center justify-between mb-1">
+                      <div
+                        className="flex items-center justify-between mb-1"
+                        title={
+                          isAr
+                            ? 'صورة ضوئية أو ملف PDF للمستند بعد توقيع وبصمة المستفيد.'
+                            : 'Scan or PDF of document after staff signature.'
+                        }
+                      >
                         <span className="font-extrabold text-slate-800 text-xs">
-                          {isAr ? 'الخطوة 2: رفع الإقرار الموقع' : 'Step 2: Upload Signed Form'}
+                          {isAr ? '2: رفع الإقرار الموقع' : '2: Upload Signed'}
                         </span>
                         {signedDocument && (
                           <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-0.5">
                             <Check className="h-3 w-3" />
-                            {isAr ? 'تم الرفع' : 'Uploaded'}
+                            {isAr ? 'مرفوع' : 'Uploaded'}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500">
-                        {isAr ? 'صورة ضوئية أو ملف PDF للمستند بعد توقيع وبصمة المستفيد.' : 'Scan or PDF of document after staff signature.'}
-                      </p>
                     </div>
 
                     {signedDocument ? (
@@ -3246,12 +3258,16 @@ export default function CustodiesAdvancesMaster({
               <div className="flex items-center gap-2.5">
                 <FileCheck className="h-5 w-5 text-white/90" />
                 <div>
-                  <h3 className="text-sm font-extrabold">
-                    {isAr ? 'تسوية عهدة نقدية معلقة' : 'Settle & Liquidate Custody'}
+                  <h3
+                    className="text-sm font-extrabold"
+                    title={
+                      isAr
+                        ? 'تسوية العهدة بتوريد نقدية متبقية أو إثبات بنود فواتير ومصروفات تفصيلية'
+                        : 'Liquidate custody via cash return or multiple expense records'
+                    }
+                  >
+                    {isAr ? 'تسوية عهدة نقدية' : 'Settle Custody'}
                   </h3>
-                  <p className="text-xs text-white/80">
-                    {isAr ? 'تسوية العهدة بتوريد نقدية متبقية أو إثبات بنود فواتير ومصروفات تفصيلية' : 'Liquidate custody via cash return or multiple expense records'}
-                  </p>
                 </div>
               </div>
               <button
@@ -3835,12 +3851,16 @@ export default function CustodiesAdvancesMaster({
               <div className="flex items-center gap-2.5">
                 <RotateCcw className="h-5 w-5 text-white/90" />
                 <div>
-                  <h3 className="text-sm font-extrabold">
-                    {isAr ? 'سداد وتسوية سلفة شخصية' : 'Settle / Repay Salary Advance'}
+                  <h3
+                    className="text-sm font-extrabold"
+                    title={
+                      isAr
+                        ? 'سداد نقدي فوري بالخزينة أو خصم مباشر من راتب شهر محدد أو جدولة تقسيط على عدة أشهر'
+                        : 'Choose cash repayment, single month payroll deduction, or multi-month installments'
+                    }
+                  >
+                    {isAr ? 'سداد سلفة شخصية' : 'Repay Salary Advance'}
                   </h3>
-                  <p className="text-xs text-white/80">
-                    {isAr ? 'سداد نقدي فوري بالخزينة أو خصم مباشر من راتب شهر محدد أو جدولة تقسيط على عدة أشهر' : 'Choose cash repayment, single month payroll deduction, or multi-month installments'}
-                  </p>
                 </div>
               </div>
               <button

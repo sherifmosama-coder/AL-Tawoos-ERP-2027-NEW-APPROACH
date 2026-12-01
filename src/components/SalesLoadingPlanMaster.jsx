@@ -76,8 +76,19 @@ import RetailSettlementModal from './RetailSettlementModal.jsx';
 import LoadingPlanFgSidebar from './LoadingPlanFgSidebar.jsx';
 import ClientProfileModal from './ClientProfileModal.jsx';
 import TruckNameBadge from './TruckNameBadge.jsx';
+import SplitDocChip from './shared/SplitDocChip.jsx';
+import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
+import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton.jsx';
 import { buildOrderTripAvailabilityMap } from '../utils/fgStockEngine.js';
 import { makeTripDispatchDocId, evaluateReturnDiscrepancySummary } from '../utils/truckDispatchUtils.js';
+import {
+  evaluateOrderInvoicingStatus,
+  extractDocsFromOrderInvoicing
+} from '../utils/salesInvoicingEngine.js';
+import { evaluateOrderAdvanceGate } from '../utils/fulfillmentGateHelpers.js';
+import { syncOrdersDeliveryGlNonBlocking } from '../utils/salesGlSyncClient.js';
+import { formatDateKey } from '../utils/pricingEngine.js';
+import { getCairoTodayDateKey } from '../utils/cairoTime.js';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster.jsx';
 
 const ORDER_TYPES = [
@@ -363,14 +374,6 @@ function resolveClientOperationalProfile(targetBranch, clientObj, isAr = true) {
     branchNotes,
     combinedNotes
   };
-}
-
-function formatDateKey(dateObj) {
-  const d = new Date(dateObj);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
 }
 
 function addDays(dateObj, days) {
@@ -739,6 +742,7 @@ function getTripClientStops(assignedOrders = [], stagedAssignments = {}) {
 function CompactTruckCard({
   truckData,
   allOrders,
+  invoicesByOrderId = {},
   targetPlanningDate = '',
   selectedTripState,
   onSelectTrip,
@@ -746,6 +750,7 @@ function CompactTruckCard({
   onOpenTransitionModal,
   onOpenSequenceModal,
   onNavigateToTruckDispatch,
+  onOpenQuickDocPreview = null,
   isAr = true
 }) {
   const {
@@ -1200,85 +1205,285 @@ function CompactTruckCard({
           )}
         </div>
 
-        {/* Synced Docs & Fast Navigation Row (Dispatch # & Return # / Discrepancy Jump) */}
+        {/* Synced Docs & Fast Navigation Row (Dispatch #, Invoicing #, Return # / Discrepancy Jump) */}
         {activeTrip && activeTrip.tripId && onNavigateToTruckDispatch && (
           <div className="flex items-center gap-1 flex-wrap">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: false });
-              }}
-              title={isAr ? 'فتح بطاقة الرحلة في تبويب صرف الشاحنات' : 'Open Trip Card in Truck Dispatch'}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${
-                activeTrip.dispatchDocNumber
-                  ? 'bg-teal-50 hover:bg-teal-100 text-teal-900 border-teal-300'
-                  : activeTrip.isWarehouseConfirmed
-                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                  : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200'
-              }`}
-            >
-              <FileText className="w-2.5 h-2.5 shrink-0" />
-              <span>
-                {activeTrip.dispatchDocNumber
-                  ? activeTrip.dispatchDocNumber
-                  : activeTrip.isWarehouseConfirmed
-                  ? (isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓')
-                  : (isAr ? 'صرف' : 'Dispatch')}
-              </span>
-              <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
-            </button>
+            {(() => {
+              const dispatchLabel = activeTrip.dispatchDocNumber
+                ? activeTrip.dispatchDocNumber
+                : activeTrip.isWarehouseConfirmed
+                ? (isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓')
+                : (isAr ? 'صرف' : 'Dispatch');
+              const dispatchClass = activeTrip.dispatchDocNumber
+                ? 'bg-teal-50 text-teal-900 border-teal-300 text-[9.5px]'
+                : activeTrip.isWarehouseConfirmed
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[9.5px]'
+                : 'bg-slate-50 text-slate-600 border-slate-200 text-[9.5px]';
 
-            {(displayStatus === 'shipped' ||
-              displayStatus === 'delivered' ||
-              activeTrip.returnHandshakeStatus !== 'none' ||
-              Boolean(activeTrip.returnDocNumber)) && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: true });
-                }}
-                title={
-                  hasReturnDiscrepancy
-                    ? (isAr ? 'تنبيه: يوجد فرق مرتجعات — انقر للمراجعة الفورية' : 'Return discrepancy detected — click to review')
-                    : (isAr ? 'إصدار أو عرض إذن استلام المرتجع' : 'Issue / view Return Document')
-                }
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${
-                  hasReturnDiscrepancy
-                    ? 'bg-rose-100 hover:bg-rose-200 text-rose-900 border-rose-400 animate-pulse'
-                    : activeTrip.returnHandshakeStatus === 'reconciled'
-                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
-                    : activeTrip.returnHandshakeStatus === 'pending_accounting_confirm'
-                    ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-300 animate-pulse'
-                    : activeTrip.returnHandshakeStatus === 'pending_wh_confirm'
-                    ? 'bg-sky-50 hover:bg-sky-100 text-sky-900 border-sky-300 animate-pulse'
-                    : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
-                }`}
-              >
-                {hasReturnDiscrepancy ? (
-                  <AlertTriangle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
-                ) : (
-                  <RotateCcw className="w-2.5 h-2.5 shrink-0" />
-                )}
-                <span>
-                  {hasReturnDiscrepancy
-                    ? (isAr
-                        ? `فرق مرتجع${activeTrip.returnDocNumber ? ` ${activeTrip.returnDocNumber}` : ''}`
-                        : `Variance${activeTrip.returnDocNumber ? ` ${activeTrip.returnDocNumber}` : ''}`)
-                    : activeTrip.returnDocNumber
-                    ? `${activeTrip.returnDocNumber}${activeTrip.returnHandshakeStatus === 'reconciled' ? ' ✓' : ''}`
-                    : activeTrip.returnHandshakeStatus === 'reconciled'
-                    ? (isAr ? 'مرتجع ✓' : 'Ret ✓')
-                    : activeTrip.returnHandshakeStatus === 'pending_accounting_confirm'
-                    ? (isAr ? 'مراجعة محاسبية' : 'Acct Align')
-                    : activeTrip.returnHandshakeStatus === 'pending_wh_confirm'
-                    ? (isAr ? 'تأكيد مرتجع' : 'Confirm Ret')
-                    : (isAr ? 'إذن مرتجع' : 'Return')}
-                </span>
-                <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
-              </button>
-            )}
+              if (typeof onOpenQuickDocPreview === 'function') {
+                return (
+                  <SplitDocChip
+                    icon={FileText}
+                    label={dispatchLabel}
+                    className={dispatchClass}
+                    openDocTitle={
+                      activeTrip.dispatchDocNumber || activeTrip.isWarehouseConfirmed
+                        ? (isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc')
+                        : (isAr ? 'معاينة بيان صرف الشاحنة' : 'Preview Truck Dispatch Doc')
+                    }
+                    navigateTitle={
+                      isAr
+                        ? 'فتح بطاقة الرحلة في تبويب صرف الشاحنات'
+                        : 'Open Trip Card in Truck Dispatch'
+                    }
+                    onOpenDoc={() =>
+                      onOpenQuickDocPreview({
+                        kind: 'dispatch',
+                        tripId: activeTrip.tripId,
+                        dispatchDoc: activeTrip.dispatchDoc || null,
+                        docNumber: activeTrip.dispatchDocNumber || '',
+                        orderId: tripOrders[0]?.id || '',
+                        title:
+                          activeTrip.dispatchDocNumber ||
+                          (isAr
+                            ? `إذن صرف — تحميل #${activeTrip.loadingOrderNumber}`
+                            : `Dispatch — Trip #${activeTrip.loadingOrderNumber}`),
+                        routeHash: `#truck_dispatch?module=sales&tripId=${encodeURIComponent(
+                          activeTrip.tripId
+                        )}`,
+                      })
+                    }
+                    onNavigateTab={() =>
+                      onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: false })
+                    }
+                  />
+                );
+              }
+
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: false });
+                  }}
+                  title={isAr ? 'فتح بطاقة الرحلة في تبويب صرف الشاحنات' : 'Open Trip Card in Truck Dispatch'}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${dispatchClass}`}
+                >
+                  <FileText className="w-2.5 h-2.5 shrink-0" />
+                  <span>{dispatchLabel}</span>
+                  <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
+                </button>
+              );
+            })()}
+
+            {(() => {
+              const evals = (tripOrders || [])
+                .map((ord) => {
+                  const docs =
+                    invoicesByOrderId?.[ord.id]?.length > 0
+                      ? invoicesByOrderId[ord.id]
+                      : extractDocsFromOrderInvoicing(ord);
+                  return {
+                    orderId: ord.id,
+                    docs,
+                    ev: evaluateOrderInvoicingStatus(ord, {}, docs),
+                  };
+                })
+                .filter((x) => x.ev.status !== 'not_applicable');
+              if (evals.length === 0) return null;
+              const allInvoiced = evals.every((x) => x.ev.status === 'invoiced');
+              const hasRev = evals.some((x) => x.ev.needsRevision);
+              const firstActionableId = (evals.find((x) => x.ev.status !== 'invoiced') || evals[0])?.orderId || '';
+              const firstIssuedBadge =
+                evals.flatMap((x) => (x.ev.summaryBadges || []).map((b) => ({ ...b, orderId: x.orderId })))[0] ||
+                null;
+              const archivedOrValidTaxDocs = evals.flatMap((x) =>
+                (x.docs || []).filter(
+                  (d) =>
+                    d.docType !== 'DeliveryNote' &&
+                    (d.etaPdfArchived ||
+                      ['valid', 'external_valid'].includes(String(d.etaStatus || '').toLowerCase()))
+                )
+              );
+              const badgeColor = allInvoiced
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : hasRev
+                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                : 'bg-amber-50 text-amber-800 border-amber-200';
+              const badgeText = allInvoiced
+                ? (isAr ? 'مفوتر ✓' : 'Invoiced ✓')
+                : hasRev
+                ? (isAr ? 'تحديث فاتورة' : 'Revise Inv')
+                : (isAr ? 'بانتظار الفوترة' : 'Pending Invoice');
+
+              if (firstIssuedBadge && typeof onOpenQuickDocPreview === 'function') {
+                return (
+                  <div className="inline-flex flex-wrap items-center gap-1">
+                    <SplitDocChip
+                      icon={FileCheck}
+                      label={badgeText}
+                      className={badgeColor}
+                      openDocTitle={
+                        isAr
+                          ? 'عرض الفاتورة / إذن التسليم المُصدر'
+                          : 'Open generated Invoice / DN document'
+                      }
+                      navigateTitle={
+                        isAr
+                          ? 'فتح الفواتير وإذون التسليم لأوامر هذه الرحلة'
+                          : 'Go to Sales Invoicing tab'
+                      }
+                      onOpenDoc={() =>
+                        onOpenQuickDocPreview({
+                          kind: 'invoice',
+                          docId: firstIssuedBadge.docId,
+                          orderId: firstIssuedBadge.orderId,
+                          docType: firstIssuedBadge.docType,
+                          serialNo: firstIssuedBadge.serialNo,
+                          docNumber: firstIssuedBadge.label,
+                          routeHash: `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`,
+                        })
+                      }
+                      onNavigateTab={() => {
+                        window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`;
+                      }}
+                    />
+                    {archivedOrValidTaxDocs.slice(0, 2).map((tDoc) => (
+                      <EtaPdfBadgeButton
+                        key={`lp-pdf-${tDoc.docId || tDoc.id || tDoc.serialNo}`}
+                        docItem={tDoc}
+                        docLabel={archivedOrValidTaxDocs.length > 1 ? `#${tDoc.serialNo}` : ''}
+                        isAr={isAr}
+                        size="xs"
+                      />
+                    ))}
+                  </div>
+                );
+              }
+
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`;
+                  }}
+                  title={isAr ? 'فتح الفواتير وإذون التسليم لأوامر هذه الرحلة' : 'Open Sales Invoicing for trip orders'}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${badgeColor}`}
+                >
+                  <span>{badgeText}</span>
+                  <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
+                </button>
+              );
+            })()}
+
+            {(() => {
+              const hasReturnOrdersOrExtras =
+                (tripOrders || []).some((o) =>
+                  ['return_deduct', 'return_no_deduct', 'replacement_old', 'exchange'].includes(
+                    o?.orderType
+                  )
+                ) || Number(activeTrip.dispatchDoc?.dispatchedExtrasTotalQty || 0) > 0;
+              const showReturnChip =
+                displayStatus === 'shipped' ||
+                displayStatus === 'delivered' ||
+                activeTrip.returnHandshakeStatus !== 'none' ||
+                Boolean(activeTrip.returnDocNumber) ||
+                hasReturnDiscrepancy ||
+                hasReturnOrdersOrExtras;
+              if (!showReturnChip) return null;
+
+              const retLabel = hasReturnDiscrepancy
+                ? activeTrip.returnDocNumber
+                  ? `${activeTrip.returnDocNumber} (${isAr ? 'فرق' : 'Var'})`
+                  : (isAr ? 'فرق مرتجع' : 'Ret Variance')
+                : activeTrip.returnDocNumber
+                ? `${activeTrip.returnDocNumber}${
+                    activeTrip.returnHandshakeStatus === 'reconciled' ? ' ✓' : ''
+                  }`
+                : activeTrip.returnHandshakeStatus === 'reconciled'
+                ? (isAr ? 'مرتجع ✓' : 'Ret ✓')
+                : activeTrip.returnHandshakeStatus === 'pending_accounting_confirm'
+                ? (isAr ? 'مراجعة محاسبية' : 'Acct Align')
+                : activeTrip.returnHandshakeStatus === 'pending_wh_confirm'
+                ? (isAr ? 'تأكيد مرتجع' : 'Confirm Ret')
+                : (isAr ? 'إذن مرتجع' : 'Return');
+
+              const retClass = hasReturnDiscrepancy
+                ? 'bg-rose-100 text-rose-900 border-rose-400 text-[9.5px] animate-pulse'
+                : activeTrip.returnHandshakeStatus === 'reconciled'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-300 text-[9.5px]'
+                : activeTrip.returnHandshakeStatus === 'pending_accounting_confirm'
+                ? 'bg-indigo-50 text-indigo-900 border-indigo-300 text-[9.5px] animate-pulse'
+                : activeTrip.returnHandshakeStatus === 'pending_wh_confirm'
+                ? 'bg-sky-50 text-sky-900 border-sky-300 text-[9.5px] animate-pulse'
+                : 'bg-white text-slate-700 border-slate-300 text-[9.5px]';
+
+              if (typeof onOpenQuickDocPreview === 'function') {
+                return (
+                  <SplitDocChip
+                    icon={hasReturnDiscrepancy ? AlertTriangle : RotateCcw}
+                    label={retLabel}
+                    className={retClass}
+                    openDocTitle={
+                      hasReturnDiscrepancy
+                        ? (isAr ? 'عرض مستند فحص فرق المرتجع' : 'Open Return Discrepancy Document')
+                        : (isAr ? 'فتح إذن استلام المرتجع' : 'Open Return Document')
+                    }
+                    navigateTitle={
+                      isAr
+                        ? 'الانتقال إلى فحص المرتجع بتبويب صرف الشاحنات'
+                        : 'Go to Return Inspection in Truck Dispatch'
+                    }
+                    onOpenDoc={() =>
+                      onOpenQuickDocPreview({
+                        kind: 'return',
+                        tripId: activeTrip.tripId,
+                        dispatchDoc: activeTrip.dispatchDoc || null,
+                        docNumber: activeTrip.returnDocNumber || '',
+                        orderId: tripOrders[0]?.id || '',
+                        title:
+                          activeTrip.returnDocNumber ||
+                          (isAr
+                            ? `إذن مرتجع — تحميل #${activeTrip.loadingOrderNumber}`
+                            : `Return — Trip #${activeTrip.loadingOrderNumber}`),
+                        routeHash: `#truck_dispatch?module=sales&tripId=${encodeURIComponent(
+                          activeTrip.tripId
+                        )}&openReturn=1`,
+                      })
+                    }
+                    onNavigateTab={() =>
+                      onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: true })
+                    }
+                  />
+                );
+              }
+
+              return (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: true });
+                  }}
+                  title={
+                    hasReturnDiscrepancy
+                      ? (isAr ? 'تنبيه: يوجد فرق مرتجعات — انقر للمراجعة الفورية' : 'Return discrepancy detected — click to review')
+                      : (isAr ? 'إصدار أو عرض إذن استلام المرتجع' : 'Issue / view Return Document')
+                  }
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${retClass}`}
+                >
+                  {hasReturnDiscrepancy ? (
+                    <AlertTriangle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
+                  ) : (
+                    <RotateCcw className="w-2.5 h-2.5 shrink-0" />
+                  )}
+                  <span>{retLabel}</span>
+                  <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
+                </button>
+              );
+            })()}
           </div>
         )}
 
@@ -1826,7 +2031,9 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   const currentUserId = currentUser?.id || 'usr_unknown';
 
   // Cloud Collections State
+  const [quickDocPreview, setQuickDocPreview] = useState(null);
   const [orders, setOrders] = useState([]);
+  const [invoicesByOrderId, setInvoicesByOrderId] = useState({});
   const [vehicles, setVehicles] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [clients, setClients] = useState([]);
@@ -1877,6 +2084,8 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
   // Status Jump Confirmation Modal (for admin jump or reverting delivered status)
   const [statusJumpConfirmModal, setStatusJumpConfirmModal] = useState(null);
+  const [gateOverrideModal, setGateOverrideModal] = useState(null);
+  const gateOverrideReasonsRef = useRef({});
 
   // Filter Bar & Trucks Fleet Operational Dashboard visibility (both hidden by default)
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
@@ -1984,6 +2193,23 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       });
       setOrders(loaded);
       setLoading(false);
+    });
+    return () => unsub();
+  }, []);
+
+  // 1b. Subscribe to active Sales Invoices for live ETA PDF & status badges on Loading Plan
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'sales_invoices'), (snapshot) => {
+      const grouped = {};
+      snapshot.docs.forEach((d) => {
+        const data = { id: d.id, docId: d.id, ...d.data() };
+        const st = String(data.status || 'issued').toLowerCase();
+        if (st === 'voided' || st === 'superseded' || data.isLatestVersion === false) return;
+        if (!data.orderId) return;
+        if (!grouped[data.orderId]) grouped[data.orderId] = [];
+        grouped[data.orderId].push(data);
+      });
+      setInvoicesByOrderId(grouped);
     });
     return () => unsub();
   }, []);
@@ -2429,6 +2655,15 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
     setDateMismatchModal(null);
   };
 
+  // Fast lookup map for truck_dispatches by tripId
+  const truckDispatchesMap = useMemo(() => {
+    const map = {};
+    (truckDispatches || []).forEach((td) => {
+      if (td?.id) map[td.id] = td;
+    });
+    return map;
+  }, [truckDispatches]);
+
   // Stepper status change handler - GOING BACKWARD BYPASSES VERIFICATIONS!
   const handleStepStatusClick = (order, step, currentIndex, targetIndex) => {
     // Clicking current status -> do nothing
@@ -2456,6 +2691,30 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         'info'
       );
       return;
+    }
+
+    // Gate: Cannot advance past 'prepare' ('Preparing') until Dispatch Document AND Invoice/DN exist
+    if (['shipped', 'delivered', 'paid'].includes(step.id)) {
+      const effOrder = { ...order, ...getEffectiveAssignment(order) };
+      const gate = evaluateOrderAdvanceGate(effOrder, {
+        truckDispatchesMap,
+        invoicesByOrderId,
+      });
+      if (!gate.canAdvance) {
+        if (!isGeneralAdmin) {
+          showToast(isAr ? gate.reasonAr : gate.reasonEn, 'error');
+          return;
+        }
+        setGateOverrideModal({
+          order,
+          targetStep: step,
+          currentIndex,
+          targetIndex,
+          gate,
+          reason: gateOverrideReasonsRef.current[order.id] || '',
+        });
+        return;
+      }
     }
 
     // Retail Van-Sales Arrival Gate: intercept forward move to 'delivered' if not yet settled
@@ -2899,6 +3158,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       if (changedCount > 0) {
         await batch.commit();
+      gateOverrideReasonsRef.current = {};
         showToast(
           overrideClear
             ? (isAr ? 'تم إعادة ترتيب التسليم إلى الوضع التلقائي' : 'Delivery sequence reset to Auto')
@@ -3309,11 +3569,40 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   const handleConfirmTruckFulfillmentTransition = async () => {
     if (!truckStatusModal || !truckStatusModal.targetStep || !Array.isArray(truckStatusModal.affectedOrders) || truckStatusModal.affectedOrders.length === 0) return;
 
-    const { truck, targetStep, affectedOrders, selectedOrderIds, unassignOnRevertToPending, loadingOrderNumber } = truckStatusModal;
+    const { truck, targetStep, affectedOrders, selectedOrderIds, unassignOnRevertToPending, loadingOrderNumber, adminOverrideReason } = truckStatusModal;
     const truckLabel = resolveVehicleDisplayName(truck, truck?.code || (isAr ? 'شاحنة' : 'Truck'));
     const selectedSet = Array.isArray(selectedOrderIds)
       ? new Set(selectedOrderIds)
       : new Set(affectedOrders.map((o) => o.id));
+
+    // Gate check when advancing selected orders past Preparing ('shipped' / 'delivered')
+    const blockedGateByOrderId = {};
+    if (['shipped', 'delivered', 'paid'].includes(targetStep.id)) {
+      affectedOrders.forEach((ord) => {
+        if (!selectedSet.has(ord.id)) return;
+        const normOld = normalizeFulfillmentStatus(ord.fulfillmentStatus);
+        if (normOld === 'not_yet' || normOld === 'prepare') {
+          const gate = evaluateOrderAdvanceGate(ord, { truckDispatchesMap, invoicesByOrderId });
+          if (!gate.canAdvance) blockedGateByOrderId[ord.id] = gate;
+        }
+      });
+      const blockedList = Object.values(blockedGateByOrderId);
+      if (blockedList.length > 0) {
+        if (!isGeneralAdmin) {
+          showToast(isAr ? blockedList[0].reasonAr : blockedList[0].reasonEn, 'error');
+          return;
+        }
+        if (!String(adminOverrideReason || '').trim()) {
+          showToast(
+            isAr
+              ? 'يرجى إدخال سبب التجاوز الإداري الإلزامي لبوابة الصرف والفوترة قبل المتابعة'
+              : 'Mandatory Admin Override Reason is required before bypassing Dispatch/Invoice gate',
+            'error'
+          );
+          return;
+        }
+      }
+    }
 
     setTruckStatusModal((prev) => ({ ...prev, isExecuting: true }));
 
@@ -3324,12 +3613,13 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       let returnedCount = 0;
       const shippedTripIds = new Set();
       const failedByTripId = {};
+      const syncGlOrderIds = new Set();
 
       const resolveOrderTripId = (ord) => {
         if (ord?.fgWarehouseDispatchId) return ord.fgWarehouseDispatchId;
         const loNum = Number(loadingOrderNumber || ord?.loadingOrderNumber || 0);
         if (loNum > 0) {
-          const loDate = String(ord?.loadingDate || ord?.invoiceDate || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+          const loDate = String(ord?.loadingDate || ord?.invoiceDate || '').slice(0, 10) || getCairoTodayDateKey();
           return makeTripDispatchDocId(loDate, loNum);
         }
         return '';
@@ -3345,11 +3635,22 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         if (isChecked) {
           advancedCount++;
           const newStatus = targetStep.id;
+          if (['delivered', 'paid'].includes(oldStatus) || ['delivered', 'paid'].includes(newStatus)) {
+            syncGlOrderIds.add(order.id);
+          }
           const shouldClearAssignment = newStatus === 'not_yet' && Boolean(unassignOnRevertToPending);
 
           const metadataChanges = [
             { labelAr: 'حالة التنفيذ', labelEn: 'Fulfillment Status', oldValue: oldStatus, newValue: newStatus }
           ];
+          if (blockedGateByOrderId[order.id] && isGeneralAdmin && String(adminOverrideReason || '').trim()) {
+            metadataChanges.push({
+              labelAr: 'تجاوز إداري لبوابة الصرف والفوترة',
+              labelEn: 'Admin Dispatch & Invoice Gate Override',
+              oldValue: 'Blocked',
+              newValue: String(adminOverrideReason).trim(),
+            });
+          }
           if (shouldClearAssignment) {
             metadataChanges.push({
               labelAr: 'إلغاء تسكين الرحلة والشاحنة',
@@ -3509,6 +3810,20 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       });
 
       await batch.commit();
+      gateOverrideReasonsRef.current = {};
+
+      if (syncGlOrderIds.size > 0) {
+        void syncOrdersDeliveryGlNonBlocking(Array.from(syncGlOrderIds), currentUser).then((res) => {
+          if (res.errors?.length > 0) {
+            showToast(
+              isAr
+                ? `تم حفظ التسليم، ولكن تعذر ترحيل ${res.errors.length} قيد محاسبي تلقائياً`
+                : `Saved dispatch, but ${res.errors.length} delivery GL sync warning(s) occurred`,
+              'info'
+            );
+          }
+        });
+      }
 
       // Sync stagedAssignments in memory
       setStagedAssignments((prev) => {
@@ -3651,6 +3966,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       const batch = writeBatch(db);
       const nowIso = new Date().toISOString();
       let updatedCount = 0;
+      const planSyncGlOrderIds = new Set();
 
       for (const [orderId, staged] of Object.entries(stagedAssignments)) {
         const orderRef = doc(db, 'sales_orders', orderId);
@@ -3723,6 +4039,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         const finalStatus = updatePayload.fulfillmentStatus || originalOrder?.fulfillmentStatus || 'not_yet';
         if ((originalOrder?.fulfillmentStatus || 'not_yet') !== finalStatus) {
           metaDiffs.push({ labelAr: 'حالة التنفيذ', labelEn: 'Fulfillment Status', oldValue: originalOrder?.fulfillmentStatus || 'not_yet', newValue: finalStatus });
+          if (gateOverrideReasonsRef.current[orderId]) {
+            metaDiffs.push({
+              labelAr: 'تجاوز إداري لبوابة الصرف والفوترة',
+              labelEn: 'Admin Dispatch & Invoice Gate Override',
+              oldValue: 'Blocked',
+              newValue: gateOverrideReasonsRef.current[orderId],
+            });
+          }
         }
         if (updatePayload.invoiceDate && updatePayload.invoiceDate !== originalOrder?.invoiceDate) {
           metaDiffs.push({ labelAr: 'تاريخ الفاتورة', labelEn: 'Invoice Date', oldValue: originalOrder?.invoiceDate || '—', newValue: updatePayload.invoiceDate });
@@ -3770,10 +4094,28 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         if (metaDiffs.length > 0) {
           batch.update(orderRef, updatePayload);
           updatedCount++;
+          const prevSt = originalOrder?.fulfillmentStatus || 'not_yet';
+          if (prevSt !== finalStatus && (['delivered', 'paid'].includes(prevSt) || ['delivered', 'paid'].includes(finalStatus))) {
+            planSyncGlOrderIds.add(orderId);
+          }
         }
       }
 
       await batch.commit();
+      gateOverrideReasonsRef.current = {};
+
+      if (planSyncGlOrderIds.size > 0) {
+        void syncOrdersDeliveryGlNonBlocking(Array.from(planSyncGlOrderIds), currentUser).then((res) => {
+          if (res.errors?.length > 0) {
+            showToast(
+              isAr
+                ? `تم حفظ الخطة، ولكن تعذر ترحيل ${res.errors.length} قيد محاسبي تلقائياً`
+                : `Plan saved, but ${res.errors.length} delivery GL sync warning(s) occurred`,
+              'info'
+            );
+          }
+        });
+      }
 
       setStagedAssignments({});
       setIsIntentionalDiscrepancyModalOpen(false);
@@ -4095,18 +4437,23 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-black text-slate-900">
-                  {isAr ? 'لوحة شاحنات الأسطول وحالة التشغيل' : 'Trucks Fleet Operational Dashboard'}
+                <h3
+                  className="text-sm font-black text-slate-900"
+                  title={
+                    isAr
+                      ? `متابعة حالة جاهزية الشاحنات وكشف التعارضات التشغيلية ليوم ${targetPlanningDate}`
+                      : `Monitor fleet readiness and detect dispatch conflicts for ${targetPlanningDate}`
+                  }
+                >
+                  {isAr ? 'لوحة شاحنات الأسطول' : 'Trucks Fleet Dashboard'}
                 </h3>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                   {truckFleetAnalysis.length} {isAr ? 'شاحنة' : 'trucks'}
                 </span>
+                <span className="text-[10px] font-mono font-semibold text-slate-400">
+                  {targetPlanningDate}
+                </span>
               </div>
-              <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                {isAr
-                  ? `متابعة حالة جاهزية الشاحنات وكشف التعارضات التشغيلية ليوم ${targetPlanningDate}`
-                  : `Monitor fleet readiness and detect dispatch conflicts for ${targetPlanningDate}`}
-              </p>
             </div>
           </div>
 
@@ -4194,12 +4541,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                   key={truckData.vehicle.id}
                   truckData={truckData}
                   allOrders={orders}
+                  invoicesByOrderId={invoicesByOrderId}
                   targetPlanningDate={targetPlanningDate}
                   selectedTripState={selectedTripByVehicle[truckData.vehicle.id]}
                   onSelectTrip={handleSelectVehicleTrip}
                   onFilterConflict={handleFilterConflictByLO}
                   onOpenSequenceModal={handleOpenSequenceModal}
                   onNavigateToTruckDispatch={handleNavigateToTruckDispatch}
+                  onOpenQuickDocPreview={setQuickDocPreview}
                   onOpenTransitionModal={(veh, step, trip) =>
                     setTruckStatusModal({
                       isOpen: true,
@@ -4229,8 +4578,15 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                 <AlertTriangle className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="text-xs font-black text-rose-900 flex items-center gap-1.5 flex-wrap">
-                  <span>{isAr ? 'وضع معالجة التعارض:' : 'Conflict Fix Filter Active:'}</span>
+                <div
+                  className="text-xs font-black text-rose-900 flex items-center gap-1.5 flex-wrap"
+                  title={
+                    isAr
+                      ? 'يتم عرض كافة الطلبات المرتبطة بهذه الرحلة (بجميع حالات التنفيذ) لتتمكن من توحيد حالتها يدوياً.'
+                      : 'Showing all orders linked to this Trip # across all fulfillment statuses for manual resolution.'
+                  }
+                >
+                  <span>{isAr ? 'معالجة التعارض:' : 'Conflict Fix:'}</span>
                   <span className="font-mono px-2 py-0.5 rounded-md bg-white border border-rose-300 text-rose-800">
                     {isAr ? `تحميل #${loFilter.loNumber}` : `Trip #${loFilter.loNumber}`}
                   </span>
@@ -4245,11 +4601,6 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                     />
                   )}
                 </div>
-                <p className="text-[11px] text-rose-700 font-medium mt-0.5">
-                  {isAr
-                    ? 'يتم عرض كافة الطلبات المرتبطة بهذه الرحلة (بجميع حالات التنفيذ) لتتمكن من توحيد حالتها يدوياً.'
-                    : 'Showing all orders linked to this Trip # across all fulfillment statuses for manual resolution.'}
-                </p>
               </div>
             </div>
             <button
@@ -4273,10 +4624,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         <div className="p-16 text-center text-slate-400 space-y-2 bg-white rounded-3xl border border-slate-200">
           <Truck className="w-12 h-12 text-slate-300 mx-auto" />
           <p className="text-sm font-bold text-slate-600">
-            {isAr ? 'لا توجد أوامر بيع مطابقة لمعايير البحث والنطاق المحدد' : 'No sales orders match the active criteria'}
-          </p>
-          <p className="text-xs text-slate-400">
-            {isAr ? 'جرّب توسيع نطاق التاريخ أو إلغاء تفعيل الفلاتر' : 'Try expanding the date scope or clearing active filters'}
+            {isAr ? 'لا توجد أوامر بيع مطابقة' : 'No matching sales orders'}
           </p>
         </div>
       ) : (
@@ -5945,14 +6293,18 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
                           {/* Misalignment Warning Alert & 1-Click Align Button */}
                           {tm.isMisaligned && (
-                            <div className="mt-3 p-2 rounded-xl bg-rose-900/80 border border-rose-600 text-rose-100 text-[11px] space-y-1.5">
+                            <div
+                              className="mt-3 p-2 rounded-xl bg-rose-900/80 border border-rose-600 text-rose-100 text-[11px] space-y-1.5"
+                              title={
+                                isAr
+                                  ? 'أوامر مختلفة بنفس رقم الرحلة لنفس اليوم مسندة لشاحنات وسائقين متباينين.'
+                                  : 'Different orders in this Trip # on this date have conflicting trucks/drivers.'
+                              }
+                            >
                               <div className="flex items-center gap-1 font-bold">
                                 <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-                                <span>{isAr ? `تعارض في تحميل #${tm.loadingOrderNumber} بتاريخ (${tm.loadingDate})!` : `Truck/Driver Conflict in Trip #${tm.loadingOrderNumber} on ${tm.loadingDate}!`}</span>
+                                <span>{isAr ? `تعارض شاحنة/سائق في تحميل #${tm.loadingOrderNumber} (${tm.loadingDate})` : `Truck/Driver Conflict — Trip #${tm.loadingOrderNumber} (${tm.loadingDate})`}</span>
                               </div>
-                              <p className="text-[10px] text-rose-200">
-                                {isAr ? 'أوامر مختلفة بنفس رقم الرحلة لنفس اليوم مسندة لشاحنات وسائقين متباينين.' : 'Different orders in this Trip # on this date have conflicting trucks/drivers.'}
-                              </p>
                               <button
                                 type="button"
                                 onClick={() => handleAlignTruckOrders(tm.compoundKey, tm.loadingOrderNumber, tm.loadingDate, tm.primaryVehicleId, tm.primaryDriverId)}
@@ -6101,10 +6453,17 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
             {/* Modal Body */}
             <div className="p-6 space-y-4 text-xs">
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p
+                className="text-xs text-slate-600 leading-relaxed"
+                title={
+                  isAr
+                    ? 'يمكنك اختيار تحديث تاريخ التحميل، أو تاريخ الفاتورة، أو المتابعة بالتاريخ الحالي دون تعديل.'
+                    : 'Choose to update loading date, invoice date, or keep current dates.'
+                }
+              >
                 {isAr
-                  ? 'تم رصد اختلاف بين تاريخ التحميل المستهدف المعتمد للخطة وبين تواريخ هذا الطلب المسجلة. يمكنك اختيار تحديث تاريخ التحميل، أو تاريخ الفاتورة، أو المتابعة بالتاريخ الحالي دون تعديل.'
-                  : 'A mismatch was detected between the plan target loading date and this order dates. You can choose to update the loading date, invoice date, or proceed with current dates.'}
+                  ? 'تاريخ هذا الطلب يختلف عن تاريخ التحميل المستهدف.'
+                  : 'Order dates differ from the target loading date.'}
               </p>
 
               {/* Date Comparison & Options Box */}
@@ -6506,6 +6865,21 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
               {truckStatusModal.targetStep?.id === 'shipped' && (() => {
                 const allWhDispatched = truckStatusModal.affectedOrders.every((o) => Boolean(o.fgWarehouseDispatched));
+                const tripInvEvals = truckStatusModal.affectedOrders
+                  .map((o) => ({
+                    orderId: o.id,
+                    ev: evaluateOrderInvoicingStatus(
+                      o,
+                      {},
+                      invoicesByOrderId[o.id]?.length > 0
+                        ? invoicesByOrderId[o.id]
+                        : extractDocsFromOrderInvoicing(o)
+                    ),
+                  }))
+                  .filter((x) => x.ev.status !== 'not_applicable');
+                const pendingInvOrders = tripInvEvals.filter((x) => x.ev.status !== 'invoiced');
+                const allInvoiced = tripInvEvals.length > 0 && pendingInvOrders.length === 0;
+                const firstMissingInvOrderId = pendingInvOrders[0]?.orderId || tripInvEvals[0]?.orderId || '';
                 return (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 text-[11px] font-bold">
                     <span className={`px-2 py-1 rounded-lg border ${
@@ -6517,9 +6891,29 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                         ? (isAr ? 'بوابة مخزن التام: معتمد ✓' : 'FG Warehouse Dispatch Gate: Confirmed ✓')
                         : (isAr ? 'تنبيه: بانتظار اعتماد صرف الشاحنة من تبويب تسليم الشاحنات' : 'Note: FG Warehouse Truck Dispatch not yet confirmed')}
                     </span>
-                    <span className="px-2 py-1 rounded-lg border bg-slate-100 text-slate-600 border-slate-200">
-                      {isAr ? 'بوابة المستندات المالية: قيد الإنشاء لاحقاً' : 'Financial Docs Gate: Next Phase'}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (firstMissingInvOrderId) {
+                          window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(firstMissingInvOrderId)}`;
+                          setTruckStatusModal(null);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border transition cursor-pointer ${
+                        allInvoiced
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                      }`}
+                    >
+                      <span>
+                        {allInvoiced
+                          ? (isAr ? 'بوابة الفواتير: مفوتر بالكامل ✓' : 'Invoicing Gate: Ready ✓')
+                          : (isAr
+                              ? `تنبيه: ${pendingInvOrders.length} طلب بانتظار الفوترة/المراجعة — فتح الفواتير`
+                              : `Note: ${pendingInvOrders.length} order(s) pending invoice/revision`)}
+                      </span>
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                    </button>
                   </div>
                 );
               })()}
@@ -6530,6 +6924,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                 ? truckStatusModal.selectedOrderIds
                 : truckStatusModal.affectedOrders.map((o) => o.id);
               const uncheckedCount = truckStatusModal.affectedOrders.length - selectedIds.length;
+              const gateBlockedOrders = ['shipped', 'delivered', 'paid'].includes(truckStatusModal.targetStep?.id)
+                ? truckStatusModal.affectedOrders.filter((ord) => {
+                    if (!selectedIds.includes(ord.id)) return false;
+                    const normOld = normalizeFulfillmentStatus(ord.fulfillmentStatus);
+                    if (normOld !== 'not_yet' && normOld !== 'prepare') return false;
+                    return !evaluateOrderAdvanceGate(ord, { truckDispatchesMap, invoicesByOrderId }).canAdvance;
+                  })
+                : [];
 
               return (
                 <div className="space-y-2">
@@ -6634,6 +7036,38 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                       </span>
                     </label>
                   )}
+
+                  {gateBlockedOrders.length > 0 && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-[11px] font-bold space-y-2">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        <div>
+                          {isAr
+                            ? `لا يمكن تخطي "جاري التجهيز" لعدد (${gateBlockedOrders.length}) طلب لعدم اكتمال إذن صرف الشاحنة و/أو إصدار الفاتورة/الإذن:`
+                            : `${gateBlockedOrders.length} selected order(s) cannot pass Preparing without both a confirmed Dispatch Doc and issued Invoice/DN:`}{' '}
+                          <span className="font-mono">
+                            {gateBlockedOrders.map((o) => `#${resolveOrderSerial(o, orders)}`).join(', ')}
+                          </span>
+                        </div>
+                      </div>
+                      {isGeneralAdmin && (
+                        <div>
+                          <label className="block text-[10px] font-black text-rose-800 mb-1">
+                            {isAr ? 'سبب التجاوز الإداري (إلزامي للإدارة العامة):' : 'Mandatory Admin Override Reason:'}
+                          </label>
+                          <input
+                            type="text"
+                            value={truckStatusModal.adminOverrideReason || ''}
+                            onChange={(e) =>
+                              setTruckStatusModal((prev) => ({ ...prev, adminOverrideReason: e.target.value }))
+                            }
+                            placeholder={isAr ? 'أدخل سبب التجاوز للتسجيل في سجل المراجعة...' : 'Enter audit override reason...'}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-rose-300 bg-white text-slate-900 text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -6650,7 +7084,20 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
               <button
                 type="button"
                 onClick={handleConfirmTruckFulfillmentTransition}
-                disabled={truckStatusModal.isExecuting}
+                disabled={
+                  truckStatusModal.isExecuting ||
+                  (['shipped', 'delivered', 'paid'].includes(truckStatusModal.targetStep?.id) &&
+                    !isGeneralAdmin &&
+                    (truckStatusModal.affectedOrders || []).some((ord) => {
+                      const sel = Array.isArray(truckStatusModal.selectedOrderIds)
+                        ? truckStatusModal.selectedOrderIds
+                        : truckStatusModal.affectedOrders.map((o) => o.id);
+                      if (!sel.includes(ord.id)) return false;
+                      const normOld = normalizeFulfillmentStatus(ord.fulfillmentStatus);
+                      if (normOld !== 'not_yet' && normOld !== 'prepare') return false;
+                      return !evaluateOrderAdvanceGate(ord, { truckDispatchesMap, invoicesByOrderId }).canAdvance;
+                    }))
+                }
                 className="inline-flex items-center gap-1.5 px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black shadow-xs transition cursor-pointer disabled:opacity-50"
               >
                 {truckStatusModal.isExecuting ? (
@@ -6855,6 +7302,83 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         onToggleOpen={setIsFgSidebarOpen}
         drawerWidth={FG_SIDEBAR_WIDTH}
       />
+
+      {/* Quick In-Place Generated Document Viewer */}
+      <QuickDocumentPreviewModal
+        previewState={quickDocPreview}
+        onClose={() => setQuickDocPreview(null)}
+        isAr={isAr}
+      />
+
+      {/* General Admin Dispatch & Invoice Gate Override Modal */}
+      {gateOverrideModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden text-start">
+            <div className="px-5 py-4 border-b border-rose-200 bg-rose-50 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
+                <h3 className="font-black text-rose-950 text-sm">
+                  {isAr ? 'بوابة التحقق: الصرف والفوترة غير مكتملين' : 'Dispatch & Invoice Gate Blocked'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGateOverrideModal(null)}
+                className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <p className="font-bold text-slate-800">
+                #{resolveOrderSerial(gateOverrideModal.order, orders)} — {gateOverrideModal.order?.clientName || '—'}
+              </p>
+              <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 text-rose-900 font-bold">
+                {isAr ? gateOverrideModal.gate.reasonAr : gateOverrideModal.gate.reasonEn}
+              </div>
+              <div>
+                <label className="block font-black text-slate-700 mb-1">
+                  {isAr ? 'سبب التجاوز الإداري (إلزامي للمتابعة بصلاحية الإدارة العامة):' : 'Mandatory Admin Override Reason:'}
+                </label>
+                <input
+                  type="text"
+                  value={gateOverrideModal.reason}
+                  onChange={(e) => setGateOverrideModal((p) => (p ? { ...p, reason: e.target.value } : null))}
+                  placeholder={isAr ? 'أدخل سبب التجاوز للتوثيق في سجل المراجعة...' : 'Enter audit reason...'}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setGateOverrideModal(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!gateOverrideModal.reason.trim()}
+                  onClick={() => {
+                    const { order, targetStep, reason } = gateOverrideModal;
+                    gateOverrideReasonsRef.current[order.id] = reason.trim();
+                    handleStageChange(order.id, 'fulfillmentStatus', targetStep.id);
+                    setGateOverrideModal(null);
+                    showToast(
+                      isAr
+                        ? `تم جدولة التجاوز الإداري إلى (${targetStep.labelAr})`
+                        : `Admin override staged to (${targetStep.labelEn})`
+                    );
+                  }}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white font-black cursor-pointer"
+                >
+                  {isAr ? 'تجاوز إداري وتحديث الحالة' : 'Admin Override & Stage'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

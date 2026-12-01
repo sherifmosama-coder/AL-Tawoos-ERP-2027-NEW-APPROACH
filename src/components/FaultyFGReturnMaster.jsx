@@ -13,6 +13,10 @@ import {
 import { db } from '../firebase';
 import PeacockLoader from './PeacockLoader';
 import {
+  resolveDisplayPackingOptionLabel,
+  isBannedDefaultPackingLabel,
+} from '../utils/packingOptionUtils';
+import {
   AlertOctagon,
   RotateCcw,
   CheckCircle2,
@@ -241,8 +245,8 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
         id: 'OPT-01',
         suffix: 'A',
         optionCode: `${activeProduct.code || activeProduct.id}-A`,
-        nameAr: 'التصميم القياسي المعتمد',
-        nameEn: 'Standard Certified Design',
+        nameAr: '',
+        nameEn: '',
         packagingRatio: Number(activeProduct.packagingRatio || activeProduct.unitsPerCase || 12),
         isActive: true,
       },
@@ -425,8 +429,19 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       productNameAr: productDoc?.nameAr || productDoc?.name || '',
       productNameEn: productDoc?.nameEn || '',
       packagingOptionSuffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
-      packagingOptionNameAr: activePackagingOption?.nameAr || (selectedPackagingOptionSuffix === 'A' ? 'التصميم القياسي' : `خيار ${selectedPackagingOptionSuffix}`),
-      packagingOptionNameEn: activePackagingOption?.nameEn || `Option ${selectedPackagingOptionSuffix}`,
+      packagingOptionNameAr: resolveDisplayPackingOptionLabel({
+        product: productDoc,
+        suffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
+        rawNameAr: activePackagingOption?.nameAr,
+        isAr: true,
+      }),
+      packagingOptionNameEn: resolveDisplayPackingOptionLabel({
+        product: productDoc,
+        suffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
+        rawNameAr: activePackagingOption?.nameAr,
+        rawNameEn: activePackagingOption?.nameEn,
+        isAr: false,
+      }),
       packagingOptionCode: activePackagingOption?.optionCode || `${productDoc?.code || selectedProductId}-${activePackagingOption?.suffix || 'A'}`,
       packagingRatio,
       smallUnit: productDoc?.smallUnit || 'عبوة',
@@ -694,8 +709,19 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
         productNameAr: productDoc?.nameAr || productDoc?.name || '',
         productNameEn: productDoc?.nameEn || '',
         packagingOptionSuffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
-        packagingOptionNameAr: activePackagingOption?.nameAr || (selectedPackagingOptionSuffix === 'A' ? 'التصميم القياسي' : `خيار ${selectedPackagingOptionSuffix}`),
-        packagingOptionNameEn: activePackagingOption?.nameEn || `Option ${selectedPackagingOptionSuffix}`,
+        packagingOptionNameAr: resolveDisplayPackingOptionLabel({
+          product: productDoc,
+          suffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
+          rawNameAr: activePackagingOption?.nameAr,
+          isAr: true,
+        }),
+        packagingOptionNameEn: resolveDisplayPackingOptionLabel({
+          product: productDoc,
+          suffix: activePackagingOption?.suffix || selectedPackagingOptionSuffix || 'A',
+          rawNameAr: activePackagingOption?.nameAr,
+          rawNameEn: activePackagingOption?.nameEn,
+          isAr: false,
+        }),
         packagingOptionCode: activePackagingOption?.optionCode || `${productDoc?.code || selectedProductId}-${activePackagingOption?.suffix || 'A'}`,
         packagingRatio,
         smallUnit: productDoc?.smallUnit || 'عبوة',
@@ -1528,7 +1554,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                                 </div>
                                 <div className="font-mono text-[10px] text-slate-500 font-semibold">
                                   {item.packagingOptionCode || item.productCode}
-                                  {item.packagingOptionNameAr && item.packagingOptionSuffix !== 'A' && (
+                                  {item.packagingOptionNameAr && item.packagingOptionSuffix !== 'A' && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
                                     <span className="ms-1.5 text-slate-600 font-sans">
                                       • {item.packagingOptionNameAr}
                                     </span>
@@ -1869,10 +1895,9 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                           <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
                             <span>{item.productNameAr}</span>
                             <span className="font-mono text-[10px] text-slate-500">[{item.packagingOptionCode || item.productCode}]</span>
-                            {item.packagingOptionSuffix && (
+                            {item.packagingOptionNameAr && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
                               <span className="px-1.5 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded text-[10px] font-bold">
-                                {isAr ? `خيار (${item.packagingOptionSuffix})` : `Option (${item.packagingOptionSuffix})`}
-                                {item.packagingOptionNameAr && item.packagingOptionSuffix !== 'A' ? ` - ${item.packagingOptionNameAr}` : ''}
+                                {item.packagingOptionNameAr}
                               </span>
                             )}
                           </div>
@@ -2400,43 +2425,37 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <button
                     type="button"
                     onClick={() => setPrintMode('per_large_unit')}
+                    title={isAr ? 'طباعة استيكر مرقم لكل كرتونة (كرتونة 1 من 5...)' : 'One sticker per carton with sequence index'}
                     className={`p-2.5 rounded-xl border text-start transition ${printMode === 'per_large_unit' ? 'border-amber-500 bg-amber-50 text-amber-950 font-bold ring-1 ring-amber-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold">{isAr ? 'ملصق لكل كرتونة (افتراضي)' : 'Per Large Unit (Default)'}</span>
+                      <span className="font-bold">{isAr ? 'ملصق لكل كرتونة' : 'Per Large Unit'}</span>
                       <span className="text-[10px] px-1.5 py-0.2 bg-amber-200 text-amber-900 rounded font-bold">1/N</span>
                     </div>
-                    <p className="text-[10px] text-slate-500 font-normal mt-0.5">
-                      {isAr ? 'طباعة استيكر مرقم لكل كرتونة (كرتونة 1 من 5...)' : 'One sticker per carton with sequence index'}
-                    </p>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setPrintMode('single_consolidated')}
+                    title={isAr ? 'استيكر واحد لكامل الكمية (كراتين + عبوات)' : 'One label summarizing total line quantity'}
                     className={`p-2.5 rounded-xl border text-start transition ${printMode === 'single_consolidated' ? 'border-amber-500 bg-amber-50 text-amber-950 font-bold ring-1 ring-amber-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold">{isAr ? 'ملصق واحد مجمع للكمية' : 'Single Consolidated Label'}</span>
+                      <span className="font-bold">{isAr ? 'ملصق واحد مجمع' : 'Consolidated Label'}</span>
                       <span className="text-[10px] px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded font-bold">1</span>
                     </div>
-                    <p className="text-[10px] text-slate-500 font-normal mt-0.5">
-                      {isAr ? 'استيكر واحد لكامل الكمية (كراتين + عبوات)' : 'One label summarizing total line quantity'}
-                    </p>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setPrintMode('per_small_unit')}
+                    title={isAr ? 'استيكر فردي لكل عبوة في حال فرط المحتويات' : 'One label per individual bottle/unit'}
                     className={`p-2.5 rounded-xl border text-start transition ${printMode === 'per_small_unit' ? 'border-amber-500 bg-amber-50 text-amber-950 font-bold ring-1 ring-amber-500' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold">{isAr ? 'ملصق لكل عبوة صغيرة' : 'Per Small Unit'}</span>
+                      <span className="font-bold">{isAr ? 'ملصق لكل عبوة' : 'Per Small Unit'}</span>
                       <span className="text-[10px] px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded font-bold">All</span>
                     </div>
-                    <p className="text-[10px] text-slate-500 font-normal mt-0.5">
-                      {isAr ? 'استيكر فردي لكل عبوة في حال فرط المحتويات' : 'One label per individual bottle/unit'}
-                    </p>
                   </button>
                 </div>
               </div>
@@ -2950,10 +2969,9 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-black text-slate-900 text-sm">{item.productNameAr}</span>
                           <span className="font-mono text-xs text-slate-500">[{item.packagingOptionCode || item.productCode}]</span>
-                          {item.packagingOptionSuffix && (
+                          {item.packagingOptionNameAr && !isBannedDefaultPackingLabel(item.packagingOptionNameAr) && (
                             <span className="px-1.5 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded text-[10px] font-bold font-mono">
-                              {isAr ? `خيار (${item.packagingOptionSuffix})` : `Option (${item.packagingOptionSuffix})`}
-                              {item.packagingOptionNameAr && item.packagingOptionSuffix !== 'A' ? ` - ${item.packagingOptionNameAr}` : ''}
+                              {item.packagingOptionNameAr}
                             </span>
                           )}
                         </div>

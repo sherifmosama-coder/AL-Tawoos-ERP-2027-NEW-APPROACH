@@ -411,12 +411,12 @@ export default function NotificationControlCenter({ currentUser }) {
                 <Radio className="h-5 w-5" />
               </div>
               <div>
-                <h4 className="font-extrabold text-sm text-slate-900">
-                  {isAr ? 'محرك إشعارات الويب OneSignal' : 'OneSignal Web Push Engine'}
+                <h4
+                  className="font-extrabold text-sm text-slate-900"
+                  title={isAr ? 'خطة Spark المجانية (بدون Cloud Functions)' : 'Free Spark Plan (No Cloud Functions)'}
+                >
+                  {isAr ? 'إشعارات الويب (OneSignal)' : 'OneSignal Web Push'}
                 </h4>
-                <p className="text-[11px] text-slate-500">
-                  {isAr ? 'خطة Spark المجانية (بدون Cloud Functions)' : 'Free Spark Plan (No Cloud Functions)'}
-                </p>
               </div>
             </div>
             <span
@@ -684,15 +684,15 @@ export default function NotificationControlCenter({ currentUser }) {
       <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
         <div className="p-4 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-              <Smartphone className="h-4.5 w-4.5 text-emerald-600" />
-              <span>{isAr ? 'سجل أجهزة المستخدمين وتوكنات الإشعارات (Device Tokens)' : 'User Device Tokens & Push Registry'}</span>
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              {isAr
+            <h3
+              className="font-extrabold text-sm text-slate-900 flex items-center gap-2"
+              title={isAr
                 ? 'قائمة المستخدمين والأجهزة المسجلة لاستقبال إشعارات الهاتف والرنين أثناء قفل الشاشة'
                 : 'Registered user devices capable of receiving off-screen push notifications'}
-            </p>
+            >
+              <Smartphone className="h-4.5 w-4.5 text-emerald-600" />
+              <span>{isAr ? 'سجل أجهزة المستخدمين (Device Tokens)' : 'User Device Tokens'}</span>
+            </h3>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -840,14 +840,14 @@ export default function NotificationControlCenter({ currentUser }) {
               <Sliders className="h-5 w-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-base text-slate-900">
-                {isAr ? 'إعدادات وسياسات الإشعارات والتنبيهات العامة' : 'General Notification & Alert Policies'}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isAr
+              <h3
+                className="font-extrabold text-base text-slate-900"
+                title={isAr
                   ? 'تهيئة الرنين الحركي والصوتي وسياسات انتهاء صلاحية المهام المعلقة على مستوى النظام'
                   : 'Configure system-wide sound chimes, mobile haptic vibration, and action expiration thresholds'}
-              </p>
+              >
+                {isAr ? 'سياسات الإشعارات والتنبيهات' : 'Notification Policies'}
+              </h3>
             </div>
           </div>
 
@@ -869,9 +869,8 @@ export default function NotificationControlCenter({ currentUser }) {
               <div className="p-2 bg-white text-indigo-600 rounded-lg shadow-2xs border border-slate-100">
                 <Volume2 className="h-4 w-4" />
               </div>
-              <div>
+              <div title={isAr ? 'نغمة ثنائية النغمات Web Audio' : 'Dual-harmonic synthesized chime'}>
                 <p className="font-bold text-slate-900">{isAr ? 'رنين التنبيه الصوتي' : 'Audio Chime'}</p>
-                <p className="text-[10px] text-slate-500">{isAr ? 'نغمة ثنائية النغمات Web Audio' : 'Dual-harmonic synthesized chime'}</p>
               </div>
             </div>
             <button
@@ -895,9 +894,8 @@ export default function NotificationControlCenter({ currentUser }) {
               <div className="p-2 bg-white text-indigo-600 rounded-lg shadow-2xs border border-slate-100">
                 <Vibrate className="h-4 w-4" />
               </div>
-              <div>
+              <div title={isAr ? 'رد فعل حركي Haptic للأجهزة المحمولة' : 'Haptic feedback on mobile devices'}>
                 <p className="font-bold text-slate-900">{isAr ? 'الاهتزاز الحركي للهواتف' : 'Mobile Vibration'}</p>
-                <p className="text-[10px] text-slate-500">{isAr ? 'رد فعل حركي Haptic للأجهزة المحمولة' : 'Haptic feedback on mobile devices'}</p>
               </div>
             </div>
             <button
@@ -1321,14 +1319,14 @@ export default function NotificationControlCenter({ currentUser }) {
               <Building2 className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-black text-slate-900">
-                {isAr ? 'مصفوفة توجيه الإشعارات والمهام الذكية (حسب الصلاحيات والأقسام)' : 'Smart Workflow Event Routing Matrix (Permissions & Departments)'}
-              </h3>
-              <p className="text-xs text-slate-500 font-medium">
-                {isAr
+              <h3
+                className="text-base font-black text-slate-900"
+                title={isAr
                   ? 'توجيه تلقائي للمستخدمين النشطين أصحاب الصلاحية أو تخصيص لأقسام محددة مع تحكم مستقل في تضمين المدير العام لكل حدث.'
                   : 'Auto-route to active system users holding the required 3-layer permission, or override per department with per-event General Admin toggles.'}
-              </p>
+              >
+                {isAr ? 'مصفوفة توجيه الإشعارات' : 'Notification Routing Matrix'}
+              </h3>
             </div>
           </div>
 

@@ -41,6 +41,19 @@ Every new module, tab, or feature must align with the global system architecture
   - Warehouse dispatch document status badges and KPIs must use **`Dispatch Doc ✓` / `إذن الصرف ✓`** (never `"WH Loaded"`).
   - Arabic load/trip numbers across all UI & printed dispatch/return documents must use **`تحميل #`** paired with English **`Trip #`** (never `"رحلة #"`).
 - **Sales Rep Personnel Sourcing**: Sales Rep selectors (`SalesOrderEditorModal`) pull from unified active `employees` prioritized by Sales tag/department via `resolveSalesRepOptions`, storing both `salesRep` and `salesRepId` and preserving any legacy custom string.
+- **Sales Invoicing, Egypt ETA & Timezone Discipline (`#sales_invoicing`)**:
+  - `sales_invoices` and `eta_pdf_archives` are strictly server-owned via regional `me-central1` callables (`salesCommitInvoiceDocument`, `salesVoidInvoiceDocument`, ETA sync/archive callables). Never mix Tax (`Tawoos`/`PL`) and `DeliveryNote` serial sequences.
+  - Enforce `Africa/Cairo` timezone (`dateUtils.js`) across all invoice dates, ETA timestamps, and `dateTimeIssued` fields; apply ETA official unit mapping (`Carton` → `CT`, `Shrink/شرنك` → `PK`), banned default packing label stripping, and ETA Cash Sales Cap (`etaCashSalesCapEgp`, default `25,000 EGP`).
+- **Sales Financial Integrity, Customer Advances (`2020205`) & Partner Scopes**:
+  - Maintain strict Dual-Ledger classification (`isTaxOfficial: true` for Tax Invoices, `false` for Delivery Notes), suppress/reverse Delivery Note GL automatically upon Internal Tax Transformation, keep `paymentStatus` / `paidAmount` independent from `fulfillmentStatus`, and route unallocated customer prepayments through Customer Advances Liability (`2020205`).
+  - Client pickers in Cash/Bank Vouchers and Partner Statements must list Main Client Trade Names cleanly with optional Branch invoice filtering.
+- **Pre-Transit Dispatch + Invoice Fulfillment Gate**:
+  - Outbound `supply` orders cannot advance past `prepare` without **both** a confirmed `truck_dispatches` document and all required committed `sales_invoices` (`evaluateOrderAdvanceGate`). General Admin bypass requires an explicit written audit reason logged to `order.auditTrail`.
+- **Pallet-Tracked Perpetual Inventory (`1020201 → 1020202 → 1020203`) & Exact Sales COGS (`3010101`)**:
+  - Warehouse Dispatch (`TruckDispatchModal`) requires strictly **manual** pallet picking matching 100% of dispatched cartons (never auto-FIFO); Warehouse Returns allocate back to an existing pallet or create `RET-PAL-*` (`status: 'return_accepted'`, excluded from `producedIn` in `fgStockEngine.js` to avoid double-counting).
+  - Sales invoice `totalQty` (`qty + bonus`) is already in **cartons (large units)** — never divide by `packagingRatio` during COGS computation. All `db.runTransaction` Cloud Functions must execute every `tx.get(...)` strictly in the READ PHASE before any `tx.set` / `tx.update`.
+- **Real-Time Authenticated Presence (`user_presence/{uid}`)**:
+  - User online/away status (`TopNavbar.jsx`) must reflect live Firebase Auth presence only; never seed fake or static teammate status arrays.
 - **Cross-App Collaborative Comments & Task Assignment (Reusable Row-Level Architecture v3)**:
   - **Reusable Component Integration**: Any new or existing module/tab must integrate commenting exclusively via the reusable `<RecordCommentAction>` component and `useRecordComments` hook (`src/components/comments/RecordCommentAction.jsx`), never via manual inline comment buttons.
   - **Row/Record-Level Scope**: Comments operate strictly at the record/row level (`fieldKey: null`, `targetType: 'row'`). Modals are strictly excluded from the comment system.

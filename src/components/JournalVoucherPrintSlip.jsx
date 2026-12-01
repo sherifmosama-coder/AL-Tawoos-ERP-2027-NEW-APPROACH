@@ -131,7 +131,7 @@ export default function JournalVoucherPrintSlip({
             </div>
             <div>
               <h3 className="font-extrabold text-sm md:text-base text-white">
-                {isAr ? 'معاينة سند قيد اليومية المحاسبي المعتمد' : 'Accounting Journal Voucher Preview'}
+                {isAr ? 'سند قيد يومية' : 'Journal Entry Voucher'}
               </h3>
               <p className="text-xs text-slate-400 font-mono">
                 {entry.entryNumber || entry.id} - {entry.docLabelAr || entry.sourceDocType}
@@ -146,7 +146,7 @@ export default function JournalVoucherPrintSlip({
               className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg hover:shadow-purple-500/25 transition cursor-pointer"
             >
               <Printer className="h-4 w-4" />
-              <span>{isAr ? 'طباعة سند القيد (A4)' : 'Print Voucher (A4)'}</span>
+              <span>{isAr ? 'طباعة A4' : 'Print A4'}</span>
             </button>
             <button
               type="button"

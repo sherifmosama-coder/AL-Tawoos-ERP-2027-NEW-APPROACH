@@ -82,6 +82,7 @@ export default function TopNavbar({
   onSelectModule,
   currentUser,
   testUsers,
+  onlineTeammates = [],
   onSelectUser,
   onSignOut = null,
   effectivePermissions = null,
@@ -384,6 +385,13 @@ export default function TopNavbar({
           labelAr: 'تسليم واستلام الشاحنات',
           labelEn: 'Truck Dispatch & Receiving',
           icon: PackageCheck,
+        },
+        {
+          id: 'sales_invoicing',
+          moduleKey: 'sales_invoicing',
+          labelAr: 'الفواتير وإذون التسليم',
+          labelEn: 'Sales Invoicing',
+          icon: Receipt,
         },
         {
           id: 'price_lists',
@@ -1104,12 +1112,12 @@ export default function TopNavbar({
                         <div className="p-1.5 bg-emerald-100 text-emerald-700 rounded-lg shrink-0">
                           <BellRing className="h-4 w-4 animate-bounce" />
                         </div>
-                        <div className="text-[11px] leading-tight">
+                        <div
+                          className="text-[11px] leading-tight"
+                          title={isAr ? 'لتصلك الإشعارات والاعتمادات فوراً' : 'Receive instant alerts on your phone'}
+                        >
                           <p className="font-extrabold text-emerald-950">
                             {isAr ? 'تفعيل تنبيهات الهاتف' : 'Enable Mobile Alerts'}
-                          </p>
-                          <p className="text-emerald-700 text-[10px]">
-                            {isAr ? 'لتصلك الإشعارات والاعتمادات فوراً' : 'Receive instant alerts on your phone'}
                           </p>
                         </div>
                       </div>
@@ -1157,12 +1165,12 @@ export default function TopNavbar({
                           <div className="p-1.5 bg-blue-100 text-blue-700 rounded-lg shrink-0">
                             <Smartphone className="h-4 w-4" />
                           </div>
-                          <div className="text-[11px] leading-tight">
+                          <div
+                            className="text-[11px] leading-tight"
+                            title={isAr ? 'لتصلك الإشعارات وشاشة الهاتف مقفلة' : 'To receive alerts when screen is locked'}
+                          >
                             <p className="font-extrabold text-blue-950">
                               {isAr ? 'ربط هذا الجهاز بحسابك' : 'Link Device to Account'}
-                            </p>
-                            <p className="text-blue-700 text-[10px]">
-                              {isAr ? 'لتصلك الإشعارات وشاشة الهاتف مقفلة' : 'To receive alerts when screen is locked'}
                             </p>
                           </div>
                         </div>
@@ -1337,7 +1345,7 @@ export default function TopNavbar({
 
           {/* 4. Online Teammates Header Presence Pill */}
           <HeaderPresencePill 
-            onlineUsers={testUsers.filter((u) => u.id !== currentUser.id)} 
+            onlineUsers={onlineTeammates} 
             currentUser={currentUser} 
             isAr={isAr} 
           />
@@ -1360,14 +1368,9 @@ export default function TopNavbar({
               <Smartphone className="h-6 w-6" />
             </div>
 
-            <h3 className="text-base font-black text-slate-900 leading-snug">
+            <h3 className="text-base font-black text-slate-900 leading-snug mb-3">
               {isAr ? 'تفعيل الإشعارات على الآيفون (iOS)' : 'Enable iPhone Push (iOS)'}
             </h3>
-            <p className="text-xs text-slate-500 mt-1 mb-4 leading-relaxed">
-              {isAr
-                ? 'تشترط شركة Apple لإرسال الإشعارات لهواتف الآيفون تثبيت التطبيق على الشاشة الرئيسية بخطوتين بسيطتين:'
-                : 'Apple requires web apps to be added to the Home Screen to receive push notifications. Follow these 2 simple steps:'}
-            </p>
 
             <div className="space-y-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 mb-5 text-xs">
               <div className="flex items-start gap-3">

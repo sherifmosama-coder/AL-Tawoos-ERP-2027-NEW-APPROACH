@@ -269,12 +269,12 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
                     <HardDriveDownload className="h-6 w-6" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-sm text-slate-900">
-                      {isAr ? '١- تصدير نسخة احتياطية محددة / شاملة' : '1. Export Selective Backup (.json)'}
+                    <h3
+                      className="font-extrabold text-sm text-slate-900"
+                      title={isAr ? 'تحديد الجداول المطلوبة بدقة وتصدير مستنداتها مع المرفقات والتوقيتات' : 'Select target collections to serialize and download in JSON format'}
+                    >
+                      {isAr ? '١- تصدير نسخة احتياطية (.json)' : '1. Export Backup (.json)'}
                     </h3>
-                    <p className="text-xs text-slate-500 font-medium mt-0.5">
-                      {isAr ? 'تحديد الجداول المطلوبة بدقة وتصدير مستنداتها مع المرفقات والتوقيتات' : 'Select target collections to serialize and download in JSON format'}
-                    </p>
                   </div>
                 </div>
 
@@ -453,12 +453,12 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
                     <HardDriveUpload className="h-6 w-6" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-sm text-slate-900">
-                      {isAr ? '٢- استعادة محددة من ملف احتياطي (Selective Restore)' : '2. Selective Restore from File'}
+                    <h3
+                      className="font-extrabold text-sm text-slate-900"
+                      title={isAr ? 'اختيار جداول ومستندات محددة للاستعادة مع خيار المسح أو الدمج' : 'Select collections from JSON to hydrate safely in 400-doc batches'}
+                    >
+                      {isAr ? '٢- استعادة محددة من ملف احتياطي' : '2. Selective Restore'}
                     </h3>
-                    <p className="text-xs text-slate-500 font-medium mt-0.5">
-                      {isAr ? 'اختيار جداول ومستندات محددة للاستعادة مع خيار المسح أو الدمج' : 'Select collections from JSON to hydrate safely in 400-doc batches'}
-                    </p>
                   </div>
                 </div>
 

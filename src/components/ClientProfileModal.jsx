@@ -36,10 +36,18 @@ import {
 import { db, openBase64Document } from '../firebase';
 import PeacockLoader from './PeacockLoader';
 import VatNumberDisplay from './VatNumberDisplay';
+import SplitDocChip from './shared/SplitDocChip';
+import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal';
+import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton';
 import { PricingStrategyBadge } from './PricingStrategiesModal';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster';
 import { DEFAULT_PRICING_STRATEGIES } from '../utils/pricingEngine';
 import { normalizeLocationUrl } from '../utils/locationUtils';
+import { isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
+import {
+  evaluateOrderInvoicingStatus,
+  extractDocsFromOrderInvoicing,
+} from '../utils/salesInvoicingEngine';
 import {
   CLIENT_SETTLEMENT_MODES,
   VAT_MODE_LABELS,
@@ -87,6 +95,8 @@ export default function ClientProfileModal({
   // Fallback self-hydration when host tabs don't pass full lists
   const [fetchedClient, setFetchedClient] = useState(null);
   const [fetchedOrders, setFetchedOrders] = useState(null);
+  const [clientInvoicesByOrderId, setClientInvoicesByOrderId] = useState({});
+  const [quickDocPreview, setQuickDocPreview] = useState(null);
   const [fetchedSegments, setFetchedSegments] = useState(null);
   const [fetchedStrategies, setFetchedStrategies] = useState(null);
   const [loadingOrders, setLoadingOrders] = useState(false);
@@ -183,6 +193,31 @@ export default function ClientProfileModal({
       cancelled = true;
     };
   }, [isOpen, resolvedClientId, salesOrders]);
+
+  // Fetch active Sales Invoices for this client so generated docs & archived ETA PDFs are accessible
+  useEffect(() => {
+    if (!isOpen || !resolvedClientId) return;
+    let cancelled = false;
+    const iq = query(collection(db, 'sales_invoices'), where('clientId', '==', resolvedClientId));
+    getDocs(iq)
+      .then((snap) => {
+        if (cancelled) return;
+        const grouped = {};
+        snap.docs.forEach((d) => {
+          const data = { id: d.id, docId: d.id, ...d.data() };
+          const st = String(data.status || 'issued').toLowerCase();
+          if (st === 'voided' || st === 'superseded' || data.isLatestVersion === false) return;
+          if (!data.orderId) return;
+          if (!grouped[data.orderId]) grouped[data.orderId] = [];
+          grouped[data.orderId].push(data);
+        });
+        setClientInvoicesByOrderId(grouped);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, resolvedClientId]);
 
   // Fetch segments / strategies if omitted by host
   useEffect(() => {
@@ -836,6 +871,11 @@ export default function ClientProfileModal({
                     const ordTypeObj = ORDER_TYPES.find((t) => t.id === ord.orderType) || ORDER_TYPES[0];
                     const fulfObj = FULFILLMENT_STATUSES.find((f) => f.id === ord.normalizedStatus) || FULFILLMENT_STATUSES[0];
                     const vatMeta = VAT_MODE_LABELS[ord.vatMode] || VAT_MODE_LABELS.none;
+                    const ordInvoices =
+                      clientInvoicesByOrderId[ord.id]?.length > 0
+                        ? clientInvoicesByOrderId[ord.id]
+                        : extractDocsFromOrderInvoicing(ord);
+                    const ordInvEval = evaluateOrderInvoicingStatus(ord, {}, ordInvoices);
 
                     return (
                       <div key={ord.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
@@ -877,6 +917,57 @@ export default function ClientProfileModal({
                               </span>
                             )}
                             {renderVatAbbrChip(ord.vatMode, ord.orderType, isAr)}
+                            {(ordInvEval.summaryBadges || []).map((badge) => {
+                              const fullInv =
+                                (clientInvoicesByOrderId[ord.id] || []).find(
+                                  (d) =>
+                                    (badge.docId && (d.docId === badge.docId || d.id === badge.docId)) ||
+                                    (d.docType === badge.docType && String(d.serialNo) === String(badge.serialNo))
+                                ) || {
+                                  id: badge.docId,
+                                  docId: badge.docId,
+                                  orderId: ord.id,
+                                  serialNo: badge.serialNo,
+                                  docType: badge.docType,
+                                  etaStatus: badge.etaStatus,
+                                  etaUuid: badge.etaUuid,
+                                  etaPdfArchived: badge.etaPdfArchived,
+                                  etaPdfFileName: badge.etaPdfFileName,
+                                };
+                              return (
+                                <React.Fragment key={`cp-${badge.docType}-${badge.serialNo}-${badge.docId || ''}`}>
+                                  <SplitDocChip
+                                    icon={Receipt}
+                                    label={badge.label}
+                                    openDocTitle={
+                                      isAr ? 'عرض المستند المُنشأ (مع إمكانية الطباعة)' : 'Open generated Invoice / DN'
+                                    }
+                                    navigateTitle={
+                                      isAr ? 'الانتقال إلى تبويب الفواتير وإذون التسليم' : 'Go to Sales Invoicing tab'
+                                    }
+                                    onOpenDoc={() =>
+                                      setQuickDocPreview({
+                                        kind: 'invoice',
+                                        docId: badge.docId,
+                                        orderId: ord.id,
+                                        docType: badge.docType,
+                                        serialNo: badge.serialNo,
+                                        docNumber: badge.label,
+                                        routeHash: `#sales_invoicing?highlight=${encodeURIComponent(ord.id)}`,
+                                      })
+                                    }
+                                    onNavigateTab={() => {
+                                      onClose?.();
+                                      window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(ord.id)}`;
+                                    }}
+                                    className="text-[9.5px] bg-blue-50 text-blue-900 border-blue-200"
+                                  />
+                                  {badge.docType !== 'DeliveryNote' && (
+                                    <EtaPdfBadgeButton docItem={fullInv} isAr={isAr} size="xs" />
+                                  )}
+                                </React.Fragment>
+                              );
+                            })}
                           </div>
 
                           <div className="flex items-center gap-2.5 text-xs font-mono">
@@ -947,9 +1038,17 @@ export default function ClientProfileModal({
                                           <span className="font-mono text-[10px] text-slate-400">({line.productCode})</span>
                                         )}
                                       </div>
-                                      <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-bold">
-                                        {isAr ? line.packagingOptionNameAr : line.packagingOptionNameEn}
-                                      </span>
+                                      {(() => {
+                                        const pkgDisp = isAr
+                                          ? line.packagingOptionNameAr
+                                          : (line.packagingOptionNameEn || line.packagingOptionNameAr);
+                                        if (!pkgDisp || isBannedDefaultPackingLabel(pkgDisp)) return null;
+                                        return (
+                                          <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-[10px] font-bold">
+                                            {pkgDisp}
+                                          </span>
+                                        );
+                                      })()}
                                     </td>
                                     <td className="py-2 px-3 text-center font-mono font-bold text-slate-800">
                                       <span>{line.qty.toLocaleString()}</span>
@@ -1007,6 +1106,13 @@ export default function ClientProfileModal({
           </button>
         </div>
       </div>
+
+      <QuickDocumentPreviewModal
+        previewState={quickDocPreview}
+        onClose={() => setQuickDocPreview(null)}
+        isAr={isAr}
+        zIndexClass="z-[95]"
+      />
     </div>
   );
 }

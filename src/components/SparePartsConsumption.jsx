@@ -628,12 +628,16 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                   <Wrench className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-sm text-slate-900">
-                    {isAr ? 'تسجيل إذن صرف واستهلاك قطع غيار ومستهلكات' : 'New Spare Parts Consumption Voucher'}
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={
+                      isAr
+                        ? 'يتم خصم الكميات المنصرفة فورياً من أرصدة المخازن وسجل الحركات (Kardex)'
+                        : 'Quantities will be deducted from warehouse usable stock and logged in Kardex'
+                    }
+                  >
+                    {isAr ? 'إذن صرف قطع غيار ومستهلكات' : 'Spare Parts Consumption Voucher'}
                   </h3>
-                  <span className="text-xs text-slate-500 font-medium">
-                    {isAr ? 'يتم خصم الكميات المنصرفة فورياً من أرصدة المخازن وسجل الحركات (Kardex)' : 'Quantities will be deducted from warehouse usable stock and logged in Kardex'}
-                  </span>
                 </div>
               </div>
 

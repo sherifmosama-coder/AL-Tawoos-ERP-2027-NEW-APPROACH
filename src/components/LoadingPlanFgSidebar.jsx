@@ -16,6 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { buildLoadingPlanFgForecast } from '../utils/fgStockEngine';
+import { isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
 
 function fmtCtn(val) {
   const n = Number(val || 0);
@@ -606,9 +607,15 @@ export default function LoadingPlanFgSidebar({
                                   className="flex items-center justify-between gap-2 text-[10px] py-0.5 border-b last:border-b-0 border-slate-100"
                                 >
                                   <div className="flex items-center gap-1 min-w-0">
-                                    <span className="font-bold text-slate-800 truncate">
-                                      {isAr ? opt.optionNameAr : opt.optionNameEn || opt.optionNameAr}
-                                    </span>
+                                    {(() => {
+                                      const optDisp = isAr ? opt.optionNameAr : (opt.optionNameEn || opt.optionNameAr);
+                                      if (!optDisp || isBannedDefaultPackingLabel(optDisp)) return null;
+                                      return (
+                                        <span className="font-bold text-slate-800 truncate">
+                                          {optDisp}
+                                        </span>
+                                      );
+                                    })()}
                                     <span className="text-[9px] font-mono text-slate-400">{opt.optionCode}</span>
                                   </div>
                                   <div className="flex items-center gap-2 font-mono shrink-0">

@@ -262,7 +262,11 @@ export default function PartnerStatementPrintSlip({
         <div className="bg-slate-50 border border-slate-300 rounded-xl p-3 mb-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
           <div>
             <span className="text-slate-500 block text-[10px]">{isSupplier ? (isAr ? 'المورد:' : 'Supplier:') : (isAr ? 'العميل:' : 'Client:')}</span>
-            <strong className="text-slate-900 text-xs">{party?.name || party?.tradeName || party?.id || '—'}</strong>
+            <strong className="text-slate-900 text-xs">
+              {(isAr
+                ? (party?.tradeNameAr || party?.name || party?.tradeName || party?.legalName)
+                : (party?.tradeNameEn || party?.name || party?.tradeName || party?.legalName || party?.tradeNameAr)) || party?.id || '—'}
+            </strong>
           </div>
           <div>
             <span className="text-slate-500 block text-[10px]">{isAr ? 'الكود:' : 'Code:'}</span>

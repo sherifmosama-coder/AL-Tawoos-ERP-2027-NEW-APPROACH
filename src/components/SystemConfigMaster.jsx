@@ -1,12 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import {
   doc,
   getDoc,
   setDoc,
   onSnapshot,
   collection,
+  query,
+  where,
+  limit,
+  getDocs,
   serverTimestamp
 } from 'firebase/firestore';
 import {
@@ -19,7 +24,16 @@ import {
   ShieldCheck,
   Server,
   Layers,
-  MapPin
+  MapPin,
+  Lock,
+  Hash,
+  KeyRound,
+  FlaskConical,
+  Wifi,
+  Upload,
+  RefreshCw,
+  AlertTriangle,
+  Usb
 } from 'lucide-react';
 import { MASTER_COLLECTIONS_REGISTRY, COLLECTION_DISPLAY_NAMES, getCollectionDisplayName } from './AdminControlPanel';
 import VatNumberInput from './VatNumberInput';
@@ -50,11 +64,38 @@ export default function SystemConfigMaster({
     standardShiftHours: 8,
     contactEmail: 'operations@tawoos.com',
     contactPhone: '+20 2 3833 0000',
+    etaCashSalesCapEgp: 25000,
+    taxSerialPrefix: '',
+    taxStartingSerial: '',
+    taxStartingSerialLocked: false,
+    dnSerialPrefix: '',
+    dnStartingSerial: '',
+    dnStartingSerialLocked: false,
   });
 
   const [collectionCounts, setCollectionCounts] = useState({});
+  const [issuedSeqCounts, setIssuedSeqCounts] = useState({ tax: 0, dn: 0 });
+  const [savedProfileBaseline, setSavedProfileBaseline] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
+
+  // ETA Portal Integration & Environment Vault state
+  const [etaVaultForm, setEtaVaultForm] = useState({
+    etaActivityCode: '1079',
+    etaBranchCode: '0',
+    preprodClientId: '',
+    preprodSecret1: '',
+    preprodSecret2: '',
+    prodClientId: '',
+    prodSecret1: '',
+    prodSecret2: '',
+  });
+  const [isSavingEtaVault, setIsSavingEtaVault] = useState(false);
+  const [etaTestResult, setEtaTestResult] = useState(null);
+  const [isTestingEtaEnv, setIsTestingEtaEnv] = useState('');
+  const [showProdConfirmBox, setShowProdConfirmBox] = useState(false);
+  const [prodConfirmInput, setProdConfirmInput] = useState('');
+  const [isSwitchingEtaEnv, setIsSwitchingEtaEnv] = useState(false);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -65,9 +106,36 @@ export default function SystemConfigMaster({
   useEffect(() => {
     const unsubProfile = onSnapshot(doc(db, 'system_config', 'company_profile'), (snap) => {
       if (snap.exists()) {
-        setCompanyProfile((prev) => ({ ...prev, ...snap.data() }));
+        const data = snap.data();
+        setSavedProfileBaseline(data);
+        setCompanyProfile((prev) => ({ ...prev, ...data }));
+        setEtaVaultForm((prev) => ({
+          ...prev,
+          etaActivityCode: String(data.etaActivityCode || prev.etaActivityCode || '1079'),
+          etaBranchCode: String(data.etaBranchCode ?? prev.etaBranchCode ?? '0'),
+        }));
+      } else {
+        setSavedProfileBaseline({});
       }
     });
+
+    // Subscribe to sales_invoices to check whether Tax or DN sequences already have issued docs
+    const unsubInvoices = onSnapshot(
+      collection(db, 'sales_invoices'),
+      (snap) => {
+        let tax = 0;
+        let dn = 0;
+        snap.docs.forEach((d) => {
+          const item = d.data();
+          if (item?.docType === 'DeliveryNote' || item?.sequenceType === 'dn') dn += 1;
+          else tax += 1;
+        });
+        setIssuedSeqCounts({ tax, dn });
+      },
+      (err) => {
+        console.warn('Could not read sales_invoices sequence usage:', err?.message);
+      }
+    );
 
     // 2. Live subscribe to the 12 master collections for real-time counts
     const unsubs = MASTER_COLLECTIONS_REGISTRY.map((collName) => {
@@ -80,9 +148,21 @@ export default function SystemConfigMaster({
 
     return () => {
       unsubProfile();
+      unsubInvoices();
       unsubs.forEach((u) => u && u());
     };
   }, []);
+
+  const isTaxStartLocked = Boolean(
+    savedProfileBaseline?.taxStartingSerialLocked ||
+      Number(savedProfileBaseline?.taxStartingSerial || 0) > 0 ||
+      issuedSeqCounts.tax > 0
+  );
+  const isDnStartLocked = Boolean(
+    savedProfileBaseline?.dnStartingSerialLocked ||
+      Number(savedProfileBaseline?.dnStartingSerial || 0) > 0 ||
+      issuedSeqCounts.dn > 0
+  );
 
   // Save company profile
   const handleSaveProfile = async (e) => {
@@ -94,10 +174,49 @@ export default function SystemConfigMaster({
 
     setIsSaving(true);
     try {
+      const profileRef = doc(db, 'system_config', 'company_profile');
+      const [latestSnap, taxExistSnap, dnExistSnap] = await Promise.all([
+        getDoc(profileRef),
+        getDocs(query(collection(db, 'sales_invoices'), where('sequenceType', '==', 'tax'), limit(1))),
+        getDocs(query(collection(db, 'sales_invoices'), where('sequenceType', '==', 'dn'), limit(1))),
+      ]);
+      const latestData = latestSnap.exists() ? latestSnap.data() : {};
+
+      const taxLockedOnServer = Boolean(
+        latestData.taxStartingSerialLocked ||
+          Number(latestData.taxStartingSerial || 0) > 0 ||
+          !taxExistSnap.empty
+      );
+      const dnLockedOnServer = Boolean(
+        latestData.dnStartingSerialLocked ||
+          Number(latestData.dnStartingSerial || 0) > 0 ||
+          !dnExistSnap.empty
+      );
+
+      const parsedTaxStart = Math.floor(Number(companyProfile.taxStartingSerial || 0));
+      const parsedDnStart = Math.floor(Number(companyProfile.dnStartingSerial || 0));
+
+      const finalTaxStart = taxLockedOnServer
+        ? Number(latestData.taxStartingSerial || 0) || ''
+        : parsedTaxStart > 0
+          ? parsedTaxStart
+          : '';
+      const finalDnStart = dnLockedOnServer
+        ? Number(latestData.dnStartingSerial || 0) || ''
+        : parsedDnStart > 0
+          ? parsedDnStart
+          : '';
+
       await setDoc(
-        doc(db, 'system_config', 'company_profile'),
+        profileRef,
         {
           ...companyProfile,
+          taxSerialPrefix: String(companyProfile.taxSerialPrefix || '').trim(),
+          dnSerialPrefix: String(companyProfile.dnSerialPrefix || '').trim(),
+          taxStartingSerial: finalTaxStart,
+          taxStartingSerialLocked: Boolean(taxLockedOnServer || parsedTaxStart > 0),
+          dnStartingSerial: finalDnStart,
+          dnStartingSerialLocked: Boolean(dnLockedOnServer || parsedDnStart > 0),
           updatedAt: serverTimestamp(),
           updatedBy: currentUser?.id || 'admin',
         },
@@ -109,6 +228,166 @@ export default function SystemConfigMaster({
       alert(isAr ? 'حدث خطأ أثناء حفظ الإعدادات.' : 'Failed to save configuration.');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleImportEtaCredentialsFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      let section = null;
+      const next = { ...etaVaultForm };
+      for (const line of lines) {
+        const lower = line.toLowerCase();
+        if (lower.includes('pre-prod') || lower.includes('preprod')) {
+          section = 'preprod';
+          continue;
+        }
+        if (lower.includes('production') || lower.startsWith('prod')) {
+          section = 'production';
+          continue;
+        }
+        const colonIdx = line.indexOf(':');
+        if (colonIdx === -1) continue;
+        const key = line.slice(0, colonIdx).trim().toLowerCase();
+        const val = line.slice(colonIdx + 1).trim();
+        if (key.includes('activity')) {
+          next.etaActivityCode = val || '1079';
+          continue;
+        }
+        if (key.includes('branch')) {
+          next.etaBranchCode = val || '0';
+          continue;
+        }
+        if (section === 'preprod') {
+          if (key.includes('client id') || key === 'clientid') next.preprodClientId = val;
+          else if (key.includes('secret 1') || key === 'secret1') next.preprodSecret1 = val;
+          else if (key.includes('secret 2') || key === 'secret2') next.preprodSecret2 = val;
+        } else if (section === 'production') {
+          if (key.includes('client id') || key === 'clientid') next.prodClientId = val;
+          else if (key.includes('secret 1') || key === 'secret1') next.prodSecret1 = val;
+          else if (key.includes('secret 2') || key === 'secret2') next.prodSecret2 = val;
+        }
+      }
+      setEtaVaultForm(next);
+      showToast(
+        isAr
+          ? 'تم استيراد مفاتيح ETA محلياً. اضغط "حفظ مفاتيح الربط المشفرة" لاعتمادها على الخادم.'
+          : 'Loaded ETA keys locally. Click "Save Encrypted ETA Keys" to store server-side.'
+      );
+    } catch (err) {
+      alert(err?.message || 'Failed to parse credentials file.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveEtaCredentials = async (e) => {
+    e.preventDefault();
+    if (!isGeneralAdmin) return;
+    setIsSavingEtaVault(true);
+    try {
+      const fn = httpsCallable(functions, 'salesSaveEtaCredentials');
+      const payload = {
+        etaActivityCode: String(etaVaultForm.etaActivityCode || '1079').trim(),
+        etaBranchCode: String(etaVaultForm.etaBranchCode ?? '0').trim(),
+        currentUser,
+      };
+      if (etaVaultForm.preprodClientId || etaVaultForm.preprodSecret1 || etaVaultForm.preprodSecret2) {
+        payload.preprod = {
+          clientId: etaVaultForm.preprodClientId.trim(),
+          secret1: etaVaultForm.preprodSecret1.trim(),
+          secret2: etaVaultForm.preprodSecret2.trim(),
+        };
+      }
+      if (etaVaultForm.prodClientId || etaVaultForm.prodSecret1 || etaVaultForm.prodSecret2) {
+        payload.production = {
+          clientId: etaVaultForm.prodClientId.trim(),
+          secret1: etaVaultForm.prodSecret1.trim(),
+          secret2: etaVaultForm.prodSecret2.trim(),
+        };
+      }
+      await fn(payload);
+      // Clear raw secret strings from browser state immediately after secure server save
+      setEtaVaultForm((prev) => ({
+        ...prev,
+        preprodClientId: '',
+        preprodSecret1: '',
+        preprodSecret2: '',
+        prodClientId: '',
+        prodSecret1: '',
+        prodSecret2: '',
+      }));
+      showToast(
+        isAr
+          ? 'تم حفظ مفاتيح منظومة الفاتورة الإلكترونية (ETA) في الخزينة المحمية بالخادم'
+          : 'ETA credentials securely saved in server-only vault'
+      );
+    } catch (err) {
+      console.error('salesSaveEtaCredentials error:', err);
+      alert(err?.message || (isAr ? 'تعذر حفظ مفاتيح ETA.' : 'Failed to save ETA credentials.'));
+    } finally {
+      setIsSavingEtaVault(false);
+    }
+  };
+
+  const handleTestEtaConnection = async (env) => {
+    setIsTestingEtaEnv(env);
+    setEtaTestResult(null);
+    try {
+      const fn = httpsCallable(functions, 'salesTestEtaConnection');
+      const res = await fn({ environment: env });
+      const data = res.data || {};
+      setEtaTestResult({
+        env,
+        ...data,
+        ok: Boolean(data.ok || data.success),
+        idUrl:
+          data.idUrl ||
+          (env === 'production' ? 'id.eta.gov.eg' : 'id.preprod.eta.gov.eg'),
+      });
+    } catch (err) {
+      setEtaTestResult({
+        env,
+        ok: false,
+        error: err?.message || (isAr ? 'فشل اختبار الاتصال' : 'Connection test failed'),
+      });
+    } finally {
+      setIsTestingEtaEnv('');
+    }
+  };
+
+  const handleSwitchEtaEnvironment = async (targetEnv) => {
+    if (!isGeneralAdmin) return;
+    if (targetEnv === 'production' && prodConfirmInput.trim().toUpperCase() !== 'PRODUCTION') {
+      alert(isAr ? 'اكتب كلمة PRODUCTION للتأكيد الصريح.' : 'Type PRODUCTION to confirm switching live.');
+      return;
+    }
+    setIsSwitchingEtaEnv(true);
+    try {
+      const fn = httpsCallable(functions, 'salesSwitchEtaEnvironment');
+      await fn({
+        environment: targetEnv,
+        confirmPhrase: targetEnv === 'production' ? prodConfirmInput.trim().toUpperCase() : '',
+        currentUser,
+      });
+      setShowProdConfirmBox(false);
+      setProdConfirmInput('');
+      showToast(
+        targetEnv === 'production'
+          ? isAr
+            ? 'تم التحويل إلى بيئة التشغيل الفعلي (ETA Production LIVE)'
+            : 'Switched to ETA Production (LIVE)'
+          : isAr
+            ? 'تم التحويل إلى بيئة الاختبار (ETA Pre-Prod Sandbox)'
+            : 'Switched to ETA Pre-Production Sandbox'
+      );
+    } catch (err) {
+      alert(err?.message || (isAr ? 'تعذر تغيير البيئة.' : 'Failed to switch ETA environment.'));
+    } finally {
+      setIsSwitchingEtaEnv(false);
     }
   };
 
@@ -220,6 +499,161 @@ export default function SystemConfigMaster({
                     onChange={(e) => setCompanyProfile({ ...companyProfile, taxDistrict: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
                   />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isAr
+                    ? 'حد الفاتورة النقدية بدون بطاقة ضريبية (منظومة الفاتورة الإلكترونية ETA — ج.م)'
+                    : 'ETA Cash Sales Invoice Cap Without Buyer Tax Card (EGP)'}
+                </label>
+                <input
+                  type="number"
+                  min={1000}
+                  step={500}
+                  value={companyProfile.etaCashSalesCapEgp ?? 25000}
+                  disabled={!isGeneralAdmin}
+                  onChange={(e) =>
+                    setCompanyProfile({
+                      ...companyProfile,
+                      etaCashSalesCapEgp: Math.max(1000, Number(e.target.value) || 25000),
+                    })
+                  }
+                  className="w-full sm:w-64 px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold"
+                />
+              </div>
+
+              {/* Invoice & Delivery Note Sequences (Prefix + One-Time Starting Serial) */}
+              <div className="pt-3 border-t border-slate-100 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Hash className="w-4 h-4 text-indigo-600" />
+                    <h4 className="font-extrabold text-xs text-slate-800">
+                      {isAr
+                        ? 'ترقيم وبادئة مستندات الفواتير وإذون التسليم (يُحدد رقم البداية مرة واحدة)'
+                        : 'Invoice & Delivery Note Serial Sequences & Prefixes (Starting # Set Once)'}
+                    </h4>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    {isAr
+                      ? 'يُغلق رقم البداية نهائياً بعد الحفظ الأول أو إصدار أول مستند'
+                      : 'Starting serial locks permanently after first save or issuance'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {/* Tax Sequence (Unified Tawoos + PL) */}
+                  <div className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-indigo-950 text-xs">
+                        {isAr ? 'الفواتير الضريبية (طاووس + علامة خاصة)' : 'Tax Invoices (Tawoos + PL)'}
+                      </span>
+                      {isTaxStartLocked && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>{isAr ? 'مقفل (تم التحديد)' : 'Locked (Set)'}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'البادئة الاختيارية (Prefix)' : 'Optional Prefix'}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={companyProfile.taxSerialPrefix || ''}
+                          disabled={!isGeneralAdmin}
+                          placeholder="e.g. INV-"
+                          onChange={(e) =>
+                            setCompanyProfile({ ...companyProfile, taxSerialPrefix: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs bg-white disabled:bg-slate-100"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'رقم بداية التسلسل (مرة واحدة)' : 'Starting Serial # (Once)'}
+                        </label>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          min={1}
+                          step={1}
+                          value={companyProfile.taxStartingSerial ?? ''}
+                          disabled={!isGeneralAdmin || isTaxStartLocked}
+                          placeholder="1"
+                          onChange={(e) =>
+                            setCompanyProfile({
+                              ...companyProfile,
+                              taxStartingSerial: e.target.value ? Math.max(1, Math.floor(Number(e.target.value))) : '',
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs bg-white disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Delivery Notes Sequence */}
+                  <div className="p-3 rounded-xl border border-amber-200 bg-amber-50/40 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-amber-950 text-xs">
+                        {isAr ? 'إذون التسليم (Delivery Notes)' : 'Delivery Notes (DN)'}
+                      </span>
+                      {isDnStartLocked && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black">
+                          <Lock className="w-2.5 h-2.5" />
+                          <span>{isAr ? 'مقفل (تم التحديد)' : 'Locked (Set)'}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'البادئة الاختيارية (Prefix)' : 'Optional Prefix'}
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={companyProfile.dnSerialPrefix || ''}
+                          disabled={!isGeneralAdmin}
+                          placeholder="e.g. DN-"
+                          onChange={(e) =>
+                            setCompanyProfile({ ...companyProfile, dnSerialPrefix: e.target.value })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs bg-white disabled:bg-slate-100"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'رقم بداية التسلسل (مرة واحدة)' : 'Starting Serial # (Once)'}
+                        </label>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          min={1}
+                          step={1}
+                          value={companyProfile.dnStartingSerial ?? ''}
+                          disabled={!isGeneralAdmin || isDnStartLocked}
+                          placeholder="1"
+                          onChange={(e) =>
+                            setCompanyProfile({
+                              ...companyProfile,
+                              dnStartingSerial: e.target.value ? Math.max(1, Math.floor(Number(e.target.value))) : '',
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs bg-white disabled:bg-slate-100 disabled:text-slate-600"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -353,13 +787,402 @@ export default function SystemConfigMaster({
               )}
             </form>
           </div>
+
+          {/* ETA Portal Integration & Environment Vault (Server-Side Secrets) */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-sky-600" />
+                <div>
+                  <h3
+                    className="font-extrabold text-sm text-slate-900"
+                    title={isAr
+                      ? 'يتم تخزين المفاتيح السرية في خزينة الخادم فقط (system_secrets) ولا تصل للمتصفح.'
+                      : 'Client secrets are stored exclusively in server-side system_secrets and never exposed to browsers.'}
+                  >
+                    {isAr
+                      ? 'تكامل الفاتورة الإلكترونية (ETA API & e-Token)'
+                      : 'Egypt ETA e-Invoicing Integration'}
+                  </h3>
+                </div>
+              </div>
+
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-black ${
+                  companyProfile.etaEnvironment === 'production'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-sky-50 border-sky-300 text-sky-900'
+                }`}
+              >
+                {companyProfile.etaEnvironment === 'production' ? (
+                  <>
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{isAr ? 'بيئة التشغيل الفعلي: PRODUCTION v1.0' : 'ACTIVE: PRODUCTION (v1.0)'}</span>
+                  </>
+                ) : (
+                  <>
+                    <FlaskConical className="w-3.5 h-3.5 text-sky-600" />
+                    <span>{isAr ? 'بيئة الاختبار: PRE-PROD Sandbox' : 'ACTIVE: PRE-PROD Sandbox'}</span>
+                  </>
+                )}
+              </span>
+            </div>
+
+            {/* Active Environment Switcher (General Admin Explicit Confirmation Guard) */}
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div>
+                <div className="font-black text-slate-800">
+                  {isAr ? 'تبديل بيئة الإرسال لمصلحة الضرائب' : 'Active ETA Submission Environment'}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {isAr
+                    ? 'الإرسال لبيئة التشغيل الفعلي يتطلب تأكيد المسؤول العام + توقيع USB e-Token.'
+                    : 'Switching to Live Production requires explicit General Admin confirmation and Windows USB e-Token signing.'}
+                </div>
+              </div>
+
+              {isGeneralAdmin ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {companyProfile.etaEnvironment === 'production' ? (
+                    <button
+                      type="button"
+                      disabled={isSwitchingEtaEnv}
+                      onClick={() => handleSwitchEtaEnvironment('preprod')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100 font-bold cursor-pointer"
+                    >
+                      <FlaskConical className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'العودة إلى Pre-Prod Sandbox' : 'Switch to Pre-Prod Sandbox'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!companyProfile.etaProdConfigured}
+                      onClick={() => setShowProdConfirmBox((v) => !v)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-400 bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer disabled:opacity-50"
+                      title={
+                        !companyProfile.etaProdConfigured
+                          ? isAr
+                            ? 'احفظ مفاتيح Production أولاً'
+                            : 'Save Production credentials first'
+                          : ''
+                      }
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'التحويل إلى التشغيل الفعلي (Production)' : 'Switch to Production LIVE'}</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                  <Lock className="w-3 h-3" />
+                  <span>{isAr ? 'مقتصر على المسؤول العام' : 'General Admin only'}</span>
+                </span>
+              )}
+            </div>
+
+            {showProdConfirmBox && isGeneralAdmin && companyProfile.etaEnvironment !== 'production' && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2.5 text-xs">
+                <div className="flex items-start gap-2 text-amber-950 font-black">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    {isAr
+                      ? 'تنبيه هام: التحويل إلى Production سيجعل كل الموافقات ترسل مستندات ضريبية رسمية لمصلحة الضرائب المصرية.'
+                      : 'Explicit Confirmation Required: Production mode transmits legally binding invoices signed via USB e-Token to Egypt ETA.'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={prodConfirmInput}
+                    onChange={(e) => setProdConfirmInput(e.target.value)}
+                    placeholder="Type PRODUCTION"
+                    className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white font-mono font-bold text-xs w-48"
+                  />
+                  <button
+                    type="button"
+                    disabled={isSwitchingEtaEnv || prodConfirmInput.trim().toUpperCase() !== 'PRODUCTION'}
+                    onClick={() => handleSwitchEtaEnvironment('production')}
+                    className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer disabled:opacity-50"
+                  >
+                    {isSwitchingEtaEnv
+                      ? isAr
+                        ? 'جاري التحويل...'
+                        : 'Switching...'
+                      : isAr
+                        ? 'تأكيد التحويل إلى Production'
+                        : 'Confirm Switch to Production'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProdConfirmBox(false);
+                      setProdConfirmInput('');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                  >
+                    {isAr ? 'إلغاء' : 'Cancel'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Status Cards & Quick Connection Test */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-slate-800">
+                    {isAr ? 'Pre-Production (بيئة التجارب)' : 'Pre-Production Sandbox'}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                      companyProfile.etaPreprodConfigured
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {companyProfile.etaPreprodConfigured
+                      ? isAr
+                        ? 'مُهيأ'
+                        : 'Configured'
+                      : isAr
+                        ? 'غير مهيأ'
+                        : 'Not Set'}
+                  </span>
+                </div>
+                <div className="font-mono text-[11px] text-slate-600">
+                  Client ID: {companyProfile.etaPreprodClientIdMasked || '—'}
+                </div>
+                {isGeneralAdmin && companyProfile.etaPreprodConfigured && (
+                  <button
+                    type="button"
+                    disabled={Boolean(isTestingEtaEnv)}
+                    onClick={() => handleTestEtaConnection('preprod')}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer"
+                  >
+                    {isTestingEtaEnv === 'preprod' ? (
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Wifi className="w-3 h-3 text-sky-600" />
+                    )}
+                    <span>{isAr ? 'اختبار اتصال Pre-Prod' : 'Test Pre-Prod OAuth'}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-slate-800">
+                    {isAr ? 'Production (البيئة الفعلية)' : 'Production (Live Tax Authority)'}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                      companyProfile.etaProdConfigured
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {companyProfile.etaProdConfigured
+                      ? isAr
+                        ? 'مُهيأ'
+                        : 'Configured'
+                      : isAr
+                        ? 'غير مهيأ'
+                        : 'Not Set'}
+                  </span>
+                </div>
+                <div className="font-mono text-[11px] text-slate-600">
+                  Client ID: {companyProfile.etaProdClientIdMasked || '—'}
+                </div>
+                {isGeneralAdmin && companyProfile.etaProdConfigured && (
+                  <button
+                    type="button"
+                    disabled={Boolean(isTestingEtaEnv)}
+                    onClick={() => handleTestEtaConnection('production')}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer"
+                  >
+                    {isTestingEtaEnv === 'production' ? (
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Wifi className="w-3 h-3 text-emerald-600" />
+                    )}
+                    <span>{isAr ? 'اختبار اتصال Production' : 'Test Production OAuth'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {etaTestResult && (
+              <div
+                className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+                  etaTestResult.ok
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                <span>
+                  {etaTestResult.ok
+                    ? isAr
+                      ? `اتصال ${etaTestResult.env} ناجح (${etaTestResult.idUrl}) • صلاحية التوكن ${etaTestResult.expiresIn} ثانية`
+                      : `${etaTestResult.env} OAuth Connected (${etaTestResult.idUrl}) • expires in ${etaTestResult.expiresIn}s`
+                    : `${etaTestResult.env}: ${etaTestResult.error}`}
+                </span>
+              </div>
+            )}
+
+            {/* General Admin Encrypted Key Entry + Quick File Import */}
+            {isGeneralAdmin && (
+              <form onSubmit={handleSaveEtaCredentials} className="space-y-3 pt-2 border-t border-slate-100 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-extrabold text-slate-800">
+                    {isAr ? 'تحديث بيانات الربط السرية (تُحفظ بالخادم فقط)' : 'Update ETA Credentials (Write-Only Server Vault)'}
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'استيراد ملف ETA PORTAL.TXT' : 'Import ETA PORTAL.TXT'}</span>
+                    <input
+                      type="file"
+                      accept=".txt,text/plain"
+                      onChange={handleImportEtaCredentialsFile}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      {isAr ? 'كود النشاط الضريبي (Activity Code)' : 'Taxpayer Activity Code'}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={etaVaultForm.etaActivityCode}
+                      onChange={(e) => setEtaVaultForm({ ...etaVaultForm, etaActivityCode: e.target.value })}
+                      placeholder="1079"
+                      className="w-full px-3 py-1.5 border border-slate-300 rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      {isAr ? 'كود الفرع المسجل (Branch Code)' : 'ETA Registered Branch Code'}
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={etaVaultForm.etaBranchCode}
+                      onChange={(e) => setEtaVaultForm({ ...etaVaultForm, etaBranchCode: e.target.value })}
+                      placeholder="0"
+                      className="w-full px-3 py-1.5 border border-slate-300 rounded-xl font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="p-3 rounded-xl border border-sky-200 bg-sky-50/40 space-y-2">
+                    <div className="font-black text-sky-900 text-[11px]">Pre-Production (Sandbox)</div>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      autoComplete="off"
+                      value={etaVaultForm.preprodClientId}
+                      onChange={(e) => setEtaVaultForm({ ...etaVaultForm, preprodClientId: e.target.value })}
+                      placeholder={companyProfile.etaPreprodClientIdMasked || 'Pre-Prod Client ID'}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg font-mono text-[11px]"
+                    />
+                    <input
+                      type="password"
+                      dir="ltr"
+                      autoComplete="new-password"
+                      value={etaVaultForm.preprodSecret1}
+                      onChange={(e) => setEtaVaultForm({ ...etaVaultForm, preprodSecret1: e.target.value })}
+                      placeholder="Pre-Prod Secret 1 (leave blank to keep)"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg font-mono text-[11px]"
+                    />
+                    <input
+                      type="password"
+                      dir="ltr"
+                      autoComplete="new-password"
+                      value={etaVaultForm.preprodSecret2}
+                      onChange={(e) => setEtaVaultForm({ ...etaVaultForm, preprodSecret2: e.target.value })}
+                      placeholder="Pre-Prod Secret 2 (optional)"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg font-mono text-[11px]"
+                    />
+                  </div>
+
+                  <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2">
+                    <div className="font-black text-emerald-900 text-[11px]">Production (Live)</div>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      autoComplete="off"
+                      value={etaVaultForm.prodClientId}
+                      onChange={(e) => setEtaVaultForm({ ...etaVaultForm, prodClientId: e.target.value })}
+                      placeholder={companyProfile.etaProdClientIdMasked || 'Production Client ID'}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg font-mono text-[11px]"
+                    />
+                    <input
+                      type="password"
+                      dir="ltr"
+                      autoComplete="new-password"
+                      value={etaVaultForm.prodSecret1}
+                      onChange={(e) => setEtaVaultForm({ ...etaVaultForm, prodSecret1: e.target.value })}
+                      placeholder="Production Secret 1 (leave blank to keep)"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg font-mono text-[11px]"
+                    />
+                    <input
+                      type="password"
+                      dir="ltr"
+                      autoComplete="new-password"
+                      value={etaVaultForm.prodSecret2}
+                      onChange={(e) => setEtaVaultForm({ ...etaVaultForm, prodSecret2: e.target.value })}
+                      placeholder="Production Secret 2 (optional)"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg font-mono text-[11px]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                    <Usb className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                    <span>
+                      {isAr
+                        ? 'جهاز التوقيع على ويندوز: شغّل tools/eta-usb-signer-windows/Start-EtaSigner.bat (منفذ 18499).'
+                        : 'Windows USB Token Signer: Run tools/eta-usb-signer-windows/Start-EtaSigner.bat on port 18499.'}
+                    </span>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isSavingEtaVault}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>
+                      {isSavingEtaVault
+                        ? isAr
+                          ? 'جاري التشفير والحفظ...'
+                          : 'Encrypting & Saving...'
+                        : isAr
+                          ? 'حفظ مفاتيح ETA في الخادم'
+                          : 'Save Encrypted ETA Keys'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
 
         {/* Right Column: Live Master Collections Telemetry (12 Master Collections) */}
         <div className="space-y-6">
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-3">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
+              <div
+                className="flex items-center gap-2"
+                title={isAr
+                  ? `الحالة الفورية لعدد السجلات المعتمدة في المجموعات الـ ${MASTER_COLLECTIONS_REGISTRY.length} الأساسية للنظام.`
+                  : `Real-time telemetry showing verified records in the ${MASTER_COLLECTIONS_REGISTRY.length} master collections.`}
+              >
                 <Server className="h-4 w-4 text-indigo-600" />
                 <h3 className="font-extrabold text-sm text-slate-900">
                   {isAr ? `مصفوفة البيانات الأساسية (${MASTER_COLLECTIONS_REGISTRY.length})` : `Master Collections (${MASTER_COLLECTIONS_REGISTRY.length})`}
@@ -369,12 +1192,6 @@ export default function SystemConfigMaster({
                 Live Cloud Sync
               </span>
             </div>
-
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              {isAr
-                ? `الحالة الفورية لعدد السجلات المعتمدة في المجموعات الـ ${MASTER_COLLECTIONS_REGISTRY.length} الأساسية للنظام.`
-                : `Real-time telemetry showing verified records in the ${MASTER_COLLECTIONS_REGISTRY.length} master collections.`}
-            </p>
 
             <div className="divide-y divide-slate-100 max-h-[480px] overflow-y-auto pe-1 text-xs">
               {MASTER_COLLECTIONS_REGISTRY.map((collKey, idx) => {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, getDoc, setDoc, updateDoc, collection, getDocs, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
+import { syncOrdersDeliveryGlNonBlocking } from '../utils/salesGlSyncClient';
 import { createNotification, createActionRequired, completeActionRequired } from '../utils/notificationEngine';
 import { makeTripDispatchDocId, resolveProductAndOption } from '../utils/truckDispatchUtils';
 import { roundQty } from '../utils/fgStockEngine';
@@ -518,6 +519,7 @@ export default function RetailSettlementModal({
       })();
 
       if (onSuccess) onSuccess({ mode: isForceSyncEdit ? 'force_synced' : 'settled', payload: { ...order, ...payload } });
+      void syncOrdersDeliveryGlNonBlocking([order.id], currentUser);
       onClose();
     } catch (err) {
       console.error('Error saving retail settlement:', err);
@@ -561,6 +563,7 @@ export default function RetailSettlementModal({
       };
 
       await updateDoc(doc(db, 'sales_orders', order.id), deferredPayload);
+      void syncOrdersDeliveryGlNonBlocking([order.id], currentUser);
       if (onSuccess) onSuccess({ mode: 'deferred', payload: deferredPayload });
       onClose();
     } catch (err) {
@@ -655,42 +658,38 @@ export default function RetailSettlementModal({
           <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 bg-slate-50/70">
             {/* Permission Guard Banner if dispatcher lacks canSettleRetailOrders */}
             {!canSettleRetailOrders && (
-              <div className="p-3 bg-amber-50 border border-amber-300 rounded-2xl flex items-start gap-2.5 text-xs text-amber-950">
-                <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-extrabold">
-                    {isAr
-                      ? 'وضع المشاهدة فقط (صلاحية تأكيد تسوية التجزئة مطلوبة)'
-                      : 'Read-Only Settlement View (canSettleRetailOrders permission required)'}
-                  </div>
-                  <p className="text-amber-800 mt-0.5">
-                    {allowDeferDelivery
-                      ? (isAr
-                          ? 'يمكنك تسجيل وصول الشاحنة الآن بالضغط على "تسجيل الوصول (التسوية لاحقاً)" ليتم تنبيه فريق المخزن والحسابات لتأكيد الكميات المباعة.'
-                          : 'You can log physical truck arrival via "Mark Delivered (Settle Later)", which flags this order for authorized Finance/Warehouse settlement.')
-                      : (isAr
-                          ? 'تحتاج إلى صلاحية (تأكيد وتسوية مبيعات التجزئة) لحفظ أو تعديل الكميات المباعة.'
-                          : 'You need "Confirm & Force-Sync Retail Van-Sales Settlement" permission to confirm or force-sync sold quantities.')}
-                  </p>
+              <div
+                className="p-3 bg-amber-50 border border-amber-300 rounded-2xl flex items-center gap-2.5 text-xs text-amber-950"
+                title={
+                  allowDeferDelivery
+                    ? (isAr
+                        ? 'يمكنك تسجيل وصول الشاحنة الآن بالضغط على "تسجيل الوصول (التسوية لاحقاً)" ليتم تنبيه فريق المخزن والحسابات لتأكيد الكميات المباعة.'
+                        : 'You can log physical truck arrival via "Mark Delivered (Settle Later)", which flags this order for authorized Finance/Warehouse settlement.')
+                    : (isAr
+                        ? 'تحتاج إلى صلاحية (تأكيد وتسوية مبيعات التجزئة) لحفظ أو تعديل الكميات المباعة.'
+                        : 'You need "Confirm & Force-Sync Retail Van-Sales Settlement" permission to confirm or force-sync sold quantities.')
+                }
+              >
+                <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                <div className="font-extrabold">
+                  {isAr ? 'وضع عرض فقط — صلاحية تسوية التجزئة مطلوبة' : 'Read-Only View (canSettleRetailOrders required)'}
                 </div>
               </div>
             )}
 
             {/* Force-Sync Re-Edit Notice */}
             {isForceSyncEdit && canSettleRetailOrders && (
-              <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-2xl flex items-start gap-2.5 text-xs text-indigo-950">
-                <RefreshCw className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-extrabold">
-                    {isAr
-                      ? 'تعديل ومزامنة قسرية (Force Sync) مع المخزن والحسابات'
-                      : 'Force-Sync Post-Settlement Update for Warehouse & Accounting'}
-                  </div>
-                  <p className="text-indigo-800 mt-0.5">
-                    {isAr
-                      ? 'تمت التسوية المسبقة لهذا الطلب. أي تعديل على الكميات المباعة هنا سيتم مزامنته فوراً مع المخزن والفاتورة وإشعار المستخدمين المعنيين.'
-                      : 'This Retail trip was previously settled. Saving changes will force-sync returned stock and invoice totals immediately and notify relevant users.'}
-                  </p>
+              <div
+                className="p-3 bg-indigo-50 border border-indigo-200 rounded-2xl flex items-center gap-2.5 text-xs text-indigo-950"
+                title={
+                  isAr
+                    ? 'تمت التسوية المسبقة لهذا الطلب. أي تعديل على الكميات المباعة هنا سيتم مزامنته فوراً مع المخزن والفاتورة وإشعار المستخدمين المعنيين.'
+                    : 'This Retail trip was previously settled. Saving changes will force-sync returned stock and invoice totals immediately and notify relevant users.'
+                }
+              >
+                <RefreshCw className="w-4 h-4 text-indigo-600 shrink-0" />
+                <div className="font-extrabold">
+                  {isAr ? 'تعديل بمزامنة فورية مع المخزن والفواتير' : 'Force-Sync Post-Settlement Update'}
                 </div>
               </div>
             )}
@@ -928,17 +927,19 @@ export default function RetailSettlementModal({
             <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3">
               <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
-                  <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                  <h4
+                    className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5"
+                    title={
+                      isAr
+                        ? 'ارفع صوراً أو ملفات PDF لفواتير/إيصالات المحلات التي اشترت البضاعة مع تدوين اسم المشتري أو المنطقة.'
+                        : 'Upload photos or PDFs of shop bills, handwritten route logs, or buyer receipts as audit proof.'
+                    }
+                  >
                     <FileImage className="w-4 h-4 text-cyan-600" />
                     {isAr
-                      ? `مستندات وصور إثبات المشترين على خط السير (${buyerAttachments.length})`
-                      : `Buyer Reference Documents & Photos (${buyerAttachments.length})`}
+                      ? `مستندات المشترين (${buyerAttachments.length})`
+                      : `Buyer Documents (${buyerAttachments.length})`}
                   </h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {isAr
-                      ? 'ارفع صوراً أو ملفات PDF لفواتير/إيصالات المحلات التي اشترت البضاعة مع تدوين اسم المشتري أو المنطقة.'
-                      : 'Upload photos or PDFs of shop bills, handwritten route logs, or buyer receipts as audit proof.'}
-                  </p>
                 </div>
 
                 <div className="flex items-center gap-2">

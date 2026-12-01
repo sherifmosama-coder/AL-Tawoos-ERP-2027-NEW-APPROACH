@@ -143,11 +143,6 @@ export default function PalletPassportInspectionModal({
                         {isAr ? 'لم تخصم من المخزون' : 'No Stock Deducted'}
                       </span>
                     </div>
-                    <p className="text-[11px] text-amber-900 leading-relaxed">
-                      {isAr
-                        ? 'تم تسجيل هذه الباليتة دون خصم خامات من الصالة لعدم كفاية الرصيد وقت الإنتاج. تفاصيل عجز الخامات بالصالة حالياً:'
-                        : 'Saved without stock deduction due to shortage at registration time. Current floor shortages:'}
-                    </p>
                     <div className="space-y-1 font-mono text-[11px] bg-white/80 p-2.5 rounded-xl border border-amber-200">
                       {(stockCheck?.shortages || pallet.waitingMaterialsShortages || []).map((s, sIdx) => (
                         <div key={sIdx} className="flex items-center justify-between text-slate-800">
@@ -170,12 +165,15 @@ export default function PalletPassportInspectionModal({
                       <div className="p-2 bg-emerald-100 text-emerald-700 rounded-xl shrink-0">
                         <CheckCircle2 className="h-5 w-5" />
                       </div>
-                      <div>
+                      <div
+                        title={
+                          isAr
+                            ? 'يمكنك الآن صرف الخامات بنقرة واحدة ونقل الباليتة للتام الجاهز للترحيل.'
+                            : 'You can now deduct stock and stage this pallet in 1-click.'
+                        }
+                      >
                         <span className="font-extrabold text-xs text-emerald-950 block">
-                          {isAr ? 'الخامات متوفرة الآن بالكامل بصالة الإنتاج!' : 'Materials are now available on floor!'}
-                        </span>
-                        <span className="text-[11px] text-emerald-800">
-                          {isAr ? 'يمكنك الآن صرف الخامات بنقرة واحدة ونقل الباليتة للتام الجاهز للترحيل.' : 'You can now deduct stock and stage this pallet in 1-click.'}
+                          {isAr ? 'الخامات متوفرة الآن بالصالة' : 'Materials available on floor'}
                         </span>
                       </div>
                     </div>

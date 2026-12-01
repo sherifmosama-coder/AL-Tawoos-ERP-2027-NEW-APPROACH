@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import {
+  hasMultiplePackingOptions,
+  resolveDisplayPackingOptionLabel,
+  isBannedDefaultPackingLabel,
+} from '../utils/packingOptionUtils';
 import { db, functions } from '../firebase';
 import {
   collection,
@@ -4902,7 +4907,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         productNameEn: prod?.nameEn || prod?.nameAr || '',
         packagingOptionSuffix: pData.packagingOptionSuffix,
         packagingOptionCode: `${pData.finishedProductId}-${pData.packagingOptionSuffix}`,
-        packagingOptionNameAr: opt?.nameAr || `خيار (${pData.packagingOptionSuffix})`,
+        packagingOptionNameAr: resolveDisplayPackingOptionLabel({
+          product: prod,
+          suffix: pData.packagingOptionSuffix,
+          rawNameAr: opt?.nameAr,
+          isAr: true,
+        }),
         packagingRatio: ratio,
         outputSmallUnit: prod?.smallUnit || 'زجاجة',
         outputLargeUnit: prod?.largeUnitName || 'كرتونة',
@@ -4971,7 +4981,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         productNameEn: prod?.nameEn || prod?.nameAr || '',
         packagingOptionSuffix: pData.packagingOptionSuffix,
         packagingOptionCode: `${pData.finishedProductId}-${pData.packagingOptionSuffix}`,
-        packagingOptionNameAr: opt?.nameAr || `خيار (${pData.packagingOptionSuffix})`,
+        packagingOptionNameAr: resolveDisplayPackingOptionLabel({
+          product: prod,
+          suffix: pData.packagingOptionSuffix,
+          rawNameAr: opt?.nameAr,
+          isAr: true,
+        }),
         packagingRatio: ratio,
         outputSmallUnit: prod?.smallUnit || 'زجاجة',
         outputLargeUnit: prod?.largeUnitName || 'كرتونة',
@@ -5211,7 +5226,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         productNameEn: prod?.nameEn || prod?.nameAr || '',
         packagingOptionSuffix: planFormData.packagingOptionSuffix,
         packagingOptionCode: `${planFormData.finishedProductId}-${planFormData.packagingOptionSuffix}`,
-        packagingOptionNameAr: opt?.nameAr || `خيار (${planFormData.packagingOptionSuffix})`,
+        packagingOptionNameAr: resolveDisplayPackingOptionLabel({
+          product: prod,
+          suffix: planFormData.packagingOptionSuffix,
+          rawNameAr: opt?.nameAr,
+          isAr: true,
+        }),
         packagingRatio: Number(planFormData.packagingRatio) || 12,
         outputSmallUnit: prod?.smallUnit || 'زجاجة',
         outputLargeUnit: prod?.largeUnitName || 'كرتونة',
@@ -7981,25 +8001,27 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     return 'م ١';
   };
 
-  // Pallet Packaging Option Resolver: determines if product has multiple options and extracts clean display name (without the word "خيار" / "Option")
+  // Pallet Packaging Option Resolver: determines if product has multiple options and extracts clean display name
   const resolvePalletPackagingOptionInfo = (pallet, order) => {
     const prodId = order?.finishedProductId || pallet?.finishedProductId;
     const prodCode = order?.productCode || pallet?.productCode;
     const prod = finishedProducts.find((fp) => fp.id === prodId || fp.code === prodCode || fp.id === prodCode);
-    const hasMultiplePackaging = Array.isArray(prod?.packagingOptions) && prod.packagingOptions.length > 1;
+    const hasMultiplePackaging = hasMultiplePackingOptions(prod);
     const suffix = pallet?.packagingOptionSuffix || order?.packagingOptionSuffix || 'A';
     const opt = (prod?.packagingOptions || []).find((o) => o.suffix === suffix || o.code === suffix);
-    const rawName = opt?.nameAr || pallet?.packagingOptionNameAr || order?.packagingOptionNameAr || suffix;
-    
-    // Strip "خيار" and "option" prefixes completely
-    let displayName = String(rawName || '')
-      .replace(/^خيار\s*[:\-_]?\s*/i, '')
-      .replace(/^option\s*[:\-_]?\s*/i, '')
-      .trim();
-    if (!displayName) displayName = suffix;
+    const displayName = hasMultiplePackaging
+      ? resolveDisplayPackingOptionLabel({
+          product: prod,
+          suffix,
+          code: opt?.optionCode,
+          rawNameAr: opt?.nameAr || pallet?.packagingOptionNameAr || order?.packagingOptionNameAr,
+          isAr: true,
+          stripPrefix: true,
+        })
+      : '';
 
     return {
-      hasMultiplePackaging,
+      hasMultiplePackaging: Boolean(hasMultiplePackaging && displayName),
       suffix,
       displayName,
     };
@@ -9028,7 +9050,16 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 <div className="font-bold text-slate-900 leading-snug">{order.productNameAr}</div>
                                 <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                                   <span className="text-[10px] text-slate-400 font-mono">
-                                    [{order.finishedProductId}] • {order.packagingOptionNameAr}
+                                    [{order.finishedProductId}]
+                                    {(() => {
+                                      const optLbl = resolveDisplayPackingOptionLabel({
+                                        product: prod,
+                                        suffix: order.packagingOptionSuffix,
+                                        rawNameAr: order.packagingOptionNameAr,
+                                        isAr: true,
+                                      });
+                                      return optLbl ? ` • ${optLbl}` : '';
+                                    })()}
                                   </span>
                                 </div>
                                 {order.isRework && (
@@ -9364,7 +9395,16 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <div className="flex-1 min-w-0">
                     <h4 className="font-extrabold text-sm text-slate-900 leading-snug">{order.productNameAr}</h4>
                     <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                      {order.packagingOptionNameAr} • <span className="font-mono">{order.finishedProductId}</span>
+                      {(() => {
+                        const optLbl = resolveDisplayPackingOptionLabel({
+                          product: prod,
+                          suffix: order.packagingOptionSuffix,
+                          rawNameAr: order.packagingOptionNameAr,
+                          isAr: true,
+                        });
+                        return optLbl ? <>{optLbl} • </> : null;
+                      })()}
+                      <span className="font-mono">{order.finishedProductId}</span>
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1 font-mono text-[10px] text-slate-500">
                       <span className="font-bold text-slate-700">{order.planDate}</span>
@@ -10085,14 +10125,16 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Calendar className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? '٢- المستقبل: الأوامر والخطط القادمة' : '2. Future: Upcoming Production Plans'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'مرتبة زمنياً تصاعدياً من الأقرب للأبعد، مقسمة إلى: أقرب يوم، الأيام السبعة القادمة، وما بعد ذلك.'
+                        : 'Chronological near-to-far schedule, grouped into: Nearest day, Next 7 days, and Beyond.'
+                    }
+                  >
+                    <span>{isAr ? '٢- المستقبل: الخطط القادمة' : '2. Future: Upcoming Plans'}</span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'مرتبة زمنياً تصاعدياً من الأقرب للأبعد، مقسمة إلى: أقرب يوم، الأيام السبعة القادمة، وما بعد ذلك.'
-                      : 'Chronological near-to-far schedule, grouped into: Nearest day, Next 7 days, and Beyond.'}
-                  </p>
                 </div>
               </div>
 
@@ -10207,14 +10249,16 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <History className="h-5 w-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? '٣- الماضي: أرشيف الأوامر والورديات السابقة' : '3. Past: Completed & Historical Orders'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'مرتبة تنازلياً من الأقرب للماضي (أمس) فالأبعد، مقسمة إلى: أقرب يوم، الأيام السبعة الماضية، والأرشيف الأقدم.'
+                        : 'Reverse chronological from nearest past (yesterday) to older, grouped into 3 distinct tiers.'
+                    }
+                  >
+                    <span>{isAr ? '٣- الماضي: الأرشيف' : '3. Past: History'}</span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'مرتبة تنازلياً من الأقرب للماضي (أمس) فالأبعد، مقسمة إلى: أقرب يوم، الأيام السبعة الماضية، والأرشيف الأقدم.'
-                      : 'Reverse chronological from nearest past (yesterday) to older, grouped into 3 distinct tiers.'}
-                  </p>
                 </div>
               </div>
 
@@ -10631,12 +10675,23 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           <div className="flex flex-wrap items-center gap-2">
                             <h4 className="font-extrabold text-slate-900 text-base leading-snug flex items-center gap-2">
                               <span>{order.productNameAr}</span>
-                              {order.packagingOptionNameAr && (
-                                <>
-                                  <span className="text-slate-400 font-normal">•</span>
-                                  <span className="text-indigo-900 font-bold">{order.packagingOptionNameAr}</span>
-                                </>
-                              )}
+                              {(() => {
+                                const prodMatch = finishedProducts.find(
+                                  (fp) => fp.code === order.finishedProductId || fp.id === order.finishedProductId
+                                );
+                                const optLbl = resolveDisplayPackingOptionLabel({
+                                  product: prodMatch,
+                                  suffix: order.packagingOptionSuffix,
+                                  rawNameAr: order.packagingOptionNameAr,
+                                  isAr: true,
+                                });
+                                return optLbl ? (
+                                  <>
+                                    <span className="text-slate-400 font-normal">•</span>
+                                    <span className="text-indigo-900 font-bold">{optLbl}</span>
+                                  </>
+                                ) : null;
+                              })()}
                             </h4>
                             {order.isRework && (
                               <span className="px-2 py-0.5 bg-amber-100 text-amber-900 border border-amber-300 font-bold rounded-lg text-[11px] flex items-center gap-1">
@@ -11438,17 +11493,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Gauge className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'إدارة تشغيل الوردية اليومية وإغلاق الصالة' : 'Daily Shift Management & Closure'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'التحقق من أوامر التشغيل الجارية، والتأكد من طباعة ملصقات البالتات وإغلاق الاستراحات قبل اعتماد إغلاق الوردية.'
+                        : 'Audit running orders, print pending labels, and close open breaks before final sealing.'
+                    }
+                  >
+                    <span>{isAr ? 'إدارة الوردية وإغلاق الصالة' : 'Shift Management & Closure'}</span>
                     <span className="px-2 py-0.5 bg-blue-50 text-blue-700 font-mono text-xs font-bold rounded-lg border border-blue-200">
                       {todayCalendarDateStr}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'التحقق من أوامر التشغيل الجارية، والتأكد من طباعة ملصقات البالتات وإغلاق الاستراحات قبل اعتماد إغلاق الوردية.'
-                      : 'Audit running orders, print pending labels, and close open breaks before final sealing.'}
-                  </p>
                 </div>
               </div>
 
@@ -11484,17 +11541,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <Boxes className="h-6 w-6" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-base text-slate-900 flex items-center gap-2">
-                    <span>{isAr ? 'المنتجات التامة بعهدة الصالة (بالتات تحت التسليم لمستودع التام)' : 'Staged Finished Products (Floor Pallets)'}</span>
+                  <h3
+                    className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                    title={
+                      isAr
+                        ? 'البالتات المنتجة حديثاً بالصالة، مجمعة حسب الصنف والشكل، في انتظار الترحيل لمستودع المنتجات التامة.'
+                        : 'Recently packed floor pallets grouped by product & packaging option awaiting transfer to FG Warehouse.'
+                    }
+                  >
+                    <span>{isAr ? 'المنتجات التامة بالصالة' : 'Floor Staged Pallets'}</span>
                     <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-900 rounded-full font-mono text-xs font-black">
                       {activeStagedFloorPallets.length} {isAr ? 'بالتات' : 'pallets'}
                     </span>
                   </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-0.5">
-                    {isAr
-                      ? 'البالتات المنتجة حديثاً بالصالة، مجمعة حسب الصنف والشكل، في انتظار الترحيل لمستودع المنتجات التامة.'
-                      : 'Recently packed floor pallets grouped by product & packaging option awaiting transfer to FG Warehouse.'}
-                  </p>
                 </div>
               </div>
 
@@ -11531,7 +11590,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               <div className="p-10 text-center text-slate-400 space-y-2">
                 <Boxes className="h-10 w-10 mx-auto text-slate-300 opacity-60" />
                 <p className="text-xs font-semibold">
-                  {isAr ? 'لا توجد بالتات منتج تام متراكمة بالصالة حالياً (كافة الإنتاج مرحل ومستلم بمستودع التام).' : 'No finished pallets staged on the floor.'}
+                  {isAr ? 'لا توجد بالتات تامة بالصالة' : 'No finished pallets staged on floor'}
                 </p>
               </div>
             ) : (
@@ -11562,12 +11621,20 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             <div className="flex flex-wrap items-center gap-2">
                               <h4 className="font-extrabold text-slate-900 text-base leading-snug flex items-center gap-2">
                                 <span>{group.productNameAr}</span>
-                                {group.packagingOptionNameAr && (
-                                  <>
-                                    <span className="text-slate-400 font-normal">•</span>
-                                    <span className="text-indigo-900 font-bold">{group.packagingOptionNameAr}</span>
-                                  </>
-                                )}
+                                {(() => {
+                                  const optLbl = resolveDisplayPackingOptionLabel({
+                                    product: prod,
+                                    suffix: group.packagingOptionSuffix,
+                                    rawNameAr: group.packagingOptionNameAr,
+                                    isAr: true,
+                                  });
+                                  return optLbl ? (
+                                    <>
+                                      <span className="text-slate-400 font-normal">•</span>
+                                      <span className="text-indigo-900 font-bold">{optLbl}</span>
+                                    </>
+                                  ) : null;
+                                })()}
                               </h4>
                               <span className="text-xs text-slate-400 font-mono">[{group.finishedProductId}]</span>
                             </div>
@@ -12035,29 +12102,33 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
             <form onSubmit={(e) => handleSavePalletPassport(false, [], e)} className="space-y-4 text-xs">
               {palletFormData.isWaitingMaterials && (
-                <div className="p-3 bg-amber-50 border border-amber-300 rounded-2xl flex items-center gap-2.5 text-xs text-amber-900">
-                  <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
-                  <div>
-                    <span className="font-bold block">
-                      {isAr ? '⚠️ هذه الباليتة مسجلة بحالة «بانتظار توفر الخامات» (لم تُخصم من المخزون)' : '⚠️ This pallet is registered in "Waiting Materials" status (no stock deducted)'}
-                    </span>
-                    <span className="text-[11px] text-amber-800">
-                      {isAr ? 'عند الضغط على «حفظ وتأكيد الباليتة»، سيتم فحص الرصيد وصرفها إذا توفر، أو يمكنك النقر على «حفظ بحالة بانتظار الخامات» للإبقاء عليها كمعلقة.' : 'Submitting will verify if stock is now available, or you can click "Save as Waiting Materials" to keep it as waiting.'}
-                    </span>
-                  </div>
+                <div
+                  className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl flex items-center gap-2 text-xs text-amber-900"
+                  title={
+                    isAr
+                      ? 'عند الضغط على «حفظ وتأكيد الباليتة»، سيتم فحص الرصيد وصرفها إذا توفر، أو يمكنك النقر على «حفظ بحالة بانتظار الخامات» للإبقاء عليها كمعلقة.'
+                      : 'Submitting will verify if stock is now available, or click "Save as Waiting Materials" to keep it pending.'
+                  }
+                >
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span className="font-bold">
+                    {isAr ? 'حالة «بانتظار توفر الخامات» (لم تُخصم)' : 'Waiting Materials status (no stock deducted)'}
+                  </span>
                 </div>
               )}
               {isAdminPalletAction && (
-                <div className="p-3 bg-purple-50 border border-purple-200 rounded-2xl flex items-center gap-2.5 text-xs text-purple-900">
-                  <ShieldAlert className="h-5 w-5 text-purple-600 shrink-0" />
-                  <div>
-                    <span className="font-bold block">
-                      {isAr ? 'وضع التعديل الإداري المتقدم (تجاوز الأقفال وإعادة الموازنة)' : 'Admin Override Mode (Bypassing Locks & Re-balancing)'}
-                    </span>
-                    <span className="text-[11px] text-purple-700">
-                      {isAr ? 'سيتم إلغاء خصومات الباليتة السابقة من الخامات والتنكات وتطبيق القيم الجديدة بالكامل دون ترك أرصدة يتيمة.' : 'Previous raw materials and tank liquid deductions will be cleanly rolled back and re-applied.'}
-                    </span>
-                  </div>
+                <div
+                  className="p-2.5 bg-purple-50 border border-purple-200 rounded-xl flex items-center gap-2 text-xs text-purple-900"
+                  title={
+                    isAr
+                      ? 'سيتم إلغاء خصومات الباليتة السابقة من الخامات والتنكات وتطبيق القيم الجديدة بالكامل دون ترك أرصدة يتيمة.'
+                      : 'Previous raw materials and tank liquid deductions will be cleanly rolled back and re-applied.'
+                  }
+                >
+                  <ShieldAlert className="h-4 w-4 text-purple-600 shrink-0" />
+                  <span className="font-bold">
+                    {isAr ? 'وضع التعديل الإداري (إعادة موازنة الأرصدة)' : 'Admin Override Mode (Re-balance Stock)'}
+                  </span>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
@@ -13182,25 +13253,37 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 </div>
 
                 {/* Packaging Option & BOM Recipe Selectors */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-200/60">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">{isAr ? 'خيار وتصميم العبوة *' : 'Packaging Option *'}</label>
-                    <select
-                      value={planFormData.packagingOptionSuffix}
-                      onChange={(e) => handlePlanOptionChange(e.target.value)}
-                      className="w-full p-2 border border-slate-300 rounded-xl bg-white font-bold text-slate-900 text-xs focus:ring-2 focus:ring-blue-500"
-                    >
-                      {(() => {
-                        const prod = finishedProducts.find((p) => p.code === planFormData.finishedProductId);
-                        const options = prod?.packagingOptions || [{ suffix: 'A', nameAr: 'التصميم القياسي' }];
-                        return options.map((opt) => (
-                          <option key={opt.suffix} value={opt.suffix}>
-                            [{opt.suffix}] {opt.nameAr || `خيار ${opt.suffix}`} (شدة: {opt.packagingRatio || prod?.packagingRatio || 12})
-                          </option>
-                        ));
-                      })()}
-                    </select>
-                  </div>
+                {(() => {
+                  const prod = finishedProducts.find((p) => p.code === planFormData.finishedProductId);
+                  const showOptionSelect = hasMultiplePackingOptions(prod);
+                  const options = prod?.packagingOptions || [];
+                  return (
+                    <div className={`grid grid-cols-1 ${showOptionSelect ? 'sm:grid-cols-2' : ''} gap-3 pt-1 border-t border-slate-200/60`}>
+                      {showOptionSelect && (
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">{isAr ? 'خيار وتصميم العبوة *' : 'Packaging Option *'}</label>
+                          <select
+                            value={planFormData.packagingOptionSuffix}
+                            onChange={(e) => handlePlanOptionChange(e.target.value)}
+                            className="w-full p-2 border border-slate-300 rounded-xl bg-white font-bold text-slate-900 text-xs focus:ring-2 focus:ring-blue-500"
+                          >
+                            {options.map((opt) => {
+                              const optLbl = resolveDisplayPackingOptionLabel({
+                                product: prod,
+                                suffix: opt.suffix,
+                                rawNameAr: opt.nameAr,
+                                rawNameEn: opt.nameEn,
+                                isAr,
+                              });
+                              return (
+                                <option key={opt.suffix} value={opt.suffix}>
+                                  [{opt.suffix}] {optLbl || (isAr ? `تعبئة ${opt.suffix}` : `Pack ${opt.suffix}`)} (شدة: {opt.packagingRatio || prod?.packagingRatio || 12})
+                                </option>
+                              );
+                            })}
+                          </select>
+                        </div>
+                      )}
 
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تركيبة الإنتاج (BOM Recipe) *' : 'BOM Recipe *'}</label>
@@ -13215,13 +13298,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       ) : (
                         availableBomRecipesForPlan.map((rec) => (
                           <option key={rec.code || rec.id} value={rec.code || rec.id}>
-                            [{rec.code}] {rec.nameAr || rec.nameEn} {rec.scopeType === 'option_specific' ? `[${rec.packagingOptionSuffix}]` : ''}
+                            [{rec.code}] {rec.nameAr || rec.nameEn} {rec.scopeType === 'option_specific' && rec.packagingOptionSuffix ? `[${rec.packagingOptionSuffix}]` : ''}
                           </option>
                         ))
                       )}
                     </select>
                   </div>
                 </div>
+                  );
+                })()}
               </div>
 
               {/* SECTION 2: PRODUCTION TARGETS, SHIFT DATE & SEQUENCE */}

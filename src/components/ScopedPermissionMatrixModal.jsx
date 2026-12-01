@@ -371,7 +371,12 @@ export default function ScopedPermissionMatrixModal({
               <ShieldCheck className="h-6 w-6" />
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2 flex-wrap">
+              <h3
+                className="text-base font-extrabold text-slate-900 flex items-center gap-2 flex-wrap"
+                title={isDeptMode
+                  ? (isAr ? 'تحديد الصلاحيات الافتراضية لكل قسم — يرثها تلقائياً جميع مستخدمي القسم.' : 'Configure default permissions per Department — inherited automatically by all department users.')
+                  : (isAr ? 'تخصيص صلاحيات فردية على مستوى المستخدم (الإطار الكهرماني = تخصيص فردي يعلو على القسم).' : 'Customize individual user overrides (amber ring = custom override over department template).')}
+              >
                 <span>{isAr ? 'مصفوفة الصلاحيات (الأقسام ← تخصيص المستخدمين)' : '3-Layer Permissions Matrix (Departments → User Overrides)'}</span>
                 {scopeType !== 'all' && targetKey !== 'all' && (
                   <span className="text-[11px] font-mono bg-indigo-50 text-indigo-800 border border-indigo-200 px-2 py-0.5 rounded-lg">
@@ -381,11 +386,6 @@ export default function ScopedPermissionMatrixModal({
                   </span>
                 )}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isDeptMode
-                  ? (isAr ? 'تحديد الصلاحيات الافتراضية لكل قسم — يرثها تلقائياً جميع مستخدمي القسم.' : 'Configure default permissions per Department — inherited automatically by all department users.')
-                  : (isAr ? 'تخصيص صلاحيات فردية على مستوى المستخدم (الإطار الكهرماني = تخصيص فردي يعلو على القسم).' : 'Customize individual user overrides (amber ring = custom override over department template).')}
-              </p>
             </div>
           </div>
 
