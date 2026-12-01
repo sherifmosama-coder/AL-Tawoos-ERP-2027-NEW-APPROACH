@@ -1006,7 +1006,10 @@ export const APP_ARCHITECTURE = {
             returnHandshakeStatus: { labelAr: "حالة مطابقة المرتجعات", labelEn: "Return Handshake Status", type: "enum", options: ["none", "pending_wh_confirm", "pending_accounting_confirm", "discrepancy_pending_accounting", "reconciled"], sample: "reconciled" },
             stockReturnDate: { labelAr: "تاريخ إضافة المرتجع الفعلي للمخزن (جرد)", labelEn: "Physical Stock Return Date (EOD Deferral)", type: "date", sample: "2026-11-19" },
             loadingWorkers: { labelAr: "عمالة التحميل ونسب المجهود", labelEn: "Loading Crew & Effort %", type: "array" },
-            offloadingWorkers: { labelAr: "عمالة التفريغ والتوزيع ونسب المجهود", labelEn: "Offloading Crew & Effort %", type: "array" }
+            offloadingWorkers: { labelAr: "عمالة التفريغ والتوزيع ونسب المجهود", labelEn: "Offloading Crew & Effort %", type: "array" },
+            tripSkuCostsByCol: { labelAr: "متوسط تكلفة الباليتات المرجح للرحلة", labelEn: "Trip SKU Weighted Pallet Cost Map", type: "object" },
+            returnPalletDestinations: { labelAr: "توجيه باليتات المرتجع بالمخزن", labelEn: "WH Return Pallet Allocation Destinations", type: "object" },
+            whReturnPalletProcessed: { labelAr: "تم تحديث أرصدة باليتات المرتجع", labelEn: "WH Return Pallets Processed", type: "boolean", sample: true }
           }
         },
         sales_invoicing: {
@@ -1028,7 +1031,16 @@ export const APP_ARCHITECTURE = {
             status: { labelAr: "حالة المستند", labelEn: "Document Status", type: "enum", options: ["issued", "superseded", "voided"], sample: "issued" },
             invoiceDate: { labelAr: "تاريخ الفاتورة", labelEn: "Invoice Date", type: "date", required: true, sample: "2026-11-28" },
             isSplitLoad: { labelAr: "مشاركة مسلسل للتحميل المجزأ", labelEn: "Split-Load Serial Share", type: "boolean", sample: false },
-            cashSales: { labelAr: "بيع نقدي (بدون تسجيل ضريبي للمشتري)", labelEn: "Cash Sales Mask", type: "boolean", sample: false }
+            cashSales: { labelAr: "بيع نقدي (بدون تسجيل ضريبي للمشتري)", labelEn: "Cash Sales Mask", type: "boolean", sample: false },
+            glPosted: { labelAr: "مرحل للأستاذ العام", labelEn: "GL Revenue Entry Posted", type: "boolean", sample: true },
+            cogsPosted: { labelAr: "مرحل تكلفة البضاعة المباعة", labelEn: "GL COGS Entry Posted", type: "boolean", sample: true },
+            cogsAmount: { labelAr: "قيمة تكلفة البضاعة المباعة (EGP)", labelEn: "COGS Amount (EGP)", type: "number", sample: 2600 },
+            paymentStatus: { labelAr: "حالة السداد المستقلة", labelEn: "Independent Payment Status", type: "enum", options: ["unpaid", "partially_paid", "paid"], sample: "unpaid" },
+            paidAmount: { labelAr: "المبلغ المسدد (EGP)", labelEn: "Paid Amount (EGP)", type: "number", sample: 0 },
+            remainingAmount: { labelAr: "المبلغ المتبقي (EGP)", labelEn: "Remaining Receivable Amount (EGP)", type: "number", sample: 2260 },
+            etaStatus: { labelAr: "حالة الضرائب الإلكترونية", labelEn: "ETA Portal Status", type: "enum", options: ["not_submitted", "valid", "invalid", "external_valid", "external_mismatch"], sample: "valid" },
+            etaUuid: { labelAr: "المعرف الضريبي ETA UUID", labelEn: "ETA Document UUID", type: "string", sample: "" },
+            etaPdfArchived: { labelAr: "أرشفة PDF الضرائب", labelEn: "Official ETA PDF Archived", type: "boolean", sample: true }
           }
         },
         price_lists: {
@@ -1913,5 +1925,44 @@ export const SALES_DISTRIBUTION_UX_ARCHITECTURE = {
     truckDisplayStandard: 'TruckNameBadge renders the vehicle display name only (vehicleModel || name || code); plateNumber is limited to hover metadata and adjacent copy icon outside VehiclesMaster & printed gate slips.',
     clientBranchProfileStandard: 'ClientProfileModal serves as the single app-wide popup for branch contact/schedule spotlight, commercial/tax overview, past SKU/packing/price/VAT breakdown, and 1-click Past Order Duplication (strictly copying products, packing option, qty, bonus & VAT mode with live pricing recalculation).',
     loadingPlanPreSaveAndComments: 'Filter bars and Fleet Operational Dashboard default collapsed; status toggling is allowed prior to mandatory assignment fields with order-level Save enforcing Trip #, Truck & Driver on non-Pending orders; trip comments sync via YYYY-MM-DD_#LO between Floating Dock and Fleet Dashboard.'
+  }
+};
+
+
+/**
+ * Sales Invoicing & Egypt ETA e-Invoicing Architecture Specification
+ */
+export const SALES_INVOICING_AND_ETA_ARCHITECTURE = {
+  version: '2.0-eta-and-tax-transform',
+  collections: ['sales_invoices', 'eta_pdf_archives'],
+  rules: {
+    documentCentricIsolation: 'Tax Invoices (Tawoos/PL) and Internal Delivery Notes maintain strictly separated sequences, prefixes, starting serials, and subtabs sorted newest-serial-first.',
+    internalTaxTransformation: 'Internal Tax Transformation converts Delivery Notes to inclusive VAT Tax Invoices keeping original grand total exact, enforces configurable ETA Cash Sales cap (25,000 EGP), and suppresses Delivery Note GL upon Tax issuance.',
+    cairoTimezoneAndUnits: 'All invoicing timestamps and ETA dateTimeIssued conform to Africa/Cairo; ETA unit mappings use CT (Carton) and PK (Shrink/Pack) with banned placeholder packing labels stripped.',
+    etaSigningAndVerification: 'Supports v0.9/v1.0 payloads, USB e-Token signing bridge, automated 15m/post-push PDF archiving in eta_pdf_archives, and 6-point External ETA verification (external_valid vs external_mismatch).'
+  }
+};
+
+/**
+ * Sales Financial Integrity, Fulfillment Gate & Pallet-Tracked Perpetual COGS Architecture
+ */
+export const SALES_FINANCIAL_INTEGRITY_AND_COGS_ARCHITECTURE = {
+  version: '2.0-pallet-perpetual-cogs-and-gate',
+  glAccounts: {
+    rawMaterialsInventory: '1020201',
+    wipInventory: '1020202',
+    finishedGoodsInventory: '1020203',
+    clientsAr: '1020301',
+    whtReceivable: '1020405',
+    outputVat: '2020201',
+    customerAdvances: '2020205',
+    salesRevenue: '4010101',
+    cogsDirect: '3010101',
+    retainedEarningsOpeningEquity: '20102'
+  },
+  rules: {
+    preTransitFulfillmentGate: 'evaluateOrderAdvanceGate blocks supply orders (and merged_on_parent split children via parent billing order) past prepare unless both a confirmed truck dispatch and all required committed invoices exist; General Admin bypass logs a mandatory written reason.',
+    salesDeliveryGlAndAdvances: 'syncOrderDeliveryGlCore posts/reverses JE-SINV-{docId} and JE-COGS-{docId} honoring Dual-Ledger isTaxOfficial; paymentStatus is independent of fulfillmentStatus; excess cash/bank receipts book to Customer Advances 2020205; client pickers list Main Client Trade Names with optional Branch filtering.',
+    manualPalletCogsChain: 'Inventory valuation flows atomically via JE-WIP-{palletId} (1020201 -> 1020202), JE-FGI-{palletId} via inventoryAcceptFgTransfer (1020202 -> 1020203), strict manual dispatch picking in TruckDispatchModal (weightedCostPerLarge), RET-PAL-* (status: return_accepted) on warehouse returns, JE-COGS-{docId} (1020203 -> 3010101), and JE-OB-FG-INIT opening stock sync.'
   }
 };

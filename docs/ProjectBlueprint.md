@@ -1753,3 +1753,68 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
 - **Audit Logs Hub & Sales Delete Safeguard (`AuditLogsHub.jsx` & `SalesOrdersMaster.jsx`)**:
   - Dedicated Audit Logs viewer inside Admin Control Panel paired with both client- and server-enforced Sales Order deletion protection preventing deletion of dispatched or dispatch/return-document-linked orders.
 
+
+---
+
+## 36. Sales Invoicing & Egypt ETA e-Invoicing (`#sales_invoicing`, `sales_invoices`, `eta_pdf_archives`)
+
+- **Navigation & Collections**: Registered `sales_invoicing` under Sales & Distribution (`sales.tabs.sales_invoicing`), backed by server-owned `sales_invoices` and `eta_pdf_archives` (client direct writes denied by `firestore.rules`).
+- **Document-Centric View & Strict Sequence Isolation**:
+  - Top switcher between **Issued Documents** (default) and **Pending Issuance**, with strictly separated **Tax Invoices** (`Tawoos` / `PL`) and **Delivery Notes** (`DeliveryNote`) subtabs sorted newest-serial-first so tax and internal sequences never mix.
+  - Configurable General Settings prefixes (`taxSerialPrefix`, `dnSerialPrefix`), permanently locked one-time starting serials (`taxStartingSerial`, `dnStartingSerial`), skipped serial detection (ignoring historical baseline jumps ≥ 100), and Option-B batch serial assignment.
+  - Pre-ETA-Valid invoices permit serial and date editing (`version` tracking, superseding old copies cleanly).
+  - Compact `InvoiceLogisticsChip` & `SplitDocChip` provide non-cluttered cross-tab deep links and instant preview access across `#sales_orders`, `#loading_plan`, `#truck_dispatch`, `#client_master`, and `#partner_statements`.
+- **Internal Tax Transformation & 25k Cash Sales Compliance**:
+  - `InternalTaxTransformModal` converts non-VAT Delivery Notes into compliant `vatMode = 'inclusive'` Tax Invoices while preserving the exact grand total, auto-packing Cash Sales slices up to `etaCashSalesCapEgp` (default `25,000 EGP`) enforced both client-side and server-side (`functions/sales/salesInvoicingEngine.js`), and keeping the original Delivery Note suppressed from GL (`glSuppressedByTransformation`).
+- **Unit Standards & Packing Option Rules**:
+  - Maps `Carton` → official ETA `CT` code and `Shrink / شرنك` → `PK` (`Pack`) code; enforces ETA Code / dual-barcode selection rules; permanently bans placeholder `(التصميم القياسي المعتمد)` / `Standard Design` strings and hides single-option packaging noise across UIs and printouts.
+  - All timestamps and `dateTimeIssued` fields strictly standardize on **`Africa/Cairo`** timezone (`dateUtils.js`).
+- **Egypt ETA e-Invoicing & Automated PDF Archival (`functions/sales/etaIntegrationEngine.js`)**:
+  - Supports v0.9 / v1.0 document JSON generation, Windows USB e-Token CAdES signing bridge, live ETA code verification, and automated 15-minute + post-push archival of official ETA PDFs into `eta_pdf_archives`.
+  - 6-point **External ETA Verification** classifies portal-originated mismatches (`external_valid` vs `external_mismatch`), styles superseded invalid duplicates cleanly (`Valid record exists`), excludes invalid records from monetary totals, and defaults ETA Sync view to `needs_action`.
+
+---
+
+## 37. Sales-to-GL Financial Integrity, Multi-Invoice Receipts & Customer Advances (`2020205`)
+
+- **Sales Delivery Recognition & Reversal (`functions/sales/salesAccountingEngine.js`)**:
+  - **`syncOrderDeliveryGlCore`**: Triggered automatically when orders reach `delivered` (`salesSyncOrderDeliveryGl`, `salesCommitInvoiceDocument`), posting balanced double-entry journal `JE-SINV-{docId}` (`Dr. 1020301 Clients AR` + `Dr. 1020405 WHT 1%` / `Cr. 4010101 Sales Revenue` + `Cr. 2020201 Output VAT 14%`).
+  - **Dual-Ledger Classification & Internal Tax Transformation Guard**: Tax Invoices (`Tawoos`/`PL`) post with `isTaxOfficial: true`; Delivery Notes post with `isTaxOfficial: false`; Internal Tax Transformation automatically suppresses/reverses (`JE-REV-SINV-{docId}`) any prior Delivery Note GL when active Tax Invoice(s) exist for the order. Reversal also triggers on order revert from delivered, voiding, or superseding revisions.
+  - **Admin Backfill Tooling**: General-Admin `salesBackfillDeliveredInvoicesGl` callable launched from **Chart of Accounts → Journal Entries** (`ChartOfAccountsMaster.jsx`), automatically provisioning `2020205` if absent.
+  - **Accounting Review Deliverable**: Exported Arabic accountant walkthrough in [Sales_Financial_Integrity_Accounting_Review_AR.pdf](file:///Users/sherif/Documents/Firebase/tawoos-erp/docs/Sales_Financial_Integrity_Accounting_Review_AR.pdf).
+- **Independent Payment Rollups & Customer Advances (`2020205`)**:
+  - Decouples `paymentStatus` (`unpaid | partially_paid | paid`), `paidAmount`, `remainingAmount`, and `totalInvoicedAmount` from operational `fulfillmentStatus` (reverting/re-delivering never overwrites settlement truth).
+  - Cash/Bank receipt vouchers support multi-invoice chronological allocation; excess/unallocated receipts credit `2020205` **Customer Advances (Unearned Revenue)** with manual settlement & reversal callables (`financeApplyClientAdvanceToInvoices`, `financeReverseClientAdvanceSettlement` in `functions/finance/clientReceivablesEngine.js`).
+- **Main Client Trade Name + Branch Scope Filtering (`CashSafeMaster.jsx`, `PartnerStatementsMaster.jsx`)**:
+  - Client dropdowns populate distinct Main Client trade names (`SearchableSelect`), paired with an optional Branch selector that scopes client invoice lists cleanly without duplicating trade names in primary dropdowns.
+
+---
+
+## 38. Real-Time Authenticated Teammate Presence (`user_presence/{uid}`)
+
+- Replaced simulated online teammate lists with live authenticated Firebase Presence (`user_presence/{uid}`) synced by `App.jsx` (heartbeat + visibility/unload state) and rendered in `TopNavbar.jsx` ("User & Online Teammates").
+
+---
+
+## 39. Pre-Transit Dispatch + Invoice Fulfillment Gate (`fulfillmentGateHelpers.js`)
+
+- **Mandatory Pre-Transit Check (`SalesLoadingPlanMaster.jsx`)**:
+  - `evaluateOrderAdvanceGate` prevents outbound `supply` orders (and `merged_on_parent` split children via parent billing order resolution) from advancing past `prepare` (`Preparing`) into `shipped` (`Out for Delivery`) / `delivered` until **both** a confirmed `truck_dispatches` record (`loaded | dispatched | delivered | returned` or `fgWarehouseDispatched: true`) **and** all required committed `sales_invoices` documents (`evaluateOrderInvoicingStatus` with zero missing or stale revision docs) exist.
+  - `admin`, `collection`, `return_deduct`, `return_no_deduct`, `invoice_only_with_tax`, `invoice_only_no_tax`, and `isSplitParent` bypass the gate cleanly.
+  - **Audited General Admin Override**: General Admins may override an incomplete gate only after supplying a mandatory written reason (`gateOverrideModal` / bulk transition modal reason field), permanently logged to `order.auditTrail`.
+
+---
+
+## 40. Pallet-Tracked Perpetual Inventory (`1020201 → 1020202 → 1020203`) & Exact Sales COGS (`3010101`)
+
+- **Opening Stock Unit Cost & Live Pallet Running Balances**:
+  - Added `openingCostPerLarge` per packaging option in `FinishedProductsMaster.jsx`; `fgStockEngine.js` incorporates `OB-{optionCode}` valuation and tracks `dispatchedQtyLarge`, `returnedQtyLarge`, and `remainingQtyLarge` across accepted production pallets, `OB-*` opening lots, and `RET-PAL-*` return pallets (`FgBalancesMaster.jsx`).
+- **Strictly Manual Dispatch Pallet Picking & Trip Weighted Cost (`palletCogsHelpers.js`, `TruckDispatchModal.jsx`)**:
+  - Warehouse Dispatch requires 100% manual carton allocation across available accepted pallets (`transferred_to_fg`, `accepted_in_fg`, `accepted`, `return_accepted`, and `OB-*`) matching exact SKU & packaging option — **no auto-FIFO**. Confirming computes weighted cost per carton (`tripSkuCostsByCol`) and atomically updates pallet running balances + `sales_orders.dispatchCogsSnapshot` inside `salesConfirmTruckDispatch` (`functions/sales/truckDispatchEngine.js`).
+- **Warehouse Return Pallet Allocation (`TruckReturnReceivingModal.jsx`)**:
+  - When confirming physical truck returns (`salesSubmitReturnStep` / `salesFinalizeReturnHandshake`), WH Custodian selects per-SKU whether to restore returned cartons onto an existing pallet (`existing_pallet`) or create a deterministic Return Pallet (`RET-PAL-*`, `status: 'return_accepted'`) carrying the trip's weighted cost. `fgStockEngine.js` displays `RET-PAL-*` balances directly while excluding them from `producedIn` to avoid double-counting against `TRIP_CLIENT_RETURN` / `TRIP_EXTRAS_RETURN`.
+- **Full Perpetual Inventory GL Chain**:
+  - **WIP Materialization (`1020201 → 1020202`)**: `inventoryRegisterWorkOrderPallet` (`functions/inventory/productionInventoryEngine.js`) initializes `remainingQtyLarge` on `staged_floor_pallets` and posts balanced `JE-WIP-{palletId}` (`Dr. 1020202 WIP / Cr. 1020201 Raw Materials`); `inventoryReverseWorkOrderPallet` blocks reversal after FG acceptance or dispatch and posts `JE-REV-WIP-{palletId}`.
+  - **FG Inward Acceptance (`1020202 → 1020203`)**: Atomic callable `inventoryAcceptFgTransfer` (`functions/inventory/stockControlEngine.js`) updates `staged_floor_pallets`, `work_orders`/`production_work_orders`, and `stock_transfers` while posting `JE-FGI-{palletId}` (`Dr. 1020203 FG Inventory / Cr. 1020202 WIP`).
+  - **Sales Delivery COGS (`1020203 → 3010101`)**: `syncOrderDeliveryGlCore` (`functions/sales/salesAccountingEngine.js`, `salesAccountingHelpers.js`) multiplies invoice `totalQty` (already in cartons) by `tripSkuCostsByCol` (with opening-cost fallback) and posts/reverses `JE-COGS-{docId}` / `JE-REV-COGS-{docId}` (`Dr. 3010101 COGS / Cr. 1020203 FG Inventory`, inheriting Dual-Ledger `isTaxOfficial`) in lockstep with `JE-SINV-{docId}`.
+  - **Opening & Pre-Cutoff FG Sync**: General-Admin callable `financeSyncOpeningFgInventoryGl` (launched from **Chart of Accounts → Journal Entries**) posts/updates idempotent `JE-OB-FG-INIT` (`Dr. 1020203 FG Inventory / Cr. 20102 Retained Earnings`).
