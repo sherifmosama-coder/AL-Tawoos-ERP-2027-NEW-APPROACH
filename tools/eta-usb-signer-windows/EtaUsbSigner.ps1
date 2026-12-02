@@ -40,13 +40,63 @@ function Select-BestEtaCertificate {
         $match = $certs | Where-Object { $_.Thumbprint -ieq $PreferredThumbprint } | Select-Object -First 1
         if ($match) { return $match }
     }
-    # Prefer Egyptian CA / Egypt Trust / MCDR / Token certificates when multiple exist
+    # Prioritize Egyptian taxpayer e-Seal certs (OID.2.5.4.97=VATEG-...) first
+    $vategMatch = $certs | Where-Object {
+        $_.Subject -match "OID\.2\.5\.4\.97=VATEG-"
+    } | Sort-Object NotAfter -Descending | Select-Object -First 1
+    if ($vategMatch) { return $vategMatch }
+    # Otherwise prefer Egyptian CA / Egypt Trust / MCDR / Token certificates when multiple exist
     $preferred = $certs | Where-Object {
         $_.Issuer -match "Egypt Trust|MCDR|SNS|Egypt|SEAL|Seal" -or
         $_.Subject -match "SERIALNUMBER=|OID\.2\.5\.4\.97="
     } | Sort-Object NotAfter -Descending | Select-Object -First 1
     if ($preferred) { return $preferred }
     return ($certs | Sort-Object NotAfter -Descending | Select-Object -First 1)
+}
+
+function New-DerLength {
+    param([int]$Length)
+    if ($Length -lt 128) {
+        return , [byte[]]@([byte]$Length)
+    } elseif ($Length -lt 256) {
+        return , [byte[]]@(0x81, [byte]$Length)
+    } else {
+        return , [byte[]]@(0x82, [byte](($Length -shr 8) -band 0xFF), [byte]($Length -band 0xFF))
+    }
+}
+
+function New-DerTlv {
+    param(
+        [byte]$Tag,
+        [byte[]]$Value
+    )
+    [byte[]]$lenBytes = New-DerLength -Length $Value.Length
+    $ms = New-Object System.IO.MemoryStream
+    $ms.WriteByte($Tag)
+    $ms.Write($lenBytes, 0, $lenBytes.Length)
+    if ($Value.Length -gt 0) {
+        $ms.Write($Value, 0, $Value.Length)
+    }
+    [byte[]]$out = $ms.ToArray()
+    $ms.Dispose()
+    return , $out
+}
+
+function Join-ByteArrays {
+    param(
+        [byte[]]$First,
+        [byte[]]$Second
+    )
+    $ms = New-Object System.IO.MemoryStream
+    if ($First -and $First.Length -gt 0) {
+        $ms.Write($First, 0, $First.Length)
+    }
+    if ($Second -and $Second.Length -gt 0) {
+        $ms.Write($Second, 0, $Second.Length)
+    }
+    [byte[]]$out = $ms.ToArray()
+    $ms.Dispose()
+    return , $out
 }
 
 function New-CadesBesSignatureBase64 {
@@ -56,25 +106,50 @@ function New-CadesBesSignatureBase64 {
     )
 
     [byte[]]$utf8Bytes = [System.Text.Encoding]::UTF8.GetBytes($CanonicalPayload)
-    $contentInfo = New-Object System.Security.Cryptography.Pkcs.ContentInfo -ArgumentList (, $utf8Bytes)
+
+    # Egypt ETA / ITIDA CAdES-BES spec mandates:
+    # - encapContentInfo.eContentType = 1.2.840.113549.1.7.5 (pkcs7-digestData), SignedData.version = 3
+    # - Detached signature (no encapsulated eContent)
+    # - messageDigest = SHA-256(UTF-8 canonical string)
+    $digestedDataOid = New-Object System.Security.Cryptography.Oid("1.2.840.113549.1.7.5")
+    $contentInfo = New-Object System.Security.Cryptography.Pkcs.ContentInfo -ArgumentList $digestedDataOid, $utf8Bytes
     $signedCms = New-Object System.Security.Cryptography.Pkcs.SignedCms -ArgumentList $contentInfo, $true
     $cmsSigner = New-Object System.Security.Cryptography.Pkcs.CmsSigner -ArgumentList ([System.Security.Cryptography.Pkcs.SubjectIdentifierType]::IssuerAndSerialNumber), $Certificate
     $cmsSigner.IncludeOption = [System.Security.Cryptography.X509Certificates.X509IncludeOption]::EndCertOnly
     $cmsSigner.DigestAlgorithm = New-Object System.Security.Cryptography.Oid("2.16.840.1.101.3.4.2.1") # SHA-256
 
-    # Build signing-certificate-v2 (EssCertIDv2) attribute (OID 1.2.840.113549.1.9.16.2.47) per ETA CAdES-BES spec
+    # Build RFC 5035 signing-certificate-v2 (ESSCertIDv2 + IssuerSerial) attribute (OID 1.2.840.113549.1.9.16.2.47)
     $sha256 = [System.Security.Cryptography.SHA256]::Create()
     [byte[]]$certHash = $sha256.ComputeHash($Certificate.RawData)
     $sha256.Dispose()
 
-    # ASN.1 DER encode:
-    # SigningCertificateV2 ::= SEQUENCE { certs SEQUENCE OF ESSCertIDv2 }
-    # ESSCertIDv2 ::= SEQUENCE { hashAlgorithm AlgorithmIdentifier DEFAULT sha256, certHash OCTET STRING }
-    # Since sha-256 is default in ESSCertIDv2, minimal valid ESSCertIDv2 = SEQUENCE { OCTET STRING(32 bytes) }
-    [byte[]]$octetTag = [byte[]]@(0x04, [byte]$certHash.Length) + $certHash
-    [byte[]]$essCertIdSeq = [byte[]]@(0x30, [byte]$octetTag.Length) + $octetTag
-    [byte[]]$certsSeq = [byte[]]@(0x30, [byte]$essCertIdSeq.Length) + $essCertIdSeq
-    [byte[]]$signingCertV2Seq = [byte[]]@(0x30, [byte]$certsSeq.Length) + $certsSeq
+    [byte[]]$certHashTlv = New-DerTlv -Tag 0x04 -Value $certHash
+
+    # IssuerSerial ::= SEQUENCE { issuer GeneralNames, serialNumber INTEGER }
+    [byte[]]$issuerRaw = $Certificate.IssuerName.RawData
+    [byte[]]$dirNameTlv = New-DerTlv -Tag 0xA4 -Value $issuerRaw
+    [byte[]]$generalNamesTlv = New-DerTlv -Tag 0x30 -Value $dirNameTlv
+
+    [byte[]]$serialBe = $Certificate.GetSerialNumber()
+    [Array]::Reverse($serialBe)
+    $firstNonZero = 0
+    while ($firstNonZero -lt ($serialBe.Length - 1) -and $serialBe[$firstNonZero] -eq 0x00) {
+        $firstNonZero++
+    }
+    if ($firstNonZero -gt 0) {
+        [byte[]]$serialBe = [byte[]]$serialBe[$firstNonZero..($serialBe.Length - 1)]
+    }
+    if (($serialBe[0] -band 0x80) -ne 0) {
+        [byte[]]$serialBe = Join-ByteArrays -First ([byte[]]@(0x00)) -Second $serialBe
+    }
+    [byte[]]$serialTlv = New-DerTlv -Tag 0x02 -Value $serialBe
+
+    [byte[]]$issuerSerialBody = Join-ByteArrays -First $generalNamesTlv -Second $serialTlv
+    [byte[]]$issuerSerialTlv = New-DerTlv -Tag 0x30 -Value $issuerSerialBody
+    [byte[]]$essCertIdBody = Join-ByteArrays -First $certHashTlv -Second $issuerSerialTlv
+    [byte[]]$essCertIdSeq = New-DerTlv -Tag 0x30 -Value $essCertIdBody
+    [byte[]]$certsSeq = New-DerTlv -Tag 0x30 -Value $essCertIdSeq
+    [byte[]]$signingCertV2Seq = New-DerTlv -Tag 0x30 -Value $certsSeq
 
     $signingCertOid = New-Object System.Security.Cryptography.Oid("1.2.840.113549.1.9.16.2.47")
     $signingCertAttr = New-Object System.Security.Cryptography.AsnEncodedData -ArgumentList $signingCertOid, $signingCertV2Seq
@@ -85,7 +160,24 @@ function New-CadesBesSignatureBase64 {
 
     # Compute signature (prompts USB Token middleware for PIN if not cached)
     $signedCms.ComputeSignature($cmsSigner, $false)
-    $encoded = $signedCms.Encode()
+    [byte[]]$encoded = $signedCms.Encode()
+
+    # Diagnostic self-check: ensure detached CMS has zero encapsulated eContent
+    $innerLen = -1
+    $innerOid = $signedCms.ContentInfo.ContentType.Value
+    try {
+        $verifyCms = New-Object System.Security.Cryptography.Pkcs.SignedCms
+        $verifyCms.Decode($encoded)
+        $innerLen = $verifyCms.ContentInfo.Content.Length
+        $innerOid = $verifyCms.ContentInfo.ContentType.Value
+        if ($innerLen -gt 0) {
+            throw "Generated CMS signature unexpectedly contains encapsulated content ($innerLen bytes)."
+        }
+    } catch {
+        if ($innerLen -gt 0) { throw }
+    }
+
+    Write-Host ("  CMS Debug -> Detached={0} | ContentType={1} | EncapBytes={2} | TotalCmsBytes={3}" -f $signedCms.Detached, $innerOid, $innerLen, $encoded.Length) -ForegroundColor DarkCyan
     return [Convert]::ToBase64String($encoded)
 }
 
