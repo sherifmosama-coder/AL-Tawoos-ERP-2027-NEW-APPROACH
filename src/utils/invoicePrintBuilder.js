@@ -34,6 +34,114 @@ const fmtMoney = (n) => {
   return num < 0 ? `(${Math.abs(num).toFixed(2)})` : num.toFixed(2);
 };
 
+// GS1 / ISO-15420 EAN-13 encoding tables
+const EAN13_L_CODES = [
+  '0001101', '0011001', '0010011', '0111101', '0100011',
+  '0110001', '0101111', '0111011', '0110111', '0001011',
+];
+const EAN13_G_CODES = [
+  '0100111', '0110011', '0011011', '0100001', '0011101',
+  '0111001', '0000101', '0010001', '0001001', '0010111',
+];
+const EAN13_R_CODES = [
+  '1110010', '1100110', '1101100', '1000010', '1011100',
+  '1001110', '1010000', '1000100', '1001000', '1110100',
+];
+const EAN13_PARITY_PATTERNS = [
+  'LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG',
+  'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL',
+];
+
+/**
+ * Checks whether a barcode string is a valid 13-digit EAN-13 code (including GS1 check digit).
+ */
+export function isValidEan13(raw) {
+  const clean = String(raw ?? '').trim();
+  if (!/^\d{13}$/.test(clean)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i += 1) {
+    const d = clean.charCodeAt(i) - 48;
+    sum += d * (i % 2 === 0 ? 1 : 3);
+  }
+  const expectedCheck = (10 - (sum % 10)) % 10;
+  return clean.charCodeAt(12) - 48 === expectedCheck;
+}
+
+/**
+ * Generates a scannable, crisp vector SVG for a valid 13-digit EAN-13 barcode.
+ * Returns null if `raw` is not EAN-13 compliant.
+ */
+export function renderEan13BarcodeSvg(raw) {
+  const clean = String(raw ?? '').trim();
+  if (!isValidEan13(clean)) return null;
+
+  const firstDigit = Number(clean[0]);
+  const parity = EAN13_PARITY_PATTERNS[firstDigit];
+  let bits = '101'; // Left guard (modules 0..2)
+
+  for (let i = 1; i <= 6; i += 1) {
+    const d = Number(clean[i]);
+    bits += parity[i - 1] === 'L' ? EAN13_L_CODES[d] : EAN13_G_CODES[d];
+  }
+
+  bits += '01010'; // Center guard (modules 45..49)
+
+  for (let i = 7; i <= 12; i += 1) {
+    const d = Number(clean[i]);
+    bits += EAN13_R_CODES[d];
+  }
+
+  bits += '101'; // Right guard (modules 92..94)
+
+  const quietLeft = 11;
+  const quietRight = 8;
+  const totalWidth = quietLeft + bits.length + quietRight; // 114
+  const dataBarHeight = 27;
+  const guardBarHeight = 32;
+
+  const isGuardBit = (idx) => idx < 3 || (idx >= 45 && idx < 50) || idx >= 92;
+
+  const rects = [];
+  let runStart = -1;
+  let runGuard = false;
+  for (let i = 0; i <= bits.length; i += 1) {
+    const isOne = i < bits.length && bits[i] === '1';
+    const currGuard = i < bits.length && isGuardBit(i);
+    if (isOne && runStart === -1) {
+      runStart = i;
+      runGuard = currGuard;
+    } else if (isOne && currGuard !== runGuard) {
+      const h = runGuard ? guardBarHeight : dataBarHeight;
+      rects.push(`<rect x="${quietLeft + runStart}" y="2" width="${i - runStart}" height="${h}" fill="#000000" />`);
+      runStart = i;
+      runGuard = currGuard;
+    } else if (!isOne && runStart !== -1) {
+      const h = runGuard ? guardBarHeight : dataBarHeight;
+      rects.push(`<rect x="${quietLeft + runStart}" y="2" width="${i - runStart}" height="${h}" fill="#000000" />`);
+      runStart = -1;
+    }
+  }
+
+  const leftDigits = clean.slice(1, 7);
+  const rightDigits = clean.slice(7, 13);
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalWidth} 41" width="114" height="41" class="ean13-svg" role="img" aria-label="EAN-13 ${escapeHtml(clean)}" shape-rendering="crispEdges">
+    <rect x="0" y="0" width="${totalWidth}" height="41" fill="#ffffff" />
+    ${rects.join('')}
+    <text x="5.5" y="38.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8" font-weight="700" fill="#0f172a">${escapeHtml(clean[0])}</text>
+    <text x="35" y="38.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8" font-weight="700" letter-spacing="0.4" fill="#0f172a">${escapeHtml(leftDigits)}</text>
+    <text x="82" y="38.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8" font-weight="700" letter-spacing="0.4" fill="#0f172a">${escapeHtml(rightDigits)}</text>
+  </svg>`;
+}
+
+function renderInvoiceBarcodeCellContent(raw) {
+  const clean = String(raw ?? '').trim();
+  if (!clean) return '<span class="barcode-text">—</span>';
+  const svg = renderEan13BarcodeSvg(clean);
+  if (svg) return `<div class="ean13-wrap">${svg}</div>`;
+  return `<span class="barcode-text">${escapeHtml(clean)}</span>`;
+}
+
 /**
  * Generates self-contained printable A4 HTML for an invoice or delivery note snapshot.
  */
@@ -214,7 +322,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
                   ${line.bonus > 0 ? `<span class="bonus-hint">${isAr ? `(شامل بونص ${line.bonus})` : `(incl. ${line.bonus} bonus)`}</span>` : ''}
                 </div>
               </td>
-              <td class="barcode-text">${escapeHtml(line.barcode || '—')}</td>
+              <td class="barcode-cell">${renderInvoiceBarcodeCellContent(line.barcode)}</td>
               <td>${escapeHtml(unitLabel)}</td>
               <td class="num-cell strong">${fmtNum(displayQty, 0)}</td>
               <td class="num-cell">${fmtNum(adjUnitPrice, 2)}</td>
@@ -494,7 +602,10 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     .item-code { font-size: 9.5px; font-family: ui-monospace, monospace; color: #64748b; }
     .bonus-hint { font-size: 9.5px; color: #047857; font-weight: 700; }
     .bonus-cell { color: #047857; font-weight: 800; }
-    .barcode-text { font-family: ui-monospace, monospace; font-size: 10px; color: #475569; }
+    .barcode-cell { text-align: center !important; vertical-align: middle !important; direction: ltr; padding: 3px 4px !important; }
+    .ean13-wrap { display: inline-flex; align-items: center; justify-content: center; background: #ffffff; }
+    .ean13-svg { display: block; width: 114px; height: 41px; }
+    .barcode-text { font-family: ui-monospace, monospace; font-size: 10px; color: #475569; direction: ltr; unicode-bidi: isolate; display: inline-block; }
     .num-cell { font-variant-numeric: tabular-nums; direction: ltr; }
     .strong { font-weight: 800; color: #0f172a; }
     .muted { color: #64748b; }
