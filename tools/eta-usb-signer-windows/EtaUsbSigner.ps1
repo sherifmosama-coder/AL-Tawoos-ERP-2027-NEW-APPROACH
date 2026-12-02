@@ -55,29 +55,29 @@ function New-CadesBesSignatureBase64 {
         [Parameter(Mandatory = $true)][System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate
     )
 
-    $utf8Bytes = [System.Text.Encoding]::UTF8.GetBytes($CanonicalPayload)
-    $contentInfo = New-Object System.Security.Cryptography.Pkcs.ContentInfo($utf8Bytes)
-    $signedCms = New-Object System.Security.Cryptography.Pkcs.SignedCms($contentInfo, $true)
-    $cmsSigner = New-Object System.Security.Cryptography.Pkcs.CmsSigner([System.Security.Cryptography.Pkcs.SubjectIdentifierType]::IssuerAndSerialNumber, $Certificate)
+    [byte[]]$utf8Bytes = [System.Text.Encoding]::UTF8.GetBytes($CanonicalPayload)
+    $contentInfo = New-Object System.Security.Cryptography.Pkcs.ContentInfo -ArgumentList (, $utf8Bytes)
+    $signedCms = New-Object System.Security.Cryptography.Pkcs.SignedCms -ArgumentList $contentInfo, $true
+    $cmsSigner = New-Object System.Security.Cryptography.Pkcs.CmsSigner -ArgumentList ([System.Security.Cryptography.Pkcs.SubjectIdentifierType]::IssuerAndSerialNumber), $Certificate
     $cmsSigner.IncludeOption = [System.Security.Cryptography.X509Certificates.X509IncludeOption]::EndCertOnly
     $cmsSigner.DigestAlgorithm = New-Object System.Security.Cryptography.Oid("2.16.840.1.101.3.4.2.1") # SHA-256
 
     # Build signing-certificate-v2 (EssCertIDv2) attribute (OID 1.2.840.113549.1.9.16.2.47) per ETA CAdES-BES spec
     $sha256 = [System.Security.Cryptography.SHA256]::Create()
-    $certHash = $sha256.ComputeHash($Certificate.RawData)
+    [byte[]]$certHash = $sha256.ComputeHash($Certificate.RawData)
     $sha256.Dispose()
 
     # ASN.1 DER encode:
     # SigningCertificateV2 ::= SEQUENCE { certs SEQUENCE OF ESSCertIDv2 }
     # ESSCertIDv2 ::= SEQUENCE { hashAlgorithm AlgorithmIdentifier DEFAULT sha256, certHash OCTET STRING }
     # Since sha-256 is default in ESSCertIDv2, minimal valid ESSCertIDv2 = SEQUENCE { OCTET STRING(32 bytes) }
-    $octetTag = [byte[]]@(0x04, [byte]$certHash.Length) + $certHash
-    $essCertIdSeq = [byte[]]@(0x30, [byte]$octetTag.Length) + $octetTag
-    $certsSeq = [byte[]]@(0x30, [byte]$essCertIdSeq.Length) + $essCertIdSeq
-    $signingCertV2Seq = [byte[]]@(0x30, [byte]$certsSeq.Length) + $certsSeq
+    [byte[]]$octetTag = [byte[]]@(0x04, [byte]$certHash.Length) + $certHash
+    [byte[]]$essCertIdSeq = [byte[]]@(0x30, [byte]$octetTag.Length) + $octetTag
+    [byte[]]$certsSeq = [byte[]]@(0x30, [byte]$essCertIdSeq.Length) + $essCertIdSeq
+    [byte[]]$signingCertV2Seq = [byte[]]@(0x30, [byte]$certsSeq.Length) + $certsSeq
 
     $signingCertOid = New-Object System.Security.Cryptography.Oid("1.2.840.113549.1.9.16.2.47")
-    $signingCertAttr = New-Object System.Security.Cryptography.AsnEncodedData($signingCertOid, $signingCertV2Seq)
+    $signingCertAttr = New-Object System.Security.Cryptography.AsnEncodedData -ArgumentList $signingCertOid, $signingCertV2Seq
     $null = $cmsSigner.SignedAttributes.Add((New-Object System.Security.Cryptography.Pkcs.Pkcs9AttributeObject($signingCertAttr)))
 
     # Add signingTime
