@@ -1261,3 +1261,379 @@ export function generateNextContractCode(existingDocs = [], prefix = 'CNT', year
   });
   return `${prefix}-${year}-${String(maxSeq + 1).padStart(3, '0')}`;
 }
+
+function resolveAuditBranchLabels(clientId, branchIds = [], clientsById = {}) {
+  const arr = Array.isArray(branchIds) ? branchIds : [];
+  if (arr.length === 0) return '—';
+  const cl = clientsById[clientId] || null;
+  const branches = Array.isArray(cl?.branches) ? cl.branches : [];
+  return arr
+    .map((bid) => {
+      const found = branches.find((b, i) => (b.id || `br_${i}`) === bid);
+      return found ? (found.nameAr || found.nameEn || found.name || bid) : bid;
+    })
+    .join('، ');
+}
+
+function formatAuditRuleSummary(rule) {
+  if (!rule) return { ar: '—', en: '—' };
+  const enfAr = rule.enforcement === 'optional' ? 'اختياري' : 'إلزامي';
+  const enfEn = rule.enforcement === 'optional' ? 'Optional' : 'Strict';
+  const valStr =
+    rule.valueType === 'fixed'
+      ? `${Number(rule.value || 0).toLocaleString()} EGP`
+      : rule.valueType === 'tiered_percent'
+        ? (rule.tiers || []).map((t) => `>=${t.minSalesPreVat}: ${t.ratePct}%`).join(' | ') || 'Tiered'
+        : `${Number(rule.value || 0)}%`;
+  const csAr = rule.branchScope === 'central_warehouses' ? ' • مخازن مركزية' : '';
+  const csEn = rule.branchScope === 'central_warehouses' ? ' • Central Warehouses' : '';
+  return {
+    ar: `[${enfAr}] ${rule.frequency || 'monthly'} • ${valStr}${csAr}`,
+    en: `[${enfEn}] ${rule.frequency || 'monthly'} • ${valStr}${csEn}`,
+  };
+}
+
+function formatAuditVal(v) {
+  if (v === undefined || v === null || v === '') return '—';
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  return String(v);
+}
+
+/**
+ * Builds a structured immutable audit trail entry with field-level metadata diffs,
+ * contract rule diffs, and product discount diffs.
+ */
+export function buildContractAuditEntry({
+  action = 'edit',
+  recordType = 'contract',
+  previousDoc = null,
+  nextDoc = null,
+  actorId = '',
+  actorName = 'System',
+  timestamp = new Date().toISOString(),
+  productsById = {},
+  clientsById = {},
+  customSummaryAr = '',
+  customSummaryEn = '',
+}) {
+  const refDoc = nextDoc || previousDoc || {};
+  const effRecordType = recordType || refDoc.recordType || 'contract';
+  const targetId = String(refDoc.id || '');
+  const targetCode = String(refDoc.contractNumber || refDoc.code || refDoc.voucherCode || targetId);
+  const clientId = String(refDoc.clientId || '');
+  const cl = clientsById[clientId] || null;
+  const clientName = cl?.tradeNameAr || cl?.nameAr || refDoc.clientName || clientId;
+  const clientNameEn = cl?.tradeNameEn || cl?.nameEn || refDoc.clientNameEn || clientName;
+
+  const metadata = [];
+  const ruleChanges = [];
+  const productChanges = [];
+
+  if (previousDoc && nextDoc) {
+    const pushDiff = (field, labelAr, labelEn, oldRaw, newRaw) => {
+      const oldValue = formatAuditVal(oldRaw);
+      const newValue = formatAuditVal(newRaw);
+      if (oldValue !== newValue) {
+        metadata.push({ field, labelAr, labelEn, oldValue, newValue });
+      }
+    };
+
+    if (effRecordType === 'contract') {
+      pushDiff('contractNumber', 'رقم العقد', 'Contract Number', previousDoc.contractNumber, nextDoc.contractNumber);
+      pushDiff('brandLine', 'نطاق البراند', 'Brand Line', previousDoc.brandLine, nextDoc.brandLine);
+      pushDiff('startDate', 'تاريخ البدء', 'Start Date', normalizeDateStr(previousDoc.startDate), normalizeDateStr(nextDoc.startDate));
+      pushDiff('endDate', 'تاريخ الانتهاء', 'End Date', normalizeDateStr(previousDoc.endDate) || 'Open', normalizeDateStr(nextDoc.endDate) || 'Open');
+      pushDiff('status', 'الحالة', 'Status', previousDoc.status, nextDoc.status);
+      pushDiff('creditDays', 'فترة الائتمان (يوم)', 'Credit Days', previousDoc.creditDays ?? 0, nextDoc.creditDays ?? 0);
+      pushDiff('dueDateAnchor', 'مرجع الاستحقاق', 'Due Anchor', previousDoc.dueDateAnchor, nextDoc.dueDateAnchor);
+      pushDiff('payoutDayRule', 'قاعدة يوم السداد', 'Payout Rule', previousDoc.payoutDayRule, nextDoc.payoutDayRule);
+      pushDiff('deducts1PctWht', 'خصم 1% أ.ت.ص', '1% WHT', previousDoc.deducts1PctWht !== false, nextDoc.deducts1PctWht !== false);
+      pushDiff(
+        'centralSupplyBranchIds',
+        'المخازن المركزية',
+        'Central Warehouses',
+        resolveAuditBranchLabels(clientId, previousDoc.centralSupplyBranchIds, clientsById),
+        resolveAuditBranchLabels(clientId, nextDoc.centralSupplyBranchIds, clientsById)
+      );
+      pushDiff(
+        'attachments',
+        'عدد المرفقات',
+        'Attachments',
+        Array.isArray(previousDoc.attachments) ? previousDoc.attachments.length : 0,
+        Array.isArray(nextDoc.attachments) ? nextDoc.attachments.length : 0
+      );
+      pushDiff('notes', 'ملاحظات', 'Notes', previousDoc.notes, nextDoc.notes);
+    } else if (effRecordType === 'invoice_discount') {
+      pushDiff('code', 'كود الجدول', 'Schedule Code', previousDoc.code, nextDoc.code);
+      pushDiff('startDate', 'تاريخ البدء', 'Start Date', normalizeDateStr(previousDoc.startDate), normalizeDateStr(nextDoc.startDate));
+      pushDiff('endDate', 'تاريخ الانتهاء', 'End Date', normalizeDateStr(previousDoc.endDate) || 'Open', normalizeDateStr(nextDoc.endDate) || 'Open');
+      pushDiff('status', 'الحالة', 'Status', previousDoc.status, nextDoc.status);
+      pushDiff('applyToAllBranches', 'كل الفروع', 'All Branches', previousDoc.applyToAllBranches !== false, nextDoc.applyToAllBranches !== false);
+      pushDiff(
+        'branchIds',
+        'الفروع المحددة',
+        'Selected Branches',
+        resolveAuditBranchLabels(clientId, previousDoc.branchIds, clientsById),
+        resolveAuditBranchLabels(clientId, nextDoc.branchIds, clientsById)
+      );
+      pushDiff('notes', 'ملاحظات', 'Notes', previousDoc.notes, nextDoc.notes);
+    } else if (effRecordType === 'deduction') {
+      pushDiff('voucherCode', 'كود الإشعار', 'Voucher Code', previousDoc.voucherCode, nextDoc.voucherCode);
+      pushDiff('status', 'الحالة', 'Status', previousDoc.status, nextDoc.status);
+      pushDiff('expectedAmount', 'المستحق', 'Expected Amount', round2(previousDoc.expectedAmount), round2(nextDoc.expectedAmount));
+      pushDiff('appliedAmount', 'المخصوم', 'Applied Amount', round2(previousDoc.appliedAmount), round2(nextDoc.appliedAmount));
+      pushDiff('remainingAmount', 'المتبقي', 'Remaining', round2(previousDoc.remainingAmount), round2(nextDoc.remainingAmount));
+      pushDiff('taxMode', 'النظام الضريبي', 'Tax Mode', previousDoc.taxMode, nextDoc.taxMode);
+      pushDiff('usableAfterDate', 'صالح من تاريخ', 'Usable After', normalizeDateStr(previousDoc.usableAfterDate), normalizeDateStr(nextDoc.usableAfterDate));
+      pushDiff('etaInvoice.status', 'حالة فاتورة ETA', 'ETA Status', previousDoc.etaInvoice?.status, nextDoc.etaInvoice?.status);
+      pushDiff('etaInvoice.etaInternalId', 'رقم فاتورة ETA الداخلي', 'ETA Internal ID', previousDoc.etaInvoice?.etaInternalId, nextDoc.etaInvoice?.etaInternalId);
+      pushDiff('etaInvoice.etaUuid', 'UUID المنظومة', 'ETA UUID', previousDoc.etaInvoice?.etaUuid, nextDoc.etaInvoice?.etaUuid);
+      pushDiff('etaInvoice.etaTotalAmount', 'قيمة فاتورة ETA', 'ETA Total', previousDoc.etaInvoice?.etaTotalAmount, nextDoc.etaInvoice?.etaTotalAmount);
+      pushDiff('notes', 'ملاحظات', 'Notes', previousDoc.notes, nextDoc.notes);
+    }
+  }
+
+  if (effRecordType === 'contract' && action !== 'delete' && (previousDoc || nextDoc)) {
+    const prevRules = normalizeContractRules(previousDoc?.rules);
+    const nextRules = normalizeContractRules(nextDoc?.rules);
+    const prevMap = new Map(prevRules.map((r) => [String(r.id || r.shortRef), r]));
+    const nextMap = new Map(nextRules.map((r) => [String(r.id || r.shortRef), r]));
+
+    if (previousDoc && nextDoc) {
+      nextMap.forEach((nr, key) => {
+        const pr = prevMap.get(key);
+        const nrSum = formatAuditRuleSummary(nr);
+        if (!pr) {
+          ruleChanges.push({ type: 'added', shortRef: nr.shortRef, summaryAr: nrSum.ar, summaryEn: nrSum.en });
+        } else {
+          const prSum = formatAuditRuleSummary(pr);
+          const changed =
+            pr.shortRef !== nr.shortRef ||
+            pr.description !== nr.description ||
+            prSum.en !== nrSum.en ||
+            pr.productScope !== nr.productScope ||
+            JSON.stringify(pr.tiers || []) !== JSON.stringify(nr.tiers || []) ||
+            JSON.stringify(pr.categoryIds || []) !== JSON.stringify(nr.categoryIds || []) ||
+            JSON.stringify(pr.productIds || []) !== JSON.stringify(nr.productIds || []);
+          if (changed) {
+            ruleChanges.push({
+              type: 'modified',
+              shortRef: nr.shortRef,
+              summaryAr: `${prSum.ar} ➔ ${nrSum.ar}`,
+              summaryEn: `${prSum.en} ➔ ${nrSum.en}`,
+            });
+          }
+        }
+      });
+      prevMap.forEach((pr, key) => {
+        if (!nextMap.has(key)) {
+          const prSum = formatAuditRuleSummary(pr);
+          ruleChanges.push({ type: 'removed', shortRef: pr.shortRef, summaryAr: prSum.ar, summaryEn: prSum.en });
+        }
+      });
+    } else if (nextDoc && (action === 'create' || action === 'renew')) {
+      nextRules.forEach((nr) => {
+        const nrSum = formatAuditRuleSummary(nr);
+        ruleChanges.push({ type: 'added', shortRef: nr.shortRef, summaryAr: nrSum.ar, summaryEn: nrSum.en });
+      });
+    }
+  }
+
+  if (effRecordType === 'invoice_discount' && action !== 'delete' && (previousDoc || nextDoc)) {
+    const prevProds = previousDoc?.productDiscounts || {};
+    const nextProds = nextDoc?.productDiscounts || {};
+    const allPids = new Set([...Object.keys(prevProds), ...Object.keys(nextProds)]);
+
+    if (previousDoc && nextDoc) {
+      allPids.forEach((pid) => {
+        const oldPct = Number(prevProds[pid] || 0);
+        const newPct = Number(nextProds[pid] || 0);
+        if (oldPct === newPct) return;
+        const p = productsById[pid] || {};
+        productChanges.push({
+          type: oldPct === 0 ? 'added' : newPct === 0 ? 'removed' : 'modified',
+          productId: pid,
+          productCode: p.code || pid,
+          productNameAr: p.nameAr || pid,
+          productNameEn: p.nameEn || p.nameAr || pid,
+          oldPct,
+          newPct,
+        });
+      });
+    } else if (nextDoc && (action === 'create' || action === 'renew')) {
+      Object.entries(nextProds).forEach(([pid, val]) => {
+        const pct = Number(val || 0);
+        if (pct <= 0) return;
+        const p = productsById[pid] || {};
+        productChanges.push({
+          type: 'added',
+          productId: pid,
+          productCode: p.code || pid,
+          productNameAr: p.nameAr || pid,
+          productNameEn: p.nameEn || p.nameAr || pid,
+          oldPct: 0,
+          newPct: pct,
+        });
+      });
+    }
+  }
+
+  const typeLabelAr =
+    effRecordType === 'invoice_discount'
+      ? 'جدول خصم الفواتير'
+      : effRecordType === 'deduction'
+        ? 'إشعار الخصم'
+        : 'العقد';
+  const typeLabelEn =
+    effRecordType === 'invoice_discount'
+      ? 'Invoice Discount Schedule'
+      : effRecordType === 'deduction'
+        ? 'Deduction Voucher'
+        : 'Contract';
+
+  const defaultSummaryMap = {
+    create: {
+      ar: `تم إنشاء ${typeLabelAr} (${targetCode}) للعميل ${clientName}`,
+      en: `Created ${typeLabelEn} (${targetCode}) for ${clientNameEn}`,
+    },
+    edit: {
+      ar: `تم تحديث بيانات ${typeLabelAr} (${targetCode})`,
+      en: `Updated ${typeLabelEn} (${targetCode})`,
+    },
+    renew: {
+      ar: `تم تجديد وإصدار فترة جديدة لـ${typeLabelAr} (${targetCode})`,
+      en: `Renewed into new period ${typeLabelEn} (${targetCode})`,
+    },
+    auto_closed: {
+      ar: `تم إغلاق ${typeLabelAr} (${targetCode}) تلقائياً لمنع تداخل الفترات`,
+      en: `Auto-closed ${typeLabelEn} (${targetCode}) to prevent period overlap`,
+    },
+    settle: {
+      ar: `تم تسجيل تسوية / مطابقة تحصيل على الإشعار (${targetCode})`,
+      en: `Recorded settlement reconciliation on voucher (${targetCode})`,
+    },
+    eta_update: {
+      ar: `تم تحديث بيانات الفاتورة الضريبية (ETA) للإشعار (${targetCode})`,
+      en: `Updated Client ETA invoice details for (${targetCode})`,
+    },
+    delete: {
+      ar: `تم حذف ${typeLabelAr} (${targetCode}) للعميل ${clientName}`,
+      en: `Deleted ${typeLabelEn} (${targetCode}) for ${clientNameEn}`,
+    },
+  };
+
+  const defaults = defaultSummaryMap[action] || defaultSummaryMap.edit;
+
+  return {
+    id: `AUD-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    action,
+    recordType: effRecordType,
+    targetId,
+    targetCode,
+    clientId,
+    clientName,
+    clientNameEn,
+    performedBy: actorName || 'Authorized User',
+    performedById: actorId || '',
+    timestamp,
+    summaryAr: customSummaryAr || defaults.ar,
+    summaryEn: customSummaryEn || defaults.en,
+    changes: {
+      metadata,
+      ruleChanges,
+      productChanges,
+    },
+  };
+}
+
+/**
+ * Aggregates all audit events across `client_contracts` documents (embedded `auditTrail[]`,
+ * standalone `audit_log` deletion records, and baseline provenance for legacy pre-audit records),
+ * sorted newest-first.
+ */
+export function buildAggregatedContractsAuditFeed(contractDocs = [], clientsById = {}) {
+  const byId = new Map();
+
+  (contractDocs || []).forEach((docItem) => {
+    if (!docItem || !docItem.id) return;
+
+    if (docItem.recordType === 'audit_log') {
+      const cid = String(docItem.clientId || '');
+      const cl = clientsById[cid] || null;
+      const entryId = String(docItem.entryId || docItem.id);
+      if (!byId.has(entryId)) {
+        byId.set(entryId, {
+          id: entryId,
+          action: docItem.action || 'delete',
+          recordType: docItem.targetRecordType || 'contract',
+          targetId: docItem.targetId || '',
+          targetCode: docItem.targetCode || docItem.code || '',
+          clientId: cid,
+          clientName: cl?.tradeNameAr || cl?.nameAr || docItem.clientName || cid,
+          clientNameEn: cl?.tradeNameEn || cl?.nameEn || docItem.clientNameEn || docItem.clientName || cid,
+          performedBy: docItem.performedBy || docItem.createdByName || 'User',
+          performedById: docItem.performedById || docItem.createdBy || '',
+          timestamp: docItem.timestamp || docItem.createdAt || '',
+          summaryAr: docItem.summaryAr || docItem.description || '',
+          summaryEn: docItem.summaryEn || docItem.notes || '',
+          changes: docItem.changes || { metadata: [], ruleChanges: [], productChanges: [] },
+          isDeletedTarget: true,
+        });
+      }
+      return;
+    }
+
+    const rType = docItem.recordType || 'contract';
+    const targetCode = String(docItem.contractNumber || docItem.code || docItem.voucherCode || docItem.id);
+    const cid = String(docItem.clientId || '');
+    const cl = clientsById[cid] || null;
+    const clientName = cl?.tradeNameAr || cl?.nameAr || docItem.clientName || cid;
+    const clientNameEn = cl?.tradeNameEn || cl?.nameEn || docItem.clientNameEn || clientName;
+
+    const trail = Array.isArray(docItem.auditTrail) ? docItem.auditTrail : [];
+    if (trail.length > 0) {
+      trail.forEach((rawEntry, idx) => {
+        if (!rawEntry || typeof rawEntry !== 'object') return;
+        const entryId = String(rawEntry.id || `${docItem.id}_aud_${idx}`);
+        if (!byId.has(entryId)) {
+          byId.set(entryId, {
+            ...rawEntry,
+            id: entryId,
+            recordType: rawEntry.recordType || rType,
+            targetId: rawEntry.targetId || docItem.id,
+            targetCode: rawEntry.targetCode || targetCode,
+            clientId: rawEntry.clientId || cid,
+            clientName: rawEntry.clientName || clientName,
+            clientNameEn: rawEntry.clientNameEn || clientNameEn,
+            changes: rawEntry.changes || { metadata: [], ruleChanges: [], productChanges: [] },
+          });
+        }
+      });
+    } else if (docItem.createdAt || docItem.updatedAt) {
+      const legacyId = `LEGACY-${docItem.id}`;
+      if (!byId.has(legacyId)) {
+        byId.set(legacyId, {
+          id: legacyId,
+          action: 'create',
+          recordType: rType,
+          targetId: docItem.id,
+          targetCode,
+          clientId: cid,
+          clientName,
+          clientNameEn,
+          performedBy: docItem.createdByName || docItem.updatedByName || 'System',
+          performedById: docItem.createdBy || docItem.updatedBy || '',
+          timestamp: docItem.createdAt || docItem.updatedAt,
+          summaryAr: `سجل منشأ مسبقاً (${targetCode}) — ${clientName}`,
+          summaryEn: `Legacy record created (${targetCode}) — ${clientNameEn}`,
+          changes: { metadata: [], ruleChanges: [], productChanges: [] },
+          isLegacyBaseline: true,
+        });
+      }
+    }
+  });
+
+  return Array.from(byId.values()).sort((a, b) =>
+    String(b.timestamp || '').localeCompare(String(a.timestamp || ''))
+  );
+}

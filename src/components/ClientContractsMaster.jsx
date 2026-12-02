@@ -6,7 +6,6 @@ import {
   onSnapshot,
   doc,
   setDoc,
-  deleteDoc,
   writeBatch,
   serverTimestamp
 } from 'firebase/firestore';
@@ -22,17 +21,18 @@ import {
   Coins,
   FileCheck2,
   Building2,
-  FileSpreadsheet,
   ChevronDown,
   ChevronRight,
   Paperclip,
   ChevronsDownUp,
   ChevronsUpDown,
-  History
+  History,
+  ShieldCheck
 } from 'lucide-react';
 import ContractEditorModal from './contracts/ContractEditorModal';
 import InvoiceDiscountEditorModal from './contracts/InvoiceDiscountEditorModal';
-import ImportSales2026Modal from './contracts/ImportSales2026Modal';
+import ContractActionMenu from './contracts/ContractActionMenu';
+import ContractAuditModal, { AuditEntryCard } from './contracts/ContractAuditModal';
 import {
   ManualDeductionModal,
   DeductionSettlementModal,
@@ -49,6 +49,8 @@ import {
   groupInvoiceDiscountsByClient,
   computeAutoDeductionVouchers,
   generateNextContractCode,
+  buildContractAuditEntry,
+  buildAggregatedContractsAuditFeed,
   normalizeDateStr,
   sanitizeFirestorePayload,
   round2
@@ -104,6 +106,8 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
   const [sourceFilter, setSourceFilter] = useState('all');
   const [etaFilter, setEtaFilter] = useState('all');
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [auditRecordTypeFilter, setAuditRecordTypeFilter] = useState('all');
+  const [auditActionFilter, setAuditActionFilter] = useState('all');
 
   // Expand / Collapse state for Client Cards and History drawers
   // Tab 1 client groups default to collapsed; Tab 2 stays expanded unless collapsed by user
@@ -125,7 +129,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
   const [settlementModalVoucher, setSettlementModalVoucher] = useState(null);
   const [etaModalVoucher, setEtaModalVoucher] = useState(null);
-  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [auditModalRecord, setAuditModalRecord] = useState(null);
 
   // Subscriptions
   useEffect(() => {
@@ -155,6 +159,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     ];
     return () => unsubs.forEach((u) => u());
   }, []);
+
+  const contractDocsById = useMemo(() => {
+    const map = {};
+    contractDocs.forEach((d) => {
+      if (d && d.id && d.recordType !== 'audit_log') map[d.id] = d;
+    });
+    return map;
+  }, [contractDocs]);
 
   const contracts = useMemo(
     () => contractDocs.filter((d) => !d.recordType || d.recordType === 'contract'),
@@ -306,14 +318,76 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     });
   }, [allVouchers, clientFilter, brandFilter, sourceFilter, statusFilter, etaFilter, searchQuery]);
 
-  // Firestore Persistence Helpers
-  const saveRecordToFirestore = async (payload, isEdit = false) => {
+  // Unified Audit Feed across Contracts, Discounts, Deductions & Deletions
+  const allAuditEntries = useMemo(
+    () => buildAggregatedContractsAuditFeed(contractDocs, clientsById),
+    [contractDocs, clientsById]
+  );
+
+  const filteredAuditEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allAuditEntries.filter((entry) => {
+      if (clientFilter !== 'all' && entry.clientId !== clientFilter) return false;
+      if (auditRecordTypeFilter !== 'all' && entry.recordType !== auditRecordTypeFilter) return false;
+      if (auditActionFilter !== 'all') {
+        if (auditActionFilter === 'settle_eta') {
+          if (entry.action !== 'settle' && entry.action !== 'eta_update') return false;
+        } else if (entry.action !== auditActionFilter) {
+          return false;
+        }
+      }
+      if (q) {
+        const hay = [
+          entry.targetCode,
+          entry.targetId,
+          entry.clientName,
+          entry.clientNameEn,
+          entry.performedBy,
+          entry.summaryAr,
+          entry.summaryEn,
+          entry.action,
+          ...(entry.changes?.metadata || []).map((m) => `${m.labelAr} ${m.labelEn} ${m.oldValue} ${m.newValue}`),
+          ...(entry.changes?.ruleChanges || []).map((r) => `${r.shortRef} ${r.summaryAr} ${r.summaryEn}`),
+          ...(entry.changes?.productChanges || []).map((p) => `${p.productCode} ${p.productNameAr} ${p.productNameEn}`)
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allAuditEntries, clientFilter, auditRecordTypeFilter, auditActionFilter, searchQuery]);
+
+  // Firestore Persistence Helpers (with immutable Audit Trail logging)
+  const saveRecordToFirestore = async (payload, isEdit = false, auditOptions = {}) => {
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
       const docRef = doc(db, 'client_contracts', payload.id);
+      const prevDoc = contractDocsById[payload.id] || null;
+      const action = auditOptions.auditAction || (isEdit && prevDoc ? 'edit' : 'create');
+
+      const auditEntry = buildContractAuditEntry({
+        action,
+        recordType: payload.recordType || 'contract',
+        previousDoc: prevDoc,
+        nextDoc: payload,
+        actorId: currentUserId,
+        actorName: currentUserName,
+        timestamp: nowIso,
+        productsById,
+        clientsById,
+        customSummaryAr: auditOptions.customSummaryAr || '',
+        customSummaryEn: auditOptions.customSummaryEn || ''
+      });
+
+      const prevTrail = Array.isArray(prevDoc?.auditTrail) ? prevDoc.auditTrail : [];
+      const nextTrail = [...prevTrail, auditEntry].slice(-200);
+
       const record = sanitizeFirestorePayload({
         ...payload,
+        auditTrail: nextTrail,
         updatedAt: nowIso,
         updatedAtServer: serverTimestamp(),
         updatedBy: currentUserId,
@@ -340,18 +414,42 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
   const handleSaveContractWithRenewal = async ({ contractPayload, closePreviousContract }) => {
     if (!closePreviousContract) {
-      return saveRecordToFirestore(contractPayload, Boolean(editingContract?.id && !renewSourceContract));
+      if (renewSourceContract) {
+        const srcNum = renewSourceContract.contractNumber || renewSourceContract.id;
+        return saveRecordToFirestore(contractPayload, false, {
+          auditAction: 'renew',
+          customSummaryAr: `تم تجديد العقد السابق (${srcNum}) إلى العقد الجديد (${contractPayload.contractNumber})`,
+          customSummaryEn: `Renewed contract (${srcNum}) into (${contractPayload.contractNumber})`
+        });
+      }
+      return saveRecordToFirestore(contractPayload, Boolean(editingContract?.id));
     }
 
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
       const batch = writeBatch(db);
+      const srcNum = renewSourceContract?.contractNumber || closePreviousContract.id;
+      const renewAuditEntry = buildContractAuditEntry({
+        action: 'renew',
+        recordType: 'contract',
+        previousDoc: null,
+        nextDoc: contractPayload,
+        actorId: currentUserId,
+        actorName: currentUserName,
+        timestamp: nowIso,
+        productsById,
+        clientsById,
+        customSummaryAr: `تم تجديد العقد السابق (${srcNum}) وإغلاقه تلقائياً بتاريخ ${closePreviousContract.endDate}`,
+        customSummaryEn: `Renewed contract (${srcNum}) and auto-closed previous on ${closePreviousContract.endDate}`
+      });
+
       const newRef = doc(db, 'client_contracts', contractPayload.id);
       batch.set(
         newRef,
         sanitizeFirestorePayload({
           ...contractPayload,
+          auditTrail: [renewAuditEntry],
           createdAt: nowIso,
           createdAtServer: serverTimestamp(),
           createdBy: currentUserId,
@@ -365,16 +463,37 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       );
 
       const prevRef = doc(db, 'client_contracts', closePreviousContract.id);
-      const prevExisting = contractsById[closePreviousContract.id];
+      const prevExisting = contractsById[closePreviousContract.id] || { id: closePreviousContract.id };
       const prevNextStatus = computeContractLifecycleStatus(
-        { ...(prevExisting || {}), endDate: closePreviousContract.endDate, status: 'active' },
+        { ...prevExisting, endDate: closePreviousContract.endDate, status: 'active' },
         todayStr
       );
+      const prevUpdatedSnapshot = {
+        ...prevExisting,
+        endDate: closePreviousContract.endDate,
+        status: prevNextStatus
+      };
+      const closeAuditEntry = buildContractAuditEntry({
+        action: 'auto_closed',
+        recordType: 'contract',
+        previousDoc: prevExisting,
+        nextDoc: prevUpdatedSnapshot,
+        actorId: currentUserId,
+        actorName: currentUserName,
+        timestamp: nowIso,
+        productsById,
+        clientsById,
+        customSummaryAr: `إغلاق تلقائي للعقد (${srcNum}) بتاريخ ${closePreviousContract.endDate} لتجديده بالعقد (${contractPayload.contractNumber})`,
+        customSummaryEn: `Auto-closed (${srcNum}) on ${closePreviousContract.endDate} due to renewal (${contractPayload.contractNumber})`
+      });
+      const prevTrail = Array.isArray(prevExisting?.auditTrail) ? prevExisting.auditTrail : [];
+
       batch.set(
         prevRef,
         sanitizeFirestorePayload({
           endDate: closePreviousContract.endDate,
           status: prevNextStatus,
+          auditTrail: [...prevTrail, closeAuditEntry].slice(-200),
           updatedAt: nowIso,
           updatedAtServer: serverTimestamp(),
           updatedBy: currentUserId,
@@ -396,18 +515,42 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
   const handleSaveScheduleWithRenewal = async ({ schedulePayload, closePreviousSchedule }) => {
     if (!closePreviousSchedule) {
-      return saveRecordToFirestore(schedulePayload, Boolean(editingSchedule?.id && !renewSourceSchedule));
+      if (renewSourceSchedule) {
+        const srcCode = renewSourceSchedule.code || renewSourceSchedule.id;
+        return saveRecordToFirestore(schedulePayload, false, {
+          auditAction: 'renew',
+          customSummaryAr: `تم تجديد جدول خصم الفواتير (${srcCode}) إلى (${schedulePayload.code})`,
+          customSummaryEn: `Renewed invoice discount schedule (${srcCode}) into (${schedulePayload.code})`
+        });
+      }
+      return saveRecordToFirestore(schedulePayload, Boolean(editingSchedule?.id));
     }
 
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
       const batch = writeBatch(db);
+      const srcCode = renewSourceSchedule?.code || closePreviousSchedule.id;
+      const renewAuditEntry = buildContractAuditEntry({
+        action: 'renew',
+        recordType: 'invoice_discount',
+        previousDoc: null,
+        nextDoc: schedulePayload,
+        actorId: currentUserId,
+        actorName: currentUserName,
+        timestamp: nowIso,
+        productsById,
+        clientsById,
+        customSummaryAr: `تم تجديد جدول خصم الفواتير (${srcCode}) وإغلاقه تلقائياً بتاريخ ${closePreviousSchedule.endDate}`,
+        customSummaryEn: `Renewed schedule (${srcCode}) and auto-closed previous on ${closePreviousSchedule.endDate}`
+      });
+
       const newRef = doc(db, 'client_contracts', schedulePayload.id);
       batch.set(
         newRef,
         sanitizeFirestorePayload({
           ...schedulePayload,
+          auditTrail: [renewAuditEntry],
           createdAt: nowIso,
           createdAtServer: serverTimestamp(),
           createdBy: currentUserId,
@@ -421,16 +564,37 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       );
 
       const prevRef = doc(db, 'client_contracts', closePreviousSchedule.id);
-      const prevExisting = schedulesById[closePreviousSchedule.id];
+      const prevExisting = schedulesById[closePreviousSchedule.id] || { id: closePreviousSchedule.id };
       const prevNextStatus = computeContractLifecycleStatus(
-        { ...(prevExisting || {}), endDate: closePreviousSchedule.endDate, status: 'active' },
+        { ...prevExisting, endDate: closePreviousSchedule.endDate, status: 'active' },
         todayStr
       );
+      const prevUpdatedSnapshot = {
+        ...prevExisting,
+        endDate: closePreviousSchedule.endDate,
+        status: prevNextStatus
+      };
+      const closeAuditEntry = buildContractAuditEntry({
+        action: 'auto_closed',
+        recordType: 'invoice_discount',
+        previousDoc: prevExisting,
+        nextDoc: prevUpdatedSnapshot,
+        actorId: currentUserId,
+        actorName: currentUserName,
+        timestamp: nowIso,
+        productsById,
+        clientsById,
+        customSummaryAr: `إغلاق تلقائي للجدول (${srcCode}) بتاريخ ${closePreviousSchedule.endDate} لتجديده بالجدول (${schedulePayload.code})`,
+        customSummaryEn: `Auto-closed (${srcCode}) on ${closePreviousSchedule.endDate} due to renewal (${schedulePayload.code})`
+      });
+      const prevTrail = Array.isArray(prevExisting?.auditTrail) ? prevExisting.auditTrail : [];
+
       batch.set(
         prevRef,
         sanitizeFirestorePayload({
           endDate: closePreviousSchedule.endDate,
           status: prevNextStatus,
+          auditTrail: [...prevTrail, closeAuditEntry].slice(-200),
           updatedAt: nowIso,
           updatedAtServer: serverTimestamp(),
           updatedBy: currentUserId,
@@ -457,7 +621,53 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     );
     if (!ok) return;
     try {
-      await deleteDoc(doc(db, 'client_contracts', docId));
+      const nowIso = new Date().toISOString();
+      const targetDoc = contractDocsById[docId] || null;
+      const delEntry = buildContractAuditEntry({
+        action: 'delete',
+        recordType: targetDoc?.recordType || 'contract',
+        previousDoc: targetDoc || { id: docId, code: label },
+        nextDoc: null,
+        actorId: currentUserId,
+        actorName: currentUserName,
+        timestamp: nowIso,
+        productsById,
+        clientsById
+      });
+
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'client_contracts', docId));
+      batch.set(
+        doc(db, 'client_contracts', delEntry.id),
+        sanitizeFirestorePayload({
+          id: delEntry.id,
+          recordType: 'audit_log',
+          code: delEntry.targetCode || label,
+          status: 'logged',
+          entryId: delEntry.id,
+          action: 'delete',
+          targetRecordType: delEntry.recordType,
+          targetId: docId,
+          targetCode: delEntry.targetCode || label,
+          clientId: delEntry.clientId || '',
+          clientName: delEntry.clientName || '',
+          clientNameEn: delEntry.clientNameEn || '',
+          performedBy: currentUserName,
+          performedById: currentUserId,
+          timestamp: nowIso,
+          summaryAr: delEntry.summaryAr,
+          summaryEn: delEntry.summaryEn,
+          description: delEntry.summaryAr,
+          notes: delEntry.summaryEn,
+          changes: delEntry.changes,
+          createdAt: nowIso,
+          createdAtServer: serverTimestamp(),
+          createdBy: currentUserId,
+          createdByName: currentUserName,
+          updatedBy: currentUserId
+        })
+      );
+      await batch.commit();
     } catch (err) {
       console.error('Delete failed:', err);
       alert((isAr ? 'فشل الحذف: ' : 'Delete failed: ') + (err.message || err));
@@ -699,41 +909,46 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             <div className="pt-1">{renderRuleChips(c.normalizedRules)}</div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRenewSourceContract(null);
-                  setEditingContract(c);
-                  setContractModalOpen(true);
-                }}
-                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-amber-50 hover:text-amber-700 cursor-pointer"
-                title={isAr ? 'تعديل' : 'Edit'}
-              >
-                <Edit3 className="w-4 h-4" />
-              </button>
-            )}
-            {canCreate && (
-              <button
-                type="button"
-                onClick={() => handleRenewContract(c)}
-                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
-                title={isAr ? 'تجديد العقد' : 'Renew Contract'}
-              >
-                <Copy className="w-4 h-4" />
-              </button>
-            )}
-            {canDelete && (
-              <button
-                type="button"
-                onClick={() => handleDeleteRecord(c.id, c.contractNumber || c.id)}
-                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                title={isAr ? 'حذف' : 'Delete'}
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
+          <div className="shrink-0">
+            <ContractActionMenu
+              isAr={isAr}
+              items={[
+                canEdit && {
+                  key: 'edit',
+                  label: isAr ? 'تعديل العقد' : 'Edit Contract',
+                  icon: Edit3,
+                  tone: 'amber',
+                  onClick: () => {
+                    setRenewSourceContract(null);
+                    setEditingContract(c);
+                    setContractModalOpen(true);
+                  }
+                },
+                canCreate && {
+                  key: 'renew',
+                  label: isAr ? 'تجديد العقد' : 'Renew Contract',
+                  icon: Copy,
+                  tone: 'sky',
+                  onClick: () => handleRenewContract(c)
+                },
+                {
+                  key: 'audit',
+                  label: isAr ? 'سجل التدقيق' : 'Audit Trail',
+                  icon: History,
+                  tone: 'indigo',
+                  badgeCount: Array.isArray(c.auditTrail) ? c.auditTrail.length : 0,
+                  onClick: () => setAuditModalRecord(c)
+                },
+                canDelete && {
+                  key: 'delete',
+                  label: isAr ? 'حذف العقد' : 'Delete Contract',
+                  icon: Trash2,
+                  tone: 'danger',
+                  dividerBefore: true,
+                  onClick: () => handleDeleteRecord(c.id, c.contractNumber || c.id)
+                }
+              ]}
+            />
           </div>
         </div>
       </div>
@@ -793,41 +1008,46 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRenewSourceSchedule(null);
-                  setEditingSchedule(s);
-                  setDiscountModalOpen(true);
-                }}
-                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer"
-                title={isAr ? 'تعديل' : 'Edit'}
-              >
-                <Edit3 className="w-4 h-4" />
-              </button>
-            )}
-            {canCreate && (
-              <button
-                type="button"
-                onClick={() => handleCloneSchedule(s)}
-                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
-                title={isAr ? 'تجديد / إنشاء لفترة جديدة' : 'Renew / New Period'}
-              >
-                <Copy className="w-4 h-4" />
-              </button>
-            )}
-            {canDelete && (
-              <button
-                type="button"
-                onClick={() => handleDeleteRecord(s.id, s.code || s.id)}
-                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                title={isAr ? 'حذف' : 'Delete'}
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
+          <div className="shrink-0">
+            <ContractActionMenu
+              isAr={isAr}
+              items={[
+                canEdit && {
+                  key: 'edit',
+                  label: isAr ? 'تعديل الجدول' : 'Edit Schedule',
+                  icon: Edit3,
+                  tone: 'emerald',
+                  onClick: () => {
+                    setRenewSourceSchedule(null);
+                    setEditingSchedule(s);
+                    setDiscountModalOpen(true);
+                  }
+                },
+                canCreate && {
+                  key: 'renew',
+                  label: isAr ? 'تجديد / فترة جديدة' : 'Renew / New Period',
+                  icon: Copy,
+                  tone: 'sky',
+                  onClick: () => handleCloneSchedule(s)
+                },
+                {
+                  key: 'audit',
+                  label: isAr ? 'سجل التدقيق' : 'Audit Trail',
+                  icon: History,
+                  tone: 'indigo',
+                  badgeCount: Array.isArray(s.auditTrail) ? s.auditTrail.length : 0,
+                  onClick: () => setAuditModalRecord(s)
+                },
+                canDelete && {
+                  key: 'delete',
+                  label: isAr ? 'حذف الجدول' : 'Delete Schedule',
+                  icon: Trash2,
+                  tone: 'danger',
+                  dividerBefore: true,
+                  onClick: () => handleDeleteRecord(s.id, s.code || s.id)
+                }
+              ]}
+            />
           </div>
         </div>
       </div>
@@ -947,18 +1167,24 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               {allVouchers.length}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => { setSubTab('audit_trail'); setStatusFilter('all'); }}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
+              subTab === 'audit_trail' ? 'bg-indigo-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>{isAr ? 'سجل التدقيق' : 'Audit Trail'}</span>
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${subTab === 'audit_trail' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
+              {allAuditEntries.length}
+            </span>
+          </button>
         </div>
 
-        {canCreate && (
+        {canCreate && subTab !== 'audit_trail' && (
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setImportModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-black shadow-xs transition cursor-pointer"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-              <span>{isAr ? 'استيراد من Sales 2026' : 'Import Sales 2026'}</span>
-            </button>
             {subTab === 'contracts' && (
               <button
                 type="button"
@@ -1009,7 +1235,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={isAr ? 'بحث برقم العقد، الكود، اسم العميل، أو الملاحظات...' : 'Search by code, client, or notes...'}
+            placeholder={
+              subTab === 'audit_trail'
+                ? (isAr ? 'بحث في سجل التدقيق بالكود، المستخدم، العميل، أو التغيير...' : 'Search audit trail by code, user, client, or change...')
+                : (isAr ? 'بحث برقم العقد، الكود، اسم العميل، أو الملاحظات...' : 'Search by code, client, or notes...')
+            }
             className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-amber-500"
           />
         </div>
@@ -1027,7 +1257,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
           ))}
         </select>
 
-        {subTab !== 'invoice_discounts' && (
+        {(subTab === 'contracts' || subTab === 'deductions') && (
           <select
             value={brandFilter}
             onChange={(e) => setBrandFilter(e.target.value)}
@@ -1075,31 +1305,60 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
           </>
         )}
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-        >
-          <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
-          {subTab === 'deductions' ? (
-            <>
-              <option value="upcoming">{isAr ? 'قادم (Upcoming)' : 'Upcoming'}</option>
-              <option value="open">{isAr ? 'مفتوح (Open)' : 'Open'}</option>
-              <option value="partial">{isAr ? 'مسدد جزئياً' : 'Partial'}</option>
-              <option value="settled">{isAr ? 'مسوى بالكامل' : 'Settled'}</option>
-            </>
-          ) : (
-            <>
-              <option value="active">{isAr ? 'ساري (Active)' : 'Active'}</option>
-              <option value="scheduled">{isAr ? 'مجدول (Scheduled)' : 'Scheduled'}</option>
-              <option value="expired">{isAr ? 'منتهي (Expired)' : 'Expired'}</option>
-              <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
-              <option value="terminated">{isAr ? 'ملغي (Terminated)' : 'Terminated'}</option>
-            </>
-          )}
-        </select>
+        {subTab === 'audit_trail' ? (
+          <>
+            <select
+              value={auditRecordTypeFilter}
+              onChange={(e) => setAuditRecordTypeFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+            >
+              <option value="all">{isAr ? 'كل السجلات' : 'All Record Types'}</option>
+              <option value="contract">{isAr ? 'عقود العملاء' : 'Contracts'}</option>
+              <option value="invoice_discount">{isAr ? 'خصومات الفواتير' : 'Invoice Discounts'}</option>
+              <option value="deduction">{isAr ? 'إشعارات الخصم و ETA' : 'Deductions & ETA'}</option>
+            </select>
 
-        {subTab !== 'deductions' && (
+            <select
+              value={auditActionFilter}
+              onChange={(e) => setAuditActionFilter(e.target.value)}
+              className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+            >
+              <option value="all">{isAr ? 'كل الإجراءات' : 'All Actions'}</option>
+              <option value="create">{isAr ? 'إنشاء' : 'Created'}</option>
+              <option value="edit">{isAr ? 'تعديل' : 'Edited'}</option>
+              <option value="renew">{isAr ? 'تجديد' : 'Renewed'}</option>
+              <option value="auto_closed">{isAr ? 'إغلاق تلقائي' : 'Auto-Closed'}</option>
+              <option value="settle_eta">{isAr ? 'تسويات و ETA' : 'Settlement / ETA'}</option>
+              <option value="delete">{isAr ? 'حذف' : 'Deleted'}</option>
+            </select>
+          </>
+        ) : (
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+          >
+            <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+            {subTab === 'deductions' ? (
+              <>
+                <option value="upcoming">{isAr ? 'قادم (Upcoming)' : 'Upcoming'}</option>
+                <option value="open">{isAr ? 'مفتوح (Open)' : 'Open'}</option>
+                <option value="partial">{isAr ? 'مسدد جزئياً' : 'Partial'}</option>
+                <option value="settled">{isAr ? 'مسوى بالكامل' : 'Settled'}</option>
+              </>
+            ) : (
+              <>
+                <option value="active">{isAr ? 'ساري (Active)' : 'Active'}</option>
+                <option value="scheduled">{isAr ? 'مجدول (Scheduled)' : 'Scheduled'}</option>
+                <option value="expired">{isAr ? 'منتهي (Expired)' : 'Expired'}</option>
+                <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
+                <option value="terminated">{isAr ? 'ملغي (Terminated)' : 'Terminated'}</option>
+              </>
+            )}
+          </select>
+        )}
+
+        {(subTab === 'contracts' || subTab === 'invoice_discounts') && (
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -1292,8 +1551,8 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             })}
           </div>
         )
-      ) : (
-        /* SUB-TAB 3: DEDUCTIONS & ETA LEDGER (Kept as-is for now) */
+      ) : subTab === 'deductions' ? (
+        /* SUB-TAB 3: DEDUCTIONS & ETA LEDGER */
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -1327,6 +1586,8 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       partial: 'bg-sky-50 text-sky-700 border-sky-200',
                       settled: 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     }[v.status] || 'bg-slate-100 text-slate-600 border-slate-200';
+                    const persistedDoc = v.id ? contractDocsById[v.id] : null;
+                    const voucherAuditTrail = persistedDoc?.auditTrail || v.auditTrail || [];
 
                     return (
                       <tr key={v.voucherCode} className="hover:bg-slate-50/70 align-top">
@@ -1392,48 +1653,50 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                             <div className="text-[10px] font-mono text-slate-500 mt-0.5">{v.etaInvoice.etaInternalId}</div>
                           )}
                         </td>
-                        <td className="py-3 px-3">
-                          <div className="flex items-center justify-center gap-1">
-                            {canEdit && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setSettlementModalVoucher(v)}
-                                  className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 cursor-pointer"
-                                  title={isAr ? 'تسوية ومطابقة التحصيل' : 'Reconcile Settlement'}
-                                >
-                                  <Coins className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEtaModalVoucher(v)}
-                                  className="p-1.5 rounded-lg text-sky-700 hover:bg-sky-50 cursor-pointer"
-                                  title={isAr ? 'فاتورة ETA' : 'ETA Invoice'}
-                                >
-                                  <FileCheck2 className="w-4 h-4" />
-                                </button>
-                              </>
-                            )}
-                            {v.sourceType === 'manual' && canEdit && (
-                              <button
-                                type="button"
-                                onClick={() => { setEditingManual(v); setManualModalOpen(true); }}
-                                className="p-1.5 rounded-lg text-slate-600 hover:bg-violet-50 hover:text-violet-700 cursor-pointer"
-                                title={isAr ? 'تعديل' : 'Edit'}
-                              >
-                                <Edit3 className="w-4 h-4" />
-                              </button>
-                            )}
-                            {v.sourceType === 'manual' && canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRecord(v.id, v.voucherCode)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                                title={isAr ? 'حذف' : 'Delete'}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
+                        <td className="py-3 px-3 text-center">
+                          <div className="inline-flex justify-center">
+                            <ContractActionMenu
+                              isAr={isAr}
+                              items={[
+                                canEdit && {
+                                  key: 'settle',
+                                  label: isAr ? 'تسوية ومطابقة التحصيل' : 'Reconcile Settlement',
+                                  icon: Coins,
+                                  tone: 'emerald',
+                                  onClick: () => setSettlementModalVoucher(v)
+                                },
+                                canEdit && {
+                                  key: 'eta',
+                                  label: isAr ? 'بيانات فاتورة ETA' : 'ETA Invoice',
+                                  icon: FileCheck2,
+                                  tone: 'sky',
+                                  onClick: () => setEtaModalVoucher(v)
+                                },
+                                v.sourceType === 'manual' && canEdit && {
+                                  key: 'edit',
+                                  label: isAr ? 'تعديل الخصم اليدوي' : 'Edit Manual Deduction',
+                                  icon: Edit3,
+                                  tone: 'violet',
+                                  onClick: () => { setEditingManual(v); setManualModalOpen(true); }
+                                },
+                                (v.isPersisted || voucherAuditTrail.length > 0) && {
+                                  key: 'audit',
+                                  label: isAr ? 'سجل التدقيق' : 'Audit Trail',
+                                  icon: History,
+                                  tone: 'indigo',
+                                  badgeCount: voucherAuditTrail.length,
+                                  onClick: () => setAuditModalRecord(persistedDoc || { ...v, recordType: 'deduction', auditTrail: voucherAuditTrail })
+                                },
+                                v.sourceType === 'manual' && canDelete && {
+                                  key: 'delete',
+                                  label: isAr ? 'حذف الإشعار' : 'Delete Voucher',
+                                  icon: Trash2,
+                                  tone: 'danger',
+                                  dividerBefore: true,
+                                  onClick: () => handleDeleteRecord(v.id, v.voucherCode)
+                                }
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -1443,6 +1706,65 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               </tbody>
             </table>
           </div>
+        </div>
+      ) : (
+        /* SUB-TAB 4: UNIFIED AUDIT TRAIL */
+        <div className="space-y-4">
+          {/* Styled Audit Summary Banner */}
+          <div className="p-5 rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white border border-slate-800 shadow-lg flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center">
+                <ShieldCheck className="w-6 h-6 text-indigo-300" />
+              </div>
+              <div>
+                <h3 className="text-base font-black">
+                  {isAr ? 'سجل التدقيق الشامل للعقود والخصومات' : 'Unified Contracts & Discounts Audit Trail'}
+                </h3>
+                <p className="text-xs text-slate-300 font-medium mt-0.5">
+                  {isAr
+                    ? 'توثيق غير قابل للتعديل لكافة عمليات الإنشاء والتعديل والتجديد والإغلاق التلقائي والحذف والتسويات'
+                    : 'Immutable log covering creations, field & rule edits, renewals, auto-closures, settlements, ETA updates & deletions'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+              <div className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/15">
+                <span className="text-slate-300">{isAr ? 'إجمالي الأحداث:' : 'Events:'} </span>
+                <span className="font-mono font-black text-white">{allAuditEntries.length}</span>
+              </div>
+              <div className="px-3 py-1.5 rounded-xl bg-white/10 border border-white/15">
+                <span className="text-slate-300">{isAr ? 'المعروض:' : 'Filtered:'} </span>
+                <span className="font-mono font-black text-indigo-200">{filteredAuditEntries.length}</span>
+              </div>
+            </div>
+          </div>
+
+          {filteredAuditEntries.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-2">
+              <History className="w-10 h-10 text-slate-300 mx-auto" />
+              <p className="text-xs font-bold text-slate-500">
+                {isAr
+                  ? 'لا توجد سجلات تدقيق مطابقة لمعايير البحث الحالية.'
+                  : 'No audit events match the selected filters.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredAuditEntries.map((entry, idx) => (
+                <AuditEntryCard
+                  key={entry.id || idx}
+                  entry={entry}
+                  isAr={isAr}
+                  showTargetMeta={true}
+                  onOpenRecord={(targetId) => {
+                    const found = contractDocsById[targetId];
+                    if (found) setAuditModalRecord(found);
+                  }}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1514,7 +1836,9 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         isOpen={Boolean(settlementModalVoucher)}
         onClose={() => setSettlementModalVoucher(null)}
         onSave={async (payload) => {
-          const ok = await saveRecordToFirestore(payload, Boolean(settlementModalVoucher?.isPersisted));
+          const ok = await saveRecordToFirestore(payload, Boolean(settlementModalVoucher?.isPersisted), {
+            auditAction: 'settle'
+          });
           if (ok) setSettlementModalVoucher(null);
         }}
         voucher={settlementModalVoucher}
@@ -1526,7 +1850,9 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         isOpen={Boolean(etaModalVoucher)}
         onClose={() => setEtaModalVoucher(null)}
         onSave={async (payload) => {
-          const ok = await saveRecordToFirestore(payload, Boolean(etaModalVoucher?.isPersisted));
+          const ok = await saveRecordToFirestore(payload, Boolean(etaModalVoucher?.isPersisted), {
+            auditAction: 'eta_update'
+          });
           if (ok) setEtaModalVoucher(null);
         }}
         voucher={etaModalVoucher}
@@ -1534,14 +1860,10 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         saving={saving}
       />
 
-      <ImportSales2026Modal
-        isOpen={importModalOpen}
-        onClose={() => setImportModalOpen(false)}
-        clients={clients}
-        products={products}
-        existingDocs={contractDocs}
-        currentUserId={currentUserId}
-        currentUserName={currentUserName}
+      <ContractAuditModal
+        isOpen={Boolean(auditModalRecord)}
+        onClose={() => setAuditModalRecord(null)}
+        record={auditModalRecord}
         isAr={isAr}
       />
     </div>
