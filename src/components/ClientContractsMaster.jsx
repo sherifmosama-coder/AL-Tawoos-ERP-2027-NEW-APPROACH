@@ -28,7 +28,6 @@ import {
   Paperclip,
   ChevronsDownUp,
   ChevronsUpDown,
-  Lock,
   History
 } from 'lucide-react';
 import ContractEditorModal from './contracts/ContractEditorModal';
@@ -107,7 +106,9 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
 
   // Expand / Collapse state for Client Cards and History drawers
-  const [collapsedClients, setCollapsedClients] = useState(new Set());
+  // Tab 1 client groups default to collapsed; Tab 2 stays expanded unless collapsed by user
+  const [expandedContractClients, setExpandedContractClients] = useState(() => new Set());
+  const [collapsedDiscountClients, setCollapsedDiscountClients] = useState(() => new Set());
   const [expandedHistoryKeys, setExpandedHistoryKeys] = useState(new Set());
 
   // Modal States
@@ -117,6 +118,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
   const [discountModalOpen, setDiscountModalOpen] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(null);
+  const [renewSourceSchedule, setRenewSourceSchedule] = useState(null);
 
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [editingManual, setEditingManual] = useState(null);
@@ -172,6 +174,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     [contractDocs]
   );
 
+  const schedulesById = useMemo(() => {
+    const map = {};
+    invoiceDiscountSchedules.forEach((s) => {
+      if (s && s.id) map[s.id] = s;
+    });
+    return map;
+  }, [invoiceDiscountSchedules]);
+
   const persistedDeductions = useMemo(
     () => contractDocs.filter((d) => d.recordType === 'deduction'),
     [contractDocs]
@@ -213,13 +223,9 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       (c) => computeContractLifecycleStatus(c, todayStr) === 'active'
     ).length;
 
-    const activeSchedules = invoiceDiscountSchedules.filter((s) => {
-      const st = String(s.status || 'active').toLowerCase();
-      if (st === 'draft' || st === 'terminated') return false;
-      const parent = s.contractId ? contractsById[s.contractId] : null;
-      if (parent) return computeContractLifecycleStatus(parent, todayStr) === 'active';
-      return computeContractLifecycleStatus(s, todayStr) === 'active';
-    }).length;
+    const activeSchedules = invoiceDiscountSchedules.filter(
+      (s) => computeContractLifecycleStatus(s, todayStr) === 'active'
+    ).length;
 
     const openRemainingEgp = round2(
       allVouchers.reduce((sum, v) => {
@@ -238,7 +244,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       openRemainingEgp,
       pendingEtaCount
     };
-  }, [contracts, contractsById, invoiceDiscountSchedules, allVouchers, todayStr]);
+  }, [contracts, invoiceDiscountSchedules, allVouchers, todayStr]);
 
   // Filtered Contracts + Client -> Brand -> Active/Chronological Grouping
   const filteredContracts = useMemo(() => {
@@ -261,34 +267,26 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     [filteredContracts, clientsById, todayStr]
   );
 
-  // Filtered Invoice Discount Schedules + Client Grouping
+  // Filtered Invoice Discount Schedules + Client Grouping (standalone, no contract/brand link)
   const filteredSchedules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return invoiceDiscountSchedules.filter((s) => {
-      const parent = s.contractId ? contractsById[s.contractId] : null;
-      const effClientId = parent?.clientId || s.clientId;
-      if (clientFilter !== 'all' && effClientId !== clientFilter) return false;
+      if (clientFilter !== 'all' && s.clientId !== clientFilter) return false;
 
-      const rawSt = String(s.status || 'active').toLowerCase();
-      const derived =
-        rawSt === 'draft' || rawSt === 'terminated'
-          ? rawSt
-          : parent
-            ? computeContractLifecycleStatus(parent, todayStr)
-            : computeContractLifecycleStatus(s, todayStr);
+      const derived = computeContractLifecycleStatus(s, todayStr);
       if (statusFilter !== 'all' && derived !== statusFilter) return false;
 
       if (q) {
-        const hay = `${s.code || ''} ${s.contractNumber || ''} ${parent?.contractNumber || ''} ${s.clientName || ''} ${s.clientNameEn || ''} ${s.notes || ''}`.toLowerCase();
+        const hay = `${s.code || ''} ${s.clientName || ''} ${s.clientNameEn || ''} ${s.notes || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [invoiceDiscountSchedules, contractsById, clientFilter, statusFilter, searchQuery, todayStr]);
+  }, [invoiceDiscountSchedules, clientFilter, statusFilter, searchQuery, todayStr]);
 
   const groupedDiscountClients = useMemo(
-    () => groupInvoiceDiscountsByClient(filteredSchedules, contractsById, clientsById, todayStr),
-    [filteredSchedules, contractsById, clientsById, todayStr]
+    () => groupInvoiceDiscountsByClient(filteredSchedules, clientsById, todayStr),
+    [filteredSchedules, clientsById, todayStr]
   );
 
   // Filtered Vouchers (Tab 3)
@@ -396,6 +394,62 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     }
   };
 
+  const handleSaveScheduleWithRenewal = async ({ schedulePayload, closePreviousSchedule }) => {
+    if (!closePreviousSchedule) {
+      return saveRecordToFirestore(schedulePayload, Boolean(editingSchedule?.id && !renewSourceSchedule));
+    }
+
+    setSaving(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const batch = writeBatch(db);
+      const newRef = doc(db, 'client_contracts', schedulePayload.id);
+      batch.set(
+        newRef,
+        sanitizeFirestorePayload({
+          ...schedulePayload,
+          createdAt: nowIso,
+          createdAtServer: serverTimestamp(),
+          createdBy: currentUserId,
+          createdByName: currentUserName,
+          updatedAt: nowIso,
+          updatedAtServer: serverTimestamp(),
+          updatedBy: currentUserId,
+          updatedByName: currentUserName
+        }),
+        { merge: true }
+      );
+
+      const prevRef = doc(db, 'client_contracts', closePreviousSchedule.id);
+      const prevExisting = schedulesById[closePreviousSchedule.id];
+      const prevNextStatus = computeContractLifecycleStatus(
+        { ...(prevExisting || {}), endDate: closePreviousSchedule.endDate, status: 'active' },
+        todayStr
+      );
+      batch.set(
+        prevRef,
+        sanitizeFirestorePayload({
+          endDate: closePreviousSchedule.endDate,
+          status: prevNextStatus,
+          updatedAt: nowIso,
+          updatedAtServer: serverTimestamp(),
+          updatedBy: currentUserId,
+          updatedByName: currentUserName
+        }),
+        { merge: true }
+      );
+
+      await batch.commit();
+      return true;
+    } catch (err) {
+      console.error('Error saving renewed invoice discount schedule:', err);
+      alert((isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDeleteRecord = async (docId, label) => {
     if (!canDelete) return;
     const ok = window.confirm(
@@ -427,18 +481,31 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
   const handleCloneSchedule = (s) => {
     const nextCode = generateNextContractCode(invoiceDiscountSchedules, 'INVD', selectedYear);
+    setRenewSourceSchedule(s);
     setEditingSchedule({
       ...s,
       id: undefined,
       code: nextCode,
       scheduleCode: nextCode,
-      status: 'active'
+      startDate: todayStr,
+      endDate: `${selectedYear}-12-31`,
+      status: 'active',
+      notes: s.notes ? `${s.notes} (${isAr ? 'تجديد' : 'Renewed'})` : ''
     });
     setDiscountModalOpen(true);
   };
 
-  const toggleClientCollapsed = (clientId) => {
-    setCollapsedClients((prev) => {
+  const toggleContractClientExpanded = (clientId) => {
+    setExpandedContractClients((prev) => {
+      const next = new Set(prev);
+      if (next.has(clientId)) next.delete(clientId);
+      else next.add(clientId);
+      return next;
+    });
+  };
+
+  const toggleDiscountClientCollapsed = (clientId) => {
+    setCollapsedDiscountClients((prev) => {
       const next = new Set(prev);
       if (next.has(clientId)) next.delete(clientId);
       else next.add(clientId);
@@ -455,10 +522,20 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     });
   };
 
-  const expandAllClients = () => setCollapsedClients(new Set());
+  const expandAllClients = () => {
+    if (subTab === 'contracts') {
+      setExpandedContractClients(new Set(groupedContractClients.map((g) => g.clientId)));
+    } else if (subTab === 'invoice_discounts') {
+      setCollapsedDiscountClients(new Set());
+    }
+  };
+
   const collapseAllClients = () => {
-    const ids = (subTab === 'contracts' ? groupedContractClients : groupedDiscountClients).map((g) => g.clientId);
-    setCollapsedClients(new Set(ids));
+    if (subTab === 'contracts') {
+      setExpandedContractClients(new Set());
+    } else if (subTab === 'invoice_discounts') {
+      setCollapsedDiscountClients(new Set(groupedDiscountClients.map((g) => g.clientId)));
+    }
   };
 
   const resolveClientBranchNames = (clientId, branchIds = []) => {
@@ -668,7 +745,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     const branchNames =
       s.applyToAllBranches !== false
         ? []
-        : resolveClientBranchNames(s.parentContract?.clientId || s.clientId, s.branchIds || []);
+        : resolveClientBranchNames(s.clientId, s.branchIds || []);
 
     return (
       <div
@@ -684,17 +761,6 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono font-black text-xs text-slate-900">{s.code || s.id}</span>
               {renderLifecycleBadge(s.lifecycleStatus)}
-              {renderBrandBadge(s.effectiveBrandLine)}
-              {s.parentContract ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white text-slate-700 border border-slate-200 font-mono text-[10px] font-bold">
-                  <Lock className="w-3 h-3 text-slate-400" />
-                  {s.parentContract.contractNumber || s.contractId}
-                </span>
-              ) : (
-                <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
-                  {isAr ? 'غير مربوط بعقد' : 'Unlinked'}
-                </span>
-              )}
               <span className="font-mono text-[11px] text-slate-600">
                 {s.effectiveStartDate || '—'} → {s.effectiveEndDate || (isAr ? 'مفتوح' : 'Open')}
               </span>
@@ -737,6 +803,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               <button
                 type="button"
                 onClick={() => {
+                  setRenewSourceSchedule(null);
                   setEditingSchedule(s);
                   setDiscountModalOpen(true);
                 }}
@@ -751,7 +818,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                 type="button"
                 onClick={() => handleCloneSchedule(s)}
                 className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
-                title={isAr ? 'نسخ لعقد آخر' : 'Clone'}
+                title={isAr ? 'تجديد / إنشاء لفترة جديدة' : 'Renew / New Period'}
               >
                 <Copy className="w-4 h-4" />
               </button>
@@ -914,7 +981,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             {subTab === 'invoice_discounts' && (
               <button
                 type="button"
-                onClick={() => { setEditingSchedule(null); setDiscountModalOpen(true); }}
+                onClick={() => {
+                  setRenewSourceSchedule(null);
+                  setEditingSchedule(null);
+                  setDiscountModalOpen(true);
+                }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -1069,12 +1140,12 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         ) : (
           <div className="space-y-3">
             {groupedContractClients.map((cg) => {
-              const isCollapsed = collapsedClients.has(cg.clientId);
+              const isCollapsed = !expandedContractClients.has(cg.clientId);
               return (
                 <div key={cg.clientId} className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
                   <button
                     type="button"
-                    onClick={() => toggleClientCollapsed(cg.clientId)}
+                    onClick={() => toggleContractClientExpanded(cg.clientId)}
                     className="w-full px-4 py-3 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200 flex items-center justify-between gap-3 cursor-pointer text-start"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1160,14 +1231,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         ) : (
           <div className="space-y-3">
             {groupedDiscountClients.map((cg) => {
-              const isCollapsed = collapsedClients.has(cg.clientId);
+              const isCollapsed = collapsedDiscountClients.has(cg.clientId);
               const histKey = `disc::${cg.clientId}`;
               const histOpen = expandedHistoryKeys.has(histKey) || cg.activeSchedules.length === 0;
               return (
                 <div key={cg.clientId} className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
                   <button
                     type="button"
-                    onClick={() => toggleClientCollapsed(cg.clientId)}
+                    onClick={() => toggleDiscountClientCollapsed(cg.clientId)}
                     className="w-full px-4 py-3 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200 flex items-center justify-between gap-3 cursor-pointer text-start"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1408,14 +1479,22 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
       <InvoiceDiscountEditorModal
         isOpen={discountModalOpen}
-        onClose={() => { setDiscountModalOpen(false); setEditingSchedule(null); }}
-        onSave={async (payload) => {
-          const ok = await saveRecordToFirestore(payload, Boolean(editingSchedule?.id));
-          if (ok) { setDiscountModalOpen(false); setEditingSchedule(null); }
+        onClose={() => {
+          setDiscountModalOpen(false);
+          setEditingSchedule(null);
+          setRenewSourceSchedule(null);
+        }}
+        onSave={async (res) => {
+          const ok = await handleSaveScheduleWithRenewal(res);
+          if (ok) {
+            setDiscountModalOpen(false);
+            setEditingSchedule(null);
+            setRenewSourceSchedule(null);
+          }
         }}
         editingSchedule={editingSchedule}
+        renewSourceSchedule={renewSourceSchedule}
         existingSchedules={invoiceDiscountSchedules}
-        contracts={contracts}
         clients={clients}
         products={products}
         isAr={isAr}

@@ -406,17 +406,25 @@ export function findOverlappingContract(candidate, existingContracts = [], ignor
 }
 
 /**
- * Enforces max 1 active Fixed Invoice Discount schedule per Contract + Branch scope.
+ * Enforces strictly non-overlapping period boundaries for Fixed Invoice Discount schedules
+ * per Client + Branch scope (regardless of brand or contract).
  */
-export function findOverlappingInvoiceDiscountSchedule(candidate, existingSchedules = []) {
-  if (!candidate || !candidate.contractId) return null;
+export function findOverlappingInvoiceDiscountSchedule(
+  candidate,
+  existingSchedules = [],
+  ignoreIds = []
+) {
+  if (!candidate || !candidate.clientId) return null;
   const candStatus = String(candidate.status || 'active').toLowerCase();
   if (candStatus === 'draft' || candStatus === 'terminated' || candStatus === 'cancelled') {
     return null;
   }
 
-  const candId = String(candidate.id || '').trim();
-  const candContractId = String(candidate.contractId).trim();
+  const ignoreSet = new Set([
+    String(candidate.id || '').trim(),
+    ...(ignoreIds || []).map((x) => String(x || '').trim()),
+  ]);
+  const normClientId = String(candidate.clientId).trim();
   const candAllBranches = candidate.applyToAllBranches !== false;
   const candBranches = new Set(
     (Array.isArray(candidate.branchIds) ? candidate.branchIds : []).map((b) => String(b).trim()).filter(Boolean)
@@ -424,19 +432,24 @@ export function findOverlappingInvoiceDiscountSchedule(candidate, existingSchedu
 
   for (const existing of existingSchedules || []) {
     if (!existing || existing.recordType !== 'invoice_discount') continue;
-    if (candId && String(existing.id || '').trim() === candId) continue;
+    const exId = String(existing.id || '').trim();
+    if (exId && ignoreSet.has(exId)) continue;
 
     const exStatus = String(existing.status || 'active').toLowerCase();
     if (exStatus === 'draft' || exStatus === 'terminated' || exStatus === 'cancelled') continue;
-    if (String(existing.contractId || '').trim() !== candContractId) continue;
+    if (String(existing.clientId || '').trim() !== normClientId) continue;
 
     const exAllBranches = existing.applyToAllBranches !== false;
-    if (candAllBranches || exAllBranches) return existing;
+    let branchesCollide = candAllBranches || exAllBranches;
+    if (!branchesCollide) {
+      const exBranches = (Array.isArray(existing.branchIds) ? existing.branchIds : [])
+        .map((b) => String(b).trim())
+        .filter(Boolean);
+      branchesCollide = exBranches.some((b) => candBranches.has(b));
+    }
+    if (!branchesCollide) continue;
 
-    const exBranches = (Array.isArray(existing.branchIds) ? existing.branchIds : [])
-      .map((b) => String(b).trim())
-      .filter(Boolean);
-    if (exBranches.some((b) => candBranches.has(b))) {
+    if (dateRangesOverlap(candidate.startDate, candidate.endDate, existing.startDate, existing.endDate)) {
       return existing;
     }
   }
@@ -577,12 +590,11 @@ export function groupContractsByClientAndBrand(
 }
 
 /**
- * Groups Fixed Invoice Discount schedules by Client (pinning active contracts' schedules on top,
- * followed by descending chronological history).
+ * Groups standalone Fixed Invoice Discount schedules by Client
+ * (pinning Active schedules on top, followed by descending chronological history).
  */
 export function groupInvoiceDiscountsByClient(
   schedules = [],
-  contractsById = {},
   clientsById = {},
   todayStr = normalizeDateStr(new Date())
 ) {
@@ -590,35 +602,30 @@ export function groupInvoiceDiscountsByClient(
 
   (schedules || []).forEach((s) => {
     if (!s || s.recordType !== 'invoice_discount') return;
-    const parentContract = s.contractId ? contractsById[s.contractId] || null : null;
-    const cid = String(parentContract?.clientId || s.clientId || 'unknown').trim();
+    const cid = String(s.clientId || 'unknown').trim();
     const cl = clientsById[cid] || null;
-    const clientName = cl?.tradeNameAr || cl?.nameAr || parentContract?.clientName || s.clientName || cid;
-    const clientNameEn = cl?.tradeNameEn || cl?.nameEn || parentContract?.clientNameEn || s.clientNameEn || clientName;
+    const clientName = cl?.tradeNameAr || cl?.nameAr || s.clientName || cid;
+    const clientNameEn = cl?.tradeNameEn || cl?.nameEn || s.clientNameEn || clientName;
 
-    const effStart = parentContract ? normalizeDateStr(parentContract.startDate) : normalizeDateStr(s.startDate);
-    const effEnd = parentContract ? normalizeDateStr(parentContract.endDate) : normalizeDateStr(s.endDate);
-    const rawSchedStatus = String(s.status || 'active').toLowerCase();
-    const lifecycleStatus =
-      rawSchedStatus === 'draft' || rawSchedStatus === 'terminated'
-        ? rawSchedStatus
-        : parentContract
-          ? computeContractLifecycleStatus(parentContract, todayStr)
-          : computeContractLifecycleStatus({ ...s, startDate: effStart, endDate: effEnd }, todayStr);
+    const effStart = normalizeDateStr(s.startDate);
+    const effEnd = normalizeDateStr(s.endDate);
+    const lifecycleStatus = computeContractLifecycleStatus(
+      { ...s, startDate: effStart, endDate: effEnd },
+      todayStr
+    );
 
     if (!clientGroups[cid]) {
       clientGroups[cid] = {
         clientId: cid,
         clientName,
         clientNameEn,
+        clientCode: cl?.code || s.clientCode || cid,
         schedules: [],
       };
     }
 
     clientGroups[cid].schedules.push({
       ...s,
-      parentContract,
-      effectiveBrandLine: parentContract?.brandLine || s.brandLine || 'both',
       effectiveStartDate: effStart,
       effectiveEndDate: effEnd,
       lifecycleStatus,
@@ -729,7 +736,7 @@ export function computeInvoiceDueDate(invoiceDateStr, contract) {
 
 /**
  * Resolves the active on-invoice fixed product discount (%) for a client/branch/date/product.
- * Respects linked parent contract dates/status when `contracts` array is supplied.
+ * Operates independently of brand or parent contract using strict schedule period boundaries.
  */
 export function resolveContractInvoiceDiscount({
   clientId,
@@ -737,7 +744,6 @@ export function resolveContractInvoiceDiscount({
   invoiceDate,
   productId,
   invoiceDiscountSchedules = [],
-  contracts = [],
 }) {
   if (!clientId || !productId || !Array.isArray(invoiceDiscountSchedules) || invoiceDiscountSchedules.length === 0) {
     return { discountPct: 0, scheduleId: null, scheduleCode: null };
@@ -748,25 +754,16 @@ export function resolveContractInvoiceDiscount({
   const normBranchId = String(branchId || '').trim();
   const normProductId = String(productId).trim();
 
-  const contractsById = {};
-  (Array.isArray(contracts) ? contracts : []).forEach((c) => {
-    if (c && c.id) contractsById[c.id] = c;
-  });
-
   const candidates = invoiceDiscountSchedules.filter((sched) => {
     if (!sched || sched.recordType !== 'invoice_discount') return false;
-    if (sched.status === 'draft' || sched.status === 'cancelled' || sched.status === 'terminated') return false;
+    const st = String(sched.status || 'active').toLowerCase();
+    if (st === 'draft' || st === 'cancelled' || st === 'terminated') return false;
 
-    const parent = sched.contractId ? contractsById[sched.contractId] : null;
-    if (parent && (parent.status === 'draft' || parent.status === 'cancelled' || parent.status === 'terminated')) {
-      return false;
-    }
-
-    const effClientId = String(parent?.clientId || sched.clientId || '').trim();
+    const effClientId = String(sched.clientId || '').trim();
     if (effClientId !== normClientId) return false;
 
-    const start = normalizeDateStr(parent ? parent.startDate : sched.startDate);
-    const end = normalizeDateStr(parent ? parent.endDate : sched.endDate);
+    const start = normalizeDateStr(sched.startDate);
+    const end = normalizeDateStr(sched.endDate);
     if (start && targetDate < start) return false;
     if (end && targetDate > end) return false;
 
