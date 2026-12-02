@@ -777,7 +777,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             </div>
 
             <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {entries.slice(0, 8).map(([pid, pct]) => {
+              {entries.map(([pid, pct]) => {
                 const p = productsById[pid];
                 const pLabel = p ? (isAr ? p.nameAr : (p.nameEn || p.nameAr)) : pid;
                 return (
@@ -790,11 +790,6 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                   </span>
                 );
               })}
-              {entries.length > 8 && (
-                <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-black">
-                  +{entries.length - 8} {isAr ? 'أصناف أخرى' : 'more'}
-                </span>
-              )}
             </div>
           </div>
 

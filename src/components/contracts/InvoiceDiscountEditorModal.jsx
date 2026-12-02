@@ -388,7 +388,7 @@ export default function InvoiceDiscountEditorModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="flex-1 overflow-y-auto p-5 space-y-4">
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -554,7 +554,7 @@ export default function InvoiceDiscountEditorModal({
                   type="number"
                   min="0"
                   max="100"
-                  step="0.1"
+                  step="0.5"
                   value={bulkPct}
                   onChange={(e) => setBulkPct(e.target.value)}
                   placeholder="%"
@@ -600,7 +600,7 @@ export default function InvoiceDiscountEditorModal({
                         type="number"
                         min="0"
                         max="100"
-                        step="0.01"
+                        step="0.5"
                         value={val}
                         onChange={(e) => handleProductPctChange(p.id, e.target.value)}
                         placeholder="0.00"
