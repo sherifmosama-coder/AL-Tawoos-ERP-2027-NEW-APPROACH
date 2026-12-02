@@ -152,7 +152,6 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
   const dir = isAr ? 'rtl' : 'ltr';
   const docType = m.docType || DOC_TYPES.TAWOOS;
   const isDN = docType === DOC_TYPES.DELIVERY_NOTE;
-  const isPL = docType === DOC_TYPES.PL;
   const isVoided =
     Boolean(options.isVoided) || String(m.status || '').toLowerCase() === 'voided';
   const hideBonus =
@@ -167,7 +166,11 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
   const sellerCr = profile.commercialRegister || m.seller?.commercialRegister || '';
   const sellerAddress = profile.registeredAddress || m.seller?.address || '';
   const sellerPhone = profile.contactPhone || m.seller?.phone || '';
-  const sellerLogo = profile.logoUrl || profile.logoDataUrl || m.seller?.logoUrl || '';
+  const defaultLogoUrl =
+    typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+      ? `${window.location.origin}/logo.svg`
+      : '/logo.svg';
+  const sellerLogo = profile.logoUrl || profile.logoDataUrl || m.seller?.logoUrl || defaultLogoUrl;
 
   const buyer = m.buyer || {};
   const buyerName = isAr ? buyer.nameAr || buyer.nameEn || '—' : buyer.nameEn || buyer.nameAr || '—';
@@ -184,13 +187,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       ? isAr
         ? 'إذن تسليم بضاعة'
         : 'DELIVERY NOTE'
-      : isPL
-        ? isAr
-          ? 'فاتورة ضريبية (علامة خاصة)'
-          : 'TAX INVOICE (PRIVATE LABEL)'
-        : isAr
-          ? 'فاتورة ضريبية'
-          : 'TAX INVOICE',
+      : isAr
+        ? 'فاتورة مبيعات'
+        : 'Sales Invoice',
     serialDisplay: serialDisplayText,
     date: isAr ? 'التاريخ' : 'Invoice Date',
     orderRef: isAr ? 'أمر بيع #' : 'Sales Order #',
@@ -389,9 +388,10 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     }
   }
 
-  const accentBg = isDN ? '#fffbeb' : isPL ? '#f5f3ff' : '#eff6ff';
-  const accentBorder = isDN ? '#fde68a' : isPL ? '#ddd6fe' : '#bfdbfe';
-  const accentInk = isDN ? '#92400e' : isPL ? '#5b21b6' : '#1e3a8a';
+  // Crisp Black/White laser-printer friendly palette (zero tinted/purple fills)
+  const accentBg = '#ffffff';
+  const accentBorder = '#334155';
+  const accentInk = '#0f172a';
 
   return `<!doctype html>
 <html dir="${dir}" lang="${lang}">
@@ -443,7 +443,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
           }`
         : ''
     }
-    /* Light-Fill / Dark-Ink Letterhead */
+    /* Monochrome Laser-Friendly Letterhead */
     .doc-header {
       display: flex;
       justify-content: space-between;
@@ -451,24 +451,24 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       gap: 14px;
       padding: 12px 14px;
       background: ${accentBg};
-      border: 1px solid ${accentBorder};
+      border: 1.5px solid ${accentBorder};
       border-radius: 10px;
       margin-bottom: 14px;
     }
     .brand-col {
       display: flex;
-      align-items: center;
-      gap: 12px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
       flex: 1.3;
     }
     .brand-logo {
-      width: 52px;
-      height: 52px;
+      height: 46px;
+      width: auto;
+      max-width: 140px;
       object-fit: contain;
       background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      padding: 4px;
+      display: block;
     }
     .seller-title {
       font-size: 16px;
@@ -542,18 +542,18 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       margin-bottom: 14px;
     }
     .info-card {
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      border: 1px solid #94a3b8;
       border-radius: 8px;
       overflow: hidden;
     }
     .info-card-hdr {
-      background: #f1f5f9;
-      border-bottom: 1px solid #cbd5e1;
+      background: #ffffff;
+      border-bottom: 1px solid #94a3b8;
       padding: 5px 10px;
       font-size: 10.5px;
       font-weight: 800;
-      color: #334155;
+      color: #0f172a;
       text-transform: uppercase;
     }
     .info-card-body {
@@ -581,9 +581,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       border-collapse: collapse;
     }
     table.items-table thead th {
-      background: #f1f5f9;
+      background: #ffffff;
       color: #0f172a;
-      border-bottom: 1.5px solid #cbd5e1;
+      border-bottom: 1.5px solid #0f172a;
       padding: 7px 6px;
       font-size: 11px;
       font-weight: 800;
@@ -612,21 +612,21 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     .empty-cell { padding: 24px !important; color: #64748b; font-weight: 700; }
 
     .discount-row td {
-      background: #fff1f2;
-      border-bottom: 1px solid #fecdd3 !important;
+      background: #ffffff;
+      border-bottom: 1px solid #cbd5e1 !important;
       padding: 4px 6px !important;
       font-size: 10.5px !important;
     }
-    .discount-label { text-align: start !important; color: #9f1239; font-weight: 700; padding-inline-start: 18px !important; }
-    .discount-val { color: #be123c; font-weight: 800; }
+    .discount-label { text-align: start !important; color: #334155; font-weight: 700; padding-inline-start: 18px !important; }
+    .discount-val { color: #0f172a; font-weight: 800; }
 
     .subtotal-row td {
-      background: #f8fafc;
-      border-top: 1.5px solid #cbd5e1 !important;
-      border-bottom: 1.5px solid #94a3b8 !important;
+      background: #ffffff;
+      border-top: 1.5px solid #475569 !important;
+      border-bottom: 1.5px solid #0f172a !important;
       padding: 6px 8px !important;
     }
-    .subtotal-label { text-align: end !important; font-weight: 800; color: #334155; font-size: 11px !important; }
+    .subtotal-label { text-align: end !important; font-weight: 800; color: #0f172a; font-size: 11px !important; }
     .subtotal-val { font-weight: 900; color: #0f172a; }
 
     .bottom-grid {
@@ -638,8 +638,8 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     }
     .notes-box {
       flex: 1;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      border: 1px solid #94a3b8;
       border-radius: 8px;
       padding: 8px 10px;
       font-size: 11px;
@@ -647,17 +647,17 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     .tafqeet-box {
       margin-top: 8px;
       padding: 6px 10px;
-      background: #ecfdf5;
-      border: 1px solid #a7f3d0;
+      background: #ffffff;
+      border: 1px solid #475569;
       border-radius: 6px;
-      color: #065f46;
+      color: #0f172a;
       font-weight: 800;
       font-size: 11px;
     }
     .totals-card {
       width: 280px;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      border: 1px solid #475569;
       border-radius: 8px;
       overflow: hidden;
     }
@@ -676,9 +676,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       font-weight: 800;
     }
     table.totals-table tr.grand-row td {
-      background: ${accentBg};
-      color: ${accentInk};
-      border-top: 2px solid #94a3b8;
+      background: #ffffff;
+      color: #0f172a;
+      border-top: 2px solid #0f172a;
       border-bottom: none;
       font-size: 13.5px;
       font-weight: 900;
@@ -686,9 +686,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     }
 
     .dn-disclaimer {
-      background: #fffbeb;
-      border: 1px solid #fde68a;
-      color: #92400e;
+      background: #ffffff;
+      border: 1.5px solid #334155;
+      color: #0f172a;
       border-radius: 8px;
       padding: 8px 12px;
       text-align: center;
@@ -939,17 +939,37 @@ export function openInvoicePrintWindow(html, { documentTitle = '' } = {}) {
         : new Promise((resolve) => setTimeout(resolve, 300));
 
     waitFonts.finally(() => {
-      setTimeout(() => {
-        try {
-          targetWin.focus();
-          targetWin.print();
-        } catch {
-          // Ignore focus/print cancellation
-        }
-        if (typeof cleanupFn === 'function') {
-          setTimeout(cleanupFn, 60000);
-        }
-      }, 180);
+      const imgs = Array.from(targetWin.document?.images || []);
+      const waitImages =
+        imgs.length > 0
+          ? Promise.race([
+              Promise.all(
+                imgs.map((img) =>
+                  img.complete
+                    ? Promise.resolve()
+                    : new Promise((resolve) => {
+                        img.addEventListener('load', resolve, { once: true });
+                        img.addEventListener('error', resolve, { once: true });
+                      })
+                )
+              ),
+              new Promise((resolve) => setTimeout(resolve, 650)),
+            ])
+          : Promise.resolve();
+
+      waitImages.finally(() => {
+        setTimeout(() => {
+          try {
+            targetWin.focus();
+            targetWin.print();
+          } catch {
+            // Ignore focus/print cancellation
+          }
+          if (typeof cleanupFn === 'function') {
+            setTimeout(cleanupFn, 60000);
+          }
+        }, 180);
+      });
     });
   };
 
