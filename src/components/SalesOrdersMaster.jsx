@@ -1168,6 +1168,73 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     return Object.values(groupsMap);
   }, [filteredOrders, groupBy, isAr, vehicles]);
 
+  // Dynamic footer totals over currently filtered orders (avoiding split double-counting & excluding canceled unless filtered)
+  const filteredTotals = useMemo(() => {
+    const splitParentsWithVisibleChildren = new Set(
+      filteredOrders.filter((o) => o.splitParentId).map((o) => o.splitParentId)
+    );
+
+    let countedOrders = 0;
+    let excludedCanceledCount = 0;
+    let totalCartons = 0;
+    let totalBonus = 0;
+    let totalWeightKg = 0;
+    let netPreTaxSubtotal = 0;
+    let totalVat = 0;
+    let whtAmount = 0;
+    let grandTotal = 0;
+    let collectionTotal = 0;
+
+    filteredOrders.forEach((o) => {
+      if (confirmationFilter !== 'canceled' && o.confirmationStatus === 'canceled') {
+        excludedCanceledCount += 1;
+        return;
+      }
+      if (o.isSplitParent && splitParentsWithVisibleChildren.has(o.id)) {
+        return;
+      }
+
+      countedOrders += 1;
+      if (o.orderType === 'admin') return;
+
+      if (o.orderType === 'collection') {
+        collectionTotal += Number(o.collectionAmount || o.grandTotal || 0);
+        return;
+      }
+
+      const sign = o.orderType === 'return_deduct' ? -1 : 1;
+      totalCartons += Number(o.totalCartons || o.totalQty || 0);
+      totalBonus += Number(o.totalBonus || 0);
+      totalWeightKg += Number(o.totalWeightKg || 0);
+
+      const gTotal = Number(o.grandTotal || 0);
+      const vat = Number(o.totalVat || 0);
+      const wht = Number(o.whtAmount || 0);
+      const net =
+        o.netPreTaxSubtotal !== undefined && o.netPreTaxSubtotal !== null
+          ? Number(o.netPreTaxSubtotal || 0)
+          : gTotal - vat + wht;
+
+      netPreTaxSubtotal += sign * net;
+      totalVat += sign * vat;
+      whtAmount += sign * wht;
+      grandTotal += sign * (o.orderType === 'return_deduct' ? Math.abs(gTotal) : gTotal);
+    });
+
+    return {
+      countedOrders,
+      excludedCanceledCount,
+      totalCartons,
+      totalBonus,
+      totalWeightKg,
+      netPreTaxSubtotal,
+      totalVat,
+      whtAmount,
+      grandTotal,
+      collectionTotal
+    };
+  }, [filteredOrders, confirmationFilter]);
+
   const activeFiltersCount = useMemo(() => {
     let cnt = 0;
     if (clientFilter !== 'all') cnt++;
@@ -1742,7 +1809,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                   <th className="py-3 px-3 text-start">{isAr ? '#' : '#'}</th>
                   <th className="py-3 px-3 text-start">{isAr ? 'العميل والتشغيل' : 'Client & Schedule'}</th>
                   <th className="py-3 px-3 text-start">{isAr ? 'الكمية والوزن' : 'Qty & Weight'}</th>
-                  <th className="py-3 px-2 text-center w-20">{isAr ? 'VAT' : 'VAT'}</th>
+                  <th className="py-3 px-3 text-center whitespace-nowrap min-w-[125px]">{isAr ? 'الإجمالي والضريبة' : 'Total & VAT'}</th>
                   <th className="py-3 px-3 text-start">{isAr ? 'أمر الشراء والمرفقات' : 'PO & Files'}</th>
                   <th className="py-3 px-3 text-start">{isAr ? 'الملاحظات' : 'Notes'}</th>
                   <th className="py-3 px-3 text-start">{isAr ? 'التوزيع والمستندات' : 'Truck & Docs'}</th>
@@ -2086,9 +2153,43 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                               )}
                             </td>
 
-                            {/* 6. VAT (Narrow Column with Abbreviated Mode Chip + Internal Tax Badge) */}
-                            <td className="py-3 px-2 text-center whitespace-nowrap">
+                            {/* 6. Total Order Value (Line 1) & VAT Chip (Line 2) */}
+                            <td className="py-3 px-3 text-center whitespace-nowrap">
                               <div className="flex flex-col items-center gap-1">
+                                {order.orderType === 'admin' ? (
+                                  <span className="text-slate-300 font-mono text-xs">—</span>
+                                ) : order.orderType === 'collection' ? (
+                                  <span
+                                    className={`font-mono font-black text-xs ${
+                                      order.confirmationStatus === 'canceled'
+                                        ? 'line-through text-slate-400'
+                                        : 'text-teal-700'
+                                    }`}
+                                  >
+                                    {Number(order.collectionAmount || order.grandTotal || 0).toLocaleString(undefined, {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2
+                                    })}{' '}
+                                    <span className="text-[10px] font-sans font-semibold text-slate-400">EGP</span>
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={`font-mono font-black text-xs ${
+                                      order.confirmationStatus === 'canceled'
+                                        ? 'line-through text-slate-400'
+                                        : order.orderType === 'return_deduct'
+                                          ? 'text-rose-700'
+                                          : 'text-slate-900'
+                                    }`}
+                                  >
+                                    {order.orderType === 'return_deduct' && Number(order.grandTotal || 0) > 0 ? '-' : ''}
+                                    {Number(order.grandTotal || 0).toLocaleString(undefined, {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2
+                                    })}{' '}
+                                    <span className="text-[10px] font-sans font-semibold text-slate-400">EGP</span>
+                                  </span>
+                                )}
                                 {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
                                 {isOrderInternallyTransformed(order) && (
                                   <span
@@ -3766,6 +3867,113 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                   </React.Fragment>
                 ))}
               </tbody>
+              <tfoot className="bg-slate-100/95 border-t-2 border-slate-300 text-xs">
+                <tr>
+                  <td colSpan={2} className="py-3 px-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-black text-slate-900">
+                        {isAr ? 'إجمالي النتائج المصفّاة' : 'Filtered Totals'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700 font-mono text-[10.5px] font-black">
+                        {filteredTotals.countedOrders} {isAr ? 'أمر' : 'orders'}
+                      </span>
+                      {filteredTotals.excludedCanceledCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">
+                          {isAr
+                            ? `(${filteredTotals.excludedCanceledCount} ملغي مستبعد)`
+                            : `(${filteredTotals.excludedCanceledCount} canceled excl.)`}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+
+                  <td className="py-3 px-3 whitespace-nowrap font-mono">
+                    <div className="flex flex-col gap-0.5 items-start">
+                      <span className="font-black text-slate-900">
+                        {filteredTotals.totalCartons.toLocaleString()} {isAr ? 'كرتونة' : 'ctn'}
+                        {filteredTotals.totalBonus > 0 && (
+                          <span className="text-emerald-700 text-[10px] font-bold ms-1">
+                            +{filteredTotals.totalBonus.toLocaleString()}
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[10.5px] font-bold text-slate-600">
+                        {(filteredTotals.totalWeightKg / 1000).toFixed(2)} {isAr ? 'طن' : 'Ton'}
+                      </span>
+                    </div>
+                  </td>
+
+                  <td className="py-3 px-3 text-center whitespace-nowrap font-mono">
+                    <div className="flex flex-col items-center gap-0.5">
+                      <span className="font-black text-emerald-800 text-xs">
+                        {filteredTotals.grandTotal.toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2
+                        })}{' '}
+                        <span className="text-[10px] font-sans font-bold text-slate-500">EGP</span>
+                      </span>
+                      {filteredTotals.totalVat !== 0 && (
+                        <span className="text-[10px] font-bold text-slate-500">
+                          {isAr ? 'الضريبة:' : 'VAT:'}{' '}
+                          {filteredTotals.totalVat.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2
+                          })}
+                        </span>
+                      )}
+                    </div>
+                  </td>
+
+                  <td colSpan={5} className="py-3 px-3">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">
+                        <span className="text-slate-400">{isAr ? 'صافي قبل الضريبة:' : 'Net Pre-Tax:'}</span>
+                        <span className="font-mono font-black text-slate-900">
+                          {filteredTotals.netPreTaxSubtotal.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2
+                          })}{' '}
+                          EGP
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 font-bold text-emerald-800">
+                        <span>{isAr ? 'إجمالي الضريبة:' : 'Total VAT:'}</span>
+                        <span className="font-mono font-black">
+                          {filteredTotals.totalVat.toLocaleString(undefined, {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2
+                          })}{' '}
+                          EGP
+                        </span>
+                      </span>
+                      {filteredTotals.whtAmount !== 0 && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 font-bold text-amber-800">
+                          <span>{isAr ? 'خصم أ.ت.ص (1%):' : 'WHT (-1%):'}</span>
+                          <span className="font-mono font-black">
+                            -{Math.abs(filteredTotals.whtAmount).toLocaleString(undefined, {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2
+                            })}{' '}
+                            EGP
+                          </span>
+                        </span>
+                      )}
+                      {filteredTotals.collectionTotal > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200 font-bold text-teal-800">
+                          <span>{isAr ? 'تحصيلات:' : 'Collections:'}</span>
+                          <span className="font-mono font-black">
+                            {filteredTotals.collectionTotal.toLocaleString(undefined, {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2
+                            })}{' '}
+                            EGP
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         )}
