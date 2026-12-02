@@ -237,17 +237,15 @@ export function SalesOrderEditorModal({
     return deliv.length > 0 ? deliv : selectedClient.branches;
   }, [selectedClient]);
 
-  // SearchableSelect options for Delivery Branch picker
+  // SearchableSelect options for Delivery Branch picker (branch name only; region/address stay searchable via `specs`)
   const branchSelectOptions = useMemo(() => {
     return deliveryBranches.map((b) => {
       const id = b.id || 'br_main';
       const label = resolveBranchDisplayName(b, isAr);
-      const altName = isAr ? (b.nameEn || '') : (b.nameAr || '');
-      const sublabel = [altName, b.region, b.address].filter(Boolean).join(' · ');
       return {
         value: id,
         label,
-        sublabel,
+        sublabel: '',
         specs: `${b.nameAr || ''} ${b.nameEn || ''} ${b.name || ''} ${b.code || ''} ${b.region || ''} ${b.address || ''} ${b.contactPerson || ''} ${id}`.toLowerCase(),
         icon: MapPin,
         iconColor: b.isMain ? '#6366f1' : '#059669'
@@ -364,7 +362,9 @@ export function SalesOrderEditorModal({
   const clientOperationalProfile = useMemo(() => {
     if (!selectedClient) return null;
 
-    const br = clientBranches.find((b) => (b.id || 'br_main') === formData.branchId) || clientBranches[0] || null;
+    const br = formData.branchId
+      ? (clientBranches.find((b) => (b.id || 'br_main') === formData.branchId) || null)
+      : (clientBranches.length === 1 ? clientBranches[0] : null);
 
     // 1. Region & Address
     const region = br?.region || selectedClient.region || (isAr ? 'غير محدد' : 'Not specified');
@@ -475,7 +475,11 @@ export function SalesOrderEditorModal({
     const branchNotes = (br?.notes || '').trim();
 
     return {
-      branchName: br ? resolveBranchDisplayName(br, isAr) : (isAr ? 'الفرع الرئيسي' : 'Main Branch'),
+      branchName: br
+        ? resolveBranchDisplayName(br, isAr)
+        : (clientBranches.length > 1
+            ? (isAr ? 'اختر فرع التسليم لعرض بياناته' : 'Select branch to view details')
+            : (isAr ? 'الفرع الرئيسي' : 'Main Branch')),
       region,
       address,
       contactPerson,
@@ -556,16 +560,15 @@ export function SalesOrderEditorModal({
       ? (cl.tradeNameAr || cl.legalName || cl.tradeNameEn || cl.name || cl.id)
       : (cl.tradeNameEn || cl.tradeNameAr || cl.legalName || cl.name || cl.id);
 
-    // Auto-select branch:
-    // If admin modal: main administrative branch (br_main)
-    // If sales modal: first delivery branch (excluding main branch when alternatives exist)
+    // Auto-select branch ONLY if there is a single branch (sales mode); otherwise leave empty until explicitly chosen
     const branches = Array.isArray(cl.branches) ? cl.branches : [];
     let selectedBr = null;
     if (isAdminModal) {
       selectedBr = branches.find((b) => b.isMain) || branches[0] || null;
     } else {
       const deliveryList = branches.filter((b) => !b.isMain && b.id !== 'br_main');
-      selectedBr = deliveryList.length > 0 ? deliveryList[0] : (branches[0] || null);
+      const availableBranches = deliveryList.length > 0 ? deliveryList : branches;
+      selectedBr = availableBranches.length === 1 ? availableBranches[0] : null;
     }
 
     const branchId = selectedBr ? (selectedBr.id || 'br_main') : '';
@@ -681,19 +684,18 @@ export function SalesOrderEditorModal({
     });
   };
 
-  // Auto-select valid delivery branch if currently empty or invalid
+  // Auto-select delivery branch ONLY when the selected client has exactly one delivery branch
   useEffect(() => {
-    if (isAdminModal || !selectedClient || deliveryBranches.length === 0) return;
-    const currentValid = deliveryBranches.some((b) => b.id === formData.branchId);
-    if (!currentValid) {
-      const firstBranch = deliveryBranches[0];
-      const newBranchId = firstBranch.id || 'br_main';
-      const bName = resolveBranchDisplayName(firstBranch, isAr);
-      const reg = firstBranch.region || selectedClient.region || '';
-      const addr = firstBranch.address || selectedClient.address || '';
+    if (isAdminModal || !selectedClient || deliveryBranches.length !== 1) return;
+    const onlyBranch = deliveryBranches[0];
+    const onlyBranchId = onlyBranch.id || 'br_main';
+    if (formData.branchId !== onlyBranchId) {
+      const bName = resolveBranchDisplayName(onlyBranch, isAr);
+      const reg = onlyBranch.region || selectedClient.region || '';
+      const addr = onlyBranch.address || selectedClient.address || '';
       setFormData((prev) => ({
         ...prev,
-        branchId: newBranchId,
+        branchId: onlyBranchId,
         branchName: bName,
         region: reg,
         deliveryAddress: addr
@@ -1290,6 +1292,12 @@ export function SalesOrderEditorModal({
     // Client validation: Optional for 'admin', mandatory for 'collection' and sales/invoice
     if (!isDirectAdmin && !formData.clientId) {
       setErrorMsg(isAr ? 'يرجى اختيار العميل أولاً.' : 'Please select a client.');
+      return;
+    }
+
+    // Delivery branch validation when multiple branches exist and user hasn't picked one
+    if (!isAdminModal && formData.clientId && deliveryBranches.length > 0 && !formData.branchId) {
+      setErrorMsg(isAr ? 'يرجى اختيار فرع التسليم والمستودع أولاً.' : 'Please select a delivery branch first.');
       return;
     }
 
