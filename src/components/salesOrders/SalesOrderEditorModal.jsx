@@ -2229,15 +2229,15 @@ export function SalesOrderEditorModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[11px]">
                   {/* 1. Region & Address */}
-                  <div className="bg-white p-2.5 rounded-lg border border-slate-200/70 space-y-1">
+                  <div className="bg-white p-2.5 rounded-lg border border-slate-200/70 space-y-1 min-w-0">
                     <div className="text-slate-500 font-bold flex items-center gap-1 text-[10px]">
                       <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                       <span>{isAr ? 'المنطقة والعنوان' : 'Region & Address'}</span>
                     </div>
-                    <div className="font-bold text-slate-800 truncate" title={clientOperationalProfile.region}>
+                    <div className="font-bold text-slate-800 whitespace-normal break-words">
                       [{clientOperationalProfile.region}]
                     </div>
-                    <div className="text-slate-600 truncate text-[10px]" title={clientOperationalProfile.address}>
+                    <div className="text-slate-600 whitespace-normal break-words leading-relaxed text-[10.5px]">
                       {clientOperationalProfile.address}
                     </div>
                   </div>
