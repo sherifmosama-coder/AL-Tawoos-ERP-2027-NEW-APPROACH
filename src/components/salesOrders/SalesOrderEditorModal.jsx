@@ -111,6 +111,7 @@ export function SalesOrderEditorModal({
   productCategories = [],
   priceLists = [],
   invoiceDiscountSchedules = [],
+  clientContracts = [],
   strategies = [],
   vehicles = [],
   employees = [],
@@ -602,7 +603,8 @@ export function SalesOrderEditorModal({
           branchId,
           invoiceDate: prev.invoiceDate,
           productId: line.productId,
-          invoiceDiscountSchedules
+          invoiceDiscountSchedules,
+          contracts: clientContracts
         });
 
         const detectedUnitPrice = resolved.price || 0;
@@ -662,7 +664,8 @@ export function SalesOrderEditorModal({
           branchId: newBranchId,
           invoiceDate: prev.invoiceDate,
           productId: line.productId,
-          invoiceDiscountSchedules
+          invoiceDiscountSchedules,
+          contracts: clientContracts
         });
         return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
       });
@@ -746,7 +749,8 @@ export function SalesOrderEditorModal({
           branchId: prev.branchId,
           invoiceDate: newDate,
           productId: line.productId,
-          invoiceDiscountSchedules
+          invoiceDiscountSchedules,
+          contracts: clientContracts
         });
         return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
       });
@@ -902,7 +906,8 @@ export function SalesOrderEditorModal({
       branchId: formData.branchId,
       invoiceDate: formData.invoiceDate,
       productId: prod.id,
-      invoiceDiscountSchedules
+      invoiceDiscountSchedules,
+      contracts: clientContracts
     });
 
     const opts = prod.packagingOptions || [];

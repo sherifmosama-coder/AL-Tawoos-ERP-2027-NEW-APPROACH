@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { db } from '../firebase';
+import { db, openBase64Document } from '../firebase';
 import {
   collection,
   onSnapshot,
   doc,
   setDoc,
   deleteDoc,
+  writeBatch,
   serverTimestamp
 } from 'firebase/firestore';
 import {
@@ -20,15 +21,15 @@ import {
   Trash2,
   Coins,
   FileCheck2,
-  Calendar,
   Building2,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  Sparkles,
-  Filter,
-  RefreshCw,
-  FileSpreadsheet
+  FileSpreadsheet,
+  ChevronDown,
+  ChevronRight,
+  Paperclip,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Lock,
+  History
 } from 'lucide-react';
 import ContractEditorModal from './contracts/ContractEditorModal';
 import InvoiceDiscountEditorModal from './contracts/InvoiceDiscountEditorModal';
@@ -38,11 +39,15 @@ import {
   DeductionSettlementModal,
   DeductionEtaInvoiceModal
 } from './contracts/DeductionActionModals';
+import { resolveBranchDisplayName } from './salesOrders/salesOrderConstants';
 import {
   CONTRACT_BRAND_LINES,
   DUE_DATE_ANCHORS,
   ETA_INVOICE_STATUSES,
-  CONTRACT_RULE_DEFINITIONS,
+  RULE_FREQUENCIES,
+  computeContractLifecycleStatus,
+  groupContractsByClientAndBrand,
+  groupInvoiceDiscountsByClient,
   computeAutoDeductionVouchers,
   generateNextContractCode,
   normalizeDateStr,
@@ -86,6 +91,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
   const [contractDocs, setContractDocs] = useState([]);
   const [clients, setClients] = useState([]);
   const [products, setProducts] = useState([]);
+  const [productCategories, setProductCategories] = useState([]);
   const [salesInvoices, setSalesInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -100,9 +106,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
   const [etaFilter, setEtaFilter] = useState('all');
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
 
+  // Expand / Collapse state for Client Cards and History drawers
+  const [collapsedClients, setCollapsedClients] = useState(new Set());
+  const [expandedHistoryKeys, setExpandedHistoryKeys] = useState(new Set());
+
   // Modal States
   const [contractModalOpen, setContractModalOpen] = useState(false);
   const [editingContract, setEditingContract] = useState(null);
+  const [renewSourceContract, setRenewSourceContract] = useState(null);
 
   const [discountModalOpen, setDiscountModalOpen] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState(null);
@@ -131,6 +142,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         list.sort((a, b) => (a.nameAr || '').localeCompare(b.nameAr || '', 'ar'));
         setProducts(list);
       }),
+      onSnapshot(collection(db, 'finished_product_categories'), (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (Number(a.sortOrder) || 99) - (Number(b.sortOrder) || 99));
+        setProductCategories(list);
+      }),
       onSnapshot(collection(db, 'sales_invoices'), (snap) => {
         setSalesInvoices(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       })
@@ -143,6 +159,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     [contractDocs]
   );
 
+  const contractsById = useMemo(() => {
+    const map = {};
+    contracts.forEach((c) => {
+      if (c && c.id) map[c.id] = c;
+    });
+    return map;
+  }, [contracts]);
+
   const invoiceDiscountSchedules = useMemo(
     () => contractDocs.filter((d) => d.recordType === 'invoice_discount'),
     [contractDocs]
@@ -152,19 +176,6 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     () => contractDocs.filter((d) => d.recordType === 'deduction'),
     [contractDocs]
   );
-
-  const todayStr = normalizeDateStr(new Date());
-
-  // Dynamic Ledger of Auto + Manual Deductions
-  const allVouchers = useMemo(() => {
-    return computeAutoDeductionVouchers({
-      contracts,
-      salesInvoices,
-      persistedDeductions,
-      year: selectedYear,
-      todayStr
-    });
-  }, [contracts, salesInvoices, persistedDeductions, selectedYear, todayStr]);
 
   const productsById = useMemo(() => {
     const map = {};
@@ -182,24 +193,32 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     return map;
   }, [clients]);
 
+  const todayStr = normalizeDateStr(new Date());
+
+  // Dynamic Ledger of Auto + Manual Deductions (Tab 3)
+  const allVouchers = useMemo(() => {
+    return computeAutoDeductionVouchers({
+      contracts,
+      salesInvoices,
+      persistedDeductions,
+      productsById,
+      year: selectedYear,
+      todayStr
+    });
+  }, [contracts, salesInvoices, persistedDeductions, productsById, selectedYear, todayStr]);
+
   // KPIs
   const kpis = useMemo(() => {
-    const activeContracts = contracts.filter((c) => {
-      if (c.status && c.status !== 'active') return false;
-      const s = normalizeDateStr(c.startDate);
-      const e = normalizeDateStr(c.endDate);
-      if (s && todayStr < s) return false;
-      if (e && todayStr > e) return false;
-      return true;
-    }).length;
+    const activeContracts = contracts.filter(
+      (c) => computeContractLifecycleStatus(c, todayStr) === 'active'
+    ).length;
 
     const activeSchedules = invoiceDiscountSchedules.filter((s) => {
-      if (s.status && s.status !== 'active') return false;
-      const start = normalizeDateStr(s.startDate);
-      const end = normalizeDateStr(s.endDate);
-      if (start && todayStr < start) return false;
-      if (end && todayStr > end) return false;
-      return true;
+      const st = String(s.status || 'active').toLowerCase();
+      if (st === 'draft' || st === 'terminated') return false;
+      const parent = s.contractId ? contractsById[s.contractId] : null;
+      if (parent) return computeContractLifecycleStatus(parent, todayStr) === 'active';
+      return computeContractLifecycleStatus(s, todayStr) === 'active';
     }).length;
 
     const openRemainingEgp = round2(
@@ -219,40 +238,60 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       openRemainingEgp,
       pendingEtaCount
     };
-  }, [contracts, invoiceDiscountSchedules, allVouchers, todayStr]);
+  }, [contracts, contractsById, invoiceDiscountSchedules, allVouchers, todayStr]);
 
-  // Filtered Lists
+  // Filtered Contracts + Client -> Brand -> Active/Chronological Grouping
   const filteredContracts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return contracts
-      .filter((c) => {
-        if (clientFilter !== 'all' && c.clientId !== clientFilter) return false;
-        if (brandFilter !== 'all' && (c.brandLine || 'tawoos') !== brandFilter) return false;
-        if (statusFilter !== 'all' && (c.status || 'active') !== statusFilter) return false;
-        if (q) {
-          const hay = `${c.contractNumber || ''} ${c.clientName || ''} ${c.clientNameEn || ''} ${c.payoutDayRule || ''} ${c.notes || ''}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')));
-  }, [contracts, clientFilter, brandFilter, statusFilter, searchQuery]);
+    return contracts.filter((c) => {
+      if (clientFilter !== 'all' && c.clientId !== clientFilter) return false;
+      if (brandFilter !== 'all' && (c.brandLine || 'tawoos') !== brandFilter) return false;
+      const derived = computeContractLifecycleStatus(c, todayStr);
+      if (statusFilter !== 'all' && derived !== statusFilter) return false;
+      if (q) {
+        const hay = `${c.contractNumber || ''} ${c.clientName || ''} ${c.clientNameEn || ''} ${c.payoutDayRule || ''} ${c.notes || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [contracts, clientFilter, brandFilter, statusFilter, searchQuery, todayStr]);
 
+  const groupedContractClients = useMemo(
+    () => groupContractsByClientAndBrand(filteredContracts, clientsById, todayStr),
+    [filteredContracts, clientsById, todayStr]
+  );
+
+  // Filtered Invoice Discount Schedules + Client Grouping
   const filteredSchedules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return invoiceDiscountSchedules
-      .filter((s) => {
-        if (clientFilter !== 'all' && s.clientId !== clientFilter) return false;
-        if (statusFilter !== 'all' && (s.status || 'active') !== statusFilter) return false;
-        if (q) {
-          const hay = `${s.code || ''} ${s.clientName || ''} ${s.clientNameEn || ''} ${s.notes || ''}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')));
-  }, [invoiceDiscountSchedules, clientFilter, statusFilter, searchQuery]);
+    return invoiceDiscountSchedules.filter((s) => {
+      const parent = s.contractId ? contractsById[s.contractId] : null;
+      const effClientId = parent?.clientId || s.clientId;
+      if (clientFilter !== 'all' && effClientId !== clientFilter) return false;
 
+      const rawSt = String(s.status || 'active').toLowerCase();
+      const derived =
+        rawSt === 'draft' || rawSt === 'terminated'
+          ? rawSt
+          : parent
+            ? computeContractLifecycleStatus(parent, todayStr)
+            : computeContractLifecycleStatus(s, todayStr);
+      if (statusFilter !== 'all' && derived !== statusFilter) return false;
+
+      if (q) {
+        const hay = `${s.code || ''} ${s.contractNumber || ''} ${parent?.contractNumber || ''} ${s.clientName || ''} ${s.clientNameEn || ''} ${s.notes || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [invoiceDiscountSchedules, contractsById, clientFilter, statusFilter, searchQuery, todayStr]);
+
+  const groupedDiscountClients = useMemo(
+    () => groupInvoiceDiscountsByClient(filteredSchedules, contractsById, clientsById, todayStr),
+    [filteredSchedules, contractsById, clientsById, todayStr]
+  );
+
+  // Filtered Vouchers (Tab 3)
   const filteredVouchers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allVouchers.filter((v) => {
@@ -301,6 +340,62 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     }
   };
 
+  const handleSaveContractWithRenewal = async ({ contractPayload, closePreviousContract }) => {
+    if (!closePreviousContract) {
+      return saveRecordToFirestore(contractPayload, Boolean(editingContract?.id && !renewSourceContract));
+    }
+
+    setSaving(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const batch = writeBatch(db);
+      const newRef = doc(db, 'client_contracts', contractPayload.id);
+      batch.set(
+        newRef,
+        sanitizeFirestorePayload({
+          ...contractPayload,
+          createdAt: nowIso,
+          createdAtServer: serverTimestamp(),
+          createdBy: currentUserId,
+          createdByName: currentUserName,
+          updatedAt: nowIso,
+          updatedAtServer: serverTimestamp(),
+          updatedBy: currentUserId,
+          updatedByName: currentUserName
+        }),
+        { merge: true }
+      );
+
+      const prevRef = doc(db, 'client_contracts', closePreviousContract.id);
+      const prevExisting = contractsById[closePreviousContract.id];
+      const prevNextStatus = computeContractLifecycleStatus(
+        { ...(prevExisting || {}), endDate: closePreviousContract.endDate, status: 'active' },
+        todayStr
+      );
+      batch.set(
+        prevRef,
+        sanitizeFirestorePayload({
+          endDate: closePreviousContract.endDate,
+          status: prevNextStatus,
+          updatedAt: nowIso,
+          updatedAtServer: serverTimestamp(),
+          updatedBy: currentUserId,
+          updatedByName: currentUserName
+        }),
+        { merge: true }
+      );
+
+      await batch.commit();
+      return true;
+    } catch (err) {
+      console.error('Error saving renewed contract batch:', err);
+      alert((isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDeleteRecord = async (docId, label) => {
     if (!canDelete) return;
     const ok = window.confirm(
@@ -315,14 +410,14 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
     }
   };
 
-  // Handlers
   const handleRenewContract = (c) => {
     const nextNum = generateNextContractCode(contracts, 'CNT', selectedYear);
+    setRenewSourceContract(c);
     setEditingContract({
       ...c,
       id: undefined,
       contractNumber: nextNum,
-      startDate: `${selectedYear}-01-01`,
+      startDate: todayStr,
       endDate: `${selectedYear}-12-31`,
       status: 'active',
       notes: c.notes ? `${c.notes} (${isAr ? 'تجديد' : 'Renewed'})` : ''
@@ -337,11 +432,43 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       id: undefined,
       code: nextCode,
       scheduleCode: nextCode,
-      startDate: todayStr,
-      endDate: `${selectedYear}-12-31`,
       status: 'active'
     });
     setDiscountModalOpen(true);
+  };
+
+  const toggleClientCollapsed = (clientId) => {
+    setCollapsedClients((prev) => {
+      const next = new Set(prev);
+      if (next.has(clientId)) next.delete(clientId);
+      else next.add(clientId);
+      return next;
+    });
+  };
+
+  const toggleHistoryExpanded = (key) => {
+    setExpandedHistoryKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const expandAllClients = () => setCollapsedClients(new Set());
+  const collapseAllClients = () => {
+    const ids = (subTab === 'contracts' ? groupedContractClients : groupedDiscountClients).map((g) => g.clientId);
+    setCollapsedClients(new Set(ids));
+  };
+
+  const resolveClientBranchNames = (clientId, branchIds = []) => {
+    const cl = clientsById[clientId];
+    const branches = Array.isArray(cl?.branches) ? cl.branches : [];
+    return (branchIds || []).map((bid) => {
+      const found = branches.find((b, i) => (b.id || `br_${i}`) === bid);
+      if (!found) return bid;
+      return resolveBranchDisplayName(found, isAr) || found.nameAr || found.nameEn || found.name || bid;
+    });
   };
 
   const renderBrandBadge = (brandLine) => {
@@ -356,6 +483,292 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-black border ${cls}`}>
         {isAr ? b.labelAr : b.labelEn}
       </span>
+    );
+  };
+
+  const renderLifecycleBadge = (status) => {
+    const styles = {
+      active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      scheduled: 'bg-sky-50 text-sky-700 border-sky-200',
+      expired: 'bg-amber-50 text-amber-800 border-amber-200',
+      draft: 'bg-slate-100 text-slate-600 border-slate-200',
+      terminated: 'bg-rose-50 text-rose-700 border-rose-200'
+    };
+    const labels = {
+      active: isAr ? 'ساري (Active)' : 'Active',
+      scheduled: isAr ? 'مجدول (Scheduled)' : 'Scheduled',
+      expired: isAr ? 'منتهي (Expired)' : 'Expired',
+      draft: isAr ? 'مسودة (Draft)' : 'Draft',
+      terminated: isAr ? 'ملغي (Terminated)' : 'Terminated'
+    };
+    return (
+      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${styles[status] || styles.draft}`}>
+        {labels[status] || status}
+      </span>
+    );
+  };
+
+  const renderRuleChips = (rules = []) => {
+    if (!rules || rules.length === 0) {
+      return <span className="text-[11px] text-slate-400">{isAr ? 'بدون بنود خصم' : 'No rules'}</span>;
+    }
+    return (
+      <div className="flex flex-wrap gap-1.5">
+        {rules.map((r) => {
+          const fq = RULE_FREQUENCIES.find((f) => f.id === r.frequency);
+          const fqLabel = fq ? fq.shortCode : 'M';
+          let valStr = '';
+          if (r.valueType === 'fixed') {
+            valStr = `${Number(r.value || 0).toLocaleString()} EGP`;
+          } else if (r.valueType === 'tiered_percent') {
+            const rates = (r.tiers || []).map((t) => `${t.ratePct}%`).join('/');
+            valStr = `${rates || 'Tiered'} (${r.tierMode === 'marginal' ? 'Marg' : 'Retro'})`;
+          } else {
+            valStr = `${r.value}%`;
+          }
+          const isOpt = r.enforcement === 'optional';
+          const csTag = r.branchScope === 'central_warehouses' ? ' • CS' : '';
+          const prodTag =
+            r.productScope === 'categories'
+              ? ` • ${(r.categoryIds || []).length} Cat`
+              : r.productScope === 'products'
+                ? ` • ${(r.productIds || []).length} SKU`
+                : '';
+
+          return (
+            <span
+              key={r.id}
+              title={r.description || r.shortRef}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-mono font-bold ${
+                isOpt
+                  ? 'bg-violet-50 text-violet-800 border-violet-200'
+                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              }`}
+            >
+              <span className={`px-1 rounded text-[9px] font-black ${isOpt ? 'bg-violet-200/70' : 'bg-emerald-200/70'}`}>
+                {isOpt ? 'OPT' : 'STRICT'}
+              </span>
+              <span>{r.shortRef}</span>
+              <span className="opacity-60">[{fqLabel}{r.quarter ? r.quarter : ''}]</span>
+              <span>: {valStr}{csTag}{prodTag}</span>
+            </span>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderContractRowCard = (c, isActiveHighlight = false) => {
+    const anchorDef = DUE_DATE_ANCHORS.find((a) => a.id === c.dueDateAnchor);
+    const csNames = resolveClientBranchNames(c.clientId, c.centralSupplyBranchIds || []);
+    const attCount = Array.isArray(c.attachments) ? c.attachments.length : 0;
+
+    return (
+      <div
+        key={c.id}
+        className={`p-3.5 rounded-xl border transition ${
+          isActiveHighlight
+            ? 'bg-gradient-to-r from-emerald-50/70 via-white to-amber-50/40 border-emerald-300 shadow-xs'
+            : 'bg-slate-50/70 border-slate-200'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1.5 flex-1 min-w-[260px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono font-black text-xs text-slate-900">{c.contractNumber || c.id}</span>
+              {renderLifecycleBadge(c.lifecycleStatus)}
+              <span className="font-mono text-[11px] text-slate-600">
+                {c.startDate || '—'} → {c.endDate || (isAr ? 'مفتوح' : 'Open')}
+              </span>
+              {c.deducts1PctWht !== false && (
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
+                  -1% WHT
+                </span>
+              )}
+              {attCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (attCount === 1 && c.attachments[0]?.url) {
+                      openBase64Document(c.attachments[0]);
+                    } else {
+                      setRenewSourceContract(null);
+                      setEditingContract(c);
+                      setContractModalOpen(true);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[10px] font-bold cursor-pointer"
+                  title={isAr ? 'عرض مرفقات العقد' : 'View attachments'}
+                >
+                  <Paperclip className="w-3 h-3" />
+                  <span>{attCount}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
+              <span className="font-bold text-sky-800">
+                {Number(c.creditDays || 0)} {isAr ? 'يوم' : 'days'} • {isAr ? anchorDef?.labelAr : anchorDef?.labelEn}
+                {c.payoutDayRule ? ` (${c.payoutDayRule})` : ''}
+              </span>
+              {csNames.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-indigo-700 font-bold">
+                  <Building2 className="w-3.5 h-3.5" />
+                  {isAr ? 'مخازن مركزية:' : 'Central Warehouses:'} {csNames.join('، ')}
+                </span>
+              )}
+            </div>
+
+            <div className="pt-1">{renderRuleChips(c.normalizedRules)}</div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRenewSourceContract(null);
+                  setEditingContract(c);
+                  setContractModalOpen(true);
+                }}
+                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-amber-50 hover:text-amber-700 cursor-pointer"
+                title={isAr ? 'تعديل' : 'Edit'}
+              >
+                <Edit3 className="w-4 h-4" />
+              </button>
+            )}
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => handleRenewContract(c)}
+                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
+                title={isAr ? 'تجديد العقد' : 'Renew Contract'}
+              >
+                <Copy className="w-4 h-4" />
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                onClick={() => handleDeleteRecord(c.id, c.contractNumber || c.id)}
+                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                title={isAr ? 'حذف' : 'Delete'}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderDiscountCard = (s, isActiveHighlight = false) => {
+    const entries = Object.entries(s.productDiscounts || {}).filter(([, v]) => Number(v) > 0);
+    const branchNames =
+      s.applyToAllBranches !== false
+        ? []
+        : resolveClientBranchNames(s.parentContract?.clientId || s.clientId, s.branchIds || []);
+
+    return (
+      <div
+        key={s.id}
+        className={`p-3.5 rounded-xl border transition ${
+          isActiveHighlight
+            ? 'bg-gradient-to-r from-emerald-50/70 via-white to-slate-50 border-emerald-300 shadow-xs'
+            : 'bg-slate-50/70 border-slate-200'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1.5 flex-1 min-w-[260px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono font-black text-xs text-slate-900">{s.code || s.id}</span>
+              {renderLifecycleBadge(s.lifecycleStatus)}
+              {renderBrandBadge(s.effectiveBrandLine)}
+              {s.parentContract ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white text-slate-700 border border-slate-200 font-mono text-[10px] font-bold">
+                  <Lock className="w-3 h-3 text-slate-400" />
+                  {s.parentContract.contractNumber || s.contractId}
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                  {isAr ? 'غير مربوط بعقد' : 'Unlinked'}
+                </span>
+              )}
+              <span className="font-mono text-[11px] text-slate-600">
+                {s.effectiveStartDate || '—'} → {s.effectiveEndDate || (isAr ? 'مفتوح' : 'Open')}
+              </span>
+            </div>
+
+            <div className="text-[11px] font-bold">
+              {s.applyToAllBranches !== false ? (
+                <span className="text-emerald-700">{isAr ? 'نطاق الفروع: جميع فروع العميل' : 'Scope: All Client Branches'}</span>
+              ) : (
+                <span className="text-indigo-700">
+                  {isAr ? 'الفروع المحددة:' : 'Branches:'} {branchNames.join('، ')}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {entries.slice(0, 8).map(([pid, pct]) => {
+                const p = productsById[pid];
+                const pLabel = p ? (isAr ? p.nameAr : (p.nameEn || p.nameAr)) : pid;
+                return (
+                  <span
+                    key={pid}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white text-slate-800 border border-slate-200 text-[10px] font-bold"
+                  >
+                    <span className="truncate max-w-[160px]">{pLabel}:</span>
+                    <span className="font-mono text-emerald-700">{pct}%</span>
+                  </span>
+                );
+              })}
+              {entries.length > 8 && (
+                <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-black">
+                  +{entries.length - 8} {isAr ? 'أصناف أخرى' : 'more'}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingSchedule(s);
+                  setDiscountModalOpen(true);
+                }}
+                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer"
+                title={isAr ? 'تعديل' : 'Edit'}
+              >
+                <Edit3 className="w-4 h-4" />
+              </button>
+            )}
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => handleCloneSchedule(s)}
+                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
+                title={isAr ? 'نسخ لعقد آخر' : 'Clone'}
+              >
+                <Copy className="w-4 h-4" />
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                onClick={() => handleDeleteRecord(s.id, s.code || s.id)}
+                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                title={isAr ? 'حذف' : 'Delete'}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
     );
   };
 
@@ -435,9 +848,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             type="button"
             onClick={() => { setSubTab('contracts'); setStatusFilter('all'); }}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-              subTab === 'contracts'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
+              subTab === 'contracts' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Handshake className="w-4 h-4" />
@@ -451,9 +862,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             type="button"
             onClick={() => { setSubTab('invoice_discounts'); setStatusFilter('all'); }}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-              subTab === 'invoice_discounts'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
+              subTab === 'invoice_discounts' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Tag className="w-4 h-4" />
@@ -467,9 +876,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             type="button"
             onClick={() => { setSubTab('deductions'); setStatusFilter('all'); }}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-              subTab === 'deductions'
-                ? 'bg-violet-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
+              subTab === 'deductions' ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Receipt className="w-4 h-4" />
@@ -493,7 +900,11 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             {subTab === 'contracts' && (
               <button
                 type="button"
-                onClick={() => { setEditingContract(null); setContractModalOpen(true); }}
+                onClick={() => {
+                  setRenewSourceContract(null);
+                  setEditingContract(null);
+                  setContractModalOpen(true);
+                }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -613,277 +1024,211 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             </>
           ) : (
             <>
-              <option value="active">{isAr ? 'ساري' : 'Active'}</option>
-              <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
-              <option value="expired">{isAr ? 'منتهي' : 'Expired'}</option>
-              <option value="terminated">{isAr ? 'ملغي' : 'Terminated'}</option>
+              <option value="active">{isAr ? 'ساري (Active)' : 'Active'}</option>
+              <option value="scheduled">{isAr ? 'مجدول (Scheduled)' : 'Scheduled'}</option>
+              <option value="expired">{isAr ? 'منتهي (Expired)' : 'Expired'}</option>
+              <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
+              <option value="terminated">{isAr ? 'ملغي (Terminated)' : 'Terminated'}</option>
             </>
           )}
         </select>
+
+        {subTab !== 'deductions' && (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={expandAllClients}
+              className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
+              title={isAr ? 'توسيع الكل' : 'Expand All'}
+            >
+              <ChevronsUpDown className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={collapseAllClients}
+              className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
+              title={isAr ? 'طي الكل' : 'Collapse All'}
+            >
+              <ChevronsDownUp className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Main Content Area */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        {loading ? (
-          <div className="p-12 text-center text-xs font-bold text-slate-400">
-            {isAr ? 'جاري تحميل العقود والخصومات...' : 'Loading contracts & deductions...'}
-          </div>
-        ) : subTab === 'contracts' ? (
-          /* SUB-TAB 1: CONTRACTS MASTER */
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <tr>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'رقم العقد' : 'Contract #'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'العميل والبراند' : 'Client & Brand'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'فترة السريان' : 'Validity'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'الائتمان والتحصيل' : 'Credit & Payout Terms'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'بنود الخصومات التعاقدية' : 'Deduction Rules'}</th>
-                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'إجراءات' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredContracts.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-12 text-center text-slate-400 font-bold">
-                      {isAr ? 'لا توجد عقود عملاء مطابقة للبحث.' : 'No client contracts found.'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredContracts.map((c) => {
-                    const anchorDef = DUE_DATE_ANCHORS.find((a) => a.id === c.dueDateAnchor);
-                    const activeRules = CONTRACT_RULE_DEFINITIONS.filter((def) => Number(c.rules?.[def.key]?.value) > 0);
-                    return (
-                      <tr key={c.id} className="hover:bg-slate-50/70 align-top">
-                        <td className="py-3 px-3 font-mono font-black text-slate-900 whitespace-nowrap">
-                          {c.contractNumber || c.id}
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="font-bold text-slate-900 mb-1">
-                            {isAr ? (c.clientName || clientsById[c.clientId]?.tradeNameAr || c.clientId) : (c.clientNameEn || c.clientName || c.clientId)}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1">
-                            {renderBrandBadge(c.brandLine || 'tawoos')}
-                            {c.deducts1PctWht !== false && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                                -1% WHT
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
-                          <div>{c.startDate || '—'}</div>
-                          <div className="text-slate-400">→ {c.endDate || (isAr ? 'مفتوح' : 'Open')}</div>
-                        </td>
-                        <td className="py-3 px-3 space-y-1">
-                          <div className="font-bold text-sky-800">
-                            {Number(c.creditDays || 0)} {isAr ? 'يوم' : 'days'} • {isAr ? anchorDef?.labelAr : anchorDef?.labelEn}
-                          </div>
-                          {c.payoutDayRule && (
-                            <div className="text-[11px] text-slate-500">{c.payoutDayRule}</div>
-                          )}
-                          {Array.isArray(c.centralSupplyBranchIds) && c.centralSupplyBranchIds.length > 0 && (
-                            <div className="text-[10px] font-bold text-indigo-700">
-                              {isAr ? `توريد مركزي: ${c.centralSupplyBranchIds.length} فروع` : `Central Supply: ${c.centralSupplyBranchIds.length} branches`}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-3">
-                          {activeRules.length === 0 ? (
-                            <span className="text-slate-400">—</span>
-                          ) : (
-                            <div className="flex flex-wrap gap-1.5 max-w-sm">
-                              {activeRules.map((def) => {
-                                const r = c.rules[def.key];
-                                const taxTag = r.taxMode && r.taxMode !== 'pre_vat' ? ' (+Tax)' : '';
-                                return (
-                                  <span
-                                    key={def.key}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[10px] font-bold"
-                                  >
-                                    <span>{def.code}:</span>
-                                    <span>{r.value}{def.isPercent ? '%' : ' EGP'}{taxTag}</span>
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                            (c.status || 'active') === 'active'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : c.status === 'draft'
-                                ? 'bg-slate-100 text-slate-600 border-slate-200'
-                                : 'bg-rose-50 text-rose-700 border-rose-200'
-                          }`}>
-                            {c.status || 'active'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="flex items-center justify-center gap-1.5">
-                            {canEdit && (
-                              <button
-                                type="button"
-                                onClick={() => { setEditingContract(c); setContractModalOpen(true); }}
-                                className="p-1.5 rounded-lg text-slate-600 hover:bg-amber-50 hover:text-amber-700 cursor-pointer"
-                                title={isAr ? 'تعديل' : 'Edit'}
-                              >
-                                <Edit3 className="w-4 h-4" />
-                              </button>
-                            )}
-                            {canCreate && (
-                              <button
-                                type="button"
-                                onClick={() => handleRenewContract(c)}
-                                className="p-1.5 rounded-lg text-slate-600 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
-                                title={isAr ? 'تجديد / نسخ' : 'Renew / Clone'}
-                              >
-                                <Copy className="w-4 h-4" />
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRecord(c.id, c.contractNumber || c.id)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                                title={isAr ? 'حذف' : 'Delete'}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        ) : subTab === 'invoice_discounts' ? (
-          /* SUB-TAB 2: FIXED INVOICE DISCOUNTS */
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <tr>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'كود الجدول' : 'Code'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'العميل' : 'Client'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'نطاق الفروع' : 'Branch Scope'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'فترة السريان' : 'Validity'}</th>
-                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'الأصناف ونسب الخصم' : 'Product Discounts'}</th>
-                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'إجراءات' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredSchedules.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-12 text-center text-slate-400 font-bold">
-                      {isAr ? 'لا توجد جداول خصم فواتير ثابتة.' : 'No fixed invoice discount schedules found.'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredSchedules.map((s) => {
-                    const entries = Object.entries(s.productDiscounts || {}).filter(([, v]) => Number(v) > 0);
-                    return (
-                      <tr key={s.id} className="hover:bg-slate-50/70 align-top">
-                        <td className="py-3 px-3 font-mono font-black text-slate-900 whitespace-nowrap">
-                          {s.code || s.id}
-                        </td>
-                        <td className="py-3 px-3 font-bold text-slate-900">
-                          {isAr ? (s.clientName || clientsById[s.clientId]?.tradeNameAr || s.clientId) : (s.clientNameEn || s.clientName || s.clientId)}
-                        </td>
-                        <td className="py-3 px-3">
-                          {s.applyToAllBranches !== false ? (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-                              {isAr ? 'كل الفروع' : 'All Branches'}
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
-                              {(s.branchIds || []).length} {isAr ? 'فروع محددة' : 'Specific Branches'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-3 font-mono text-[11px] text-slate-600 whitespace-nowrap">
-                          <div>{s.startDate || '—'}</div>
-                          <div className="text-slate-400">→ {s.endDate || (isAr ? 'مفتوح' : 'Open')}</div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="flex flex-wrap gap-1.5 max-w-md">
-                            {entries.slice(0, 6).map(([pid, pct]) => {
-                              const p = productsById[pid];
-                              const pLabel = p ? (isAr ? p.nameAr : (p.nameEn || p.nameAr)) : pid;
-                              return (
-                                <span
-                                  key={pid}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 text-[10px] font-bold"
-                                >
-                                  <span className="truncate max-w-[140px]">{pLabel}:</span>
-                                  <span className="font-mono text-emerald-700">{pct}%</span>
-                                </span>
-                              );
-                            })}
-                            {entries.length > 6 && (
-                              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-black">
-                                +{entries.length - 6} {isAr ? 'أصناف أخرى' : 'more'}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                            (s.status || 'active') === 'active'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-slate-100 text-slate-600 border-slate-200'
-                          }`}>
-                            {s.status || 'active'}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="flex items-center justify-center gap-1.5">
-                            {canEdit && (
-                              <button
-                                type="button"
-                                onClick={() => { setEditingSchedule(s); setDiscountModalOpen(true); }}
-                                className="p-1.5 rounded-lg text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer"
-                                title={isAr ? 'تعديل' : 'Edit'}
-                              >
-                                <Edit3 className="w-4 h-4" />
-                              </button>
-                            )}
-                            {canCreate && (
-                              <button
-                                type="button"
-                                onClick={() => handleCloneSchedule(s)}
-                                className="p-1.5 rounded-lg text-slate-600 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
-                                title={isAr ? 'نسخ لفترة جديدة' : 'Clone'}
-                              >
-                                <Copy className="w-4 h-4" />
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRecord(s.id, s.code || s.id)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                                title={isAr ? 'حذف' : 'Delete'}
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+      {loading ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs font-bold text-slate-400">
+          {isAr ? 'جاري تحميل العقود والخصومات...' : 'Loading contracts & deductions...'}
+        </div>
+      ) : subTab === 'contracts' ? (
+        /* SUB-TAB 1: GROUPED BY CLIENT -> BRAND -> ACTIVE ON TOP + DESCENDING HISTORY */
+        groupedContractClients.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs font-bold text-slate-400">
+            {isAr ? 'لا توجد عقود عملاء مطابقة للبحث.' : 'No client contracts found.'}
           </div>
         ) : (
-          /* SUB-TAB 3: DEDUCTIONS & ETA LEDGER */
+          <div className="space-y-3">
+            {groupedContractClients.map((cg) => {
+              const isCollapsed = collapsedClients.has(cg.clientId);
+              return (
+                <div key={cg.clientId} className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleClientCollapsed(cg.clientId)}
+                    className="w-full px-4 py-3 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200 flex items-center justify-between gap-3 cursor-pointer text-start"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {isCollapsed ? (
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                      )}
+                      <span className="font-black text-sm text-slate-900 truncate">
+                        {isAr ? cg.clientName : cg.clientNameEn}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-400">#{cg.clientCode}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {cg.activeCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                          {cg.activeCount} {isAr ? 'ساري' : 'Active'}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-mono font-bold">
+                        {cg.totalContracts} {isAr ? 'عقد' : 'contracts'}
+                      </span>
+                    </div>
+                  </button>
+
+                  {!isCollapsed && (
+                    <div className="p-4 space-y-4">
+                      {cg.brands.map((bg) => {
+                        const histKey = `${cg.clientId}::${bg.brandLine}`;
+                        const histOpen = expandedHistoryKeys.has(histKey) || !bg.activeContract;
+                        return (
+                          <div key={bg.brandLine} className="space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                {renderBrandBadge(bg.brandLine)}
+                                <span className="text-[11px] font-bold text-slate-400">
+                                  ({bg.totalCount})
+                                </span>
+                              </div>
+                            </div>
+
+                            {bg.activeContract && renderContractRowCard(bg.activeContract, true)}
+
+                            {bg.historyContracts.length > 0 && (
+                              <div className="space-y-2">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleHistoryExpanded(histKey)}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                                >
+                                  <History className="w-3.5 h-3.5" />
+                                  <span>
+                                    {isAr
+                                      ? `السجل التاريخي والمجدول (${bg.historyContracts.length})`
+                                      : `History & Scheduled (${bg.historyContracts.length})`}
+                                  </span>
+                                  {histOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                </button>
+
+                                {histOpen && (
+                                  <div className="space-y-2 ps-3 border-s-2 border-slate-200">
+                                    {bg.historyContracts.map((hc) => renderContractRowCard(hc, false))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : subTab === 'invoice_discounts' ? (
+        /* SUB-TAB 2: GROUPED BY CLIENT (ACTIVE ON TOP + DESCENDING HISTORY) */
+        groupedDiscountClients.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs font-bold text-slate-400">
+            {isAr ? 'لا توجد جداول خصم فواتير ثابتة.' : 'No fixed invoice discount schedules found.'}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {groupedDiscountClients.map((cg) => {
+              const isCollapsed = collapsedClients.has(cg.clientId);
+              const histKey = `disc::${cg.clientId}`;
+              const histOpen = expandedHistoryKeys.has(histKey) || cg.activeSchedules.length === 0;
+              return (
+                <div key={cg.clientId} className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => toggleClientCollapsed(cg.clientId)}
+                    className="w-full px-4 py-3 bg-slate-50/90 hover:bg-slate-100/80 border-b border-slate-200 flex items-center justify-between gap-3 cursor-pointer text-start"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {isCollapsed ? (
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                      )}
+                      <span className="font-black text-sm text-slate-900 truncate">
+                        {isAr ? cg.clientName : cg.clientNameEn}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {cg.activeSchedules.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                          {cg.activeSchedules.length} {isAr ? 'ساري' : 'Active'}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-mono font-bold">
+                        {cg.totalCount}
+                      </span>
+                    </div>
+                  </button>
+
+                  {!isCollapsed && (
+                    <div className="p-4 space-y-2.5">
+                      {cg.activeSchedules.map((s) => renderDiscountCard(s, true))}
+
+                      {cg.historySchedules.length > 0 && (
+                        <div className="space-y-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleHistoryExpanded(histKey)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                            <span>
+                              {isAr
+                                ? `جداول سابقة ومجدولة (${cg.historySchedules.length})`
+                                : `History & Scheduled (${cg.historySchedules.length})`}
+                            </span>
+                            {histOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                          </button>
+
+                          {histOpen && (
+                            <div className="space-y-2 ps-3 border-s-2 border-slate-200">
+                              {cg.historySchedules.map((s) => renderDiscountCard(s, false))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        /* SUB-TAB 3: DEDUCTIONS & ETA LEDGER (Kept as-is for now) */
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
@@ -1032,20 +1377,31 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
               </tbody>
             </table>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Modals */}
       <ContractEditorModal
         isOpen={contractModalOpen}
-        onClose={() => { setContractModalOpen(false); setEditingContract(null); }}
-        onSave={async (payload) => {
-          const ok = await saveRecordToFirestore(payload, Boolean(editingContract?.id));
-          if (ok) { setContractModalOpen(false); setEditingContract(null); }
+        onClose={() => {
+          setContractModalOpen(false);
+          setEditingContract(null);
+          setRenewSourceContract(null);
+        }}
+        onSave={async (res) => {
+          const ok = await handleSaveContractWithRenewal(res);
+          if (ok) {
+            setContractModalOpen(false);
+            setEditingContract(null);
+            setRenewSourceContract(null);
+          }
         }}
         editingContract={editingContract}
+        renewSourceContract={renewSourceContract}
         existingContracts={contracts}
         clients={clients}
+        products={products}
+        productCategories={productCategories}
         isAr={isAr}
         saving={saving}
       />
@@ -1059,6 +1415,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         }}
         editingSchedule={editingSchedule}
         existingSchedules={invoiceDiscountSchedules}
+        contracts={contracts}
         clients={clients}
         products={products}
         isAr={isAr}

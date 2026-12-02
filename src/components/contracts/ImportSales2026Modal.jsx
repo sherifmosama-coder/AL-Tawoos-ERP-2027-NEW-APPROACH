@@ -18,6 +18,10 @@ import { matchSales2026SeedToFirestore } from '../../utils/sales2026ContractsSee
 import {
   CONTRACT_BRAND_LINES,
   CONTRACT_RULE_DEFINITIONS,
+  normalizeContractRules,
+  computeContractLifecycleStatus,
+  dateRangesOverlap,
+  normalizeDateStr,
   sanitizeFirestorePayload
 } from '../../utils/clientContractsEngine';
 
@@ -133,6 +137,8 @@ export default function ImportSales2026Modal({
     setResultMsg('');
     const ops = [];
     const nowIso = new Date().toISOString();
+    const todayStr = normalizeDateStr(new Date());
+    const importedContractsByClient = {};
 
     visibleContracts.forEach((c) => {
       if (!selectedContractIds.has(c.seedId)) return;
@@ -142,44 +148,52 @@ export default function ImportSales2026Modal({
 
       const resolvedName = cl.tradeNameAr || cl.nameAr || cl.name || c.clientNameAr;
       const resolvedNameEn = cl.tradeNameEn || cl.nameEn || resolvedName;
-      const isExpired = Boolean(c.endDate && c.endDate < '2026-01-01');
+      const derivedStatus = computeContractLifecycleStatus(
+        { startDate: c.startDate, endDate: c.endDate, status: 'active' },
+        todayStr
+      );
 
-      ops.push({
+      const contractData = sanitizeFirestorePayload({
         id: c.seedId,
-        data: sanitizeFirestorePayload({
-          id: c.seedId,
-          recordType: 'contract',
-          contractNumber: c.seedId,
-          code: c.seedId,
-          legacySeq: c.legacySeq,
-          legacyClientCode: c.legacyClientCode || '',
-          clientId: cid,
-          clientCode: cl.code || cid,
-          clientName: resolvedName,
-          clientNameEn: resolvedNameEn,
-          brandLine: c.brandLine,
-          startDate: c.startDate,
-          endDate: c.endDate || null,
-          status: isExpired ? 'expired' : 'active',
-          deducts1PctWht: Boolean(c.deducts1PctWht),
-          creditDays: Number(c.creditDays || 0),
-          dueDateAnchor: c.dueDateAnchor || 'invoice_date',
-          payoutDayRule: c.payoutDayRule || '',
-          centralSupplyBranchIds: [],
-          rules: c.rules || {},
-          notes: c.notes || '',
-          importedFrom: 'sales_2026_sheet',
-          updatedAt: nowIso,
-          updatedAtServer: serverTimestamp(),
-          updatedBy: currentUserId,
-          updatedByName: currentUserName,
-          createdAt: nowIso,
-          createdAtServer: serverTimestamp(),
-          createdBy: currentUserId,
-          createdByName: currentUserName
-        })
+        recordType: 'contract',
+        contractNumber: c.seedId,
+        code: c.seedId,
+        legacySeq: c.legacySeq,
+        legacyClientCode: c.legacyClientCode || '',
+        clientId: cid,
+        clientCode: cl.code || cid,
+        clientName: resolvedName,
+        clientNameEn: resolvedNameEn,
+        brandLine: c.brandLine,
+        startDate: c.startDate,
+        endDate: c.endDate || null,
+        status: derivedStatus,
+        deducts1PctWht: Boolean(c.deducts1PctWht),
+        creditDays: Number(c.creditDays || 0),
+        dueDateAnchor: c.dueDateAnchor || 'invoice_date',
+        payoutDayRule: c.payoutDayRule || '',
+        centralSupplyBranchIds: [],
+        rules: normalizeContractRules(c.rules || {}),
+        attachments: [],
+        notes: c.notes || '',
+        importedFrom: 'sales_2026_sheet',
+        updatedAt: nowIso,
+        updatedAtServer: serverTimestamp(),
+        updatedBy: currentUserId,
+        updatedByName: currentUserName,
+        createdAt: nowIso,
+        createdAtServer: serverTimestamp(),
+        createdBy: currentUserId,
+        createdByName: currentUserName
       });
+
+      if (!importedContractsByClient[cid]) importedContractsByClient[cid] = [];
+      importedContractsByClient[cid].push(contractData);
+      ops.push({ id: c.seedId, data: contractData });
     });
+
+    // Combine existing contracts + newly imported ones for linking invoice discounts
+    const existingContracts = (existingDocs || []).filter((docItem) => !docItem.recordType || docItem.recordType === 'contract');
 
     visibleDiscounts.forEach((d) => {
       if (!selectedDiscountIds.has(d.seedId)) return;
@@ -191,6 +205,19 @@ export default function ImportSales2026Modal({
 
       const resolvedName = cl.tradeNameAr || cl.nameAr || cl.name || d.clientNameAr;
       const resolvedNameEn = cl.tradeNameEn || cl.nameEn || resolvedName;
+
+      // Link to matching parent contract for this client & overlapping period
+      const pool = [
+        ...(importedContractsByClient[cid] || []),
+        ...existingContracts.filter((ec) => ec.clientId === cid && ec.status !== 'draft' && ec.status !== 'terminated')
+      ].filter((ec) => dateRangesOverlap(d.startDate, d.endDate, ec.startDate, ec.endDate));
+      pool.sort((a, b) => {
+        const aTawoos = a.brandLine === 'tawoos' ? 1 : 0;
+        const bTawoos = b.brandLine === 'tawoos' ? 1 : 0;
+        if (aTawoos !== bTawoos) return bTawoos - aTawoos;
+        return String(b.startDate || '').localeCompare(String(a.startDate || ''));
+      });
+      const linkedContract = pool[0] || null;
       const isExpired = Boolean(d.endDate && d.endDate < '2026-01-01');
 
       ops.push({
@@ -200,6 +227,9 @@ export default function ImportSales2026Modal({
           recordType: 'invoice_discount',
           code: d.seedId,
           scheduleCode: d.seedId,
+          contractId: linkedContract?.id || null,
+          contractNumber: linkedContract?.contractNumber || null,
+          brandLine: linkedContract?.brandLine || 'both',
           legacyClientCode: d.legacyClientCode || '',
           clientId: cid,
           clientCode: cl.code || cid,
@@ -207,9 +237,9 @@ export default function ImportSales2026Modal({
           clientNameEn: resolvedNameEn,
           applyToAllBranches: d.applyToAllBranches !== false,
           branchIds: [],
-          startDate: d.startDate,
-          endDate: d.endDate || null,
-          status: isExpired ? 'expired' : 'active',
+          startDate: linkedContract?.startDate || d.startDate,
+          endDate: linkedContract ? (linkedContract.endDate || null) : (d.endDate || null),
+          status: linkedContract ? linkedContract.status : (isExpired ? 'expired' : 'active'),
           productDiscounts: prodDiscounts,
           unmatchedProductNames: d.unmatchedProductNames || [],
           notes: d.notes || '',

@@ -5,16 +5,19 @@ import {
   Tag,
   Search,
   Building2,
-  Calendar,
-  Percent,
   Save,
   AlertCircle,
-  CheckCircle2,
-  Sparkles
+  Handshake,
+  Lock
 } from 'lucide-react';
 import SearchableSelect from '../SearchableSelect';
+import MultiSearchableSelect from './MultiSearchableSelect';
+import { resolveBranchDisplayName } from '../salesOrders/salesOrderConstants';
 import { isProductPrivateLabel, isProductAllowedForClient } from '../../utils/pricingEngine';
 import {
+  CONTRACT_BRAND_LINES,
+  computeContractLifecycleStatus,
+  findOverlappingInvoiceDiscountSchedule,
   generateNextContractCode,
   sanitizeFirestorePayload,
   normalizeDateStr
@@ -26,20 +29,20 @@ export default function InvoiceDiscountEditorModal({
   onSave,
   editingSchedule = null,
   existingSchedules = [],
+  contracts = [],
   clients = [],
   products = [],
   isAr = true,
   saving = false
 }) {
   const currentYear = new Date().getFullYear();
+  const todayStr = normalizeDateStr(new Date());
+
   const [form, setForm] = useState({
     code: '',
-    clientId: '',
-    clientName: '',
+    contractId: '',
     applyToAllBranches: true,
     branchIds: [],
-    startDate: `${currentYear}-01-01`,
-    endDate: `${currentYear}-12-31`,
     status: 'active',
     productDiscounts: {},
     notes: ''
@@ -47,6 +50,22 @@ export default function InvoiceDiscountEditorModal({
   const [productSearch, setProductSearch] = useState('');
   const [bulkPct, setBulkPct] = useState('');
   const [error, setError] = useState('');
+
+  const clientsById = useMemo(() => {
+    const map = {};
+    (clients || []).forEach((c) => {
+      map[c.id] = c;
+    });
+    return map;
+  }, [clients]);
+
+  const contractsById = useMemo(() => {
+    const map = {};
+    (contracts || []).forEach((c) => {
+      if (c && c.id) map[c.id] = c;
+    });
+    return map;
+  }, [contracts]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -56,25 +75,19 @@ export default function InvoiceDiscountEditorModal({
     if (editingSchedule) {
       setForm({
         code: editingSchedule.code || generateNextContractCode(existingSchedules, 'INVD', currentYear),
-        clientId: editingSchedule.clientId || '',
-        clientName: editingSchedule.clientName || '',
+        contractId: editingSchedule.contractId || '',
         applyToAllBranches: editingSchedule.applyToAllBranches !== false,
         branchIds: Array.isArray(editingSchedule.branchIds) ? editingSchedule.branchIds : [],
-        startDate: normalizeDateStr(editingSchedule.startDate) || `${currentYear}-01-01`,
-        endDate: normalizeDateStr(editingSchedule.endDate) || '',
-        status: editingSchedule.status || 'active',
+        status: editingSchedule.status === 'draft' || editingSchedule.status === 'terminated' ? editingSchedule.status : 'active',
         productDiscounts: { ...(editingSchedule.productDiscounts || {}) },
         notes: editingSchedule.notes || ''
       });
     } else {
       setForm({
         code: generateNextContractCode(existingSchedules, 'INVD', currentYear),
-        clientId: '',
-        clientName: '',
+        contractId: '',
         applyToAllBranches: true,
         branchIds: [],
-        startDate: `${currentYear}-01-01`,
-        endDate: `${currentYear}-12-31`,
         status: 'active',
         productDiscounts: {},
         notes: ''
@@ -82,33 +95,98 @@ export default function InvoiceDiscountEditorModal({
     }
   }, [isOpen, editingSchedule, existingSchedules, currentYear]);
 
-  const clientOptions = useMemo(() => {
-    return (clients || []).map((c) => {
-      const label = isAr ? (c.tradeNameAr || c.nameAr || c.name || c.id) : (c.tradeNameEn || c.nameEn || c.tradeNameAr || c.id);
+  // Parent Contract options (non-draft, non-terminated; active contracts prioritized on top)
+  const contractOptions = useMemo(() => {
+    const eligible = (contracts || [])
+      .filter((c) => {
+        if (!c || (c.recordType && c.recordType !== 'contract')) return false;
+        const st = String(c.status || '').toLowerCase();
+        return st !== 'draft' && st !== 'terminated' && st !== 'cancelled';
+      })
+      .map((c) => ({
+        ...c,
+        lifecycleStatus: computeContractLifecycleStatus(c, todayStr)
+      }))
+      .sort((a, b) => {
+        const aAct = a.lifecycleStatus === 'active' ? 1 : 0;
+        const bAct = b.lifecycleStatus === 'active' ? 1 : 0;
+        if (aAct !== bAct) return bAct - aAct;
+        return String(b.startDate || '').localeCompare(String(a.startDate || ''));
+      });
+
+    return eligible.map((c) => {
+      const cl = clientsById[c.clientId];
+      const clientLabel = isAr
+        ? (cl?.tradeNameAr || cl?.nameAr || c.clientName || c.clientId)
+        : (cl?.tradeNameEn || cl?.tradeNameAr || c.clientNameEn || c.clientName || c.clientId);
+      const brandDef = CONTRACT_BRAND_LINES.find((b) => b.id === (c.brandLine || 'tawoos'));
+      const brandLabel = isAr ? brandDef?.labelAr : brandDef?.labelEn;
       return {
         value: c.id,
-        label,
-        sublabel: c.code || c.id,
-        searchStr: `${c.code || ''} ${c.id} ${c.tradeNameAr || ''} ${c.tradeNameEn || ''} ${c.name || ''}`.toLowerCase()
+        label: `${c.contractNumber || c.id} • ${clientLabel} (${brandLabel})`,
+        sublabel: `${c.startDate || '—'} → ${c.endDate || (isAr ? 'مفتوح' : 'Open')} [${c.lifecycleStatus}]`,
+        badgeText: c.lifecycleStatus === 'active' ? (isAr ? 'ساري' : 'Active') : c.lifecycleStatus,
+        searchStr: `${c.contractNumber || ''} ${c.id} ${clientLabel} ${brandLabel} ${c.startDate || ''}`.toLowerCase()
       };
     });
-  }, [clients, isAr]);
+  }, [contracts, clientsById, todayStr, isAr]);
 
-  const selectedClient = useMemo(
-    () => (clients || []).find((c) => c.id === form.clientId) || null,
-    [clients, form.clientId]
-  );
+  const selectedContract = contractsById[form.contractId] || null;
+  const inheritedClientId = selectedContract?.clientId || editingSchedule?.clientId || '';
+  const inheritedClient = clientsById[inheritedClientId] || null;
+  const inheritedClientName = inheritedClient
+    ? (isAr ? (inheritedClient.tradeNameAr || inheritedClient.nameAr || inheritedClient.name) : (inheritedClient.tradeNameEn || inheritedClient.tradeNameAr))
+    : (selectedContract?.clientName || editingSchedule?.clientName || '');
+  const inheritedBrand = selectedContract?.brandLine || editingSchedule?.brandLine || 'both';
+  const inheritedStart = normalizeDateStr(selectedContract?.startDate || editingSchedule?.startDate);
+  const inheritedEnd = normalizeDateStr(selectedContract?.endDate || editingSchedule?.endDate);
 
-  const clientBranches = useMemo(() => {
-    if (!selectedClient || !Array.isArray(selectedClient.branches)) return [];
-    return selectedClient.branches;
-  }, [selectedClient]);
+  // Branch MultiSearchableSelect options
+  const branchOptions = useMemo(() => {
+    if (!inheritedClient || !Array.isArray(inheritedClient.branches)) return [];
+    return inheritedClient.branches.map((br, idx) => {
+      const brId = br.id || `br_${idx}`;
+      const displayName =
+        resolveBranchDisplayName(br, isAr) ||
+        br.nameAr ||
+        br.nameEn ||
+        br.name ||
+        (br.isMain ? (isAr ? 'الفرع الرئيسي' : 'Main Branch') : brId);
+      const subParts = [br.region, br.address].filter(Boolean);
+      return {
+        value: brId,
+        label: displayName,
+        sublabel: subParts.join(' • '),
+        searchStr: `${displayName} ${br.nameAr || ''} ${br.nameEn || ''} ${br.region || ''}`.toLowerCase()
+      };
+    });
+  }, [inheritedClient, isAr]);
 
+  // Live Non-Overlap Validation (max 1 schedule per Contract + Branch scope)
+  const overlappingSchedule = useMemo(() => {
+    if (!form.contractId) return null;
+    if (form.status === 'draft' || form.status === 'terminated') return null;
+    return findOverlappingInvoiceDiscountSchedule(
+      {
+        id: editingSchedule?.id || '__NEW__',
+        contractId: form.contractId,
+        applyToAllBranches: form.applyToAllBranches,
+        branchIds: form.branchIds,
+        status: form.status
+      },
+      existingSchedules
+    );
+  }, [form, editingSchedule, existingSchedules]);
+
+  // Filter products by parent contract's brandLine & client
   const eligibleProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
     return (products || []).filter((p) => {
       if (p.isActive === false) return false;
-      if (form.clientId && !isProductAllowedForClient(p, form.clientId, form.clientName)) {
+      const isPl = isProductPrivateLabel(p);
+      if (inheritedBrand === 'tawoos' && isPl) return false;
+      if (inheritedBrand === 'private_label' && !isPl) return false;
+      if (inheritedClientId && !isProductAllowedForClient(p, inheritedClientId, inheritedClientName)) {
         return false;
       }
       if (!q) return true;
@@ -119,28 +197,7 @@ export default function InvoiceDiscountEditorModal({
         (p.id || '').toLowerCase().includes(q)
       );
     });
-  }, [products, form.clientId, form.clientName, productSearch]);
-
-  const handleClientSelect = (cid) => {
-    const cl = (clients || []).find((c) => c.id === cid);
-    const cname = cl ? (isAr ? (cl.tradeNameAr || cl.nameAr || cl.name || '') : (cl.tradeNameEn || cl.tradeNameAr || '')) : '';
-    setForm((prev) => ({
-      ...prev,
-      clientId: cid,
-      clientName: cname,
-      branchIds: []
-    }));
-  };
-
-  const toggleBranch = (branchId) => {
-    setForm((prev) => {
-      const exists = prev.branchIds.includes(branchId);
-      return {
-        ...prev,
-        branchIds: exists ? prev.branchIds.filter((b) => b !== branchId) : [...prev.branchIds, branchId]
-      };
-    });
-  };
+  }, [products, inheritedBrand, inheritedClientId, inheritedClientName, productSearch]);
 
   const handleProductPctChange = (prodId, rawVal) => {
     setForm((prev) => {
@@ -159,18 +216,14 @@ export default function InvoiceDiscountEditorModal({
     });
   };
 
-  const handleApplyBulk = (onlyTawoos = false) => {
+  const handleApplyBulk = () => {
     const num = parseFloat(bulkPct);
     if (!Number.isFinite(num) || num < 0 || num > 100) return;
     setForm((prev) => {
       const nextMap = { ...prev.productDiscounts };
       eligibleProducts.forEach((p) => {
-        if (onlyTawoos && isProductPrivateLabel(p)) return;
-        if (num > 0) {
-          nextMap[p.id] = num;
-        } else {
-          delete nextMap[p.id];
-        }
+        if (num > 0) nextMap[p.id] = num;
+        else delete nextMap[p.id];
       });
       return { ...prev, productDiscounts: nextMap };
     });
@@ -183,16 +236,16 @@ export default function InvoiceDiscountEditorModal({
       setError(isAr ? 'يرجى إدخال كود جدول الخصم.' : 'Schedule code is required.');
       return;
     }
-    if (!form.clientId) {
-      setError(isAr ? 'يرجى اختيار العميل.' : 'Please select a client.');
+    if (!form.contractId || !selectedContract) {
+      setError(isAr ? 'يجب ربط جدول خصم الفواتير بعقد عميل أساسي.' : 'A parent Client Contract must be selected.');
       return;
     }
-    if (!form.startDate) {
-      setError(isAr ? 'يرجى تحديد تاريخ البدء.' : 'Start date is required.');
-      return;
-    }
-    if (form.endDate && form.endDate < form.startDate) {
-      setError(isAr ? 'تاريخ الانتهاء يجب أن يكون بعد تاريخ البدء.' : 'End date must be on or after start date.');
+    if (overlappingSchedule) {
+      setError(
+        isAr
+          ? `يوجد جدول خصم فواتير آخر (${overlappingSchedule.code}) لنفس العقد ونطاق الفروع.`
+          : `Schedule "${overlappingSchedule.code}" already exists for this Contract & Branch scope.`
+      );
       return;
     }
     if (!form.applyToAllBranches && form.branchIds.length === 0) {
@@ -213,23 +266,22 @@ export default function InvoiceDiscountEditorModal({
       return;
     }
 
-    const cl = (clients || []).find((c) => c.id === form.clientId);
-    const resolvedName = cl?.tradeNameAr || cl?.nameAr || cl?.name || form.clientName || '';
-    const resolvedNameEn = cl?.tradeNameEn || cl?.nameEn || resolvedName;
-
     const payload = sanitizeFirestorePayload({
       id: editingSchedule?.id || `${form.code.trim().replace(/[^a-zA-Z0-9_-]+/g, '_')}`,
       recordType: 'invoice_discount',
       code: form.code.trim(),
       scheduleCode: form.code.trim(),
-      clientId: form.clientId,
-      clientCode: cl?.code || form.clientId,
-      clientName: resolvedName,
-      clientNameEn: resolvedNameEn,
+      contractId: selectedContract.id,
+      contractNumber: selectedContract.contractNumber || selectedContract.id,
+      clientId: inheritedClientId,
+      clientCode: inheritedClient?.code || inheritedClientId,
+      clientName: inheritedClient?.tradeNameAr || inheritedClient?.nameAr || inheritedClientName,
+      clientNameEn: inheritedClient?.tradeNameEn || inheritedClient?.nameEn || inheritedClientName,
+      brandLine: selectedContract.brandLine || 'tawoos',
       applyToAllBranches: Boolean(form.applyToAllBranches),
       branchIds: form.applyToAllBranches ? [] : form.branchIds,
-      startDate: form.startDate,
-      endDate: form.endDate || null,
+      startDate: inheritedStart,
+      endDate: inheritedEnd || null,
       status: form.status || 'active',
       productDiscounts: cleanDiscounts,
       notes: form.notes.trim()
@@ -241,6 +293,7 @@ export default function InvoiceDiscountEditorModal({
   if (!isOpen) return null;
 
   const activeSkuCount = Object.keys(form.productDiscounts || {}).length;
+  const brandDef = CONTRACT_BRAND_LINES.find((b) => b.id === inheritedBrand) || CONTRACT_BRAND_LINES[0];
 
   return createPortal(
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
@@ -259,16 +312,12 @@ export default function InvoiceDiscountEditorModal({
               </h3>
               <p className="text-xs text-slate-500 font-medium">
                 {isAr
-                  ? 'يُطبق تلقائياً على بنود أوامر البيع والفواتير الضريبية (شلال الخصم: ترويجي ← عقد ← يدوي)'
-                  : 'Automatically applied on Sales Orders & Tax Invoices (Waterfall: Promo → Contract → Manual)'}
+                  ? 'مرتبط بعقد العميل ويرث تواريخ السريان ونطاق البراند تلقائياً'
+                  : 'Linked directly to a parent Client Contract (inherits dates & brand scope)'}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-          >
+          <button type="button" onClick={onClose} className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -281,75 +330,87 @@ export default function InvoiceDiscountEditorModal({
             </div>
           )}
 
-          {/* Metadata Grid */}
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                {isAr ? 'كود الجدول *' : 'Schedule Code *'}
-              </label>
-              <input
-                type="text"
-                value={form.code}
-                onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
-                className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-500"
-                placeholder="INVD-2026-001"
-              />
+          {/* Parent Contract Link & Code */}
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  {isAr ? 'كود الجدول *' : 'Schedule Code *'}
+                </label>
+                <input
+                  type="text"
+                  value={form.code}
+                  onChange={(e) => setForm((p) => ({ ...p, code: e.target.value }))}
+                  className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-500"
+                  placeholder="INVD-2026-001"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  {isAr ? 'العقد المرتبط *' : 'Parent Client Contract *'}
+                </label>
+                <SearchableSelect
+                  options={contractOptions}
+                  value={form.contractId}
+                  onChange={(cid) => setForm((p) => ({ ...p, contractId: cid, branchIds: [] }))}
+                  placeholder={isAr ? '-- اختر العقد المرتبط --' : '-- Select Parent Contract --'}
+                  isAr={isAr}
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  {isAr ? 'الحالة' : 'Status'}
+                </label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
+                  className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="active">{isAr ? 'مفعل (يتبع العقد)' : 'Active (Follows Contract)'}</option>
+                  <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
+                  <option value="terminated">{isAr ? 'ملغي (Terminated)' : 'Terminated'}</option>
+                </select>
+              </div>
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                {isAr ? 'العميل *' : 'Client *'}
-              </label>
-              <SearchableSelect
-                options={clientOptions}
-                value={form.clientId}
-                onChange={handleClientSelect}
-                placeholder={isAr ? '-- اختر العميل --' : '-- Select Client --'}
-                isAr={isAr}
-              />
-            </div>
+            {/* Inherited Read-Only Contract Banner */}
+            {selectedContract && (
+              <div className="p-3 rounded-xl bg-white border border-emerald-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1 font-black text-slate-800">
+                    <Handshake className="w-4 h-4 text-amber-600" />
+                    {inheritedClientName}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[11px]">
+                    {isAr ? brandDef.labelAr : brandDef.labelEn}
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-600">
+                    <Lock className="w-3 h-3 text-slate-400" />
+                    {inheritedStart} → {inheritedEnd || (isAr ? 'مفتوح' : 'Open')}
+                  </span>
+                </div>
+                <span className="text-[10px] font-bold text-emerald-700">
+                  {isAr ? 'التواريخ موروثة ومقفلة على العقد' : 'Dates strictly locked to parent contract'}
+                </span>
+              </div>
+            )}
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                {isAr ? 'الحالة' : 'Status'}
-              </label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
-                className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-500"
-              >
-                <option value="active">{isAr ? 'ساري (Active)' : 'Active'}</option>
-                <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
-                <option value="expired">{isAr ? 'منتهي (Expired)' : 'Expired'}</option>
-              </select>
-            </div>
+            {overlappingSchedule && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>
+                  {isAr
+                    ? `يوجد جدول خصم آخر (${overlappingSchedule.code}) مفعل بالفعل لهذا العقد ونفس نطاق الفروع.`
+                    : `Overlaps with existing schedule "${overlappingSchedule.code}" for this contract & branch scope.`}
+                </span>
+              </div>
+            )}
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                {isAr ? 'ساري من *' : 'Start Date *'}
-              </label>
-              <input
-                type="date"
-                value={form.startDate}
-                onChange={(e) => setForm((p) => ({ ...p, startDate: e.target.value }))}
-                className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                {isAr ? 'ساري حتى' : 'End Date'}
-              </label>
-              <input
-                type="date"
-                value={form.endDate}
-                onChange={(e) => setForm((p) => ({ ...p, endDate: e.target.value }))}
-                className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-500"
-              />
-            </div>
-
-            <div className="sm:col-span-2 flex items-end pb-1">
-              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-slate-300 cursor-pointer w-full">
+            {/* Branch Scope */}
+            <div className="space-y-2 pt-1">
+              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-slate-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={form.applyToAllBranches}
@@ -360,46 +421,31 @@ export default function InvoiceDiscountEditorModal({
                   {isAr ? 'يطبق على جميع فروع العميل (خصم لكل الفروع)' : 'Apply to all client branches'}
                 </span>
               </label>
-            </div>
-          </div>
 
-          {/* Specific Branches Picker */}
-          {!form.applyToAllBranches && (
-            <div className="p-3.5 rounded-2xl bg-indigo-50/50 border border-indigo-200 space-y-2">
-              <div className="text-xs font-black text-slate-800 flex items-center gap-1.5">
-                <Building2 className="w-4 h-4 text-indigo-600" />
-                <span>{isAr ? 'حدد الفروع المشمولة بالخصم:' : 'Select eligible branches:'}</span>
-              </div>
-              {clientBranches.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  {isAr ? 'لا توجد فروع مسجلة لهذا العميل.' : 'No branches registered for this client.'}
-                </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {clientBranches.map((br, i) => {
-                    const brId = br.id || `br_${i}`;
-                    const checked = form.branchIds.includes(brId);
-                    const brName = isAr ? (br.nameAr || br.name || brId) : (br.nameEn || br.nameAr || br.name || brId);
-                    return (
-                      <button
-                        key={brId}
-                        type="button"
-                        onClick={() => toggleBranch(brId)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          checked
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-white text-slate-700 border-slate-300 hover:border-indigo-400'
-                        }`}
-                      >
-                        <CheckCircle2 className={`w-3.5 h-3.5 ${checked ? 'opacity-100' : 'opacity-30'}`} />
-                        <span>{brName}</span>
-                      </button>
-                    );
-                  })}
+              {!form.applyToAllBranches && (
+                <div className="p-3 rounded-xl bg-indigo-50/50 border border-indigo-200 space-y-2">
+                  <div className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                    <Building2 className="w-4 h-4 text-indigo-600" />
+                    <span>{isAr ? 'حدد الفروع المشمولة بهذا الجدول:' : 'Select eligible branches:'}</span>
+                  </div>
+                  {branchOptions.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      {isAr ? 'لا توجد فروع مسجلة للعميل.' : 'No branches registered for this client.'}
+                    </p>
+                  ) : (
+                    <MultiSearchableSelect
+                      options={branchOptions}
+                      values={form.branchIds}
+                      onChange={(vals) => setForm((p) => ({ ...p, branchIds: vals }))}
+                      placeholder={isAr ? 'اختر الفروع...' : 'Select branches...'}
+                      isAr={isAr}
+                      accentColor="indigo"
+                    />
+                  )}
                 </div>
               )}
             </div>
-          )}
+          </div>
 
           {/* Product Matrix */}
           <div className="rounded-2xl border border-slate-200 overflow-hidden bg-white">
@@ -428,17 +474,10 @@ export default function InvoiceDiscountEditorModal({
                 />
                 <button
                   type="button"
-                  onClick={() => handleApplyBulk(true)}
-                  className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer"
+                  onClick={handleApplyBulk}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer"
                 >
-                  {isAr ? 'تطبيق على الطاووس' : 'Apply Tawoos'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleApplyBulk(false)}
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[11px] font-bold transition cursor-pointer"
-                >
-                  {isAr ? 'تطبيق على المعروض' : 'Apply Visible'}
+                  {isAr ? 'تطبيق على المعروض' : 'Apply to Visible'}
                 </button>
               </div>
             </div>
@@ -488,7 +527,7 @@ export default function InvoiceDiscountEditorModal({
               })}
               {eligibleProducts.length === 0 && (
                 <div className="p-6 text-center text-xs text-slate-400">
-                  {isAr ? 'لا توجد أصناف مطابقة.' : 'No matching products found.'}
+                  {isAr ? 'لا توجد أصناف مطابقة لنطاق هذا العقد.' : 'No matching products for this contract brand.'}
                 </div>
               )}
             </div>
@@ -514,18 +553,14 @@ export default function InvoiceDiscountEditorModal({
             {isAr ? `عدد الأصناف بخصم: ${activeSkuCount}` : `${activeSkuCount} discounted SKUs`}
           </span>
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 transition cursor-pointer"
-            >
+            <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer">
               {isAr ? 'إلغاء' : 'Cancel'}
             </button>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || Boolean(overlappingSchedule)}
               onClick={handleSubmit}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-black shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black shadow-xs cursor-pointer"
             >
               <Save className="w-4 h-4" />
               <span>{saving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ جدول الخصم' : 'Save Schedule')}</span>

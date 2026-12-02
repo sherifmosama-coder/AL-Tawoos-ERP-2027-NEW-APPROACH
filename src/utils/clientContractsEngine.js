@@ -30,11 +30,48 @@ export const ETA_INVOICE_STATUSES = [
   { id: 'discrepancy', labelAr: 'يوجد فرق / اختلاف', labelEn: 'Amount / Data Discrepancy', color: 'rose' },
 ];
 
+export const RULE_ENFORCEMENTS = [
+  { id: 'strict', labelAr: 'إلزامي (Strict)', labelEn: 'Strict (Must Apply)' },
+  { id: 'optional', labelAr: 'اختياري / ترويجي (Optional)', labelEn: 'Optional (When Needed)' },
+];
+
+export const RULE_FREQUENCIES = [
+  { id: 'monthly', labelAr: 'شهري', labelEn: 'Monthly', shortCode: 'M' },
+  { id: 'quarterly', labelAr: 'ربع سنوي', labelEn: 'Quarterly', shortCode: 'Q' },
+  { id: 'annual', labelAr: 'سنوي', labelEn: 'Annual', shortCode: 'A' },
+  { id: 'one_time', labelAr: 'مرة واحدة / حدث محدد', labelEn: 'One-Time / Event', shortCode: '1X' },
+];
+
+export const RULE_VALUE_TYPES = [
+  { id: 'fixed', labelAr: 'مبلغ ثابت (EGP بدون ضريبة)', labelEn: 'Fixed EGP (Excl. VAT)' },
+  { id: 'percent', labelAr: 'نسبة % من المبيعات (بدون ضريبة)', labelEn: '% of Pre-VAT Sales' },
+  { id: 'tiered_percent', labelAr: 'شرائح مستهدف مبيعات (%)', labelEn: 'Volume Target Slabs (%)' },
+];
+
+export const RULE_TIER_MODES = [
+  { id: 'retroactive', labelAr: 'بأثر رجعي على كامل المبيعات (Retroactive)', labelEn: 'Retroactive (Whole Volume)' },
+  { id: 'marginal', labelAr: 'شرائح تصاعدية لكل شريحة (Marginal)', labelEn: 'Marginal (Progressive Brackets)' },
+];
+
+export const RULE_BRANCH_SCOPES = [
+  { id: 'all', labelAr: 'كل الفروع', labelEn: 'All Branches' },
+  { id: 'central_warehouses', labelAr: 'المخازن المركزية فقط (Central Warehouses)', labelEn: 'Central Warehouses Only' },
+];
+
+export const RULE_PRODUCT_SCOPES = [
+  { id: 'all', labelAr: 'كل منتجات نطاق العقد', labelEn: 'All Contract Brand Products' },
+  { id: 'categories', labelAr: 'تصنيفات منتجات محددة', labelEn: 'Specific Categories' },
+  { id: 'products', labelAr: 'أصناف محددة', labelEn: 'Specific Products' },
+];
+
+// Legacy slot metadata kept for migrating older object-shaped `contract.rules`
 export const CONTRACT_RULE_DEFINITIONS = [
   {
     key: 'M$',
     code: 'M$',
     periodType: 'monthly',
+    frequency: 'monthly',
+    valueType: 'fixed',
     isPercent: false,
     isCentralSupply: false,
     labelAr: 'خصم شهري ثابت (M$)',
@@ -46,6 +83,8 @@ export const CONTRACT_RULE_DEFINITIONS = [
     key: 'M%',
     code: 'M%',
     periodType: 'monthly',
+    frequency: 'monthly',
+    valueType: 'percent',
     isPercent: true,
     isCentralSupply: false,
     labelAr: 'خصم شهري % من المبيعات (M%)',
@@ -57,6 +96,8 @@ export const CONTRACT_RULE_DEFINITIONS = [
     key: 'M%-CS',
     code: 'M%-CS',
     periodType: 'monthly',
+    frequency: 'monthly',
+    valueType: 'percent',
     isPercent: true,
     isCentralSupply: true,
     labelAr: 'خصم شهري % توريد مركزي (M%-CS)',
@@ -68,7 +109,9 @@ export const CONTRACT_RULE_DEFINITIONS = [
     key: 'Q1$',
     code: 'Q1$',
     periodType: 'quarterly',
+    frequency: 'quarterly',
     quarter: 1,
+    valueType: 'fixed',
     isPercent: false,
     isCentralSupply: false,
     labelAr: 'خصم ثابت الربع الأول (Q1$)',
@@ -80,7 +123,9 @@ export const CONTRACT_RULE_DEFINITIONS = [
     key: 'Q2$',
     code: 'Q2$',
     periodType: 'quarterly',
+    frequency: 'quarterly',
     quarter: 2,
+    valueType: 'fixed',
     isPercent: false,
     isCentralSupply: false,
     labelAr: 'خصم ثابت الربع الثاني (Q2$)',
@@ -92,7 +137,9 @@ export const CONTRACT_RULE_DEFINITIONS = [
     key: 'Q3$',
     code: 'Q3$',
     periodType: 'quarterly',
+    frequency: 'quarterly',
     quarter: 3,
+    valueType: 'fixed',
     isPercent: false,
     isCentralSupply: false,
     labelAr: 'خصم ثابت الربع الثالث (Q3$)',
@@ -104,7 +151,9 @@ export const CONTRACT_RULE_DEFINITIONS = [
     key: 'Q4$',
     code: 'Q4$',
     periodType: 'quarterly',
+    frequency: 'quarterly',
     quarter: 4,
+    valueType: 'fixed',
     isPercent: false,
     isCentralSupply: false,
     labelAr: 'خصم ثابت الربع الرابع (Q4$)',
@@ -116,6 +165,8 @@ export const CONTRACT_RULE_DEFINITIONS = [
     key: 'Q%',
     code: 'Q%',
     periodType: 'quarterly',
+    frequency: 'quarterly',
+    valueType: 'percent',
     isPercent: true,
     isCentralSupply: false,
     labelAr: 'خصم ربع سنوي % (Q%)',
@@ -127,6 +178,8 @@ export const CONTRACT_RULE_DEFINITIONS = [
     key: 'A$',
     code: 'A$',
     periodType: 'annual',
+    frequency: 'annual',
+    valueType: 'fixed',
     isPercent: false,
     isCentralSupply: false,
     labelAr: 'خصم سنوي ثابت (A$)',
@@ -138,6 +191,8 @@ export const CONTRACT_RULE_DEFINITIONS = [
     key: 'A%',
     code: 'A%',
     periodType: 'annual',
+    frequency: 'annual',
+    valueType: 'percent',
     isPercent: true,
     isCentralSupply: false,
     labelAr: 'خصم سنوي % من المبيعات (A%)',
@@ -174,6 +229,17 @@ export function normalizeDateStr(val) {
   return '';
 }
 
+export function shiftDateByDays(dateStr, deltaDays = 0) {
+  const norm = normalizeDateStr(dateStr);
+  if (!norm) return '';
+  const [y, m, d] = norm.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() + Number(deltaDays || 0));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    dt.getUTCDate()
+  ).padStart(2, '0')}`;
+}
+
 /**
  * Strips `undefined` values recursively so Firestore `setDoc` never rejects payloads.
  */
@@ -199,6 +265,387 @@ export function sanitizeVoucherDocId(voucherCode) {
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '');
   return `DED-${clean || Date.now()}`;
+}
+
+function sanitizeCodeToken(val, fallback = 'RULE') {
+  const clean = String(val || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '')
+    .toUpperCase();
+  return clean || fallback;
+}
+
+/**
+ * Normalizes `contract.rules` (either new dynamic array OR legacy object map)
+ * into a clean array of rule objects.
+ */
+export function normalizeContractRules(rawRules) {
+  if (Array.isArray(rawRules)) {
+    return rawRules
+      .filter((r) => r && typeof r === 'object')
+      .map((r, idx) => ({
+        id: String(r.id || `rule_${idx + 1}`),
+        shortRef: String(r.shortRef || r.code || `R-${idx + 1}`).trim(),
+        description: String(r.description || '').trim(),
+        enforcement: r.enforcement === 'optional' ? 'optional' : 'strict',
+        frequency: ['monthly', 'quarterly', 'annual', 'one_time'].includes(r.frequency)
+          ? r.frequency
+          : 'monthly',
+        quarter: r.frequency === 'quarterly' && r.quarter ? Number(r.quarter) : null,
+        valueType: ['fixed', 'percent', 'tiered_percent'].includes(r.valueType)
+          ? r.valueType
+          : 'percent',
+        value: Number(r.value ?? 0) || 0,
+        tierMode: r.tierMode === 'marginal' ? 'marginal' : 'retroactive',
+        tiers: Array.isArray(r.tiers)
+          ? r.tiers
+              .map((t) => ({
+                minSalesPreVat: Math.max(0, Number(t?.minSalesPreVat ?? 0) || 0),
+                ratePct: Math.max(0, Number(t?.ratePct ?? 0) || 0),
+              }))
+              .sort((a, b) => a.minSalesPreVat - b.minSalesPreVat)
+          : [],
+        branchScope: r.branchScope === 'central_warehouses' ? 'central_warehouses' : 'all',
+        productScope: ['all', 'categories', 'products'].includes(r.productScope)
+          ? r.productScope
+          : 'all',
+        categoryIds: Array.isArray(r.categoryIds) ? r.categoryIds.filter(Boolean).map(String) : [],
+        productIds: Array.isArray(r.productIds) ? r.productIds.filter(Boolean).map(String) : [],
+      }));
+  }
+
+  if (rawRules && typeof rawRules === 'object') {
+    const out = [];
+    CONTRACT_RULE_DEFINITIONS.forEach((def) => {
+      const legacy = rawRules[def.key];
+      if (!legacy) return;
+      const val = Number(legacy.value ?? 0);
+      if (!(val > 0)) return;
+      out.push({
+        id: `legacy_${def.key.replace(/[^a-zA-Z0-9]/g, '_')}`,
+        shortRef: def.code,
+        description: def.labelAr,
+        enforcement: 'strict',
+        frequency: def.frequency,
+        quarter: def.quarter || null,
+        valueType: def.valueType,
+        value: val,
+        tierMode: 'retroactive',
+        tiers: [],
+        branchScope: def.isCentralSupply ? 'central_warehouses' : 'all',
+        productScope: 'all',
+        categoryIds: [],
+        productIds: [],
+      });
+    });
+    return out;
+  }
+
+  return [];
+}
+
+/**
+ * Computes auto-derived contract lifecycle status from dates & manual status flags.
+ * Manual 'draft' and 'terminated'/'cancelled' always win; otherwise derived from startDate..endDate.
+ */
+export function computeContractLifecycleStatus(contract, todayStr = normalizeDateStr(new Date())) {
+  if (!contract) return 'draft';
+  const raw = String(contract.status || '').toLowerCase();
+  if (raw === 'draft') return 'draft';
+  if (raw === 'terminated' || raw === 'cancelled') return 'terminated';
+
+  const start = normalizeDateStr(contract.startDate);
+  const end = normalizeDateStr(contract.endDate);
+  if (start && todayStr < start) return 'scheduled';
+  if (end && todayStr > end) return 'expired';
+  return 'active';
+}
+
+export function brandsCollide(brandA = 'tawoos', brandB = 'tawoos') {
+  const a = brandA || 'tawoos';
+  const b = brandB || 'tawoos';
+  return a === b || a === 'both' || b === 'both';
+}
+
+export function dateRangesOverlap(startA, endA, startB, endB) {
+  const sA = normalizeDateStr(startA) || '0000-01-01';
+  const eA = normalizeDateStr(endA) || '9999-12-31';
+  const sB = normalizeDateStr(startB) || '0000-01-01';
+  const eB = normalizeDateStr(endB) || '9999-12-31';
+  return sA <= eB && sB <= eA;
+}
+
+/**
+ * Finds any overlapping non-draft, non-terminated contract for the same client & colliding brand line.
+ */
+export function findOverlappingContract(candidate, existingContracts = [], ignoreIds = []) {
+  if (!candidate || !candidate.clientId) return null;
+  const candStatus = String(candidate.status || 'active').toLowerCase();
+  if (candStatus === 'draft' || candStatus === 'terminated' || candStatus === 'cancelled') {
+    return null;
+  }
+
+  const normClientId = String(candidate.clientId).trim();
+  const candBrand = candidate.brandLine || 'tawoos';
+  const ignoreSet = new Set([String(candidate.id || '').trim(), ...(ignoreIds || []).map((x) => String(x).trim())]);
+
+  for (const existing of existingContracts || []) {
+    if (!existing || (existing.recordType && existing.recordType !== 'contract')) continue;
+    if (ignoreSet.has(String(existing.id || '').trim())) continue;
+
+    const exStatus = String(existing.status || 'active').toLowerCase();
+    if (exStatus === 'draft' || exStatus === 'terminated' || exStatus === 'cancelled') continue;
+    if (String(existing.clientId || '').trim() !== normClientId) continue;
+
+    if (!brandsCollide(candBrand, existing.brandLine || 'tawoos')) continue;
+    if (dateRangesOverlap(candidate.startDate, candidate.endDate, existing.startDate, existing.endDate)) {
+      return existing;
+    }
+  }
+  return null;
+}
+
+/**
+ * Enforces max 1 active Fixed Invoice Discount schedule per Contract + Branch scope.
+ */
+export function findOverlappingInvoiceDiscountSchedule(candidate, existingSchedules = []) {
+  if (!candidate || !candidate.contractId) return null;
+  const candStatus = String(candidate.status || 'active').toLowerCase();
+  if (candStatus === 'draft' || candStatus === 'terminated' || candStatus === 'cancelled') {
+    return null;
+  }
+
+  const candId = String(candidate.id || '').trim();
+  const candContractId = String(candidate.contractId).trim();
+  const candAllBranches = candidate.applyToAllBranches !== false;
+  const candBranches = new Set(
+    (Array.isArray(candidate.branchIds) ? candidate.branchIds : []).map((b) => String(b).trim()).filter(Boolean)
+  );
+
+  for (const existing of existingSchedules || []) {
+    if (!existing || existing.recordType !== 'invoice_discount') continue;
+    if (candId && String(existing.id || '').trim() === candId) continue;
+
+    const exStatus = String(existing.status || 'active').toLowerCase();
+    if (exStatus === 'draft' || exStatus === 'terminated' || exStatus === 'cancelled') continue;
+    if (String(existing.contractId || '').trim() !== candContractId) continue;
+
+    const exAllBranches = existing.applyToAllBranches !== false;
+    if (candAllBranches || exAllBranches) return existing;
+
+    const exBranches = (Array.isArray(existing.branchIds) ? existing.branchIds : [])
+      .map((b) => String(b).trim())
+      .filter(Boolean);
+    if (exBranches.some((b) => candBranches.has(b))) {
+      return existing;
+    }
+  }
+  return null;
+}
+
+/**
+ * Calculates tiered volume rebate amount (Retroactive whole-volume OR Marginal brackets).
+ */
+export function computeTieredRebateAmount(salesPreVat, tiers = [], tierMode = 'retroactive') {
+  const sales = Math.max(0, Number(salesPreVat) || 0);
+  const sorted = (Array.isArray(tiers) ? tiers : [])
+    .map((t) => ({
+      minSalesPreVat: Math.max(0, Number(t?.minSalesPreVat ?? 0) || 0),
+      ratePct: Math.max(0, Number(t?.ratePct ?? 0) || 0),
+    }))
+    .sort((a, b) => a.minSalesPreVat - b.minSalesPreVat);
+
+  if (sorted.length === 0 || sales <= 0) {
+    return { baseAmount: 0, appliedRatePct: 0 };
+  }
+
+  if (tierMode === 'marginal') {
+    let total = 0;
+    for (let i = 0; i < sorted.length; i++) {
+      const slabStart = sorted[i].minSalesPreVat;
+      const slabEnd = i + 1 < sorted.length ? sorted[i + 1].minSalesPreVat : Infinity;
+      if (sales <= slabStart) break;
+      const taxableSlice = Math.min(sales, slabEnd) - slabStart;
+      if (taxableSlice > 0) {
+        total += taxableSlice * (sorted[i].ratePct / 100);
+      }
+    }
+    const baseAmount = round2(total);
+    const effectiveRate = sales > 0 ? round2((baseAmount / sales) * 100) : 0;
+    return { baseAmount, appliedRatePct: effectiveRate };
+  }
+
+  // Retroactive (whole volume)
+  let matched = null;
+  for (const tier of sorted) {
+    if (sales >= tier.minSalesPreVat) {
+      matched = tier;
+    }
+  }
+  if (!matched) {
+    return { baseAmount: 0, appliedRatePct: 0 };
+  }
+  return {
+    baseAmount: round2(sales * (matched.ratePct / 100)),
+    appliedRatePct: matched.ratePct,
+  };
+}
+
+/**
+ * Groups contracts strictly by Client -> Brand Line (existing brands only) ->
+ * single Active contract on top + descending chronological history/scheduled below.
+ */
+export function groupContractsByClientAndBrand(
+  contracts = [],
+  clientsById = {},
+  todayStr = normalizeDateStr(new Date())
+) {
+  const clientGroups = {};
+
+  (contracts || []).forEach((c) => {
+    if (!c || (c.recordType && c.recordType !== 'contract')) return;
+    const cid = String(c.clientId || 'unknown').trim();
+    const cl = clientsById[cid] || null;
+    const clientName = cl?.tradeNameAr || cl?.nameAr || c.clientName || cid;
+    const clientNameEn = cl?.tradeNameEn || cl?.nameEn || c.clientNameEn || clientName;
+
+    if (!clientGroups[cid]) {
+      clientGroups[cid] = {
+        clientId: cid,
+        clientName,
+        clientNameEn,
+        clientCode: cl?.code || c.clientCode || cid,
+        brandsMap: {},
+        totalContracts: 0,
+        activeCount: 0,
+      };
+    }
+
+    const brand = c.brandLine || 'tawoos';
+    if (!clientGroups[cid].brandsMap[brand]) {
+      clientGroups[cid].brandsMap[brand] = [];
+    }
+
+    const lifecycleStatus = computeContractLifecycleStatus(c, todayStr);
+    clientGroups[cid].brandsMap[brand].push({
+      ...c,
+      lifecycleStatus,
+      normalizedRules: normalizeContractRules(c.rules),
+    });
+    clientGroups[cid].totalContracts += 1;
+    if (lifecycleStatus === 'active') {
+      clientGroups[cid].activeCount += 1;
+    }
+  });
+
+  const brandOrder = ['tawoos', 'private_label', 'both'];
+
+  return Object.values(clientGroups)
+    .map((cg) => {
+      const brands = brandOrder
+        .filter((b) => Array.isArray(cg.brandsMap[b]) && cg.brandsMap[b].length > 0)
+        .map((brandLine) => {
+          const list = cg.brandsMap[brandLine];
+          const activeList = list
+            .filter((x) => x.lifecycleStatus === 'active')
+            .sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || '')));
+
+          // Enforce strictly one active contract on top; any extras fall into history sorted desc
+          const activeContract = activeList[0] || null;
+          const rest = list
+            .filter((x) => !activeContract || x.id !== activeContract.id)
+            .sort((a, b) => {
+              const sCmp = String(b.startDate || '').localeCompare(String(a.startDate || ''));
+              if (sCmp !== 0) return sCmp;
+              return String(b.endDate || '9999-12-31').localeCompare(String(a.endDate || '9999-12-31'));
+            });
+
+          return {
+            brandLine,
+            activeContract,
+            historyContracts: rest,
+            totalCount: list.length,
+          };
+        });
+
+      return {
+        ...cg,
+        brands,
+      };
+    })
+    .sort((a, b) => String(a.clientName || '').localeCompare(String(b.clientName || ''), 'ar'));
+}
+
+/**
+ * Groups Fixed Invoice Discount schedules by Client (pinning active contracts' schedules on top,
+ * followed by descending chronological history).
+ */
+export function groupInvoiceDiscountsByClient(
+  schedules = [],
+  contractsById = {},
+  clientsById = {},
+  todayStr = normalizeDateStr(new Date())
+) {
+  const clientGroups = {};
+
+  (schedules || []).forEach((s) => {
+    if (!s || s.recordType !== 'invoice_discount') return;
+    const parentContract = s.contractId ? contractsById[s.contractId] || null : null;
+    const cid = String(parentContract?.clientId || s.clientId || 'unknown').trim();
+    const cl = clientsById[cid] || null;
+    const clientName = cl?.tradeNameAr || cl?.nameAr || parentContract?.clientName || s.clientName || cid;
+    const clientNameEn = cl?.tradeNameEn || cl?.nameEn || parentContract?.clientNameEn || s.clientNameEn || clientName;
+
+    const effStart = parentContract ? normalizeDateStr(parentContract.startDate) : normalizeDateStr(s.startDate);
+    const effEnd = parentContract ? normalizeDateStr(parentContract.endDate) : normalizeDateStr(s.endDate);
+    const rawSchedStatus = String(s.status || 'active').toLowerCase();
+    const lifecycleStatus =
+      rawSchedStatus === 'draft' || rawSchedStatus === 'terminated'
+        ? rawSchedStatus
+        : parentContract
+          ? computeContractLifecycleStatus(parentContract, todayStr)
+          : computeContractLifecycleStatus({ ...s, startDate: effStart, endDate: effEnd }, todayStr);
+
+    if (!clientGroups[cid]) {
+      clientGroups[cid] = {
+        clientId: cid,
+        clientName,
+        clientNameEn,
+        schedules: [],
+      };
+    }
+
+    clientGroups[cid].schedules.push({
+      ...s,
+      parentContract,
+      effectiveBrandLine: parentContract?.brandLine || s.brandLine || 'both',
+      effectiveStartDate: effStart,
+      effectiveEndDate: effEnd,
+      lifecycleStatus,
+    });
+  });
+
+  return Object.values(clientGroups)
+    .map((cg) => {
+      const activeSchedules = cg.schedules
+        .filter((x) => x.lifecycleStatus === 'active')
+        .sort((a, b) => String(b.effectiveStartDate || '').localeCompare(String(a.effectiveStartDate || '')));
+      const historySchedules = cg.schedules
+        .filter((x) => x.lifecycleStatus !== 'active')
+        .sort((a, b) => {
+          const cmp = String(b.effectiveStartDate || '').localeCompare(String(a.effectiveStartDate || ''));
+          if (cmp !== 0) return cmp;
+          return String(b.effectiveEndDate || '9999-12-31').localeCompare(String(a.effectiveEndDate || '9999-12-31'));
+        });
+
+      return {
+        ...cg,
+        activeSchedules,
+        historySchedules,
+        totalCount: cg.schedules.length,
+      };
+    })
+    .sort((a, b) => String(a.clientName || '').localeCompare(String(b.clientName || ''), 'ar'));
 }
 
 /**
@@ -262,7 +709,6 @@ export function computeInvoiceDueDate(invoiceDateStr, contract) {
   const [y, m, d] = normInvDate.split('-').map(Number);
   let baseDate;
   if (anchor === 'end_of_supply_month') {
-    // Day 0 of next month is last day of invoice month
     baseDate = new Date(Date.UTC(y, m, 0));
   } else {
     baseDate = new Date(Date.UTC(y, m - 1, d));
@@ -283,7 +729,7 @@ export function computeInvoiceDueDate(invoiceDateStr, contract) {
 
 /**
  * Resolves the active on-invoice fixed product discount (%) for a client/branch/date/product.
- * Priority: branch-specific schedules beat all-branches schedules, then latest startDate.
+ * Respects linked parent contract dates/status when `contracts` array is supplied.
  */
 export function resolveContractInvoiceDiscount({
   clientId,
@@ -291,6 +737,7 @@ export function resolveContractInvoiceDiscount({
   invoiceDate,
   productId,
   invoiceDiscountSchedules = [],
+  contracts = [],
 }) {
   if (!clientId || !productId || !Array.isArray(invoiceDiscountSchedules) || invoiceDiscountSchedules.length === 0) {
     return { discountPct: 0, scheduleId: null, scheduleCode: null };
@@ -301,13 +748,25 @@ export function resolveContractInvoiceDiscount({
   const normBranchId = String(branchId || '').trim();
   const normProductId = String(productId).trim();
 
+  const contractsById = {};
+  (Array.isArray(contracts) ? contracts : []).forEach((c) => {
+    if (c && c.id) contractsById[c.id] = c;
+  });
+
   const candidates = invoiceDiscountSchedules.filter((sched) => {
     if (!sched || sched.recordType !== 'invoice_discount') return false;
     if (sched.status === 'draft' || sched.status === 'cancelled' || sched.status === 'terminated') return false;
-    if (String(sched.clientId || '').trim() !== normClientId) return false;
 
-    const start = normalizeDateStr(sched.startDate);
-    const end = normalizeDateStr(sched.endDate);
+    const parent = sched.contractId ? contractsById[sched.contractId] : null;
+    if (parent && (parent.status === 'draft' || parent.status === 'cancelled' || parent.status === 'terminated')) {
+      return false;
+    }
+
+    const effClientId = String(parent?.clientId || sched.clientId || '').trim();
+    if (effClientId !== normClientId) return false;
+
+    const start = normalizeDateStr(parent ? parent.startDate : sched.startDate);
+    const end = normalizeDateStr(parent ? parent.endDate : sched.endDate);
     if (start && targetDate < start) return false;
     if (end && targetDate > end) return false;
 
@@ -424,13 +883,15 @@ function getBrandShortCode(brandLine) {
 }
 
 /**
- * Generates automatic contractual deduction vouchers from contracts + sales_invoices
- * for a given calendar year, merged with any persisted settlement/ETA state.
+ * Generates automatic contractual deduction vouchers from Strict contract rules + sales_invoices
+ * for a given calendar year, merged with any persisted settlement/tax/ETA state.
+ * Optional rules are skipped (dormant until explicitly triggered).
  */
 export function computeAutoDeductionVouchers({
   contracts = [],
   salesInvoices = [],
   persistedDeductions = [],
+  productsById = {},
   year = new Date().getFullYear(),
   todayStr = normalizeDateStr(new Date()),
 }) {
@@ -438,7 +899,6 @@ export function computeAutoDeductionVouchers({
   const yearStart = `${targetYear}-01-01`;
   const yearEnd = `${targetYear}-12-31`;
 
-  // Map persisted deductions by voucherCode for merging settlements & ETA tracking
   const persistedByCode = {};
   (persistedDeductions || []).forEach((d) => {
     if (d && d.recordType === 'deduction' && d.voucherCode) {
@@ -446,17 +906,8 @@ export function computeAutoDeductionVouchers({
     }
   });
 
-  // Aggregate Pre-VAT invoiced sales by clientId -> brandLine -> month (1..12) and branchId
-  const salesMap = {};
-  const ensureBucket = (clientId, brandLine, month) => {
-    if (!salesMap[clientId]) salesMap[clientId] = {};
-    if (!salesMap[clientId][brandLine]) salesMap[clientId][brandLine] = {};
-    if (!salesMap[clientId][brandLine][month]) {
-      salesMap[clientId][brandLine][month] = { totalPreVat: 0, byBranch: {} };
-    }
-    return salesMap[clientId][brandLine][month];
-  };
-
+  // Collect valid billed invoices in targetYear for line-level & invoice-level aggregation
+  const yearInvoices = [];
   (salesInvoices || []).forEach((inv) => {
     if (!inv) return;
     const st = String(inv.status || 'issued').toLowerCase();
@@ -490,31 +941,50 @@ export function computeAutoDeductionVouchers({
 
     if (preVat <= 0) return;
 
-    // Accumulate into specific brand AND 'both'
-    [brandLine, 'both'].forEach((bKey) => {
-      const bucket = ensureBucket(clientId, bKey, month);
-      bucket.totalPreVat = round2(bucket.totalPreVat + preVat);
-      if (branchId) {
-        bucket.byBranch[branchId] = round2((bucket.byBranch[branchId] || 0) + preVat);
-      }
-    });
+    const lines = Array.isArray(inv.modelSnapshot?.lines) ? inv.modelSnapshot.lines : [];
+    yearInvoices.push({ clientId, branchId, brandLine, month, preVat, lines });
   });
 
-  const getSalesSum = (clientId, brandLine, months, centralSupplyBranchIds = null) => {
+  const getFilteredSalesSum = ({
+    clientId,
+    contractBrand,
+    months,
+    centralSupplyBranchIds = null,
+    productScope = 'all',
+    categoryIds = [],
+    productIds = [],
+  }) => {
+    const monthSet = new Set(months);
+    const csSet = Array.isArray(centralSupplyBranchIds)
+      ? new Set(centralSupplyBranchIds.map((b) => String(b).trim()))
+      : null;
+    const catSet = new Set((categoryIds || []).map((c) => String(c).trim()));
+    const prodSet = new Set((productIds || []).map((p) => String(p).trim()));
+
     let sum = 0;
-    const clientBuckets = salesMap[clientId]?.[brandLine];
-    if (!clientBuckets) return 0;
-    months.forEach((m) => {
-      const b = clientBuckets[m];
-      if (!b) return;
-      if (Array.isArray(centralSupplyBranchIds)) {
-        centralSupplyBranchIds.forEach((brId) => {
-          sum += Number(b.byBranch[String(brId).trim()] || 0);
-        });
-      } else {
-        sum += Number(b.totalPreVat || 0);
+    for (const inv of yearInvoices) {
+      if (inv.clientId !== clientId) continue;
+      if (!monthSet.has(inv.month)) continue;
+      if (contractBrand !== 'both' && inv.brandLine !== contractBrand) continue;
+      if (csSet && !csSet.has(inv.branchId)) continue;
+
+      if (productScope === 'all') {
+        sum += inv.preVat;
+      } else if (inv.lines.length > 0) {
+        for (const l of inv.lines) {
+          const pid = String(l.productId || '').trim();
+          const linePreVat = Number(l.netAmount ?? 0) || 0;
+          if (linePreVat <= 0) continue;
+          if (productScope === 'products') {
+            if (prodSet.has(pid)) sum += linePreVat;
+          } else if (productScope === 'categories') {
+            const pObj = productsById?.[pid];
+            const pCat = String(pObj?.productionLine || pObj?.categoryId || pObj?.category || '').trim();
+            if (pCat && catSet.has(pCat)) sum += linePreVat;
+          }
+        }
       }
-    });
+    }
     return round2(sum);
   };
 
@@ -536,27 +1006,30 @@ export function computeAutoDeductionVouchers({
     const brandLine = contract.brandLine || 'tawoos';
     const brandShort = getBrandShortCode(brandLine);
     const contractNum = String(contract.contractNumber || contract.id || 'CNT').trim();
-    const rules = contract.rules || {};
     const csBranchIds = Array.isArray(contract.centralSupplyBranchIds)
       ? contract.centralSupplyBranchIds.map((x) => String(x).trim()).filter(Boolean)
       : [];
 
-    CONTRACT_RULE_DEFINITIONS.forEach((def) => {
-      const ruleObj = rules[def.key];
-      if (!ruleObj) return;
-      const ruleVal = Number(ruleObj.value ?? 0);
-      if (!(ruleVal > 0)) return;
+    const normalizedRules = normalizeContractRules(contract.rules);
+    const usedRefTokens = new Set();
 
-      const taxMode = ruleObj.taxMode || 'pre_vat';
-      const customVatRate = Number(ruleObj.customVatRate || 0);
-      const customWhtRate = Number(ruleObj.customWhtRate || 0);
-      const requiresEtaByDefault =
-        ruleObj.requiresEtaInvoice !== undefined
-          ? Boolean(ruleObj.requiresEtaInvoice)
-          : taxMode !== 'pre_vat';
+    normalizedRules.forEach((rule, rIdx) => {
+      // Optional rules stay dormant until explicitly triggered in Tab 3
+      if (rule.enforcement === 'optional') return;
+
+      const isTiered = rule.valueType === 'tiered_percent';
+      const isPercent = rule.valueType === 'percent' || isTiered;
+      if (isTiered && (!Array.isArray(rule.tiers) || rule.tiers.length === 0)) return;
+      if (!isTiered && !(Number(rule.value) > 0)) return;
+
+      let refToken = sanitizeCodeToken(rule.shortRef, `R${rIdx + 1}`);
+      if (usedRefTokens.has(refToken)) {
+        refToken = `${refToken}_${rIdx + 1}`;
+      }
+      usedRefTokens.add(refToken);
 
       const periods = [];
-      if (def.periodType === 'monthly') {
+      if (rule.frequency === 'monthly') {
         for (let m = 1; m <= 12; m++) {
           const mm = String(m).padStart(2, '0');
           const pStart = `${targetYear}-${mm}-01`;
@@ -571,8 +1044,8 @@ export function computeAutoDeductionVouchers({
             usableAfterDate,
           });
         }
-      } else if (def.periodType === 'quarterly') {
-        const qList = def.quarter ? [def.quarter] : [1, 2, 3, 4];
+      } else if (rule.frequency === 'quarterly') {
+        const qList = rule.quarter ? [Number(rule.quarter)] : [1, 2, 3, 4];
         qList.forEach((q) => {
           const startM = (q - 1) * 3 + 1;
           const endM = q * 3;
@@ -588,7 +1061,7 @@ export function computeAutoDeductionVouchers({
             usableAfterDate,
           });
         });
-      } else if (def.periodType === 'annual') {
+      } else if (rule.frequency === 'annual') {
         periods.push({
           label: `${targetYear}`,
           months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
@@ -596,41 +1069,75 @@ export function computeAutoDeductionVouchers({
           pEnd: yearEnd,
           usableAfterDate: `${targetYear + 1}-01-01`,
         });
+      } else if (rule.frequency === 'one_time') {
+        periods.push({
+          label: `${targetYear}-ONCE`,
+          months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+          pStart: cStart || yearStart,
+          pEnd: cEnd || yearEnd,
+          usableAfterDate: cStart || yearStart,
+        });
       }
+
+      const isLegacyObjFormat = !Array.isArray(contract.rules);
 
       periods.forEach((p) => {
         if (cStart && cStart > p.pEnd) return;
         if (cEnd && cEnd < p.pStart) return;
 
-        const voucherCode = `${def.code}-${contractNum}-${brandShort}-[${p.label}]`;
+        // Preserve legacy voucherCode format for migrated rules so existing settlements match seamlessly
+        const voucherCode = isLegacyObjFormat
+          ? `${rule.shortRef}-${contractNum}-${brandShort}-[${p.label}]`
+          : `${refToken}-${contractNum}-${brandShort}-[${p.label}]`;
+
         const persisted = persistedByCode[voucherCode] || null;
 
         let salesBasePreVat = 0;
         let baseAmount = 0;
-        if (def.isPercent) {
-          salesBasePreVat = getSalesSum(
+        let appliedRate = Number(rule.value || 0);
+
+        if (isPercent) {
+          salesBasePreVat = getFilteredSalesSum({
             clientId,
-            brandLine,
-            p.months,
-            def.isCentralSupply ? csBranchIds : null
-          );
-          baseAmount = round2(salesBasePreVat * (ruleVal / 100));
+            contractBrand: brandLine,
+            months: p.months,
+            centralSupplyBranchIds: rule.branchScope === 'central_warehouses' ? csBranchIds : null,
+            productScope: rule.productScope || 'all',
+            categoryIds: rule.categoryIds || [],
+            productIds: rule.productIds || [],
+          });
+
+          if (isTiered) {
+            const tiered = computeTieredRebateAmount(salesBasePreVat, rule.tiers, rule.tierMode);
+            baseAmount = tiered.baseAmount;
+            appliedRate = tiered.appliedRatePct;
+          } else {
+            baseAmount = round2(salesBasePreVat * (appliedRate / 100));
+          }
         } else {
-          baseAmount = round2(ruleVal);
+          baseAmount = round2(Number(rule.value) || 0);
         }
 
-        // Skip zero-amount % periods unless there's already persisted tracking/settlements
-        if (def.isPercent && baseAmount <= 0 && !persisted) {
+        if (isPercent && baseAmount <= 0 && !persisted) {
           return;
         }
 
         matchedCodes.add(voucherCode);
-        const taxCalc = computeTaxedDeductionAmount(baseAmount, taxMode, customVatRate, customWhtRate);
 
-        const defaultEtaStatus = requiresEtaByDefault ? 'pending' : 'not_applicable';
+        // Tab 1 rules are always Pre-VAT; any tax/ETA tracking is applied per-voucher in Tab 3
+        const taxMode = persisted?.taxMode || 'pre_vat';
+        const taxCalc = computeTaxedDeductionAmount(
+          baseAmount,
+          taxMode,
+          persisted?.customVatRate || 0,
+          persisted?.customWhtRate || 0
+        );
+
+        const defaultEtaRequired = taxMode !== 'pre_vat';
+        const defaultEtaStatus = defaultEtaRequired ? 'pending' : 'not_applicable';
         const etaInvoice = persisted?.etaInvoice
           ? {
-              required: persisted.etaInvoice.required ?? requiresEtaByDefault,
+              required: persisted.etaInvoice.required ?? defaultEtaRequired,
               status: persisted.etaInvoice.status || defaultEtaStatus,
               etaUuid: persisted.etaInvoice.etaUuid || '',
               etaInternalId: persisted.etaInvoice.etaInternalId || '',
@@ -643,7 +1150,7 @@ export function computeAutoDeductionVouchers({
               notes: persisted.etaInvoice.notes || '',
             }
           : {
-              required: requiresEtaByDefault,
+              required: defaultEtaRequired,
               status: defaultEtaStatus,
               etaUuid: '',
               etaInternalId: '',
@@ -673,20 +1180,22 @@ export function computeAutoDeductionVouchers({
           clientId,
           clientName: contract.clientName || '',
           brandLine,
-          ruleCode: def.code,
-          periodType: def.periodType,
+          ruleId: rule.id,
+          ruleShortRef: rule.shortRef,
+          ruleCode: rule.shortRef,
+          periodType: rule.frequency,
           periodLabel: p.label,
           usableAfterDate: p.usableAfterDate,
-          isPercent: def.isPercent,
-          isCentralSupply: def.isCentralSupply,
-          rateOrFixed: ruleVal,
+          isPercent,
+          isCentralSupply: rule.branchScope === 'central_warehouses',
+          rateOrFixed: appliedRate,
           salesBasePreVat,
           ...taxCalc,
           settlements,
           ...statusSummary,
           etaInvoice,
-          description: persisted?.description || `${def.labelAr} — ${p.label}`,
-          descriptionEn: `${def.labelEn} — ${p.label}`,
+          description: persisted?.description || `${rule.shortRef}${rule.description ? ` — ${rule.description}` : ''} (${p.label})`,
+          descriptionEn: `${rule.shortRef} (${p.label})`,
           notes: persisted?.notes || '',
           isPersisted: Boolean(persisted),
         });
@@ -694,12 +1203,11 @@ export function computeAutoDeductionVouchers({
     });
   });
 
-  // Append manual X- deductions (and any persisted orphan deductions not regenerated above)
+  // Append manual X- deductions (and any triggered optional or orphan deductions)
   (persistedDeductions || []).forEach((d) => {
     if (!d || d.recordType !== 'deduction') return;
     if (d.voucherCode && matchedCodes.has(String(d.voucherCode).trim())) return;
 
-    // Filter manual deductions to targetYear if usableAfterDate / createdAt matches, or include all open/targetYear
     const dDate = normalizeDateStr(d.usableAfterDate || d.createdAt);
     const belongsToYear = !dDate || dDate.startsWith(`${targetYear}-`);
     const summaryPre = summarizeDeductionStatus(d, todayStr);
