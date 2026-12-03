@@ -2,10 +2,11 @@
  * Official Egypt ETA e-Invoicing UnitTypes (from sdk.invoicing.eta.gov.eg/files/UnitTypes.json).
  * Common packaging/food units are ordered first for quick selection.
  */
-export const COMMON_ETA_UNIT_CODES = new Set(["CT", "PK", "CS", "BOX", "BO", "CA", "BG", "SK", "EA", "BE", "PF", "PL", "PA", "DZN", "SET", "TN", "CR", "KGM", "GRM", "LTR", "MLT", "GLL", "BBL", "DRM"]);
+export const COMMON_ETA_UNIT_CODES = new Set(["CT", "SH", "PK", "CS", "BOX", "BO", "CA", "BG", "SK", "EA", "BE", "PF", "PL", "PA", "DZN", "SET", "TN", "CR", "KGM", "GRM", "LTR", "MLT", "GLL", "BBL", "DRM"]);
 
 export const ETA_OFFICIAL_UNIT_TYPES = [
   {"code": "CT", "descEn": "Carton ( Car )", "descAr": ""},
+  {"code": "SH", "descEn": "Shrink ( Shrink )", "descAr": "شرينك"},
   {"code": "PK", "descEn": "Pack ( PAK )", "descAr": ""},
   {"code": "CS", "descEn": "Case ( Case )", "descAr": ""},
   {"code": "BOX", "descEn": "Box", "descAr": "صندوق"},
@@ -29,6 +30,8 @@ export const ETA_OFFICIAL_UNIT_TYPES = [
   {"code": "GLL", "descEn": "gallon ( gal )", "descAr": ""},
   {"code": "BBL", "descEn": "Barrel (oil 42 gal.)", "descAr": "برميل"},
   {"code": "DRM", "descEn": "DRUM", "descAr": "أسطوانة"},
+  {"code": "IVL", "descEn": "Interval", "descAr": ""},
+  {"code": "RUN", "descEn": "run", "descAr": ""},
   {"code": "2Z", "descEn": "Millivolt ( mV )", "descAr": ""},
   {"code": "4K", "descEn": "Milliampere ( mA )", "descAr": ""},
   {"code": "4O", "descEn": "Microfarad ( microF )", "descAr": ""},

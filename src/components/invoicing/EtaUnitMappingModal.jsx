@@ -265,13 +265,13 @@ export default function EtaUnitMappingModal({
             <div className="space-y-0.5">
               <div className="font-bold">
                 {isAr
-                  ? 'ملاحظة حول كود "SH": لا يوجد كود رسمي باسم SH في قائمة وحدات بوابة الضرائب (UnitTypes.json).'
-                  : 'Note on "SH": ETA’s official UnitTypes.json does not include a code named "SH".'}
+                  ? 'أكواد وحدات ETA الشائعة متاحة أعلى القائمة (مثل SH للشرينك، CT للكرتونة، PK للباكت/العبوة).'
+                  : 'Common ETA Portal unit codes are listed at the top (e.g. SH = Shrink, CT = Carton, PK = Pack).'}
               </div>
               <div className="text-[11px] text-sky-800">
                 {isAr
-                  ? 'للوحدات مثل (شرينك / باكت / عبوة) يُستخدم الكود الرسمي PK (Pack)، وللكرتونة CT (Carton)، وللزجاجة BO (Bottle)، وللجركن/العلبة CA (Canister)، وللبرطمان/القطعة EA (each).'
-                  : 'For Shrink / Pack units ETA uses PK (Pack); Carton = CT; Bottle = BO; Canister/Jerrycan = CA; Jar/Piece = EA.'}
+                  ? 'يمكنك تعديل أي وحدة أو إضافة اسم وحدة مخصص؛ وسيتم تطبيق التعيين تلقائياً عند إرسال الفواتير لبوابة الضرائب.'
+                  : 'Select the matching ETA code for each unit; saved mappings apply automatically on every ETA submission.'}
               </div>
             </div>
           </div>
