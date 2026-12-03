@@ -32,6 +32,7 @@ export const ETA_ENVIRONMENTS = {
 
 const ETA_UNIT_TYPE_MAP = {
   'كرتونة': 'CT',
+  'كرتونه': 'CT',
   'كرتون': 'CT',
   carton: 'CT',
   ctn: 'CT',
@@ -88,6 +89,15 @@ const ETA_UNIT_TYPE_MAP = {
   'ربطة': 'BE',
   bundle: 'BE',
   be: 'BE',
+  'بالتة': 'PF',
+  'باليتة': 'PF',
+  pallet: 'PF',
+  pf: 'PF',
+  'صفيحة': 'TN',
+  'دستة': 'DZN',
+  dozen: 'DZN',
+  dzn: 'DZN',
+  'برميل': 'BBL',
   'كجم': 'KGM',
   'كيلو': 'KGM',
   kg: 'KGM',
@@ -99,24 +109,46 @@ const ETA_UNIT_TYPE_MAP = {
   ltr: 'LTR',
 };
 
+export function normalizeEtaUnitKey(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+
+export function getDefaultEtaUnitCode(rawUnitName) {
+  const key = normalizeEtaUnitKey(rawUnitName);
+  return (key && ETA_UNIT_TYPE_MAP[key]) || 'CT';
+}
+
 /**
- * Maps ERP unit names strictly to official Egypt ETA `[GS1 Measure Codes]` (`UnitTypes`).
+ * Maps ERP unit names strictly to official Egypt ETA `[GS1 Measure Codes]` (`UnitTypes`),
+ * honoring General Admin overrides saved in `companyProfile.etaUnitMappings`.
  * (`CTN` is invalid on ETA — Cartons map to `CT`.)
  */
-export function resolveEtaUnitType(line = {}, prod = {}) {
+export function resolveEtaUnitType(line = {}, prod = {}, companyProfile = null) {
+  const customMap = companyProfile?.etaUnitMappings && typeof companyProfile.etaUnitMappings === 'object'
+    ? companyProfile.etaUnitMappings
+    : null;
+  const normalizedCustomMap = customMap
+    ? Object.fromEntries(
+        Object.entries(customMap)
+          .filter(([k, v]) => String(k || '').trim() && String(v || '').trim())
+          .map(([k, v]) => [normalizeEtaUnitKey(k), String(v).trim().toUpperCase()])
+      )
+    : {};
+
+  const explicit = String(line?.etaUnitType || prod?.etaUnitType || '').trim().toUpperCase();
+  if (explicit) return explicit;
+
   const candidates = [
-    line?.etaUnitType,
-    prod?.etaUnitType,
     line?.largeUnitName,
     prod?.largeUnitName,
     line?.largeUnitNameEn,
     prod?.largeUnitNameEn,
   ];
   for (const raw of candidates) {
-    const key = String(raw || '').trim().toLowerCase();
-    if (key && ETA_UNIT_TYPE_MAP[key]) {
-      return ETA_UNIT_TYPE_MAP[key];
-    }
+    const key = normalizeEtaUnitKey(raw);
+    if (!key) continue;
+    if (normalizedCustomMap[key]) return normalizedCustomMap[key];
+    if (ETA_UNIT_TYPE_MAP[key]) return ETA_UNIT_TYPE_MAP[key];
   }
   return 'CT';
 }
@@ -474,7 +506,7 @@ export function buildEtaDocumentPayload(
       description: String(line.nameAr || line.nameEn || 'منتج').trim(),
       itemType: codeInfo.itemType || 'GS1',
       itemCode: codeInfo.itemCode || '',
-      unitType: resolveEtaUnitType(line, prod),
+      unitType: resolveEtaUnitType(line, prod, companyProfile),
       quantity: totalQty,
       internalCode: String(line.productCode || prod.code || line.productId || ''),
       salesTotal: grossSales,

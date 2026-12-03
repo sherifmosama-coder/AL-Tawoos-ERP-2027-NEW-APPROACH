@@ -28,11 +28,13 @@ import {
   Upload,
   RefreshCw,
   AlertTriangle,
-  Usb
+  Usb,
+  Ruler
 } from 'lucide-react';
 import { MASTER_COLLECTIONS_REGISTRY, COLLECTION_DISPLAY_NAMES, getCollectionDisplayName } from './AdminControlPanel';
 import VatNumberInput from './VatNumberInput';
 import { extractCoordinates } from '../utils/locationUtils';
+import EtaUnitMappingModal from './invoicing/EtaUnitMappingModal';
 
 export default function SystemConfigMaster({
   currentUser = {},
@@ -90,6 +92,7 @@ export default function SystemConfigMaster({
   const [showProdConfirmBox, setShowProdConfirmBox] = useState(false);
   const [prodConfirmInput, setProdConfirmInput] = useState('');
   const [isSwitchingEtaEnv, setIsSwitchingEtaEnv] = useState(false);
+  const [showEtaUnitModal, setShowEtaUnitModal] = useState(false);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -764,25 +767,42 @@ export default function SystemConfigMaster({
                 </div>
               </div>
 
-              <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-black ${
-                  companyProfile.etaEnvironment === 'production'
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                    : 'bg-sky-50 border-sky-300 text-sky-900'
-                }`}
-              >
-                {companyProfile.etaEnvironment === 'production' ? (
-                  <>
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>{isAr ? 'بيئة التشغيل الفعلي: PRODUCTION v1.0' : 'ACTIVE: PRODUCTION (v1.0)'}</span>
-                  </>
-                ) : (
-                  <>
-                    <FlaskConical className="w-3.5 h-3.5 text-sky-600" />
-                    <span>{isAr ? 'بيئة الاختبار: PRE-PROD Sandbox' : 'ACTIVE: PRE-PROD Sandbox'}</span>
-                  </>
-                )}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEtaUnitModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-black cursor-pointer transition"
+                  title={isAr ? 'تعيين أكواد وحدات المنتجات الرسمية لبوابة الضرائب (ETA)' : 'Map product units to official ETA UnitTypes'}
+                >
+                  <Ruler className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>{isAr ? 'تعيين وحدات ETA للمنتجات' : 'ETA Product Units'}</span>
+                  {companyProfile?.etaUnitMappings && Object.keys(companyProfile.etaUnitMappings).length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono">
+                      {Object.keys(companyProfile.etaUnitMappings).length}
+                    </span>
+                  )}
+                </button>
+
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-black ${
+                    companyProfile.etaEnvironment === 'production'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                      : 'bg-sky-50 border-sky-300 text-sky-900'
+                  }`}
+                >
+                  {companyProfile.etaEnvironment === 'production' ? (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{isAr ? 'بيئة التشغيل الفعلي: PRODUCTION v1.0' : 'ACTIVE: PRODUCTION (v1.0)'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <FlaskConical className="w-3.5 h-3.5 text-sky-600" />
+                      <span>{isAr ? 'بيئة الاختبار: PRE-PROD Sandbox' : 'ACTIVE: PRE-PROD Sandbox'}</span>
+                    </>
+                  )}
+                </span>
+              </div>
             </div>
 
             {/* Active Environment Switcher (General Admin Explicit Confirmation Guard) */}
@@ -1180,6 +1200,16 @@ export default function SystemConfigMaster({
           </div>
         </div>
       </div>
+
+      <EtaUnitMappingModal
+        isOpen={showEtaUnitModal}
+        onClose={() => setShowEtaUnitModal(false)}
+        isAr={isAr}
+        isGeneralAdmin={isGeneralAdmin}
+        companyProfile={companyProfile}
+        currentUser={currentUser}
+        onSaved={() => showToast(isAr ? 'تم حفظ تعيينات وحدات ETA بنجاح' : 'ETA unit mappings saved')}
+      />
     </div>
   );
 }
