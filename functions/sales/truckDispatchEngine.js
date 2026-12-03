@@ -499,9 +499,9 @@ async function executeDispatchConfirmationCore({
     docId: tripId,
     actor,
     summary: `${isEditDispatch ? "Updated" : "Confirmed"} dispatch ${tripId} (${orderIds.length} order(s))${needsPalletizing ? " [Needs Palletizing]" : ""}${pendingStockDeduction ? ` [Pending Stock Deduction: ${totalPendingShortfall}]` : ""}`,
-    before: existing ? { dispatchStatus: existing.dispatchStatus } : null,
+    before: existing ? { dispatchStatus: existing.dispatchStatus || null } : null,
     after: {
-      dispatchStatus: finalPayload.dispatchStatus,
+      dispatchStatus: finalPayload.dispatchStatus || null,
       orderIds,
       needsPalletizing,
       pendingStockDeduction,

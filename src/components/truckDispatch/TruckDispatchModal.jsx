@@ -1153,44 +1153,73 @@ export default function TruckDispatchModal({
             )}
 
             {/* Pending General Admin Approval Banner inside Modal */}
-            {isPendingAdminApproval && (
-              <div className="p-3 rounded-xl bg-purple-50 border border-purple-300 text-xs flex flex-wrap items-center justify-between gap-2">
-                <div className="text-purple-950 space-y-0.5">
-                  <div className="font-black flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-purple-600 shrink-0" />
-                    <span>
-                      {isAr
-                        ? `يوجد طلب معلق بانتظار موافقة المسؤول العام (طلب بواسطة: ${existing?.approvalRequestedByName || '—'})`
-                        : `Pending General Admin Approval (Requested by: ${existing?.approvalRequestedByName || '—'})`}
-                    </span>
+            {isPendingAdminApproval && (() => {
+              const reqFlags = existing?.approvalRequestFlags || {};
+              const reqShortMap = existing?.approvalShortfallByCol || {};
+              const shortEntries = Object.entries(reqShortMap).filter(([, q]) => Number(q || 0) > 0.001);
+              return (
+                <div className="p-3 rounded-xl bg-purple-50 border border-purple-300 text-xs flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-purple-950 space-y-1">
+                    <div className="font-black flex flex-wrap items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-purple-600 shrink-0" />
+                      <span>
+                        {isAr
+                          ? `طلب معلق بانتظار موافقة المسؤول العام (بواسطة: ${existing?.approvalRequestedByName || '—'})`
+                          : `Pending General Admin Approval (Requested by: ${existing?.approvalRequestedByName || '—'})`}
+                      </span>
+                      {reqFlags.bypassPalletPicking && (
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-950 border border-indigo-300 text-[10px] font-black">
+                          {isAr ? 'تجاوز انتقاء الباليتات' : 'Bypass Pallet Picking'}
+                        </span>
+                      )}
+                      {reqFlags.allowInsufficientStockTempSave && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-black">
+                          {isAr
+                            ? `نقص رصيد — حفظ مؤقت (عجز ${fmtCtn(existing?.approvalShortfallTotal || 0)})`
+                            : `Stock Shortage — Temp Save (Short ${fmtCtn(existing?.approvalShortfallTotal || 0)})`}
+                        </span>
+                      )}
+                    </div>
+                    {shortEntries.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        {shortEntries.map(([ck, q]) => {
+                          const col = (existing?.pendingApprovalDraft?.payload?.columns || columns).find((c) => c.colKey === ck) || {};
+                          return (
+                            <span key={ck} className="px-2 py-0.5 rounded bg-white border border-amber-300 font-mono text-amber-950 font-bold">
+                              {(isAr ? col.nameAr : col.nameEn) || col.optionCode || ck}: {isAr ? 'عجز' : 'Short'} {fmtCtn(q)}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {existing?.approvalRequestReason && (
+                      <div className="text-[11px] text-purple-800">{existing.approvalRequestReason}</div>
+                    )}
                   </div>
-                  {existing?.approvalRequestReason && (
-                    <div className="text-[11px] text-purple-800">{existing.approvalRequestReason}</div>
+                  {isGeneralAdmin && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => handleResolveAdminApproval('reject')}
+                        className="px-3 py-1.5 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
+                      >
+                        {isAr ? 'رفض الطلب' : 'Reject'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => handleResolveAdminApproval('approve')}
+                        className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'موافقة المسؤول العام وتنفيذ الصرف ✓' : 'Admin Approve & Execute ✓'}</span>
+                      </button>
+                    </div>
                   )}
                 </div>
-                {isGeneralAdmin && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => handleResolveAdminApproval('reject')}
-                      className="px-3 py-1.5 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
-                    >
-                      {isAr ? 'رفض الطلب' : 'Reject'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() => handleResolveAdminApproval('approve')}
-                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'موافقة المسؤول العام وتنفيذ الصرف ✓' : 'Admin Approve & Execute ✓'}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+              );
+            })()}
 
             {/* General Admin Exceptions Controls: Bypass Pallets & Temp Save on Shortfall */}
             {canConfirmDispatch && (

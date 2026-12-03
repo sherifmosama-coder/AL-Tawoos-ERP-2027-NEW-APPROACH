@@ -1451,34 +1451,111 @@ export default function TruckDispatchMaster({
                         </span>
                       )}
 
-                      {trip.approvalRequestStatus === 'pending_admin_approval' && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-purple-100 text-purple-950 border border-purple-300 text-[10.5px] font-black animate-pulse">
-                          <Clock className="w-3 h-3 text-purple-700" />
-                          <span>
-                            {isAr ? 'بانتظار موافقة المسؤول العام' : 'Pending Admin Approval'}
-                          </span>
-                          {isGeneralAdmin && (
-                            <span className="inline-flex items-center gap-1 ms-1">
+                      {trip.approvalRequestStatus === 'pending_admin_approval' && (() => {
+                        const reqFlags = dDoc?.approvalRequestFlags || {};
+                        const reqBypass = Boolean(reqFlags.bypassPalletPicking);
+                        const reqShortage = Boolean(reqFlags.allowInsufficientStockTempSave);
+                        const shortfallMap = dDoc?.approvalShortfallByCol || {};
+                        const draftCols = Array.isArray(dDoc?.pendingApprovalDraft?.payload?.columns)
+                          ? dDoc.pendingApprovalDraft.payload.columns
+                          : [];
+                        const shortageItems = Object.entries(shortfallMap)
+                          .filter(([, q]) => Number(q || 0) > 0.001)
+                          .map(([ck, q]) => {
+                            const col = draftCols.find((c) => c.colKey === ck) || {};
+                            return {
+                              colKey: ck,
+                              label: isAr
+                                ? col.nameAr || col.optionCode || ck
+                                : col.nameEn || col.optionCode || ck,
+                              code: col.optionCode || col.productCode || '',
+                              shortQty: roundQty(q),
+                              reqQty: roundQty(col.totalDispatchedQty || 0),
+                            };
+                          });
+                        return (
+                          <div className="w-full mt-1.5 p-2.5 rounded-xl bg-purple-50 border border-purple-300 text-[11px] text-purple-950 flex flex-wrap items-center justify-between gap-2">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5 font-black">
+                                <Clock className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+                                <span>
+                                  {isAr ? 'طلب موافقة المسؤول العام:' : 'Pending Admin Approval:'}
+                                </span>
+                                {reqBypass && (
+                                  <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-950 border border-indigo-300 text-[10px] font-black">
+                                    {isAr ? 'تجاوز انتقاء الباليتات (يحتاج باليتات لاحقاً)' : 'Bypass Pallet Picking (Needs Palletizing)'}
+                                  </span>
+                                )}
+                                {reqShortage && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-black">
+                                    {isAr
+                                      ? `نقص رصيد — حفظ مؤقت (عجز ${roundQty(dDoc?.approvalShortfallTotal || 0)} كرتونة)`
+                                      : `Stock Shortage — Temp Save (Short ${roundQty(dDoc?.approvalShortfallTotal || 0)} ctn)`}
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-bold text-purple-700">
+                                  ({isAr ? 'بواسطة:' : 'By:'} {dDoc?.approvalRequestedByName || '—'})
+                                </span>
+                              </div>
+                              {shortageItems.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                                  <span className="font-bold text-amber-900">
+                                    {isAr ? 'الأصناف الناقصة:' : 'Short SKUs:'}
+                                  </span>
+                                  {shortageItems.map((si) => (
+                                    <span
+                                      key={si.colKey}
+                                      className="px-1.5 py-0.5 rounded bg-white border border-amber-300 text-amber-950 font-mono font-bold"
+                                    >
+                                      {si.label}{si.code ? ` [${si.code}]` : ''}: {isAr ? 'عجز' : 'Short'} {si.shortQty}
+                                      {si.reqQty > 0 ? ` / ${si.reqQty}` : ''}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {dDoc?.approvalRequestReason && (
+                                <div className="text-[10.5px] text-purple-800">
+                                  {isAr ? 'السبب:' : 'Reason:'} {dDoc.approvalRequestReason}
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                disabled={resolvingApprovalTripId === trip.id}
-                                onClick={() => handleResolveCardApproval(trip.id, 'approve')}
-                                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black cursor-pointer"
+                                onClick={() => {
+                                  setActiveDispatchMode('edit');
+                                  setActiveDispatchTripId(trip.id);
+                                }}
+                                className="px-2.5 py-1 rounded-lg border border-purple-300 bg-white hover:bg-purple-100 text-purple-900 text-[10.5px] font-bold cursor-pointer"
                               >
-                                {isAr ? 'موافقة ✓' : 'Approve ✓'}
+                                {isAr ? 'مراجعة التفاصيل' : 'Review Details'}
                               </button>
-                              <button
-                                type="button"
-                                disabled={resolvingApprovalTripId === trip.id}
-                                onClick={() => handleResolveCardApproval(trip.id, 'reject')}
-                                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black cursor-pointer"
-                              >
-                                {isAr ? 'رفض' : 'Reject'}
-                              </button>
-                            </span>
-                          )}
-                        </span>
-                      )}
+                              {isGeneralAdmin && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={resolvingApprovalTripId === trip.id}
+                                    onClick={() => handleResolveCardApproval(trip.id, 'approve')}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-black cursor-pointer"
+                                  >
+                                    {resolvingApprovalTripId === trip.id
+                                      ? (isAr ? 'جاري التنفيذ...' : 'Processing...')
+                                      : (isAr ? 'موافقة ✓' : 'Approve ✓')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={resolvingApprovalTripId === trip.id}
+                                    onClick={() => handleResolveCardApproval(trip.id, 'reject')}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[10.5px] font-black cursor-pointer"
+                                  >
+                                    {isAr ? 'رفض' : 'Reject'}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {trip.needsPalletizing && (
                         <button
