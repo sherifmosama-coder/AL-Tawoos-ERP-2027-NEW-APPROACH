@@ -262,10 +262,6 @@ export default function TruckDispatchModal({
   const effectiveTempSave = Boolean(allowInsufficientStockTempSave && stockExceptionSummary.hasInsufficientStock);
   const usingAnyException = effectiveBypass || effectiveTempSave;
   const stockCoversRequired = !stockExceptionSummary.hasInsufficientStock || effectiveTempSave;
-  const dispatchReady =
-    crewsValid &&
-    stockCoversRequired &&
-    (usingAnyException || palletValidation.isValid);
 
   const palletAssignCheck = useMemo(() => {
     if (!isNeedsPalletizingMode) return { isReady: false, pendingByCol: {} };
@@ -289,6 +285,10 @@ export default function TruckDispatchModal({
   const loadingCheck = sumWorkerEffortPct(loadingWorkers);
   const offloadingCheck = sumWorkerEffortPct(offloadingWorkers);
   const crewsValid = loadingCheck.isBalanced && offloadingCheck.isBalanced;
+  const dispatchReady =
+    crewsValid &&
+    stockCoversRequired &&
+    (usingAnyException || palletValidation.isValid);
 
   const totalLockedAll = roundQty(columns.reduce((s, c) => s + Number(c.lockedQty || 0), 0));
   const totalExtrasAll = roundQty(columns.reduce((s, c) => s + Number(extrasByCol[c.colKey] || 0), 0));
