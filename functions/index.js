@@ -54,6 +54,11 @@ import {
 } from "./inventory/productionInventoryEngine.js";
 import {
   salesConfirmTruckDispatch,
+  salesRequestDispatchExceptionApproval,
+  salesResolveDispatchExceptionApproval,
+  salesAssignDeferredPallets,
+  salesReconcilePendingDispatchStock,
+  scheduledReconcilePendingDispatchStock,
   salesSubmitReturnStep,
   salesFinalizeReturnHandshake,
   salesMintPrintDocNumber,
@@ -129,6 +134,11 @@ export {
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
   salesConfirmTruckDispatch,
+  salesRequestDispatchExceptionApproval,
+  salesResolveDispatchExceptionApproval,
+  salesAssignDeferredPallets,
+  salesReconcilePendingDispatchStock,
+  scheduledReconcilePendingDispatchStock,
   salesSubmitReturnStep,
   salesFinalizeReturnHandshake,
   salesMintPrintDocNumber,

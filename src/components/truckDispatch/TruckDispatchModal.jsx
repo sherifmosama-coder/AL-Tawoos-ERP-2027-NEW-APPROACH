@@ -3,9 +3,13 @@ import { doc, writeBatch } from 'firebase/firestore';
 import {
   AlertTriangle,
   ArrowDownLeft,
+  CheckCircle2,
+  Clock,
   Lock,
   PackageCheck,
   Plus,
+  ShieldAlert,
+  ShieldCheck,
   Truck,
   X,
 } from 'lucide-react';
@@ -14,6 +18,8 @@ import { httpsCallable } from 'firebase/functions';
 import { roundQty } from '../../utils/fgStockEngine.js';
 import {
   buildAvailableLotsByCol,
+  computeAllExistingStockWeightedCost,
+  resolveProductCatalogCost,
   validateManualPalletAllocations,
 } from '../../utils/palletCogsHelpers.js';
 import {
@@ -62,6 +68,15 @@ export default function TruckDispatchModal({
   const [extraCatalogPick, setExtraCatalogPick] = useState('');
   const [dispatchNotes, setDispatchNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [bypassPalletPicking, setBypassPalletPicking] = useState(false);
+  const [allowInsufficientStockTempSave, setAllowInsufficientStockTempSave] = useState(false);
+  const [exceptionReason, setExceptionReason] = useState('');
+
+  const isGeneralAdmin = Boolean(
+    currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin' || currentUser?.role === 'admin'
+  );
+  const isNeedsPalletizingMode = Boolean(existing?.needsPalletizing && canConfirmDispatch);
+  const isPendingAdminApproval = existing?.approvalRequestStatus === 'pending_admin_approval';
 
   useEffect(() => {
     if (!isOpen || !trip) return;
@@ -89,6 +104,9 @@ export default function TruckDispatchModal({
     setOffloadingWorkers(Array.isArray(existing?.offloadingWorkers) ? existing.offloadingWorkers : []);
     setDispatchNotes(existing?.dispatchNotes || '');
     setExtraCatalogPick('');
+    setBypassPalletPicking(Boolean(existing?.approvalRequestFlags?.bypassPalletPicking));
+    setAllowInsufficientStockTempSave(Boolean(existing?.approvalRequestFlags?.allowInsufficientStockTempSave));
+    setExceptionReason(existing?.approvalRequestReason || '');
   }, [isOpen, trip?.id]);
 
   const effectiveColsWithTotals = useMemo(
@@ -195,6 +213,79 @@ export default function TruckDispatchModal({
     return roundQty(base + Number(prevSavedCol?.extraQty || 0));
   };
 
+  const stockExceptionSummary = useMemo(() => {
+    const prodByCode = {};
+    finishedProducts.forEach((p) => {
+      const code = String(p?.code || p?.id || '').trim();
+      if (code) prodByCode[code] = p;
+      if (p?.id) prodByCode[p.id] = p;
+    });
+
+    const shortfallByCol = {};
+    const weightedCostByCol = {};
+    const availByCol = {};
+    let totalShortfall = 0;
+
+    effectiveColsWithTotals.forEach((col) => {
+      if (!col?.colKey || Number(col.totalDispatchedQty || 0) <= 0) return;
+      const lots = availableLotsByCol[col.colKey] || [];
+      const availQty = roundQty(
+        lots.reduce((s, l) => s + Math.max(0, Number(l.remainingQtyLarge || 0)), 0)
+      );
+      availByCol[col.colKey] = availQty;
+
+      const prod = prodByCode[col.productCode] || prodByCode[col.productId] || null;
+      const fallbackCost = resolveProductCatalogCost(prod, col.optionSuffix || 'A');
+      weightedCostByCol[col.colKey] = computeAllExistingStockWeightedCost({
+        availableLots: lots,
+        fallbackCatalogCost: fallbackCost,
+      });
+
+      const reqQty = roundQty(Number(col.totalDispatchedQty || 0));
+      if (availQty + 0.001 < reqQty) {
+        const diff = roundQty(reqQty - availQty);
+        shortfallByCol[col.colKey] = diff;
+        totalShortfall = roundQty(totalShortfall + diff);
+      }
+    });
+
+    return {
+      hasInsufficientStock: totalShortfall > 0.001,
+      totalShortfall,
+      shortfallByCol,
+      weightedCostByCol,
+      availByCol,
+    };
+  }, [effectiveColsWithTotals, availableLotsByCol, finishedProducts]);
+
+  const effectiveBypass = Boolean(bypassPalletPicking);
+  const effectiveTempSave = Boolean(allowInsufficientStockTempSave && stockExceptionSummary.hasInsufficientStock);
+  const usingAnyException = effectiveBypass || effectiveTempSave;
+  const stockCoversRequired = !stockExceptionSummary.hasInsufficientStock || effectiveTempSave;
+  const dispatchReady =
+    crewsValid &&
+    stockCoversRequired &&
+    (usingAnyException || palletValidation.isValid);
+
+  const palletAssignCheck = useMemo(() => {
+    if (!isNeedsPalletizingMode) return { isReady: false, pendingByCol: {} };
+    const pendingMap = existing?.pendingDeductionQtyByCol || {};
+    let allMatched = true;
+    const colsCheck = {};
+    effectiveColsWithTotals.forEach((col) => {
+      if (!col?.colKey || Number(col.totalDispatchedQty || 0) <= 0) return;
+      const pendingShort = roundQty(Math.max(0, Number(pendingMap[col.colKey] || 0)));
+      const expectedAlloc = roundQty(Math.max(0, Number(col.totalDispatchedQty || 0) - pendingShort));
+      const pickedSum = roundQty(
+        (palletPicksByCol[col.colKey] || []).reduce((s, p) => s + Math.max(0, Number(p?.pickedQtyLarge || 0)), 0)
+      );
+      const ok = Math.abs(expectedAlloc - pickedSum) <= 0.001;
+      if (!ok) allMatched = false;
+      colsCheck[col.colKey] = { expectedAlloc, pickedSum, pendingShort, ok };
+    });
+    return { isReady: allMatched, colsCheck };
+  }, [isNeedsPalletizingMode, existing?.pendingDeductionQtyByCol, effectiveColsWithTotals, palletPicksByCol]);
+
   const loadingCheck = sumWorkerEffortPct(loadingWorkers);
   const offloadingCheck = sumWorkerEffortPct(offloadingWorkers);
   const crewsValid = loadingCheck.isBalanced && offloadingCheck.isBalanced;
@@ -230,7 +321,7 @@ export default function TruckDispatchModal({
   };
 
   const handleConfirmDispatch = async () => {
-    if (!canConfirmDispatch || !crewsValid || !palletValidation.isValid) return;
+    if (!canConfirmDispatch || !dispatchReady) return;
     setIsSaving(true);
     try {
       const nowIso = new Date().toISOString();
@@ -578,24 +669,87 @@ export default function TruckDispatchModal({
         updatedAt: nowIso,
       };
 
-      const confirmDispatchFn = httpsCallable(functions, 'salesConfirmTruckDispatch');
-      await confirmDispatchFn({
-        tripId: trip.id,
-        payload,
-        isEditDispatch,
-        supersedureMeta: isEditDispatch
-          ? {
-              reasonAr: planDrift.hasPlanDrift ? planDrift.summaryAr : 'تم تعديل بيان الصرف بعد الطباعة',
-              reasonEn: planDrift.hasPlanDrift ? planDrift.summaryEn : 'Dispatch slip modified after printing',
-            }
-          : {},
-        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
-      });
-      if (onSaved) onSaved(payload);
-      onClose();
+      const supersedureMeta = isEditDispatch
+        ? {
+            reasonAr: planDrift.hasPlanDrift ? planDrift.summaryAr : 'تم تعديل بيان الصرف بعد الطباعة',
+            reasonEn: planDrift.hasPlanDrift ? planDrift.summaryEn : 'Dispatch slip modified after printing',
+          }
+        : {};
+      const actorMeta = currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null;
+
+      if (usingAnyException && !isGeneralAdmin) {
+        const requestFn = httpsCallable(functions, 'salesRequestDispatchExceptionApproval');
+        await requestFn({
+          tripId: trip.id,
+          payload,
+          isEditDispatch,
+          supersedureMeta,
+          bypassPalletPicking: effectiveBypass,
+          allowInsufficientStockTempSave: effectiveTempSave,
+          shortfallByCol: stockExceptionSummary.shortfallByCol,
+          reason: exceptionReason.trim(),
+          currentUser: actorMeta,
+        });
+        if (onSaved) onSaved({ ...payload, approvalRequestStatus: 'pending_admin_approval' }, { isApprovalRequest: true });
+        onClose();
+      } else {
+        const confirmDispatchFn = httpsCallable(functions, 'salesConfirmTruckDispatch');
+        const res = await confirmDispatchFn({
+          tripId: trip.id,
+          payload,
+          isEditDispatch,
+          supersedureMeta,
+          bypassPalletPicking: effectiveBypass,
+          allowInsufficientStockTempSave: effectiveTempSave,
+          currentUser: actorMeta,
+        });
+        if (onSaved) onSaved({ ...payload, ...(res?.data || {}) }, { isImmediate: true });
+        onClose();
+      }
     } catch (err) {
       console.error('Error saving truck dispatch slip:', err);
       alert(isAr ? `حدث خطأ أثناء حفظ بيان الصرف: ${err.message}` : `Error saving truck dispatch: ${err.message}`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleAssignDeferredPallets = async () => {
+    if (!canConfirmDispatch || !palletAssignCheck.isReady) return;
+    setIsSaving(true);
+    try {
+      const assignFn = httpsCallable(functions, 'salesAssignDeferredPallets');
+      await assignFn({
+        tripId: trip.id,
+        palletPicksByCol,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
+      if (onSaved) onSaved({ id: trip.id, needsPalletizing: false }, { isPalletAssigned: true });
+      onClose();
+    } catch (err) {
+      console.error('Error assigning deferred pallets:', err);
+      alert(isAr ? `تعذر حفظ تخصيص الباليتات: ${err.message}` : `Error assigning pallets: ${err.message}`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleResolveAdminApproval = async (decision) => {
+    if (!isGeneralAdmin) return;
+    setIsSaving(true);
+    try {
+      const resolveFn = httpsCallable(functions, 'salesResolveDispatchExceptionApproval');
+      await resolveFn({
+        tripId: trip.id,
+        decision,
+        reason: exceptionReason.trim(),
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
+      if (onSaved) onSaved({ id: trip.id }, { isResolvedApproval: decision });
+      onClose();
+    } catch (err) {
+      console.error('Error resolving dispatch approval:', err);
+      alert(isAr ? `تعذر تنفيذ قرار المسؤول العام: ${err.message}` : `Error resolving approval: ${err.message}`);
     } finally {
       setIsSaving(false);
     }
@@ -953,24 +1107,179 @@ export default function TruckDispatchModal({
                 </div>
                 <div className="text-[10px] text-indigo-700 font-medium mt-0.5">
                   {isAr
-                    ? 'حدد الكمية المسحوبة من كل باليتة يدوياً حتى يتطابق الإجمالي مع المنصرف بالسيارة (بدون سحب تلقائي).'
-                    : 'Enter picked cartons per pallet manually until Total Picked equals Total Dispatched (no auto-FIFO).'}
+                    ? 'حدد الكمية المسحوبة من كل باليتة يدوياً حتى يتطابق الإجمالي مع المنصرف بالسيارة، أو فعّل التجاوز بموافقة المسؤول العام.'
+                    : 'Enter picked cartons per pallet manually until Total Picked equals Total Dispatched, or request General Admin exception.'}
                 </div>
               </div>
               <span
                 className={`px-2.5 py-1 rounded-xl text-[11px] font-black border ${
-                  palletValidation.isValid
+                  effectiveBypass || palletValidation.isValid
                     ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
                     : 'bg-rose-100 text-rose-900 border-rose-300'
                 }`}
               >
-                {palletValidation.isValid
+                {effectiveBypass
+                  ? (isAr ? 'تجاوز الباليتات مفعّل (متوسط مرجح + سحب FIFO)' : 'Pallet Bypass ON (Weighted Cost + FIFO)')
+                  : palletValidation.isValid
                   ? (isAr ? 'اكتمل انتقاء جميع الباليتات ✓' : 'All Pallets Allocated ✓')
                   : (isAr
                       ? `يتبقى استكمال (${palletValidation.invalidCols.length}) صنف`
                       : `${palletValidation.invalidCols.length} SKU(s) incomplete`)}
               </span>
             </div>
+
+            {/* Needs Palletizing Banner */}
+            {isNeedsPalletizingMode && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div className="text-amber-950">
+                  <div className="font-black flex items-center gap-1.5">
+                    <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      {isAr
+                        ? 'هذا البيان موسوم كـ «يحتاج تخصيص باليتات» — يمكنك مراجعة/تبديل الباليتات أدناه ثم اعتماد التخصيص.'
+                        : 'Flagged as «Needs Palletizing» — review or swap actual pallets below, then confirm assignment.'}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSaving || !palletAssignCheck.isReady}
+                  onClick={handleAssignDeferredPallets}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 text-white text-[11px] font-black cursor-pointer"
+                >
+                  {isAr ? 'اعتماد تخصيص الباليتات وإغلاق العلامة ✓' : 'Confirm Assigned Pallets & Clear Flag ✓'}
+                </button>
+              </div>
+            )}
+
+            {/* Pending General Admin Approval Banner inside Modal */}
+            {isPendingAdminApproval && (
+              <div className="p-3 rounded-xl bg-purple-50 border border-purple-300 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div className="text-purple-950 space-y-0.5">
+                  <div className="font-black flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-purple-600 shrink-0" />
+                    <span>
+                      {isAr
+                        ? `يوجد طلب معلق بانتظار موافقة المسؤول العام (طلب بواسطة: ${existing?.approvalRequestedByName || '—'})`
+                        : `Pending General Admin Approval (Requested by: ${existing?.approvalRequestedByName || '—'})`}
+                    </span>
+                  </div>
+                  {existing?.approvalRequestReason && (
+                    <div className="text-[11px] text-purple-800">{existing.approvalRequestReason}</div>
+                  )}
+                </div>
+                {isGeneralAdmin && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => handleResolveAdminApproval('reject')}
+                      className="px-3 py-1.5 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
+                    >
+                      {isAr ? 'رفض الطلب' : 'Reject'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => handleResolveAdminApproval('approve')}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'موافقة المسؤول العام وتنفيذ الصرف ✓' : 'Admin Approve & Execute ✓'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* General Admin Exceptions Controls: Bypass Pallets & Temp Save on Shortfall */}
+            {canConfirmDispatch && (
+              <div className="p-3 rounded-xl bg-white border border-indigo-200 space-y-2.5 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <label className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${effectiveBypass ? 'bg-indigo-50 border-indigo-400' : 'bg-slate-50/70 border-slate-200 hover:bg-slate-50'}`}>
+                    <input
+                      type="checkbox"
+                      checked={bypassPalletPicking}
+                      onChange={(e) => setBypassPalletPicking(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-indigo-600"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="font-black text-slate-900">
+                        {isAr ? '1. تجاوز انتقاء الباليتات يدوياً (بموافقة المسؤول العام)' : '1. Bypass Manual Pallet Picking (Admin Approval)'}
+                      </div>
+                      <div className="text-[11px] text-slate-600 leading-relaxed">
+                        {isAr
+                          ? 'يستخدم المتوسط المرجح لتكلفة كل المخزون المتاح حالياً، يسحب FIFO تلقائياً، ويضع علامة «يحتاج تخصيص باليتات» للمراجعة لاحقاً.'
+                          : 'Uses weighted cost of all existing stock, auto-deducts FIFO behind the scenes, and flags «Needs Palletizing» for later assignment.'}
+                      </div>
+                    </div>
+                  </label>
+
+                  <label className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition ${
+                    !stockExceptionSummary.hasInsufficientStock
+                      ? 'bg-slate-50/40 border-slate-200 opacity-60 cursor-not-allowed'
+                      : effectiveTempSave
+                        ? 'bg-amber-50 border-amber-400 cursor-pointer'
+                        : 'bg-amber-50/40 border-amber-200 hover:bg-amber-50 cursor-pointer'
+                  }`}>
+                    <input
+                      type="checkbox"
+                      disabled={!stockExceptionSummary.hasInsufficientStock}
+                      checked={allowInsufficientStockTempSave && stockExceptionSummary.hasInsufficientStock}
+                      onChange={(e) => setAllowInsufficientStockTempSave(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-amber-600"
+                    />
+                    <div className="space-y-0.5">
+                      <div className="font-black text-slate-900">
+                        {isAr ? '2. حفظ مؤقت مع نقص الرصيد (خصم تلقائي عند التوريد)' : '2. Temp Save with Insufficient Stock (Auto-Deduct Later)'}
+                      </div>
+                      <div className="text-[11px] text-slate-600 leading-relaxed">
+                        {stockExceptionSummary.hasInsufficientStock
+                          ? isAr
+                            ? `يوجد عجز إجمالي (${fmtCtn(stockExceptionSummary.totalShortfall)}). يخصم المتاح الآن جزئياً ويُعلّم كـ «معلق - نقص رصيد» للخصم التلقائي فور إضافة رصيد.`
+                            : `Total shortfall: ${fmtCtn(stockExceptionSummary.totalShortfall)}. Partial-deducts available stock now, flags «Pending Stock Deduction», and auto-deducts when stock arrives.`
+                          : isAr
+                            ? 'الرصيد المتاح كافٍ لجميع الأصناف — لا حاجة للحفظ المؤقت.'
+                            : 'Available stock is sufficient for all SKUs.'}
+                      </div>
+                    </div>
+                  </label>
+                </div>
+
+                {usingAnyException && (
+                  <div className="space-y-2 pt-1">
+                    {effectiveBypass && (
+                      <div className="p-2 rounded-lg bg-indigo-50/80 border border-indigo-200 text-[11px] text-indigo-950 flex flex-wrap gap-2">
+                        <span className="font-black">{isAr ? 'معاينة المتوسط المرجح للمخزون:' : 'All-Stock Weighted Cost Preview:'}</span>
+                        {effectiveColsWithTotals
+                          .filter((c) => c.totalDispatchedQty > 0)
+                          .map((c) => {
+                            const wc = stockExceptionSummary.weightedCostByCol[c.colKey]?.weightedCostPerLarge || 0;
+                            const sf = stockExceptionSummary.shortfallByCol[c.colKey] || 0;
+                            return (
+                              <span key={c.colKey} className="px-2 py-0.5 rounded bg-white border border-indigo-200 font-mono">
+                                {c.optionCode || c.productCode}: {wc.toFixed(2)} {isAr ? 'ج.م' : 'EGP'}
+                                {sf > 0 ? ` (${isAr ? 'عجز' : 'short'} ${fmtCtn(sf)})` : ''}
+                              </span>
+                            );
+                          })}
+                      </div>
+                    )}
+                    <input
+                      type="text"
+                      value={exceptionReason}
+                      onChange={(e) => setExceptionReason(e.target.value)}
+                      placeholder={
+                        isAr
+                          ? 'سبب أو ملاحظة طلب الاستثناء للمسؤول العام (اختياري)...'
+                          : 'Optional note/reason for General Admin approval...'
+                      }
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="space-y-3">
               {effectiveColsWithTotals
@@ -1186,11 +1495,18 @@ export default function TruckDispatchModal({
                   : 'Worker effort percentages must total exactly 100% for each assigned crew.'}
               </span>
             )}
-            {!palletValidation.isValid && (
+            {!stockCoversRequired && (
+              <span className="text-amber-700">
+                {isAr
+                  ? `الرصيد المتاح غير كافٍ (العجز ${fmtCtn(stockExceptionSummary.totalShortfall)}) — فعّل «حفظ مؤقت مع نقص الرصيد» للمتابعة.`
+                  : `Insufficient stock (shortfall ${fmtCtn(stockExceptionSummary.totalShortfall)}) — enable «Temp Save with Insufficient Stock» to proceed.`}
+              </span>
+            )}
+            {!usingAnyException && !palletValidation.isValid && !stockExceptionSummary.hasInsufficientStock && (
               <span className="text-rose-700">
                 {isAr
-                  ? 'يجب انتقاء الباليتات يدوياً لكل صنف منصرف بنسبة 100% قبل الاعتماد.'
-                  : 'Manual pallet picking must match 100% of dispatched qty for every SKU.'}
+                  ? 'يجب انتقاء الباليتات يدوياً بنسبة 100% أو تفعيل «تجاوز انتقاء الباليتات» بموافقة المسؤول العام.'
+                  : 'Pick pallets 100% manually or enable «Bypass Pallet Picking» with General Admin approval.'}
               </span>
             )}
           </div>
@@ -1205,17 +1521,33 @@ export default function TruckDispatchModal({
             {canConfirmDispatch && (
               <button
                 type="button"
-                disabled={isSaving || !crewsValid || !palletValidation.isValid}
+                disabled={isSaving || !dispatchReady}
                 onClick={handleConfirmDispatch}
-                className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                className={`px-5 py-2 rounded-xl text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:bg-slate-300 ${
+                  usingAnyException && !isGeneralAdmin
+                    ? 'bg-purple-600 hover:bg-purple-700'
+                    : usingAnyException && isGeneralAdmin
+                      ? 'bg-indigo-600 hover:bg-indigo-700'
+                      : 'bg-teal-600 hover:bg-teal-700'
+                }`}
               >
-                <PackageCheck className="w-4 h-4" />
+                {usingAnyException && !isGeneralAdmin ? (
+                  <ShieldAlert className="w-4 h-4" />
+                ) : usingAnyException && isGeneralAdmin ? (
+                  <ShieldCheck className="w-4 h-4" />
+                ) : (
+                  <PackageCheck className="w-4 h-4" />
+                )}
                 <span>
                   {isSaving
                     ? (isAr ? 'جاري الحفظ...' : 'Saving...')
-                    : trip.isWarehouseConfirmed
-                    ? (isAr ? 'تحديث بيان التحميل والصرف' : 'Update Dispatch Slip')
-                    : (isAr ? 'اعتماد التحميل وبوابة المخزن' : 'Confirm Load & FG Gate ✓')}
+                    : usingAnyException && !isGeneralAdmin
+                      ? (isAr ? 'إرسال طلب موافقة المسؤول العام' : 'Request General Admin Approval')
+                      : usingAnyException && isGeneralAdmin
+                        ? (isAr ? 'موافقة المسؤول العام وتأكيد الصرف ✓' : 'Admin Approve & Confirm Dispatch ✓')
+                        : trip.isWarehouseConfirmed
+                          ? (isAr ? 'تحديث بيان التحميل والصرف' : 'Update Dispatch Slip')
+                          : (isAr ? 'اعتماد التحميل وبوابة المخزن' : 'Confirm Load & FG Gate ✓')}
                 </span>
               </button>
             )}

@@ -12,6 +12,7 @@ import {
   prepareSequentialCounterFromSnap,
 } from "../shared/serverAuthAndAudit.js";
 import { assertBalancedJournalEntryServer, round2 } from "../finance/financeValidators.js";
+import { reconcilePendingStockDispatchesCore } from "../sales/truckDispatchEngine.js";
 
 export const inventoryCreateStockTransfer = onCall(
   { region: "me-central1", cors: true, maxInstances: 10 },
@@ -1036,6 +1037,11 @@ export const inventoryAcceptFgTransfer = onCall(
       return { finalStatus, remainingCount: remainingPending.length, acceptedCount: acceptedSet.size };
     });
 
-    return { success: true, transferId, ...txResult };
+    const autoReconcile = await reconcilePendingStockDispatchesCore(db, actor).catch((err) => {
+      console.error("Post-FG-transfer auto-reconcile warn:", err);
+      return { reconciledTrips: 0, deductedQtyTotal: 0 };
+    });
+
+    return { success: true, transferId, ...txResult, autoReconcile };
   }
 );

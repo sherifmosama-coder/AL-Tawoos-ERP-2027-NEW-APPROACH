@@ -28,6 +28,7 @@ import {
   Check,
   Edit3,
   Clock,
+  ShieldAlert,
 } from 'lucide-react';
 import { db, functions } from '../firebase.js';
 import { httpsCallable } from 'firebase/functions';
@@ -136,6 +137,7 @@ export default function TruckDispatchMaster({
   // Modals, Menus & Toast
   const [activeDispatchTripId, setActiveDispatchTripId] = useState(null);
   const [activeDispatchMode, setActiveDispatchMode] = useState('edit'); // 'edit' | 'view'
+  const [resolvingApprovalTripId, setResolvingApprovalTripId] = useState(null);
   const [activeReturnTripId, setActiveReturnTripId] = useState(null);
   const [auditTripId, setAuditTripId] = useState(null);
   const [versionsModalTripId, setVersionsModalTripId] = useState(null);
@@ -166,6 +168,29 @@ export default function TruckDispatchMaster({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [openMenuTripId, openQtyTooltipTripId]);
+
+  const handleResolveCardApproval = async (tripId, decision) => {
+    if (!isGeneralAdmin || !tripId) return;
+    setResolvingApprovalTripId(tripId);
+    try {
+      const fn = httpsCallable(functions, 'salesResolveDispatchExceptionApproval');
+      await fn({
+        tripId,
+        decision,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
+      showToast(
+        decision === 'approve'
+          ? (isAr ? 'تمت موافقة المسؤول العام وتنفيذ الصرف بنجاح ✓' : 'General Admin approved & confirmed dispatch ✓')
+          : (isAr ? 'تم رفض طلب الاستثناء.' : 'Exception request rejected.')
+      );
+    } catch (err) {
+      console.error('Error resolving exception approval:', err);
+      alert(isAr ? `تعذر تنفيذ القرار: ${err.message}` : `Failed to resolve approval: ${err.message}`);
+    } finally {
+      setResolvingApprovalTripId(null);
+    }
+  };
 
   const handleCopyPlateNumber = async (trip) => {
     const plate = trip?.plateNumber;
@@ -1425,6 +1450,66 @@ export default function TruckDispatchMaster({
                           {isAr ? `يُضاف للمخزن: ${dDoc.stockReturnDate}` : `Deferred to: ${dDoc.stockReturnDate}`}
                         </span>
                       )}
+
+                      {trip.approvalRequestStatus === 'pending_admin_approval' && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-purple-100 text-purple-950 border border-purple-300 text-[10.5px] font-black animate-pulse">
+                          <Clock className="w-3 h-3 text-purple-700" />
+                          <span>
+                            {isAr ? 'بانتظار موافقة المسؤول العام' : 'Pending Admin Approval'}
+                          </span>
+                          {isGeneralAdmin && (
+                            <span className="inline-flex items-center gap-1 ms-1">
+                              <button
+                                type="button"
+                                disabled={resolvingApprovalTripId === trip.id}
+                                onClick={() => handleResolveCardApproval(trip.id, 'approve')}
+                                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black cursor-pointer"
+                              >
+                                {isAr ? 'موافقة ✓' : 'Approve ✓'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={resolvingApprovalTripId === trip.id}
+                                onClick={() => handleResolveCardApproval(trip.id, 'reject')}
+                                className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black cursor-pointer"
+                              >
+                                {isAr ? 'رفض' : 'Reject'}
+                              </button>
+                            </span>
+                          )}
+                        </span>
+                      )}
+
+                      {trip.needsPalletizing && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveDispatchMode('edit');
+                            setActiveDispatchTripId(trip.id);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 text-[10.5px] font-black cursor-pointer transition"
+                          title={isAr ? 'انقر لتخصيص الباليتات الفعلية لهذا الإذن' : 'Click to assign actual pallets to this dispatch'}
+                        >
+                          <ShieldAlert className="w-3 h-3 text-amber-700" />
+                          <span>{isAr ? 'يحتاج تخصيص باليتات' : 'Needs Palletizing'}</span>
+                        </button>
+                      )}
+
+                      {trip.pendingStockDeduction && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300 text-[10.5px] font-black"
+                          title={isAr
+                            ? 'حفظ مؤقت مع نقص الرصيد — سيتم الخصم التلقائي فور تحديث رصيد المخزون'
+                            : 'Temporary save on insufficient stock — will auto-deduct when stock is updated'}
+                        >
+                          <AlertTriangle className="w-3 h-3 text-rose-600" />
+                          <span>
+                            {isAr
+                              ? `معلق - نقص رصيد (عجز ${roundQty(trip.pendingDeductionTotalQty || 0)})`
+                              : `Pending Stock Deduction (Short ${roundQty(trip.pendingDeductionTotalQty || 0)})`}
+                          </span>
+                        </span>
+                      )}
                     </div>
 
                     {/* Vehicle (Name/Model only + Hover Plate + Copy Plate Icon), Driver & Summary Cartons */}
@@ -2126,12 +2211,26 @@ export default function TruckDispatchMaster({
               ? canEditDispatchedTrip
               : canDispatchTruck
           }
-          onSaved={() => {
-            showToast(
-              isAr
-                ? `تم اعتماد بيان التحميل والصرف لتحميل #${activeDispatchTrip.loadingOrderNumber} بنجاح`
-                : `Confirmed FG Dispatch Gate for Trip #${activeDispatchTrip.loadingOrderNumber}`
-            );
+          onSaved={(_savedDoc, meta = {}) => {
+            if (meta?.isApprovalRequest) {
+              showToast(
+                isAr
+                  ? `تم إرسال طلب موافقة المسؤول العام لرحلة #${activeDispatchTrip.loadingOrderNumber}`
+                  : `Submitted General Admin approval request for Trip #${activeDispatchTrip.loadingOrderNumber}`
+              );
+            } else if (meta?.isPalletAssigned) {
+              showToast(
+                isAr
+                  ? `تم تخصيص الباليتات الفعلية لرحلة #${activeDispatchTrip.loadingOrderNumber} بنجاح ✓`
+                  : `Assigned actual pallets for Trip #${activeDispatchTrip.loadingOrderNumber} ✓`
+              );
+            } else {
+              showToast(
+                isAr
+                  ? `تم اعتماد بيان التحميل والصرف لتحميل #${activeDispatchTrip.loadingOrderNumber} بنجاح`
+                  : `Confirmed FG Dispatch Gate for Trip #${activeDispatchTrip.loadingOrderNumber}`
+              );
+            }
           }}
           isAr={isAr}
         />
