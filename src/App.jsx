@@ -1036,8 +1036,8 @@ export default function App() {
         {activeTab !== 'landing' && activeTab !== 'admin_panel' && (
           <aside 
             className={`
-              fixed inset-y-0 start-0 z-50 md:sticky md:top-[53px] md:z-30
-              h-full md:h-[calc(100vh-53px)] md:h-[calc(100dvh-53px)] md:max-h-[calc(100dvh-53px)]
+              fixed inset-y-0 start-0 z-50 md:sticky md:top-[var(--erp-header-height,96px)] md:z-30
+              h-full md:h-[calc(100dvh-var(--erp-header-height,96px))] md:max-h-[calc(100dvh-var(--erp-header-height,96px))]
               bg-white border-e border-slate-200 transition-all duration-300 ease-in-out flex flex-col py-2.5 shadow-xl md:shadow-xs shrink-0
               ${isSidebarExpanded ? 'w-72 md:w-72 px-3' : 'w-72 md:w-18 px-3 md:px-2'}
               ${isSidebarVisible ? 'translate-x-0' : '-translate-x-full md:translate-x-0 rtl:translate-x-full rtl:md:translate-x-0 hidden md:flex'}

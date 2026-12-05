@@ -379,7 +379,7 @@ export const HeaderPresencePill = ({
       <button
         type="button"
         onClick={() => setIsExpanded(!isExpanded)}
-        className={`flex items-center gap-2 ps-1.5 pe-2.5 py-1 bg-slate-100 hover:bg-slate-200/90 dark:bg-slate-800/90 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300/80 dark:border-slate-700 rounded-full transition-all duration-200 cursor-pointer shadow-xs ${
+        className={`flex items-center shrink-0 min-h-[38px] gap-2 ps-1.5 pe-2.5 py-1 bg-slate-100 hover:bg-slate-200/90 dark:bg-slate-800/90 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300/80 dark:border-slate-700 rounded-full transition-all duration-200 cursor-pointer shadow-xs ${
           isExpanded ? 'ring-2 ring-emerald-500/50 bg-slate-200 dark:bg-slate-800' : ''
         }`}
         title={isAr ? `المستخدم وفريق العمل المتواجد (${activeUsers.length})` : `User & Online Teammates (${activeUsers.length})`}
@@ -419,9 +419,7 @@ export const HeaderPresencePill = ({
       {/* Expanded Grid Popover (Strictly Anchored Inward to Prevent Cutoff) */}
       {isExpanded && (
         <div
-          className={`absolute top-full mt-2.5 ${
-            isAr ? 'left-0' : 'right-0'
-          } z-50 w-72 max-w-[calc(100vw-24px)] bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-3xl shadow-2xl p-3.5 text-start space-y-3 animate-in fade-in zoom-in-95 duration-150`}
+          className={`fixed inset-x-2.5 top-[calc(var(--erp-header-height,96px)+4px)] sm:absolute sm:inset-x-auto sm:top-full sm:mt-2.5 sm:end-0 z-50 sm:w-72 max-w-[calc(100vw-20px)] bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-3xl shadow-2xl p-3.5 text-start space-y-3 animate-in fade-in zoom-in-95 duration-150`}
         >
           <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
             <div className="flex items-center gap-1.5">
