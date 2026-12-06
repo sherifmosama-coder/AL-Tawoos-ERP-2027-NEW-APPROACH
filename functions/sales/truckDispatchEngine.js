@@ -7,6 +7,7 @@
  */
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore } from "firebase-admin/firestore";
 import {
   assertErpCaller,
@@ -14,8 +15,12 @@ import {
   writeAuditLogInTx,
 } from "../shared/serverAuthAndAudit.js";
 import {
+  allocateFifoLots,
+  buildAvailableLotsByCol,
+  computeAllExistingStockWeightedCost,
   computePalletDeltaMap,
   computeTripSkuWeightedCost,
+  resolveProductCatalogCost,
   roundMoney,
   roundQty,
 } from "./palletCogsHelpers.js";
@@ -23,6 +28,495 @@ import {
 function formatSeqDocNumber(prefix, seq, padLen = 5) {
   const n = Math.max(1, Math.floor(Number(seq) || 0));
   return `${prefix}${String(n).padStart(padLen, "0")}`;
+}
+
+function buildTripSkuCostEntry(col, weightedCostPerLarge, totalPalletCost) {
+  return {
+    colKey: col.colKey,
+    productId: col.productId || "",
+    productCode: col.productCode || "",
+    optionSuffix: col.optionSuffix || "A",
+    optionCode: col.optionCode || "",
+    packagingRatio: Number(col.packagingRatio || 1),
+    totalDispatchedQty: Number(col.totalDispatchedQty || 0),
+    weightedCostPerLarge,
+    totalPalletCost,
+  };
+}
+
+function mergeAllocationsList(existingAllocs = [], extraAllocs = []) {
+  const byId = new Map();
+  const order = [];
+  const push = (alloc) => {
+    if (!alloc?.palletId) return;
+    const qty = roundQty(Math.max(0, Number(alloc.pickedQtyLarge || 0)));
+    if (qty <= 0) return;
+    const pid = String(alloc.palletId);
+    if (!byId.has(pid)) {
+      byId.set(pid, { ...alloc, pickedQtyLarge: qty, totalCost: roundMoney(qty * Number(alloc.costPerLarge || 0)) });
+      order.push(pid);
+    } else {
+      const prev = byId.get(pid);
+      const nextQty = roundQty(prev.pickedQtyLarge + qty);
+      const unitCost = Number(prev.costPerLarge || 0) > 0 ? Number(prev.costPerLarge) : Number(alloc.costPerLarge || 0);
+      byId.set(pid, {
+        ...prev,
+        pickedQtyLarge: nextQty,
+        costPerLarge: unitCost,
+        totalCost: roundMoney(nextQty * unitCost),
+      });
+    }
+  };
+  (Array.isArray(existingAllocs) ? existingAllocs : []).forEach(push);
+  (Array.isArray(extraAllocs) ? extraAllocs : []).forEach(push);
+  return order.map((pid) => byId.get(pid));
+}
+
+function applyStockDeltasInTx({
+  tx,
+  db,
+  floorDeltas,
+  floorSnapsById,
+  obDeltas,
+  obProdSnapsById,
+  tripId,
+  nowIso,
+}) {
+  floorDeltas.forEach((d) => {
+    const entry = floorSnapsById[d.palletId];
+    if (!entry || !entry.snap.exists) {
+      throw new HttpsError("not-found", `Selected pallet ${d.palletId} does not exist.`);
+    }
+    const pData = entry.snap.data() || {};
+    const qtyLarge = Number(pData.qtyLarge || 0);
+    const prevDisp = Number(pData.dispatchedQtyLarge || 0);
+    const prevRet = Number(pData.returnedQtyLarge || 0);
+    const currRem =
+      pData.remainingQtyLarge !== undefined
+        ? Number(pData.remainingQtyLarge)
+        : roundQty(Math.max(0, qtyLarge - prevDisp + prevRet));
+    if (d.deltaQtyLarge > 0 && d.deltaQtyLarge - currRem > 0.001) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Insufficient stock on pallet ${d.palletId}: remaining ${currRem}, requested delta ${d.deltaQtyLarge}.`
+      );
+    }
+  });
+
+  const updatedObTrackingByProdId = {};
+  obDeltas.forEach((d) => {
+    const prodKey = String(d.productId || d.productCode || "").trim();
+    const entry = obProdSnapsById[prodKey];
+    if (!entry || !entry.snap.exists) return;
+    const pData = entry.snap.data() || {};
+    const optCode = d.optionCode || d.palletId.replace(/^OB-/, "");
+    const prevTrackingAll =
+      updatedObTrackingByProdId[prodKey] || { ...(pData.openingLotTracking || {}) };
+    const matchedOpt = (Array.isArray(pData.packagingOptions)
+      ? pData.packagingOptions
+      : []
+    ).find(
+      (o) => String(o.optionCode || `${pData.code || prodKey}-${o.suffix || "A"}`) === optCode
+    );
+    const obQtyLarge = Number(matchedOpt?.openingQtyLarge || 0);
+    const prevTr = prevTrackingAll[optCode] || {};
+    const prevDisp = Number(prevTr.dispatchedQtyLarge || 0);
+    const prevRet = Number(prevTr.returnedQtyLarge || 0);
+    const currRem =
+      prevTr.remainingQtyLarge !== undefined
+        ? Number(prevTr.remainingQtyLarge)
+        : roundQty(Math.max(0, obQtyLarge - prevDisp + prevRet));
+    if (d.deltaQtyLarge > 0 && d.deltaQtyLarge - currRem > 0.001) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Insufficient Opening Stock on ${d.palletId}: remaining ${currRem}, requested delta ${d.deltaQtyLarge}.`
+      );
+    }
+    prevTrackingAll[optCode] = {
+      dispatchedQtyLarge: roundQty(Math.max(0, prevDisp + d.deltaQtyLarge)),
+      returnedQtyLarge: roundQty(prevRet),
+      remainingQtyLarge: roundQty(Math.max(0, currRem - d.deltaQtyLarge)),
+      lastDispatchedAt: nowIso,
+    };
+    updatedObTrackingByProdId[prodKey] = prevTrackingAll;
+  });
+
+  // Perform writes only after all validations pass
+  floorDeltas.forEach((d) => {
+    const entry = floorSnapsById[d.palletId];
+    const pData = entry.snap.data() || {};
+    const qtyLarge = Number(pData.qtyLarge || 0);
+    const prevDisp = Number(pData.dispatchedQtyLarge || 0);
+    const prevRet = Number(pData.returnedQtyLarge || 0);
+    const currRem =
+      pData.remainingQtyLarge !== undefined
+        ? Number(pData.remainingQtyLarge)
+        : roundQty(Math.max(0, qtyLarge - prevDisp + prevRet));
+    const nextDisp = roundQty(Math.max(0, prevDisp + d.deltaQtyLarge));
+    const nextRem = roundQty(Math.max(0, currRem - d.deltaQtyLarge));
+    tx.update(entry.ref, {
+      dispatchedQtyLarge: nextDisp,
+      remainingQtyLarge: nextRem,
+      lastDispatchedAt: nowIso,
+      lastDispatchTripId: tripId,
+    });
+  });
+
+  Object.entries(updatedObTrackingByProdId).forEach(([prodKey, nextTracking]) => {
+    tx.update(obProdSnapsById[prodKey].ref, {
+      openingLotTracking: nextTracking,
+    });
+  });
+}
+
+async function executeDispatchConfirmationCore({
+  tx,
+  db,
+  tripId,
+  payload,
+  isEditDispatch = false,
+  supersedureMeta = {},
+  bypassPalletPicking = false,
+  allowInsufficientStockTempSave = false,
+  callerIsGeneralAdmin = false,
+  approvalMeta = null,
+  queueDocRef = null,
+  queueSnap = null,
+  actor,
+  nowIso,
+}) {
+  const orderIds = Array.isArray(payload.orderIds)
+    ? payload.orderIds.filter(Boolean)
+    : [];
+
+  const dispRef = db.collection("truck_dispatches").doc(tripId);
+  const dispSnap = await tx.get(dispRef);
+  const existing = dispSnap.exists ? dispSnap.data() : null;
+
+  if (
+    (bypassPalletPicking || allowInsufficientStockTempSave) &&
+    !callerIsGeneralAdmin &&
+    existing?.approvalRequestStatus !== "approved"
+  ) {
+    throw new HttpsError(
+      "permission-denied",
+      "General Admin approval is required to bypass pallet picking or save with insufficient stock."
+    );
+  }
+
+  const orderRefs = orderIds.map((oid) => db.collection("sales_orders").doc(oid));
+  const [orderSnaps, regSnap, allPalletsSnap, allProdsSnap] = await Promise.all([
+    orderRefs.length > 0 ? Promise.all(orderRefs.map((ref) => tx.get(ref))) : Promise.resolve([]),
+    isEditDispatch
+      ? tx.get(db.collection("dispatch_documents").where("tripId", "==", tripId))
+      : Promise.resolve(null),
+    bypassPalletPicking || allowInsufficientStockTempSave
+      ? tx.get(db.collection("staged_floor_pallets"))
+      : Promise.resolve(null),
+    bypassPalletPicking || allowInsufficientStockTempSave
+      ? tx.get(db.collection("finished_products"))
+      : Promise.resolve(null),
+  ]);
+
+  const activeRegistryDocs = regSnap ? regSnap.docs : [];
+  let nextCols = (Array.isArray(payload.columns) ? payload.columns : []).map((c) => ({ ...c }));
+  const pendingDeductionQtyByCol = {};
+  const tripSkuCostsByCol = { ...(payload.tripSkuCostsByCol || {}) };
+
+  const floorSnapsById = {};
+  const obProdSnapsById = {};
+
+  if (bypassPalletPicking || allowInsufficientStockTempSave) {
+    const stagedList = allPalletsSnap.docs.map((d) => {
+      floorSnapsById[d.id] = { ref: d.ref, snap: d };
+      return { id: d.id, palletId: d.id, ...d.data() };
+    });
+    const prodsList = allProdsSnap.docs.map((d) => {
+      const data = d.data() || {};
+      obProdSnapsById[d.id] = { ref: d.ref, snap: d };
+      const code = String(data.code || "").trim();
+      if (code && !obProdSnapsById[code]) obProdSnapsById[code] = { ref: d.ref, snap: d };
+      return { id: d.id, ...data };
+    });
+
+    const prodsByCode = {};
+    prodsList.forEach((p) => {
+      const code = String(p.code || p.id || "").trim();
+      if (code) prodsByCode[code] = p;
+      prodsByCode[p.id] = p;
+    });
+
+    const availLotsByCol = buildAvailableLotsByCol({
+      columns: nextCols,
+      stagedPallets: stagedList,
+      finishedProducts: prodsList,
+      existingDispatch: existing,
+    });
+
+    nextCols = nextCols.map((col) => {
+      if (!col?.colKey) return col;
+      const requiredQty = roundQty(Math.max(0, Number(col.totalDispatchedQty || 0)));
+      if (requiredQty <= 0) {
+        tripSkuCostsByCol[col.colKey] = buildTripSkuCostEntry(col, 0, 0);
+        return { ...col, palletAllocations: [], weightedCostPerLarge: 0, totalPalletCost: 0 };
+      }
+
+      const prod = prodsByCode[col.productCode] || prodsByCode[col.productId] || null;
+      const availLots = availLotsByCol[col.colKey] || [];
+      const fallbackCatalogCost = resolveProductCatalogCost(prod, col.optionSuffix || "A");
+      const { weightedCostPerLarge: allStockWeightedCost } = computeAllExistingStockWeightedCost({
+        availableLots: availLots,
+        fallbackCatalogCost,
+      });
+
+      const manualPicks = Array.isArray(col.palletAllocations) ? col.palletAllocations : [];
+      const manualTotal = roundQty(
+        manualPicks.reduce((s, p) => s + Number(p?.pickedQtyLarge || 0), 0)
+      );
+
+      // If manual picks are complete and bypass wasn't requested, keep manual picks
+      if (!bypassPalletPicking && Math.abs(requiredQty - manualTotal) <= 0.001) {
+        const calc = computeTripSkuWeightedCost({ allocations: manualPicks });
+        tripSkuCostsByCol[col.colKey] = buildTripSkuCostEntry(
+          col,
+          calc.weightedCostPerLarge,
+          calc.totalCost
+        );
+        return col;
+      }
+
+      // Auto-allocate FIFO across available lots (weighted cost across ALL existing stock at dispatch time)
+      const fifoRes = allocateFifoLots({
+        availableLots: availLots,
+        targetQtyLarge: requiredQty,
+      });
+
+      if (fifoRes.shortfallQtyLarge > 0.001 && !allowInsufficientStockTempSave) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Insufficient stock for ${col.productCode || col.colKey}: available ${fifoRes.allocatedQtyLarge}, required ${requiredQty}.`
+        );
+      }
+
+      if (fifoRes.shortfallQtyLarge > 0.001) {
+        pendingDeductionQtyByCol[col.colKey] = fifoRes.shortfallQtyLarge;
+      }
+
+      const totalEstimatedCost = roundMoney(requiredQty * allStockWeightedCost);
+      tripSkuCostsByCol[col.colKey] = buildTripSkuCostEntry(
+        col,
+        allStockWeightedCost,
+        totalEstimatedCost
+      );
+      return {
+        ...col,
+        palletAllocations: fifoRes.allocations,
+        weightedCostPerLarge: allStockWeightedCost,
+        totalPalletCost: totalEstimatedCost,
+        pendingShortfallQtyLarge: fifoRes.shortfallQtyLarge,
+      };
+    });
+  } else {
+    nextCols.forEach((col) => {
+      if (!col?.colKey) return;
+      const calc = computeTripSkuWeightedCost({
+        allocations: col.palletAllocations || [],
+      });
+      tripSkuCostsByCol[col.colKey] = buildTripSkuCostEntry(
+        col,
+        calc.weightedCostPerLarge,
+        calc.totalCost
+      );
+    });
+  }
+
+  const palletDeltaMap = computePalletDeltaMap({
+    prevColumns: existing?.columns || [],
+    nextColumns: nextCols,
+  });
+
+  const floorDeltas = Object.values(palletDeltaMap).filter(
+    (d) => !d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
+  );
+  const obDeltas = Object.values(palletDeltaMap).filter(
+    (d) => d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
+  );
+
+  // If strict manual mode was used, read only the touched floor/OB docs
+  if (!(bypassPalletPicking || allowInsufficientStockTempSave)) {
+    const missingFloorIds = floorDeltas.map((d) => d.palletId).filter((pid) => !floorSnapsById[pid]);
+    const uniqueObProdIds = [
+      ...new Set(
+        obDeltas.map((d) => String(d.productId || d.productCode || "").trim()).filter(Boolean)
+      ),
+    ];
+    const [floorSnaps, obProdSnaps] = await Promise.all([
+      missingFloorIds.length > 0
+        ? Promise.all(
+            missingFloorIds.map((pid) => tx.get(db.collection("staged_floor_pallets").doc(pid)))
+          )
+        : Promise.resolve([]),
+      uniqueObProdIds.length > 0
+        ? Promise.all(
+            uniqueObProdIds.map((pid) => tx.get(db.collection("finished_products").doc(pid)))
+          )
+        : Promise.resolve([]),
+    ]);
+    missingFloorIds.forEach((pid, i) => {
+      floorSnapsById[pid] = {
+        ref: db.collection("staged_floor_pallets").doc(pid),
+        snap: floorSnaps[i],
+      };
+    });
+    uniqueObProdIds.forEach((pid, i) => {
+      obProdSnapsById[pid] = {
+        ref: db.collection("finished_products").doc(pid),
+        snap: obProdSnaps[i],
+      };
+    });
+  }
+
+  applyStockDeltasInTx({
+    tx,
+    db,
+    floorDeltas,
+    floorSnapsById,
+    obDeltas,
+    obProdSnapsById,
+    tripId,
+    nowIso,
+  });
+
+  const totalPendingShortfall = roundQty(
+    Object.values(pendingDeductionQtyByCol).reduce((s, q) => s + Number(q || 0), 0)
+  );
+  const pendingStockDeduction = totalPendingShortfall > 0.001;
+  const needsPalletizing = Boolean(bypassPalletPicking);
+
+  const mergedAuditTrail = Array.isArray(payload.auditTrail)
+    ? [...payload.auditTrail]
+    : Array.isArray(existing?.auditTrail)
+    ? [...existing.auditTrail]
+    : [];
+
+  if (approvalMeta?.approvedBy) {
+    mergedAuditTrail.push({
+      id: `AUD-TD-APR-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: nowIso,
+      userId: actor.effectiveUserId,
+      userName: actor.effectiveUserName,
+      performedBy: actor.effectiveUserName,
+      performedById: actor.effectiveUserId,
+      action: "dispatch_exception_approved",
+      summaryAr: `موافقة المسؤول العام (${approvalMeta.approvedByName}) على الاستثناء وتأكيد الصرف${needsPalletizing ? " [يحتاج تخصيص باليتات]" : ""}${pendingStockDeduction ? ` [عجز ${totalPendingShortfall} قيد الخصم التلقائي]` : ""}`,
+      summaryEn: `General Admin (${approvalMeta.approvedByName}) approved dispatch exception${needsPalletizing ? " [Needs Palletizing]" : ""}${pendingStockDeduction ? ` [Pending Auto-Deduct: ${totalPendingShortfall}]` : ""}`,
+    });
+  }
+
+  const finalPayload = {
+    ...payload,
+    id: tripId,
+    columns: nextCols,
+    tripSkuCostsByCol,
+    needsPalletizing,
+    bypassPalletPicking: Boolean(bypassPalletPicking),
+    allowInsufficientStockTempSave: Boolean(allowInsufficientStockTempSave),
+    pendingStockDeduction,
+    pendingDeductionQtyByCol,
+    pendingDeductionTotalQty: totalPendingShortfall,
+    approvalRequestStatus:
+      bypassPalletPicking || allowInsufficientStockTempSave
+        ? "approved"
+        : existing?.approvalRequestStatus === "pending_admin_approval"
+        ? "approved"
+        : existing?.approvalRequestStatus || "none",
+    pendingApprovalDraft: null,
+    auditTrail: mergedAuditTrail,
+    ...(approvalMeta ||
+      (callerIsGeneralAdmin && (bypassPalletPicking || allowInsufficientStockTempSave)
+        ? {
+            approvedBy: actor.effectiveUserId,
+            approvedByName: actor.effectiveUserName,
+            approvedAt: nowIso,
+          }
+        : {})),
+  };
+
+  tx.set(dispRef, finalPayload, { merge: true });
+
+  if (queueDocRef && queueSnap?.exists) {
+    tx.update(queueDocRef, {
+      status: "completed",
+      completedBy: actor.effectiveUserId,
+      completedByName: actor.effectiveUserName,
+      completedAt: nowIso,
+      updatedAt: nowIso,
+    });
+  }
+
+  const stampedAt = existing?.dispatchedAt || payload.dispatchedAt || nowIso;
+  const stampedByName =
+    existing?.dispatchedByName || payload.dispatchedByName || actor.effectiveUserName;
+
+  orderSnaps.forEach((oSnap, idx) => {
+    if (!oSnap.exists) return;
+    tx.update(orderRefs[idx], {
+      fgWarehouseDispatched: true,
+      fgWarehouseDispatchId: tripId,
+      fgWarehouseDispatchedAt: stampedAt,
+      fgWarehouseDispatchedByName: stampedByName,
+      dispatchCogsSnapshot: {
+        tripId,
+        tripSkuCostsByCol,
+        needsPalletizing,
+        pendingStockDeduction,
+        pendingDeductionTotalQty: totalPendingShortfall,
+        updatedAt: nowIso,
+      },
+    });
+  });
+
+  if (isEditDispatch && activeRegistryDocs.length > 0) {
+    for (const regDoc of activeRegistryDocs) {
+      const rData = regDoc.data();
+      if (!rData || rData.storedStatus === "superseded") continue;
+      tx.update(regDoc.ref, {
+        storedStatus: "superseded",
+        supersededAt: rData.supersededAt || nowIso,
+        supersededBy: rData.supersededBy || actor.effectiveUserName,
+        supersededReasonAr:
+          supersedureMeta.reasonAr || "تم تعديل بيان الصرف بعد الطباعة",
+        supersededReasonEn:
+          supersedureMeta.reasonEn || "Dispatch slip modified after printing",
+      });
+    }
+  }
+
+  writeAuditLogInTx(tx, db, {
+    action: isEditDispatch ? "update_truck_dispatch" : "confirm_truck_dispatch",
+    module: "sales",
+    collectionName: "truck_dispatches",
+    docId: tripId,
+    actor,
+    summary: `${isEditDispatch ? "Updated" : "Confirmed"} dispatch ${tripId} (${orderIds.length} order(s))${needsPalletizing ? " [Needs Palletizing]" : ""}${pendingStockDeduction ? ` [Pending Stock Deduction: ${totalPendingShortfall}]` : ""}`,
+    before: existing ? { dispatchStatus: existing.dispatchStatus || null } : null,
+    after: {
+      dispatchStatus: finalPayload.dispatchStatus || null,
+      orderIds,
+      needsPalletizing,
+      pendingStockDeduction,
+      pendingDeductionTotalQty: totalPendingShortfall,
+    },
+  });
+
+  return {
+    success: true,
+    tripId,
+    orderIds,
+    needsPalletizing,
+    pendingStockDeduction,
+    pendingDeductionTotalQty: totalPendingShortfall,
+  };
 }
 
 export const salesConfirmTruckDispatch = onCall(
@@ -36,41 +530,384 @@ export const salesConfirmTruckDispatch = onCall(
     const payload = data.payload || null;
     const isEditDispatch = Boolean(data.isEditDispatch);
     const supersedureMeta = data.supersedureMeta || {};
+    const bypassPalletPicking = Boolean(data.bypassPalletPicking);
+    const allowInsufficientStockTempSave = Boolean(data.allowInsufficientStockTempSave);
 
     if (!tripId || !payload) {
       throw new HttpsError("invalid-argument", "tripId and dispatch payload are required.");
     }
 
-    const orderIds = Array.isArray(payload.orderIds)
-      ? payload.orderIds.filter(Boolean)
-      : [];
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    return db.runTransaction((tx) =>
+      executeDispatchConfirmationCore({
+        tx,
+        db,
+        tripId,
+        payload,
+        isEditDispatch,
+        supersedureMeta,
+        bypassPalletPicking,
+        allowInsufficientStockTempSave,
+        callerIsGeneralAdmin: Boolean(caller.isGeneralAdmin),
+        actor,
+        nowIso,
+      })
+    );
+  }
+);
+
+export const salesRequestDispatchExceptionApproval = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+
+    const tripId = String(data.tripId || data.payload?.id || "").trim();
+    const payload = data.payload || null;
+    const isEditDispatch = Boolean(data.isEditDispatch);
+    const supersedureMeta = data.supersedureMeta || {};
+    const bypassPalletPicking = Boolean(data.bypassPalletPicking);
+    const allowInsufficientStockTempSave = Boolean(data.allowInsufficientStockTempSave);
+    const shortfallByCol = data.shortfallByCol && typeof data.shortfallByCol === "object"
+      ? data.shortfallByCol
+      : {};
+    const reason = String(data.reason || "").trim();
+
+    if (!tripId || !payload || (!bypassPalletPicking && !allowInsufficientStockTempSave)) {
+      throw new HttpsError(
+        "invalid-argument",
+        "tripId, dispatch payload, and at least one exception flag are required."
+      );
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const queueId = `td_exception_${tripId}`;
+    const totalShortfall = roundQty(
+      Object.values(shortfallByCol).reduce((s, q) => s + Math.max(0, Number(q || 0)), 0)
+    );
+
+    const flagsLabelAr = [
+      bypassPalletPicking ? "تجاوز انتقاء الباليتات" : "",
+      allowInsufficientStockTempSave ? `حفظ مؤقت مع نقص رصيد (${totalShortfall})` : "",
+    ]
+      .filter(Boolean)
+      .join(" + ");
+    const flagsLabelEn = [
+      bypassPalletPicking ? "Bypass Pallet Picking" : "",
+      allowInsufficientStockTempSave ? `Insufficient Stock Temp Save (${totalShortfall})` : "",
+    ]
+      .filter(Boolean)
+      .join(" + ");
+
+    await db.runTransaction(async (tx) => {
+      const dispRef = db.collection("truck_dispatches").doc(tripId);
+      const dispSnap = await tx.get(dispRef);
+      const existing = dispSnap.exists ? dispSnap.data() : {};
+      const prevAudit = Array.isArray(existing.auditTrail) ? existing.auditTrail : [];
+
+      const reqAuditEntry = {
+        id: `AUD-TD-REQ-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowIso,
+        userId: actor.effectiveUserId,
+        userName: actor.effectiveUserName,
+        performedBy: actor.effectiveUserName,
+        performedById: actor.effectiveUserId,
+        action: "dispatch_exception_requested",
+        summaryAr: `طلب موافقة المسؤول العام على: ${flagsLabelAr}${reason ? ` — ${reason}` : ""}`,
+        summaryEn: `Requested General Admin approval for: ${flagsLabelEn}${reason ? ` — ${reason}` : ""}`,
+      };
+
+      const loNum = payload.loadingOrderNumber || existing.loadingOrderNumber || tripId;
+      tx.set(
+        dispRef,
+        {
+          id: tripId,
+          tripKey: payload.tripKey || existing.tripKey || tripId,
+          loadingDate: payload.loadingDate || existing.loadingDate || "",
+          loadingOrderNumber: loNum,
+          vehicleId: payload.vehicleId || existing.vehicleId || "",
+          vehicleName: payload.vehicleName || existing.vehicleName || "",
+          orderIds: payload.orderIds || existing.orderIds || [],
+          approvalRequestStatus: "pending_admin_approval",
+          approvalRequestedBy: actor.effectiveUserId,
+          approvalRequestedByName: actor.effectiveUserName,
+          approvalRequestedAt: nowIso,
+          approvalRequestReason: reason,
+          approvalRequestFlags: {
+            bypassPalletPicking,
+            allowInsufficientStockTempSave,
+          },
+          approvalShortfallByCol: shortfallByCol,
+          approvalShortfallTotal: totalShortfall,
+          pendingApprovalDraft: {
+            payload,
+            isEditDispatch,
+            supersedureMeta,
+          },
+          auditTrail: [...prevAudit, reqAuditEntry],
+          updatedBy: actor.effectiveUserId,
+          updatedByName: actor.effectiveUserName,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      tx.set(db.collection("user_actions_queue").doc(queueId), {
+        id: queueId,
+        actionType: "truck_dispatch_exception_approval",
+        docId: tripId,
+        docNumber: `LO-${loNum}`,
+        title: `اعتماد استثناء صرف شاحنة #${loNum}: ${flagsLabelAr}`,
+        titleEn: `Approve Dispatch Exception Trip #${loNum}: ${flagsLabelEn}`,
+        message: `طلب ${actor.effectiveUserName} موافقة المسؤول العام (${flagsLabelAr})${reason ? ` — ${reason}` : ""}`,
+        messageEn: `${actor.effectiveUserName} requested General Admin approval (${flagsLabelEn})${reason ? ` — ${reason}` : ""}`,
+        targetTab: "truck_dispatch",
+        targetModule: "sales",
+        highlightId: tripId,
+        createdBy: actor.effectiveUserId,
+        createdByName: actor.effectiveUserName,
+        targetUserId: "",
+        targetUserIds: [],
+        targetDepartmentIds: [],
+        targetRoles: ["general_admin"],
+        includeGeneralAdmins: true,
+        status: "pending",
+        createdAt: nowIso,
+        metadata: {
+          tripId,
+          loadingOrderNumber: loNum,
+          bypassPalletPicking,
+          allowInsufficientStockTempSave,
+          totalShortfall,
+        },
+      });
+
+      const notifId = `notif_td_exc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      tx.set(db.collection("system_notifications").doc(notifId), {
+        id: notifId,
+        type: "action_required",
+        title: `طلب موافقة صرف شاحنة #${loNum}`,
+        titleEn: `Dispatch Approval Required — Trip #${loNum}`,
+        message: `${actor.effectiveUserName}: ${flagsLabelAr}`,
+        messageEn: `${actor.effectiveUserName}: ${flagsLabelEn}`,
+        targetRoles: ["general_admin"],
+        includeGeneralAdmins: true,
+        targetTab: "truck_dispatch",
+        targetModule: "sales",
+        highlightId: tripId,
+        createdBy: actor.effectiveUserId,
+        createdByName: actor.effectiveUserName,
+        readBy: [],
+        createdAt: nowIso,
+      });
+
+      writeAuditLogInTx(tx, db, {
+        action: "request_truck_dispatch_exception",
+        module: "sales",
+        collectionName: "truck_dispatches",
+        docId: tripId,
+        actor,
+        summary: `Requested General Admin approval on ${tripId} (${flagsLabelEn})`,
+        after: { bypassPalletPicking, allowInsufficientStockTempSave, totalShortfall },
+      });
+    });
+
+    return { success: true, tripId, queueId };
+  }
+);
+
+export const salesResolveDispatchExceptionApproval = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError(
+        "permission-denied",
+        "Only General Admins can approve or reject dispatch exception requests."
+      );
+    }
+
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const tripId = String(data.tripId || "").trim();
+    const decision = String(data.decision || "").trim().toLowerCase();
+    const rejectionReason = String(data.reason || "").trim();
+
+    if (!tripId || !["approve", "reject"].includes(decision)) {
+      throw new HttpsError("invalid-argument", "tripId and decision ('approve'|'reject') are required.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const queueRef = db.collection("user_actions_queue").doc(`td_exception_${tripId}`);
+
+    if (decision === "reject") {
+      await db.runTransaction(async (tx) => {
+        const dispRef = db.collection("truck_dispatches").doc(tripId);
+        const [dispSnap, queueSnap] = await Promise.all([tx.get(dispRef), tx.get(queueRef)]);
+        if (!dispSnap.exists) {
+          throw new HttpsError("not-found", `Dispatch ${tripId} not found.`);
+        }
+        const existing = dispSnap.data() || {};
+        const prevAudit = Array.isArray(existing.auditTrail) ? existing.auditTrail : [];
+        const rejAuditEntry = {
+          id: `AUD-TD-REJ-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: nowIso,
+          userId: actor.effectiveUserId,
+          userName: actor.effectiveUserName,
+          performedBy: actor.effectiveUserName,
+          performedById: actor.effectiveUserId,
+          action: "dispatch_exception_rejected",
+          summaryAr: `رفض المسؤول العام (${actor.effectiveUserName}) طلب استثناء الصرف${rejectionReason ? `: ${rejectionReason}` : ""}`,
+          summaryEn: `General Admin (${actor.effectiveUserName}) rejected dispatch exception request${rejectionReason ? `: ${rejectionReason}` : ""}`,
+        };
+
+        tx.update(dispRef, {
+          approvalRequestStatus: "rejected",
+          rejectedBy: actor.effectiveUserId,
+          rejectedByName: actor.effectiveUserName,
+          rejectedAt: nowIso,
+          rejectionReason,
+          pendingApprovalDraft: null,
+          auditTrail: [...prevAudit, rejAuditEntry],
+          updatedBy: actor.effectiveUserId,
+          updatedByName: actor.effectiveUserName,
+          updatedAt: nowIso,
+        });
+
+        if (queueSnap.exists) {
+          tx.update(queueRef, {
+            status: "cancelled",
+            cancelledBy: actor.effectiveUserId,
+            cancelledAt: nowIso,
+            resolutionNote: rejectionReason || "Rejected by General Admin",
+            updatedAt: nowIso,
+          });
+        }
+
+        writeAuditLogInTx(tx, db, {
+          action: "reject_truck_dispatch_exception",
+          module: "sales",
+          collectionName: "truck_dispatches",
+          docId: tripId,
+          actor,
+          summary: `Rejected dispatch exception on ${tripId}${rejectionReason ? `: ${rejectionReason}` : ""}`,
+        });
+      });
+
+      return { success: true, tripId, decision: "reject" };
+    }
+
+    return db.runTransaction(async (tx) => {
+      const dispRef = db.collection("truck_dispatches").doc(tripId);
+      const [dispSnap, queueSnap] = await Promise.all([tx.get(dispRef), tx.get(queueRef)]);
+      if (!dispSnap.exists) {
+        throw new HttpsError("not-found", `Dispatch ${tripId} not found.`);
+      }
+      const existing = dispSnap.data() || {};
+      const draft = existing.pendingApprovalDraft || null;
+      if (existing.approvalRequestStatus !== "pending_admin_approval" || !draft?.payload) {
+        throw new HttpsError(
+          "failed-precondition",
+          "No pending dispatch exception approval request found on this trip."
+        );
+      }
+
+      const flags = existing.approvalRequestFlags || {};
+      return executeDispatchConfirmationCore({
+        tx,
+        db,
+        tripId,
+        payload: draft.payload,
+        isEditDispatch: Boolean(draft.isEditDispatch),
+        supersedureMeta: draft.supersedureMeta || {},
+        bypassPalletPicking: Boolean(flags.bypassPalletPicking),
+        allowInsufficientStockTempSave: Boolean(flags.allowInsufficientStockTempSave),
+        callerIsGeneralAdmin: true,
+        approvalMeta: {
+          approvedBy: actor.effectiveUserId,
+          approvedByName: actor.effectiveUserName,
+          approvedAt: nowIso,
+        },
+        queueDocRef: queueRef,
+        queueSnap,
+        actor,
+        nowIso,
+      });
+    });
+  }
+);
+
+export const salesAssignDeferredPallets = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const tripId = String(data.tripId || "").trim();
+    const palletPicksByCol =
+      data.palletPicksByCol && typeof data.palletPicksByCol === "object"
+        ? data.palletPicksByCol
+        : null;
+
+    if (!tripId || !palletPicksByCol) {
+      throw new HttpsError("invalid-argument", "tripId and palletPicksByCol are required.");
+    }
+
     const db = getFirestore();
     const nowIso = new Date().toISOString();
 
     await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
       const dispSnap = await tx.get(dispRef);
-      const existing = dispSnap.exists ? dispSnap.data() : null;
-
-      const orderRefs = orderIds.map((oid) => db.collection("sales_orders").doc(oid));
-      const orderSnaps = orderRefs.length > 0
-        ? await Promise.all(orderRefs.map((ref) => tx.get(ref)))
-        : [];
-
-      let activeRegistryDocs = [];
-      if (isEditDispatch) {
-        const regSnap = await tx.get(
-          db.collection("dispatch_documents").where("tripId", "==", tripId)
-        );
-        activeRegistryDocs = regSnap.docs;
+      if (!dispSnap.exists) {
+        throw new HttpsError("not-found", `Dispatch ${tripId} not found.`);
       }
+      const existing = dispSnap.data() || {};
+      const orderIds = Array.isArray(existing.orderIds) ? existing.orderIds.filter(Boolean) : [];
+      const orderRefs = orderIds.map((oid) => db.collection("sales_orders").doc(oid));
+      const orderSnaps = orderRefs.length > 0 ? await Promise.all(orderRefs.map((r) => tx.get(r))) : [];
 
-      const nextCols = Array.isArray(payload.columns) ? payload.columns : [];
-      const palletDeltaMap = computePalletDeltaMap({
-        prevColumns: existing?.columns || [],
-        nextColumns: nextCols,
+      const prevCols = Array.isArray(existing.columns) ? existing.columns : [];
+      const pendingByCol = existing.pendingDeductionQtyByCol || {};
+      const nextCols = prevCols.map((col) => {
+        if (!col?.colKey) return col;
+        const requiredTotal = roundQty(Math.max(0, Number(col.totalDispatchedQty || 0)));
+        const pendingShort = roundQty(Math.max(0, Number(pendingByCol[col.colKey] || 0)));
+        const expectedAllocated = roundQty(Math.max(0, requiredTotal - pendingShort));
+        const newPicks = Array.isArray(palletPicksByCol[col.colKey])
+          ? palletPicksByCol[col.colKey]
+          : col.palletAllocations || [];
+        const pickedSum = roundQty(
+          newPicks.reduce((s, p) => s + Math.max(0, Number(p?.pickedQtyLarge || 0)), 0)
+        );
+        if (Math.abs(expectedAllocated - pickedSum) > 0.001) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Column ${col.colKey} requires ${expectedAllocated} allocated pallets (picked ${pickedSum}).`
+          );
+        }
+        const calc = computeTripSkuWeightedCost({ allocations: newPicks });
+        const costPerLarge =
+          pendingShort > 0 && Number(col.weightedCostPerLarge || 0) > 0
+            ? Number(col.weightedCostPerLarge)
+            : calc.weightedCostPerLarge;
+        return {
+          ...col,
+          palletAllocations: newPicks.filter((p) => Number(p?.pickedQtyLarge || 0) > 0),
+          weightedCostPerLarge: costPerLarge,
+          totalPalletCost: roundMoney(requiredTotal * costPerLarge),
+        };
       });
 
+      const palletDeltaMap = computePalletDeltaMap({
+        prevColumns: prevCols,
+        nextColumns: nextCols,
+      });
       const floorDeltas = Object.values(palletDeltaMap).filter(
         (d) => !d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
       );
@@ -78,196 +915,396 @@ export const salesConfirmTruckDispatch = onCall(
         (d) => d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
       );
 
-      const floorPalletRefs = floorDeltas.map((d) =>
-        db.collection("staged_floor_pallets").doc(d.palletId)
-      );
-      const floorPalletSnaps = floorPalletRefs.length > 0
-        ? await Promise.all(floorPalletRefs.map((ref) => tx.get(ref)))
-        : [];
-
+      const floorRefs = floorDeltas.map((d) => db.collection("staged_floor_pallets").doc(d.palletId));
       const uniqueObProdIds = [
         ...new Set(
-          obDeltas
-            .map((d) => String(d.productId || d.productCode || "").trim())
-            .filter(Boolean)
+          obDeltas.map((d) => String(d.productId || d.productCode || "").trim()).filter(Boolean)
         ),
       ];
-      const obProdRefs = uniqueObProdIds.map((pid) =>
-        db.collection("finished_products").doc(pid)
-      );
-      const obProdSnaps = obProdRefs.length > 0
-        ? await Promise.all(obProdRefs.map((ref) => tx.get(ref)))
-        : [];
+      const obProdRefs = uniqueObProdIds.map((pid) => db.collection("finished_products").doc(pid));
 
-      const tripSkuCostsByCol = { ...(payload.tripSkuCostsByCol || {}) };
+      const [floorSnaps, obProdSnaps] = await Promise.all([
+        floorRefs.length > 0 ? Promise.all(floorRefs.map((r) => tx.get(r))) : Promise.resolve([]),
+        obProdRefs.length > 0 ? Promise.all(obProdRefs.map((r) => tx.get(r))) : Promise.resolve([]),
+      ]);
+
+      const floorSnapsById = {};
+      floorDeltas.forEach((d, i) => {
+        floorSnapsById[d.palletId] = { ref: floorRefs[i], snap: floorSnaps[i] };
+      });
+      const obProdSnapsById = {};
+      uniqueObProdIds.forEach((pid, i) => {
+        obProdSnapsById[pid] = { ref: obProdRefs[i], snap: obProdSnaps[i] };
+      });
+
+      applyStockDeltasInTx({
+        tx,
+        db,
+        floorDeltas,
+        floorSnapsById,
+        obDeltas,
+        obProdSnapsById,
+        tripId,
+        nowIso,
+      });
+
+      const tripSkuCostsByCol = { ...(existing.tripSkuCostsByCol || {}) };
       nextCols.forEach((col) => {
         if (!col?.colKey) return;
-        const calc = computeTripSkuWeightedCost({
-          allocations: col.palletAllocations || [],
-        });
-        tripSkuCostsByCol[col.colKey] = {
-          colKey: col.colKey,
-          productId: col.productId || "",
-          productCode: col.productCode || "",
-          optionSuffix: col.optionSuffix || "A",
-          optionCode: col.optionCode || "",
-          packagingRatio: Number(col.packagingRatio || 1),
-          totalDispatchedQty: Number(col.totalDispatchedQty || 0),
-          weightedCostPerLarge: calc.weightedCostPerLarge,
-          totalPalletCost: calc.totalCost,
-        };
-      });
-
-      // Validate running balances before any writes
-      floorDeltas.forEach((d, idx) => {
-        const snap = floorPalletSnaps[idx];
-        if (!snap.exists) {
-          throw new HttpsError(
-            "not-found",
-            `Selected pallet ${d.palletId} does not exist.`
-          );
-        }
-        const pData = snap.data() || {};
-        const qtyLarge = Number(pData.qtyLarge || 0);
-        const prevDisp = Number(pData.dispatchedQtyLarge || 0);
-        const prevRet = Number(pData.returnedQtyLarge || 0);
-        const currRem =
-          pData.remainingQtyLarge !== undefined
-            ? Number(pData.remainingQtyLarge)
-            : roundQty(Math.max(0, qtyLarge - prevDisp + prevRet));
-        if (d.deltaQtyLarge > 0 && d.deltaQtyLarge - currRem > 0.001) {
-          throw new HttpsError(
-            "failed-precondition",
-            `Insufficient stock on pallet ${d.palletId}: remaining ${currRem}, requested delta ${d.deltaQtyLarge}.`
-          );
-        }
-      });
-
-      // --- WRITE PHASE ---
-      floorDeltas.forEach((d, idx) => {
-        const snap = floorPalletSnaps[idx];
-        const pData = snap.data() || {};
-        const qtyLarge = Number(pData.qtyLarge || 0);
-        const prevDisp = Number(pData.dispatchedQtyLarge || 0);
-        const prevRet = Number(pData.returnedQtyLarge || 0);
-        const currRem =
-          pData.remainingQtyLarge !== undefined
-            ? Number(pData.remainingQtyLarge)
-            : roundQty(Math.max(0, qtyLarge - prevDisp + prevRet));
-        const nextDisp = roundQty(Math.max(0, prevDisp + d.deltaQtyLarge));
-        const nextRem = roundQty(Math.max(0, currRem - d.deltaQtyLarge));
-        tx.update(floorPalletRefs[idx], {
-          dispatchedQtyLarge: nextDisp,
-          remainingQtyLarge: nextRem,
-          lastDispatchedAt: nowIso,
-          lastDispatchTripId: tripId,
-        });
-      });
-
-      const obProdDataById = {};
-      obProdSnaps.forEach((snap, idx) => {
-        if (!snap.exists) return;
-        obProdDataById[uniqueObProdIds[idx]] = {
-          ref: obProdRefs[idx],
-          data: snap.data() || {},
-        };
-      });
-      const updatedObTrackingByProdId = {};
-      obDeltas.forEach((d) => {
-        const prodKey = String(d.productId || d.productCode || "").trim();
-        const prodWrap = obProdDataById[prodKey];
-        if (!prodWrap) return;
-        const pData = prodWrap.data;
-        const optCode =
-          d.optionCode || d.palletId.replace(/^OB-/, "");
-        const prevTrackingAll =
-          updatedObTrackingByProdId[prodKey] ||
-          { ...(pData.openingLotTracking || {}) };
-        const matchedOpt = (Array.isArray(pData.packagingOptions)
-          ? pData.packagingOptions
-          : []
-        ).find(
-          (o) =>
-            String(o.optionCode || `${pData.code || prodKey}-${o.suffix || "A"}`) === optCode
+        tripSkuCostsByCol[col.colKey] = buildTripSkuCostEntry(
+          col,
+          Number(col.weightedCostPerLarge || 0),
+          Number(col.totalPalletCost || 0)
         );
-        const obQtyLarge = Number(matchedOpt?.openingQtyLarge || 0);
-        const prevTr = prevTrackingAll[optCode] || {};
-        const prevDisp = Number(prevTr.dispatchedQtyLarge || 0);
-        const prevRet = Number(prevTr.returnedQtyLarge || 0);
-        const currRem =
-          prevTr.remainingQtyLarge !== undefined
-            ? Number(prevTr.remainingQtyLarge)
-            : roundQty(Math.max(0, obQtyLarge - prevDisp + prevRet));
-        if (d.deltaQtyLarge > 0 && d.deltaQtyLarge - currRem > 0.001) {
-          throw new HttpsError(
-            "failed-precondition",
-            `Insufficient Opening Stock on ${d.palletId}: remaining ${currRem}, requested delta ${d.deltaQtyLarge}.`
-          );
-        }
-        prevTrackingAll[optCode] = {
-          dispatchedQtyLarge: roundQty(Math.max(0, prevDisp + d.deltaQtyLarge)),
-          returnedQtyLarge: roundQty(prevRet),
-          remainingQtyLarge: roundQty(Math.max(0, currRem - d.deltaQtyLarge)),
-          lastDispatchedAt: nowIso,
-        };
-        updatedObTrackingByProdId[prodKey] = prevTrackingAll;
-      });
-      Object.entries(updatedObTrackingByProdId).forEach(([prodKey, nextTracking]) => {
-        tx.update(obProdDataById[prodKey].ref, {
-          openingLotTracking: nextTracking,
-        });
       });
 
-      tx.set(dispRef, { ...payload, id: tripId, tripSkuCostsByCol }, { merge: true });
+      const prevAudit = Array.isArray(existing.auditTrail) ? existing.auditTrail : [];
+      const assignAuditEntry = {
+        id: `AUD-TD-PAL-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowIso,
+        userId: actor.effectiveUserId,
+        userName: actor.effectiveUserName,
+        performedBy: actor.effectiveUserName,
+        performedById: actor.effectiveUserId,
+        action: "deferred_pallets_assigned",
+        summaryAr: `تم تخصيص الباليتات الفعلية وإغلاق علامة (يحتاج تخصيص باليتات)`,
+        summaryEn: `Assigned actual pallets and cleared Needs Palletizing flag`,
+      };
 
-      const stampedAt = existing?.dispatchedAt || payload.dispatchedAt || nowIso;
-      const stampedByName =
-        existing?.dispatchedByName || payload.dispatchedByName || actor.effectiveUserName;
+      tx.update(dispRef, {
+        columns: nextCols,
+        tripSkuCostsByCol,
+        needsPalletizing: false,
+        palletizedBy: actor.effectiveUserId,
+        palletizedByName: actor.effectiveUserName,
+        palletizedAt: nowIso,
+        auditTrail: [...prevAudit, assignAuditEntry],
+        updatedBy: actor.effectiveUserId,
+        updatedByName: actor.effectiveUserName,
+        updatedAt: nowIso,
+      });
 
       orderSnaps.forEach((oSnap, idx) => {
         if (!oSnap.exists) return;
         tx.update(orderRefs[idx], {
-          fgWarehouseDispatched: true,
-          fgWarehouseDispatchId: tripId,
-          fgWarehouseDispatchedAt: stampedAt,
-          fgWarehouseDispatchedByName: stampedByName,
           dispatchCogsSnapshot: {
+            ...(oSnap.data()?.dispatchCogsSnapshot || {}),
             tripId,
             tripSkuCostsByCol,
+            needsPalletizing: false,
             updatedAt: nowIso,
           },
         });
       });
 
-      if (isEditDispatch && activeRegistryDocs.length > 0) {
-        for (const regDoc of activeRegistryDocs) {
-          const rData = regDoc.data();
-          if (!rData || rData.storedStatus === "superseded") continue;
-          tx.update(regDoc.ref, {
-            storedStatus: "superseded",
-            supersededAt: rData.supersededAt || nowIso,
-            supersededBy: rData.supersededBy || actor.effectiveUserName,
-            supersededReasonAr:
-              supersedureMeta.reasonAr || "تم تعديل بيان الصرف بعد الطباعة",
-            supersededReasonEn:
-              supersedureMeta.reasonEn || "Dispatch slip modified after printing",
-          });
-        }
-      }
-
       writeAuditLogInTx(tx, db, {
-        action: isEditDispatch ? "update_truck_dispatch" : "confirm_truck_dispatch",
+        action: "assign_deferred_pallets",
         module: "sales",
         collectionName: "truck_dispatches",
         docId: tripId,
         actor,
-        summary: `${isEditDispatch ? "Updated" : "Confirmed"} dispatch ${tripId} (${orderIds.length} order(s))`,
-        before: existing ? { dispatchStatus: existing.dispatchStatus } : null,
-        after: { dispatchStatus: payload.dispatchStatus, orderIds },
+        summary: `Assigned deferred pallets on dispatch ${tripId} (Needs Palletizing cleared)`,
       });
     });
 
-    return { success: true, tripId, orderIds };
+    return { success: true, tripId, needsPalletizing: false };
+  }
+);
+
+export async function reconcilePendingStockDispatchesCore(db, actor = null) {
+  const actorInfo = actor || {
+    effectiveUserId: "system_auto_reconcile",
+    effectiveUserName: "System Auto-Deduct",
+    authUid: "system",
+    authEmail: "",
+    realErpUserId: "system_auto_reconcile",
+    isGeneralAdmin: true,
+    actedAsPersona: null,
+  };
+
+  const pendingSnap = await db
+    .collection("truck_dispatches")
+    .where("pendingStockDeduction", "==", true)
+    .get();
+
+  if (pendingSnap.empty) {
+    return { reconciledTrips: 0, deductedQtyTotal: 0 };
+  }
+
+  const tripRefsSorted = pendingSnap.docs
+    .map((d) => ({ ref: d.ref, dispatchedAt: String(d.data()?.dispatchedAt || d.data()?.createdAt || "") }))
+    .sort((a, b) => a.dispatchedAt.localeCompare(b.dispatchedAt))
+    .map((x) => x.ref);
+
+  return db.runTransaction(async (tx) => {
+    const [tripSnaps, allPalletsSnap, allProdsSnap] = await Promise.all([
+      Promise.all(tripRefsSorted.map((r) => tx.get(r))),
+      tx.get(db.collection("staged_floor_pallets")),
+      tx.get(db.collection("finished_products")),
+    ]);
+
+    const floorSnapsById = {};
+    const stagedList = allPalletsSnap.docs.map((d) => {
+      const obj = { id: d.id, palletId: d.id, ...d.data() };
+      floorSnapsById[d.id] = { ref: d.ref, snap: d };
+      return obj;
+    });
+
+    const obProdSnapsById = {};
+    const prodsList = allProdsSnap.docs.map((d) => {
+      const data = d.data() || {};
+      const obj = { id: d.id, ...data };
+      obProdSnapsById[d.id] = { ref: d.ref, snap: d };
+      const code = String(data.code || "").trim();
+      if (code && !obProdSnapsById[code]) obProdSnapsById[code] = { ref: d.ref, snap: d };
+      return obj;
+    });
+
+    const prodsByCode = {};
+    prodsList.forEach((p) => {
+      const code = String(p.code || p.id || "").trim();
+      if (code) prodsByCode[code] = p;
+      prodsByCode[p.id] = p;
+    });
+
+    // Track in-tx remaining quantities so multiple pending trips don't double-consume the same newly arrived lot
+    const inTxRemainingByLotKey = {};
+    const getLiveRemainingLots = (cols) => {
+      const lotsMap = buildAvailableLotsByCol({
+        columns: cols,
+        stagedPallets: stagedList,
+        finishedProducts: prodsList,
+        existingDispatch: null,
+      });
+      Object.values(lotsMap).forEach((lotArr) => {
+        lotArr.forEach((lot) => {
+          if (inTxRemainingByLotKey[lot.palletId] !== undefined) {
+            lot.remainingQtyLarge = inTxRemainingByLotKey[lot.palletId];
+          }
+        });
+      });
+      return lotsMap;
+    };
+
+    const allOrderIdsSet = new Set();
+    tripSnaps.forEach((tSnap) => {
+      if (!tSnap.exists) return;
+      (tSnap.data()?.orderIds || []).forEach((oid) => oid && allOrderIdsSet.add(oid));
+    });
+    const orderIdsArr = Array.from(allOrderIdsSet);
+    const orderRefs = orderIdsArr.map((oid) => db.collection("sales_orders").doc(oid));
+    const orderSnaps = orderRefs.length > 0 ? await Promise.all(orderRefs.map((r) => tx.get(r))) : [];
+    const orderSnapById = {};
+    orderIdsArr.forEach((oid, i) => {
+      orderSnapById[oid] = { ref: orderRefs[i], snap: orderSnaps[i] };
+    });
+
+    const nowIso = new Date().toISOString();
+    let reconciledTrips = 0;
+    let deductedQtyTotal = 0;
+
+    const aggregatedPrevCols = [];
+    const aggregatedNextCols = [];
+    const tripUpdates = [];
+    const orderSnapshotsUpdates = {};
+
+    for (const tSnap of tripSnaps) {
+      if (!tSnap.exists) continue;
+      const disp = tSnap.data() || {};
+      if (!disp.pendingStockDeduction) continue;
+      const prevPendingMap = disp.pendingDeductionQtyByCol || {};
+      const prevCols = Array.isArray(disp.columns) ? disp.columns : [];
+      const availLotsByCol = getLiveRemainingLots(prevCols);
+
+      let tripChanged = false;
+      let tripDeductedQty = 0;
+      const nextPendingMap = { ...prevPendingMap };
+      const nextCostsByCol = { ...(disp.tripSkuCostsByCol || {}) };
+
+      const nextCols = prevCols.map((col) => {
+        if (!col?.colKey) return col;
+        const shortfall = roundQty(Math.max(0, Number(nextPendingMap[col.colKey] || 0)));
+        if (shortfall <= 0.001) return col;
+
+        const availLots = (availLotsByCol[col.colKey] || []).filter(
+          (l) => Number(l.remainingQtyLarge || 0) > 0.001
+        );
+        if (availLots.length === 0) return col;
+
+        const fifoRes = allocateFifoLots({
+          availableLots: availLots,
+          targetQtyLarge: shortfall,
+        });
+        if (fifoRes.allocatedQtyLarge <= 0.001) return col;
+
+        tripChanged = true;
+        tripDeductedQty = roundQty(tripDeductedQty + fifoRes.allocatedQtyLarge);
+        deductedQtyTotal = roundQty(deductedQtyTotal + fifoRes.allocatedQtyLarge);
+
+        // Decrement in-memory lot remaining so next trip in loop sees remaining balance
+        fifoRes.allocations.forEach((al) => {
+          const lotObj = availLots.find((l) => l.palletId === al.palletId);
+          const prevAvail =
+            inTxRemainingByLotKey[al.palletId] !== undefined
+              ? inTxRemainingByLotKey[al.palletId]
+              : Number(lotObj?.remainingQtyLarge || 0);
+          inTxRemainingByLotKey[al.palletId] = roundQty(Math.max(0, prevAvail - al.pickedQtyLarge));
+        });
+
+        const mergedAllocs = mergeAllocationsList(col.palletAllocations || [], fifoRes.allocations);
+        const newShortfall = fifoRes.shortfallQtyLarge;
+        if (newShortfall > 0.001) {
+          nextPendingMap[col.colKey] = newShortfall;
+        } else {
+          delete nextPendingMap[col.colKey];
+        }
+
+        const totalRequired = roundQty(Math.max(0, Number(col.totalDispatchedQty || 0)));
+        const allocCalc = computeTripSkuWeightedCost({ allocations: mergedAllocs });
+        let updatedUnitCost = allocCalc.weightedCostPerLarge;
+        if (newShortfall > 0.001) {
+          const prod = prodsByCode[col.productCode] || prodsByCode[col.productId] || null;
+          const fallbackUnit =
+            Number(col.weightedCostPerLarge || 0) > 0
+              ? Number(col.weightedCostPerLarge)
+              : resolveProductCatalogCost(prod, col.optionSuffix || "A");
+          const blendedTotal = roundMoney(allocCalc.totalCost + newShortfall * fallbackUnit);
+          updatedUnitCost =
+            totalRequired > 0 ? Math.round((blendedTotal / totalRequired) * 10000) / 10000 : fallbackUnit;
+        }
+        const totalPalletCost = roundMoney(totalRequired * updatedUnitCost);
+        nextCostsByCol[col.colKey] = buildTripSkuCostEntry(col, updatedUnitCost, totalPalletCost);
+
+        return {
+          ...col,
+          palletAllocations: mergedAllocs,
+          weightedCostPerLarge: updatedUnitCost,
+          totalPalletCost,
+          pendingShortfallQtyLarge: newShortfall,
+        };
+      });
+
+      if (!tripChanged) continue;
+      reconciledTrips += 1;
+
+      prevCols.forEach((c) => aggregatedPrevCols.push(c));
+      nextCols.forEach((c) => aggregatedNextCols.push(c));
+
+      const remainingTotalShortfall = roundQty(
+        Object.values(nextPendingMap).reduce((s, q) => s + Math.max(0, Number(q || 0)), 0)
+      );
+      const stillPending = remainingTotalShortfall > 0.001;
+      const prevAudit = Array.isArray(disp.auditTrail) ? disp.auditTrail : [];
+      const autoAuditEntry = {
+        id: `AUD-TD-AUTO-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowIso,
+        userId: actorInfo.effectiveUserId,
+        userName: actorInfo.effectiveUserName,
+        performedBy: actorInfo.effectiveUserName,
+        performedById: actorInfo.effectiveUserId,
+        action: "auto_stock_deducted",
+        summaryAr: `خصم تلقائي لـ ${tripDeductedQty} من الرصيد الوارد حديثاً${stillPending ? ` (متبقي عجز: ${remainingTotalShortfall})` : " (اكتمل خصم العجز بالكامل)"}`,
+        summaryEn: `Auto-deducted ${tripDeductedQty} from replenished stock${stillPending ? ` (remaining shortfall: ${remainingTotalShortfall})` : " (shortfall fully cleared)"}`,
+      };
+
+      tripUpdates.push({
+        ref: tSnap.ref,
+        tripId: tSnap.id,
+        patch: {
+          columns: nextCols,
+          tripSkuCostsByCol: nextCostsByCol,
+          pendingDeductionQtyByCol: nextPendingMap,
+          pendingDeductionTotalQty: remainingTotalShortfall,
+          pendingStockDeduction: stillPending,
+          autoStockReconciledAt: nowIso,
+          auditTrail: [...prevAudit, autoAuditEntry],
+          updatedAt: nowIso,
+        },
+      });
+
+      (disp.orderIds || []).forEach((oid) => {
+        if (!oid || !orderSnapById[oid]?.snap?.exists) return;
+        const oData = orderSnapById[oid].snap.data() || {};
+        orderSnapshotsUpdates[oid] = {
+          ref: orderSnapById[oid].ref,
+          dispatchCogsSnapshot: {
+            ...(oData.dispatchCogsSnapshot || {}),
+            tripId: tSnap.id,
+            tripSkuCostsByCol: nextCostsByCol,
+            pendingStockDeduction: stillPending,
+            pendingDeductionTotalQty: remainingTotalShortfall,
+            updatedAt: nowIso,
+          },
+        };
+      });
+    }
+
+    if (tripUpdates.length === 0) {
+      return { reconciledTrips: 0, deductedQtyTotal: 0 };
+    }
+
+    const palletDeltaMap = computePalletDeltaMap({
+      prevColumns: aggregatedPrevCols,
+      nextColumns: aggregatedNextCols,
+    });
+    const floorDeltas = Object.values(palletDeltaMap).filter(
+      (d) => !d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
+    );
+    const obDeltas = Object.values(palletDeltaMap).filter(
+      (d) => d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
+    );
+
+    applyStockDeltasInTx({
+      tx,
+      db,
+      floorDeltas,
+      floorSnapsById,
+      obDeltas,
+      obProdSnapsById,
+      tripId: tripUpdates.map((u) => u.tripId).join(","),
+      nowIso,
+    });
+
+    tripUpdates.forEach((u) => {
+      tx.update(u.ref, u.patch);
+      writeAuditLogInTx(tx, db, {
+        action: "auto_reconcile_pending_dispatch_stock",
+        module: "sales",
+        collectionName: "truck_dispatches",
+        docId: u.tripId,
+        actor: actorInfo,
+        summary: `Auto-deducted replenished stock for ${u.tripId} (pendingStockDeduction=${u.patch.pendingStockDeduction})`,
+        after: {
+          pendingStockDeduction: u.patch.pendingStockDeduction,
+          pendingDeductionTotalQty: u.patch.pendingDeductionTotalQty,
+        },
+      });
+    });
+
+    Object.values(orderSnapshotsUpdates).forEach((oUpd) => {
+      tx.update(oUpd.ref, { dispatchCogsSnapshot: oUpd.dispatchCogsSnapshot });
+    });
+
+    return { reconciledTrips, deductedQtyTotal };
+  });
+}
+
+export const salesReconcilePendingDispatchStock = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+    return reconcilePendingStockDispatchesCore(db, actor);
+  }
+);
+
+export const scheduledReconcilePendingDispatchStock = onSchedule(
+  { schedule: "every 15 minutes", timeZone: "Africa/Cairo", region: "me-central1", maxInstances: 1 },
+  async () => {
+    const db = getFirestore();
+    await reconcilePendingStockDispatchesCore(db, null);
   }
 );
 
@@ -701,6 +1738,10 @@ export const salesSubmitReturnStep = onCall(
       });
     });
 
+    await reconcilePendingStockDispatchesCore(db, actor).catch((e) =>
+      console.error("Post-return stock reconcile warn:", e)
+    );
+
     return { success: true, tripId };
   }
 );
@@ -813,6 +1854,10 @@ export const salesFinalizeReturnHandshake = onCall(
         after: { returnHandshakeStatus: updateFields.returnHandshakeStatus },
       });
     });
+
+    await reconcilePendingStockDispatchesCore(db, actor).catch((e) =>
+      console.error("Post-finalize-return stock reconcile warn:", e)
+    );
 
     return { success: true, tripId, actionType };
   }

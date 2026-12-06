@@ -59,10 +59,14 @@ export function compactAuditValue(value) {
   }
   const out = {};
   for (const [k, v] of Object.entries(value)) {
-    if (k === "attachments" || k === "attachment" || k === "signedDocument") {
+    if (v === undefined) {
+      out[k] = null;
+    } else if (k === "attachments" || k === "attachment" || k === "signedDocument") {
       out[k] = Array.isArray(v) ? `[Attachments(${v.length})]` : v ? "[Attachment]" : null;
     } else if (typeof v === "string" && v.length > 500) {
       out[k] = `${v.slice(0, 500)}…`;
+    } else if (typeof v === "object" && v !== null) {
+      out[k] = compactAuditValue(v);
     } else {
       out[k] = v;
     }

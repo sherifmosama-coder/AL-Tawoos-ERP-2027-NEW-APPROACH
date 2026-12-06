@@ -20,6 +20,9 @@ import {
 import {
   DEFAULT_TABS_CONFIG,
   getStoredTabConfigs,
+  getStoredModuleOrder,
+  getModuleRank,
+  sortModulesByOrder,
   saveTabConfig,
   saveAllTabConfigs,
   reorderTabInModule,
@@ -43,6 +46,7 @@ export default function TabAppearanceManager({
   const isAr = i18n.language === 'ar';
 
   const [tabConfigs, setTabConfigs] = useState(() => getStoredTabConfigs());
+  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedModuleFilter, setSelectedModuleFilter] = useState('all');
   const [iconPickerTargetTab, setIconPickerTargetTab] = useState(null);
@@ -72,6 +76,7 @@ export default function TabAppearanceManager({
   useEffect(() => {
     const handleUpdate = () => {
       setTabConfigs(getStoredTabConfigs());
+      setModuleOrder(getStoredModuleOrder());
     };
     window.addEventListener('app_tab_config_updated', handleUpdate);
     return () => window.removeEventListener('app_tab_config_updated', handleUpdate);
@@ -108,14 +113,13 @@ export default function TabAppearanceManager({
       );
     });
 
-    const moduleOrder = { master_data: 1, purchases: 2, production: 3, finance: 4, settings: 5 };
     return list.sort((a, b) => {
       if (a.moduleKey !== b.moduleKey) {
-        return (moduleOrder[a.moduleKey] || 99) - (moduleOrder[b.moduleKey] || 99);
+        return getModuleRank(a.moduleKey, moduleOrder) - getModuleRank(b.moduleKey, moduleOrder);
       }
       return (Number(a.order) || 99) - (Number(b.order) || 99);
     });
-  }, [tabConfigs, searchQuery, selectedModuleFilter]);
+  }, [tabConfigs, moduleOrder, searchQuery, selectedModuleFilter]);
 
   const handleUpdateTab = (tabId, field, value) => {
     const updated = {
@@ -235,11 +239,18 @@ export default function TabAppearanceManager({
             </span>
             {[
               { id: 'all', labelAr: 'الكل', labelEn: 'All' },
-              { id: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
-              { id: 'purchases', labelAr: 'الخامات والمخازن', labelEn: 'Materials & Stock' },
-              { id: 'production', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production' },
-              { id: 'finance', labelAr: 'المالية والسيولة', labelEn: 'Finance & Treasury' },
-              { id: 'settings', labelAr: 'الإدارة', labelEn: 'Admin' }
+              ...sortModulesByOrder(
+                [
+                  { id: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
+                  { id: 'purchases', labelAr: 'الخامات والمخازن', labelEn: 'Materials & Stock' },
+                  { id: 'production', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production' },
+                  { id: 'finance', labelAr: 'المالية والسيولة', labelEn: 'Finance & Treasury' },
+                  { id: 'sales', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales & Distribution' },
+                  { id: 'settings', labelAr: 'الإدارة', labelEn: 'Admin' },
+                ],
+                (m) => m.id,
+                moduleOrder
+              ),
             ].map((mod) => (
               <button
                 key={mod.id}

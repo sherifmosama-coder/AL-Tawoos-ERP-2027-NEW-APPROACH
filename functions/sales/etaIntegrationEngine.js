@@ -82,34 +82,79 @@ function maskId(val) {
   return `${s.slice(0, 6)}...${s.slice(-4)}`;
 }
 
+function pickScopedActionFlag(actionsMap = {}, tabId, actionKey) {
+  const scopedKey = `${tabId}.${actionKey}`;
+  if (typeof actionsMap?.[scopedKey] === "boolean") {
+    return actionsMap[scopedKey];
+  }
+  if (typeof actionsMap?.[actionKey] === "boolean") {
+    return actionsMap[actionKey];
+  }
+  return undefined;
+}
+
 async function assertEtaApprover(db, caller) {
-  if (caller.isGeneralAdmin) return true;
+  if (caller.isGeneralAdmin || caller.role === "general_admin") return true;
   const [userSnap, permsSnap] = await Promise.all([
     db.collection("users").doc(caller.erpUserId).get(),
     db.collection("system_config").doc("permissions").get(),
   ]);
   const userData = userSnap.exists ? userSnap.data() : {};
+  if (userData?.isGeneralAdmin === true || userData?.role === "general_admin") {
+    return true;
+  }
+
   const permsData = permsSnap.exists ? permsSnap.data() : {};
-  const userOverrides = permsData?.userOverrides?.[caller.erpUserId]?.actions || {};
-  if (typeof userOverrides.canApproveAndSubmitEta === "boolean") {
-    if (userOverrides.canApproveAndSubmitEta) return true;
+  const userOverride = permsData?.userOverrides?.[caller.erpUserId] || {};
+  if (userOverride?.modules?.sales_invoicing === false) {
     throw new HttpsError(
       "permission-denied",
       "Permission `canApproveAndSubmitEta` is required to approve or submit invoices to ETA."
     );
   }
-  const deptIds = Array.isArray(userData?.departmentIds)
-    ? userData.departmentIds
-    : caller.departmentIds || [];
+
+  const userOverrideFlag = pickScopedActionFlag(
+    userOverride?.actions,
+    "sales_invoicing",
+    "canApproveAndSubmitEta"
+  );
+  if (typeof userOverrideFlag === "boolean") {
+    if (userOverrideFlag) return true;
+    throw new HttpsError(
+      "permission-denied",
+      "Permission `canApproveAndSubmitEta` is required to approve or submit invoices to ETA."
+    );
+  }
+
+  const deptIds = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(userData?.departmentIds) ? userData.departmentIds : []),
+        ...(userData?.departmentId ? [userData.departmentId] : []),
+        ...(Array.isArray(caller.departmentIds) ? caller.departmentIds : []),
+      ].filter(Boolean)
+    )
+  );
   let deptGranted = false;
   for (const dId of deptIds) {
-    const dActions = permsData?.departmentOverrides?.[dId]?.actions || {};
-    if (dActions.canApproveAndSubmitEta === true) {
+    const dOv = permsData?.departmentOverrides?.[dId] || {};
+    if (dOv?.modules?.sales_invoicing === false) continue;
+    const dFlag = pickScopedActionFlag(
+      dOv?.actions,
+      "sales_invoicing",
+      "canApproveAndSubmitEta"
+    );
+    if (dFlag === true) {
       deptGranted = true;
       break;
     }
   }
-  if (deptGranted || userData?.permissions?.actions?.canApproveAndSubmitEta === true) {
+  const userDocFlag = pickScopedActionFlag(
+    userData?.permissions?.actions,
+    "sales_invoicing",
+    "canApproveAndSubmitEta"
+  );
+  if (deptGranted || userDocFlag === true) {
     return true;
   }
   throw new HttpsError(

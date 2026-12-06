@@ -1,7 +1,7 @@
 # 🦚 Al-Tawoos FMCG ERP — System Architecture & Technical Master Snapshot
 
-> **Release Version**: `v4.1-cloud-architecture-sales-ux`  
-> **Release Date**: `2026-11-28`  
+> **Release Version**: `v5.0-banks-contracts-eta-nav`  
+> **Release Date**: `2026-12-06`  
 > **System Architecture**: React 18 (Vite) + Tailwind CSS + Firebase Auth (Custom Claims) + Cloud Functions (`me-central1` / Node 24) + Cloud Firestore (Multi-Tab IndexedDB Cache) + OneSignal Web Push SDK v16 + i18next (RTL/LTR)  
 > **Target Environment**: Food Manufacturing & Bottling (Vinegar, Tahina, Packaging Lines, Outer Cartons, Rice)  
 > **Single Source of Truth (SSOT)**: `src/config/appArchitecture.js`  
@@ -104,6 +104,16 @@
 33. [Unified HR-Ready Personnel Directory, Multi-Department Architecture & 3-Layer Permissions](#33-unified-hr-ready-personnel-directory-multi-department-architecture--3-layer-permissions)
 34. [Hybrid Automated System Restore (Time Machine)](#34-hybrid-automated-system-restore-time-machine)
 35. [Cloud Architecture Uplift: Auth Claims, Cloud Functions, Balance Rollups & Audit Logs](#35-cloud-architecture-uplift-auth-claims-cloud-functions-balance-rollups--audit-logs)
+36. [Sales Invoicing & Egypt ETA e-Invoicing (`#sales_invoicing`)](#36-sales-invoicing--egypt-eta-e-invoicing-sales_invoicing-sales_invoices-eta_pdf_archives)
+37. [Sales-to-GL Financial Integrity & Customer Advances (`2020205`)](#37-sales-to-gl-financial-integrity-multi-invoice-receipts--customer-advances-2020205)
+38. [Real-Time Authenticated Teammate Presence (`user_presence/{uid}`)](#38-real-time-authenticated-teammate-presence-user_presenceuid)
+39. [Pre-Transit Dispatch + Invoice Fulfillment Gate](#39-pre-transit-dispatch--invoice-fulfillment-gate-fulfillmentgatehelpersjs)
+40. [Pallet-Tracked Perpetual Inventory & Exact Sales COGS](#40-pallet-tracked-perpetual-inventory-1020201--1020202--1020203--exact-sales-cogs-3010101)
+41. [Client Contracts, Invoice Discounts & Commercial Deductions (`#client_contracts`)](#41-client-contracts-invoice-discounts--commercial-deductions-client_contracts)
+42. [ETA Production Signing (`digestedData`), Product Unit Mapping & B&W Laser Print](#42-eta-production-signing-digesteddata-product-unit-mapping--bw-laser-print)
+43. [Truck Dispatch Exceptions: Pallet-Bypass (`needsPalletizing`) & Insufficient-Stock Temp Save](#43-truck-dispatch-exceptions-pallet-bypass-needspalletizing--insufficient-stock-temp-save)
+44. [Responsive Two-Tier Navigation Bar & Global Home Module Reordering](#44-responsive-two-tier-navigation-bar--global-home-module-reordering)
+45. [Finance → Bank Accounts & Cheques (Phase 1): Natures, Configuration & Branding](#45-finance--bank-accounts--cheques-phase-1-natures-configuration--branding)
 
 ---
 
@@ -1818,3 +1828,60 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
   - **FG Inward Acceptance (`1020202 → 1020203`)**: Atomic callable `inventoryAcceptFgTransfer` (`functions/inventory/stockControlEngine.js`) updates `staged_floor_pallets`, `work_orders`/`production_work_orders`, and `stock_transfers` while posting `JE-FGI-{palletId}` (`Dr. 1020203 FG Inventory / Cr. 1020202 WIP`).
   - **Sales Delivery COGS (`1020203 → 3010101`)**: `syncOrderDeliveryGlCore` (`functions/sales/salesAccountingEngine.js`, `salesAccountingHelpers.js`) multiplies invoice `totalQty` (already in cartons) by `tripSkuCostsByCol` (with opening-cost fallback) and posts/reverses `JE-COGS-{docId}` / `JE-REV-COGS-{docId}` (`Dr. 3010101 COGS / Cr. 1020203 FG Inventory`, inheriting Dual-Ledger `isTaxOfficial`) in lockstep with `JE-SINV-{docId}`.
   - **Opening & Pre-Cutoff FG Sync**: General-Admin callable `financeSyncOpeningFgInventoryGl` (launched from **Chart of Accounts → Journal Entries**) posts/updates idempotent `JE-OB-FG-INIT` (`Dr. 1020203 FG Inventory / Cr. 20102 Retained Earnings`).
+
+---
+
+## 41. Client Contracts, Invoice Discounts & Commercial Deductions (`#client_contracts`)
+
+- **Navigation & Engine (`ClientContractsMaster.jsx`, `src/utils/clientContractsEngine.js`)**:
+  - Dedicated 3-subtab workspace:
+    1. **Contracts & Annual/Periodic Rebates (`ContractEditorModal.jsx`)**: Client-grouped collapsible cards supporting brand scopes (`tawoos`, `private_label`, `both`), VAT-excluded rebate tiers (`M$`, `M%`, `M%-CS`, `Q$`, `Q%`, `A$`, `A%`), central warehouse selection, and non-overlapping validation.
+    2. **Period Invoice Discounts (`InvoiceDiscountEditorModal.jsx`)**: Standalone period-bounded invoice discount definitions with 0.5% steppers and scoped product chips.
+    3. **Deductions & Claims Ledger (`DeductionActionModals.jsx`)**: Full rebate/deduction settlement lifecycle synced directly with **Dues Tracking → Client Receivables** (`ClientReceivablesSubTab.jsx`) and multi-invoice cash/bank settlements (`CashVoucherModal.jsx`).
+- **Scoped Audit Governance**: Every contract, discount, and deduction card/row exposes a scoped 3-dots (`⋮`) **Audit Trail** menu (`ContractActionMenu.jsx` → `ContractAuditModal.jsx`).
+
+---
+
+## 42. ETA Production Signing (`digestedData`), Product Unit Mapping & B&W Laser Print
+
+- **CAdES-BES USB Token Fix (`tools/eta-usb-signer-windows/EtaUsbSigner.ps1`)**:
+  - Uses proper `digestedData` OID `1.2.840.113549.1.7.5`, embeds full `ESSCertIDv2` `IssuerSerial` (`GeneralNames` + serial number), and matches the active company certificate cleanly when multiple certificates exist on the token.
+  - Enforces server-side `sales_invoicing.canApproveAndSubmitEta` scoped RBAC checks cleanly across regional callables.
+- **ETA Product Unit Mapping (`EtaUnitMappingModal.jsx`, `etaUnitTypes.js`)**:
+  - Accessed directly beside the ETA config panel inside **System Configuration** (`SystemConfigMaster.jsx`), allowing admins to map internal product/packaging units to official ETA Portal codes including **`SH` (Shrink)**, **`CT` (Carton)**, **`PK` (Pack)**, `IVL`, and `RUN`, automatically consumed by `etaInvoicingEngine.js` & `functions/sales/etaIntegrationEngine.js`.
+- **Thermal/Laser Invoice Printout (`invoicePrintBuilder.js`)**:
+  - Unifies official tax invoice headings (`Sales Invoice`), B&W laser high-contrast styling, top-stacked corporate logo, and scannable **EAN-13 vector barcodes** on valid items.
+
+---
+
+## 43. Truck Dispatch Exceptions: Pallet-Bypass (`needsPalletizing`) & Insufficient-Stock Temp Save
+
+- **Controlled Exception Modes (`TruckDispatchModal.jsx`, `palletCogsHelpers.js`, `functions/sales/truckDispatchEngine.js`)**:
+  1. **Bypass Manual Pallet Picking (`bypassPalletPicking`)**: Requires General Admin approval; assigns weighted average cost across all existing stock (`computeAllExistingStockWeightedCost`), performs FIFO deduction if pallets exist, and flags the dispatch record with **`needsPalletizing: true`** for later pallet assignment via `salesAssignDeferredPallets`.
+  2. **Temporary Save on Insufficient Stock (`allowInsufficientStockTempSave`)**: Requires General Admin approval when balance is short; performs partial available allocation, flags **`pendingStockDeduction: true`**, and auto-reconciles shortfalls chronologically via `salesReconcilePendingDispatchStockCore` (triggered automatically upon `inventoryAcceptFgTransfer`, `salesSubmitReturnStep`, `salesFinalizeReturnHandshake`, `FinishedProductsMaster` OB updates, and the 15-minute `scheduledReconcilePendingDispatchStock` schedule).
+- **Clear Exception Approval Prompts (`TruckDispatchMaster.jsx`)**: Pending admin requests (`salesRequestDispatchExceptionApproval` / `salesResolveDispatchExceptionApproval`) surface explicit exception-type banners distinguishing **Palletizing Bypass** vs. **Stock Shortage Temp Save** on both trip cards and inside `TruckDispatchModal`.
+
+---
+
+## 44. Responsive Two-Tier Navigation Bar & Global Home Module Reordering
+
+- **Overlap-Free Responsive Topbar & Module Bar (`TopNavbar.jsx`, `UIUXComponents.jsx`, `App.jsx`)**:
+  - **Row 1 (Topbar)**: Logo (compact `favicon.svg` icon mark on `< sm`, full logo on `sm:+`), desktop sidebar toggle, Actions Required, Notifications, Collaborative Comments/Tasks drawer button, Active Teammates (`HeaderPresencePill` with viewport-aware mobile popover), desktop-only Persona Switcher (mobile uses Sidebar footer), and Logout at the outer edge.
+  - **Row 2 (Module Chips Bar)**: Compact horizontally-scrollable module chips (Home chip, tab counters, and chevrons removed) using concise Arabic/English labels (`البيانات الأساسية / Master Data`, `المشتريات / Purchases`, `الإنتاج / Production`, `المالية / Finance`, `المبيعات / Sales`, `الموارد البشرية / HR`), clicking any module chip expands/toggles **Row 3** (scrollable tab pills for that module without leaving the current page).
+  - Dynamically publishes `--erp-header-height` via `ResizeObserver` so `<aside>` and mobile popovers remain cleanly aligned underneath `<header>`, while `LandingPage` utility controls remain in normal flow (`overflow-x-clip` on `<main>`).
+- **Global General Admin Module Ordering (`LandingPage.jsx`, `tabAppearanceConfig.js`)**:
+  - General Admins can toggle **Reorder Modules** on the Home page (drag-and-drop or move earlier/later buttons) saving `system_config/tab_appearance.moduleOrder` live to Firestore, immediately reordering modules across **Home**, **Top Module Bar**, and all **Admin Control Panel** (`AdminControlPanel`, `TabAppearanceManager`, `ScopedPermissionMatrixModal`, `SystemRestoreHub`, `UsersMaster`) views.
+
+---
+
+## 45. Finance → Bank Accounts & Cheques (Phase 1): Natures, Configuration & Branding
+
+- **Master Data SSOT (`BankAccountsMaster.jsx` → `corporate_banks`)**:
+  - Enriched `corporate_banks` as the single source of truth with **Bank Institution Group (`bankGroup`, supporting custom short-code additions)**, `accountLabel`, **5 Account Natures** (`current` + `isCps` government tax tag, `saving`, `overdraft`, `investment`, `loan`) with nature-specific terms (credit limit, loan installments, investment units, cheque-book toggle), and opening balances (Authorized Signatories UI removed).
+- **Finance → Banks (`BanksMaster.jsx`, `BanksConfigTab.jsx`, `bankEngine.js`)**:
+  - Primary **Accounts Directory Overview** displays Operating Cash, Investment Funds, Overdraft Drawn/Headroom, and Loan Balance KPIs, visual bank-group filter pills, and nature-enriched account cards plus a **permission-gated shortcut** (`bank_accounts` access) to `Master Data → Bank Accounts Master`.
+  - Secondary trailing **Configuration** subtab (`canConfigureBanks`) manages:
+    1. **Accounts & Opening Balances + Customizable `BANKS 25-26` Seed Import Wizard (`BankSeedImportModal.jsx` & `bankSeedCatalog.js`)**: Selective per-item toggles, Keep-vs-Overwrite controls, and inline editing before seeding the 25 accounts, 19 counterparty banks, 5 cheque books, and baseline rules.
+    2. **Bank Group Logos & Color Schemes (`BankBrandingSection.jsx`, `BankGroupAvatar.jsx`)**: Logo image upload (`<=160px` compressed PNG/SVG) or URL, monogram mark, 8 coordinated palettes, and custom color pickers synced live across Overview and Master Data.
+    3. **3-Date & Fee/Clearing Rules Engine (`BankFeeRuleEditorRow.jsx`)**: Models `postingDate`, `expectedValueDate`, and `valueDate` with rule precedence (`Transaction > Account Override > Counterparty Override > Bank Rule`), `Fixed`, `% (Min/Max)`, and `Fixed + %` formulas, Egypt Sun–Thu working-day clearing offsets, and a live interactive **3-Date & Fee Simulator**.
+    4. **Cheque Book Serial Ranges & Counterparty Banks Directory**: Overlap-validated cheque serial range registry (`checkChequeRangeOverlap`) and counterparty bank catalog (`البنوك الأخرى`).

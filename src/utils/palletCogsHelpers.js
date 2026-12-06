@@ -35,6 +35,99 @@ export function computeTripSkuWeightedCost({ allocations = [] } = {}) {
   };
 }
 
+export function resolveProductCatalogCost(prod = null, optSuffix = 'A') {
+  if (!prod) return 0;
+  const opts = Array.isArray(prod.packagingOptions) ? prod.packagingOptions : [];
+  const matched =
+    optSuffix === 'ANY'
+      ? opts.find((o) => Number(o?.openingCostPerLarge || 0) > 0) || opts[0]
+      : opts.find((o) => String(o?.suffix || 'A').trim() === String(optSuffix || 'A').trim()) || opts[0];
+  return Math.max(
+    0,
+    Number(
+      matched?.openingCostPerLarge ||
+        matched?.costPerLarge ||
+        prod?.openingCostPerLarge ||
+        prod?.costPerLarge ||
+        0
+    )
+  );
+}
+
+/**
+ * Computes weighted average cost across ALL existing available stock for a SKU
+ * (used when bypassing manual pallet picking or when stock is partially available).
+ * Falls back to `fallbackCatalogCost` when zero stock with cost is on hand.
+ */
+export function computeAllExistingStockWeightedCost({
+  availableLots = [],
+  fallbackCatalogCost = 0,
+} = {}) {
+  let totalStockQty = 0;
+  let totalStockValue = 0;
+
+  (Array.isArray(availableLots) ? availableLots : []).forEach((lot) => {
+    const qty = Math.max(0, Number(lot?.remainingQtyLarge || 0));
+    const unitCost = Math.max(0, Number(lot?.costPerLarge || 0));
+    if (qty <= 0) return;
+    totalStockQty += qty;
+    totalStockValue += qty * unitCost;
+  });
+
+  const roundedQty = roundQty(totalStockQty);
+  if (roundedQty > 0 && totalStockValue > 0) {
+    return {
+      totalStockQtyLarge: roundedQty,
+      weightedCostPerLarge: Math.round((totalStockValue / roundedQty) * 10000) / 10000,
+      usedFallback: false,
+    };
+  }
+  const fb = Math.max(0, Number(fallbackCatalogCost || 0));
+  return {
+    totalStockQtyLarge: roundedQty,
+    weightedCostPerLarge: fb > 0 ? Math.round(fb * 10000) / 10000 : 0,
+    usedFallback: fb > 0,
+  };
+}
+
+/**
+ * Allocates up to `targetQtyLarge` in FIFO order from `availableLots`.
+ * Returns exact allocations + any remaining `shortfallQtyLarge`.
+ */
+export function allocateFifoLots({ availableLots = [], targetQtyLarge = 0 } = {}) {
+  let remaining = roundQty(Math.max(0, Number(targetQtyLarge || 0)));
+  const allocations = [];
+  let allocatedQtyLarge = 0;
+
+  for (const lot of Array.isArray(availableLots) ? availableLots : []) {
+    if (remaining <= 0.0001) break;
+    const avail = roundQty(Math.max(0, Number(lot?.remainingQtyLarge || 0)));
+    if (avail <= 0.0001) continue;
+    const take = roundQty(Math.min(remaining, avail));
+    if (take <= 0.0001) continue;
+
+    const unitCost = Math.max(0, Number(lot?.costPerLarge || 0));
+    allocations.push({
+      palletId: String(lot.palletId || ''),
+      lotType: lot.lotType || (String(lot.palletId || '').startsWith('OB-') ? 'opening' : 'pallet'),
+      palletNumber: lot.palletNumber || '',
+      orderNumber: lot.orderNumber || '',
+      batchRangeDisplay: lot.batchRangeDisplay || '',
+      pickedQtyLarge: take,
+      costPerLarge: unitCost,
+      totalCost: roundMoney(take * unitCost),
+    });
+    allocatedQtyLarge = roundQty(allocatedQtyLarge + take);
+    remaining = roundQty(Math.max(0, remaining - take));
+  }
+
+  return {
+    allocations,
+    allocatedQtyLarge,
+    shortfallQtyLarge: remaining,
+  };
+}
+
 /**
  * Builds the live available pallets + Opening Balance lot list per column (`productCode::optionSuffix`)
  * from `stagedPallets` + `finishedProducts` (`openingCostPerLarge` / `openingLotTracking`).

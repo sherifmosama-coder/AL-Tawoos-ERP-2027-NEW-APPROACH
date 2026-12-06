@@ -397,7 +397,16 @@ export function buildTripsCatalog({
       vehicleDisplayName,
       plateNumber: resolvedPlate,
       dispatchDoc,
-      isWarehouseConfirmed: Boolean(dispatchDoc && dispatchDoc.dispatchStatus !== 'cancelled'),
+      isWarehouseConfirmed: Boolean(
+        dispatchDoc &&
+          ['loaded', 'dispatched', 'returned'].includes(
+            String(dispatchDoc.dispatchStatus || '').toLowerCase()
+          )
+      ),
+      needsPalletizing: Boolean(dispatchDoc?.needsPalletizing),
+      pendingStockDeduction: Boolean(dispatchDoc?.pendingStockDeduction),
+      pendingDeductionTotalQty: Number(dispatchDoc?.pendingDeductionTotalQty || 0),
+      approvalRequestStatus: dispatchDoc?.approvalRequestStatus || 'none',
       hasPendingOrders,
       isLoadingUnlocked: allPrepareOrBeyond,
       allDispatchedOut,

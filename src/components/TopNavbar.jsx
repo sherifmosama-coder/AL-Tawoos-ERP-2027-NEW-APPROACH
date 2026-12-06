@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Home,
   ShoppingCart,
   Factory,
   TrendingUp,
@@ -9,9 +8,6 @@ import {
   Users,
   ShieldAlert,
   ShieldCheck,
-  ChevronDown,
-  ChevronRight,
-  ChevronLeft,
   Package,
   Building2,
   ArrowDownLeft,
@@ -61,6 +57,8 @@ import PeacockLoader from './PeacockLoader';
 import { useRecordComments } from '../context/CommentContext';
 import {
   getStoredTabConfigs,
+  getStoredModuleOrder,
+  sortModulesByOrder,
   getIconComponent,
   hexToRgb
 } from '../utils/tabAppearanceConfig';
@@ -96,15 +94,13 @@ export default function TopNavbar({
 
   const [openDropdown, setOpenDropdown] = useState(null);
   const [expandedModuleId, setExpandedModuleId] = useState(null);
-  const [expandedTabId, setExpandedTabId] = useState(null);
-  const [submenuFlip, setSubmenuFlip] = useState({ module: false, tab: false });
   const [tabConfigs, setTabConfigs] = useState(() => getStoredTabConfigs());
+  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
   const [showIosGuideModal, setShowIosGuideModal] = useState(false);
   const [permissionNoticeModal, setPermissionNoticeModal] = useState(null);
   const [isLinkingDevice, setIsLinkingDevice] = useState(false);
   const [deviceLinkFeedback, setDeviceLinkFeedback] = useState(null);
   const headerRef = useRef(null);
-  const navContainerRef = useRef(null);
 
   // Collaborative Comments & Task Drawer Context
   let commentCtx = null;
@@ -117,6 +113,7 @@ export default function TopNavbar({
   useEffect(() => {
     const handleTabConfigUpdated = () => {
       setTabConfigs(getStoredTabConfigs());
+      setModuleOrder(getStoredModuleOrder());
     };
     window.addEventListener('app_tab_config_updated', handleTabConfigUpdated);
     return () => window.removeEventListener('app_tab_config_updated', handleTabConfigUpdated);
@@ -139,11 +136,29 @@ export default function TopNavbar({
     };
   }, []);
 
+  // Publish live header height (topbar + module bar + optional tabs strip) as a CSS variable
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return undefined;
+    const apply = () => {
+      document.documentElement.style.setProperty(
+        '--erp-header-height',
+        `${Math.round(el.getBoundingClientRect().height)}px`
+      );
+    };
+    apply();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', apply);
+      return () => window.removeEventListener('resize', apply);
+    }
+    const ro = new ResizeObserver(apply);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const closeAllMenus = () => {
     setOpenDropdown(null);
     setExpandedModuleId(null);
-    setExpandedTabId(null);
-    setSubmenuFlip({ module: false, tab: false });
   };
 
   const handleNavigateToAction = (act) => {
@@ -190,8 +205,8 @@ export default function TopNavbar({
   const RAW_ERP_STRUCTURE = [
     {
       id: 'master_data',
-      labelAr: 'قاعدة البيانات الأساسية',
-      labelEn: 'Master Database',
+      labelAr: 'البيانات الأساسية',
+      labelEn: 'Master Data',
       icon: Database,
       defaultTab: 'items',
       status: 'active',
@@ -217,8 +232,8 @@ export default function TopNavbar({
     },
     {
       id: 'purchases',
-      labelAr: 'الخامات والمشتريات',
-      labelEn: 'Materials & Procurement',
+      labelAr: 'المشتريات',
+      labelEn: 'Purchases',
       icon: ShoppingCart,
       defaultTab: 'orders',
       status: 'active',
@@ -253,8 +268,8 @@ export default function TopNavbar({
     },
     {
       id: 'production',
-      labelAr: 'الإنتاج والتشغيل',
-      labelEn: 'Production & Manufacturing',
+      labelAr: 'الإنتاج',
+      labelEn: 'Production',
       icon: Factory,
       defaultTab: 'work_orders',
       status: 'active',
@@ -281,8 +296,8 @@ export default function TopNavbar({
     },
     {
       id: 'finance',
-      labelAr: 'المالية والحسابات والسيولة',
-      labelEn: 'Finance, Accounts & Treasury',
+      labelAr: 'المالية',
+      labelEn: 'Finance',
       icon: BadgeDollarSign,
       defaultTab: 'cash_safes',
       status: 'active',
@@ -360,8 +375,8 @@ export default function TopNavbar({
     },
     {
       id: 'sales',
-      labelAr: 'المبيعات والتوزيع',
-      labelEn: 'Sales & Distribution',
+      labelAr: 'المبيعات',
+      labelEn: 'Sales',
       icon: TrendingUp,
       defaultTab: 'sales_orders',
       tabs: [
@@ -412,7 +427,7 @@ export default function TopNavbar({
     {
       id: 'hr',
       labelAr: 'الموارد البشرية',
-      labelEn: 'Human Resources',
+      labelEn: 'HR',
       icon: Users,
       defaultTab: 'employees',
       status: 'upcoming',
@@ -435,70 +450,47 @@ export default function TopNavbar({
     return true;
   };
 
-  const ERP_NAV_STRUCTURE = RAW_ERP_STRUCTURE
-    .filter(isModulePermitted)
-    .map((mod) => ({
-      ...mod,
-      tabs: (mod.tabs || [])
-        .map((tab) => {
-          const customConfig = tabConfigs[tab.id];
-          if (customConfig) {
-            return {
-              ...tab,
-              labelAr: customConfig.labelAr || tab.labelAr,
-              labelEn: customConfig.labelEn || tab.labelEn,
-              icon: customConfig.iconName ? getIconComponent(customConfig.iconName) : tab.icon,
-              color: customConfig.color || '#059669',
-              order: typeof customConfig.order === 'number' ? customConfig.order : 99,
-            };
-          }
-          return { ...tab, color: '#059669', order: 99 };
-        })
-        .filter(isTabPermitted)
-        .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99)),
-    }))
-    .filter((mod) => isGeneralAdmin || mod.status === 'upcoming' || mod.tabs.length > 0);
+  const ERP_NAV_STRUCTURE = sortModulesByOrder(
+    RAW_ERP_STRUCTURE
+      .filter(isModulePermitted)
+      .map((mod) => ({
+        ...mod,
+        tabs: (mod.tabs || [])
+          .map((tab) => {
+            const customConfig = tabConfigs[tab.id];
+            if (customConfig) {
+              return {
+                ...tab,
+                labelAr: customConfig.labelAr || tab.labelAr,
+                labelEn: customConfig.labelEn || tab.labelEn,
+                icon: customConfig.iconName ? getIconComponent(customConfig.iconName) : tab.icon,
+                color: customConfig.color || '#059669',
+                order: typeof customConfig.order === 'number' ? customConfig.order : 99,
+              };
+            }
+            return { ...tab, color: '#059669', order: 99 };
+          })
+          .filter(isTabPermitted)
+          .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99)),
+      }))
+      .filter((mod) => isGeneralAdmin || mod.status === 'upcoming' || mod.tabs.length > 0),
+    (mod) => mod.id,
+    moduleOrder
+  );
 
-  const currentModuleObj = ERP_NAV_STRUCTURE.find((m) => m.id === activeModule) || ERP_NAV_STRUCTURE[0];
-  const foundTab = currentModuleObj?.tabs?.find((t) => t.id === activeTab);
-  const currentTabObj = foundTab || currentModuleObj?.tabs?.[0] || {
-    id: activeTab,
-    labelAr: tabConfigs[activeTab]?.labelAr || (isAr ? 'الشاشة الحالية' : 'Current View'),
-    labelEn: tabConfigs[activeTab]?.labelEn || 'Current View',
-    icon: tabConfigs[activeTab]?.iconName ? getIconComponent(tabConfigs[activeTab].iconName) : FileText,
-    color: tabConfigs[activeTab]?.color || '#059669'
-  };
+  const expandedModule = ERP_NAV_STRUCTURE.find(
+    (m) => m.id === expandedModuleId && m.status !== 'upcoming'
+  ) || null;
 
-  const ChevronSep = isAr ? ChevronLeft : ChevronRight;
-  const SubmenuArrow = isAr ? ChevronLeft : ChevronRight;
-
-  const checkBoundaryAndToggle = (e, id, type) => {
-    e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const screenWidth = window.innerWidth;
-    const requiredWidth = 270;
-
-    let shouldFlip = false;
-    if (isAr) {
-      if (rect.left < requiredWidth) shouldFlip = true;
-    } else {
-      if (screenWidth - rect.right < requiredWidth) shouldFlip = true;
-    }
-
-    if (type === 'module') {
-      setSubmenuFlip((prev) => ({ ...prev, module: shouldFlip }));
-      setExpandedModuleId(expandedModuleId === id ? null : id);
-    } else {
-      setSubmenuFlip((prev) => ({ ...prev, tab: shouldFlip }));
-      setExpandedTabId(expandedTabId === id ? null : id);
-    }
-  };
+  const chipBase =
+    'inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] [@media(pointer:coarse)]:min-h-[38px] rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
 
   return (
     <header ref={headerRef} className="bg-white text-slate-800 border-b border-slate-200 sticky top-0 z-50 shadow-xs">
-      <div className="px-3 md:px-5 py-2.5 flex items-center justify-between gap-2 md:gap-4">
-        {/* Left: Brand Logo & Interactive Hierarchical Breadcrumbs */}
-        <div className="flex items-center gap-2.5 md:gap-4 min-w-0" ref={navContainerRef}>
+      {/* Row 1: Compact Topbar (logo + utilities + teammates + logout) */}
+      <div className="px-2.5 sm:px-3 md:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-3">
+        {/* Start: Brand Logo & Desktop Sidebar Toggle */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => {
@@ -507,15 +499,20 @@ export default function TopNavbar({
             }}
             className="flex items-center gap-2 cursor-pointer hover:opacity-85 transition shrink-0"
             title={isAr ? 'العودة للبوابة الرئيسية' : 'Return to ERP Hub'}
+            aria-label={isAr ? 'العودة للبوابة الرئيسية' : 'Return to ERP Hub'}
           >
+            <img
+              src="/favicon.svg"
+              alt="Al Tawoos"
+              className="sm:hidden h-9 w-9 object-contain"
+            />
             <img
               src="/logo.svg"
               alt="Al Tawoos Logo"
               onError={(e) => { e.currentTarget.src = '/logo-inverted.svg'; }}
-              className="h-7 sm:h-8 md:h-9 w-auto max-w-[125px] sm:max-w-[160px] md:max-w-[185px] object-contain"
+              className="hidden sm:block h-8 md:h-9 w-auto max-w-[160px] md:max-w-[185px] object-contain"
             />
           </button>
-
           {/* Sidebar Show/Hide Icon-Only Toggle (Desktop only, mobile has bottom dock) */}
           {activeTab !== 'landing' && activeTab !== 'admin_panel' && (
             <button
@@ -531,360 +528,10 @@ export default function TopNavbar({
               <PanelLeft className="h-4 w-4 text-emerald-600 shrink-0 rtl:rotate-180" />
             </button>
           )}
-
-          {/* Breadcrumb Hierarchy */}
-          <nav className="flex items-center gap-1 text-xs select-none">
-            <button
-              type="button"
-              onClick={() => {
-                closeAllMenus();
-                onSelectModule('landing', 'landing');
-              }}
-              className={`items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold transition cursor-pointer border ${
-                activeTab === 'landing'
-                  ? 'flex bg-emerald-50 text-emerald-700 border-emerald-300 shadow-xs'
-                  : 'hidden sm:inline-flex bg-slate-100 hover:bg-slate-200/80 text-slate-700 border-slate-200'
-              }`}
-              title={isAr ? 'الصفحة الرئيسية' : 'Home Gateway'}
-            >
-              <Home className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-              <span className="hidden sm:inline">{isAr ? 'الرئيسية' : 'Home'}</span>
-            </button>
-
-            {activeTab !== 'landing' && currentModuleObj && (
-              <>
-                <ChevronSep className="h-3.5 w-3.5 text-slate-400 shrink-0 hidden sm:block" />
-
-                {/* Level 2: Module Droplist */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenDropdown(openDropdown === 'module' ? null : 'module');
-                      setExpandedTabId(null);
-                    }}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold transition cursor-pointer border ${
-                      openDropdown === 'module'
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300 shadow-xs'
-                        : 'bg-slate-100 hover:bg-slate-200/80 text-slate-800 border-slate-200'
-                    }`}
-                  >
-                    <currentModuleObj.icon className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                    <span className="truncate max-w-[110px] md:max-w-[160px]">
-                      {isAr ? currentModuleObj.labelAr : currentModuleObj.labelEn}
-                    </span>
-                    <ChevronDown className={`h-3 w-3 text-slate-500 transition-transform duration-200 ${openDropdown === 'module' ? 'rotate-180' : ''}`} />
-                  </button>
-
-                  {openDropdown === 'module' && (
-                    <div className="absolute top-full mt-2 start-0 z-60 w-64 max-w-[calc(100vw-24px)] bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 text-start space-y-0.5 animate-in fade-in zoom-in-95 duration-150 overflow-visible">
-                      <div className="px-3 py-1.5 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider border-b border-slate-100 mb-1 flex items-center justify-between">
-                        <span>{isAr ? 'الوحدات التشغيلية' : 'Operational Modules'}</span>
-                        <span className="text-[9px] font-mono text-emerald-600 font-bold">{ERP_NAV_STRUCTURE.length}</span>
-                      </div>
-
-                      <div className="space-y-0.5 overflow-visible">
-                        {ERP_NAV_STRUCTURE.map((mod) => {
-                          const ModIcon = mod.icon;
-                          const isCurrent = mod.id === activeModule;
-                          const isExpanded = expandedModuleId === mod.id;
-                          const hasBranch = mod.tabs && mod.tabs.length > 0 && mod.status !== 'upcoming';
-                          const isUpcoming = mod.status === 'upcoming';
-
-                          return (
-                            <div key={mod.id} className="relative">
-                              <div
-                                className={`flex items-center justify-between rounded-xl transition ${
-                                  isCurrent
-                                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                    : isUpcoming
-                                    ? 'opacity-40 text-slate-400'
-                                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                                }`}
-                              >
-                                <button
-                                  type="button"
-                                  disabled={isUpcoming}
-                                  onClick={() => {
-                                    if (!isUpcoming) {
-                                      closeAllMenus();
-                                      const userDefault = currentUser?.defaultModuleTabs?.[mod.id];
-                                      const isUserDefaultPermitted = userDefault && mod.tabs?.some((t) => t.id === userDefault);
-                                      const isModDefaultPermitted = mod.tabs?.some((t) => t.id === mod.defaultTab);
-
-                                      // Resolved tab must be one of the permitted/visible tabs
-                                      const resolvedTab = isUserDefaultPermitted
-                                        ? userDefault
-                                        : isModDefaultPermitted
-                                        ? mod.defaultTab
-                                        : mod.tabs?.[0]?.id || mod.defaultTab;
-
-                                      onSelectModule(mod.id, resolvedTab);
-                                    }
-                                  }}
-                                  className="flex-1 flex items-center gap-2 px-3 py-2 text-xs font-bold text-start truncate cursor-pointer disabled:cursor-not-allowed"
-                                >
-                                  <ModIcon className={`h-4 w-4 ${isCurrent ? 'text-emerald-600' : 'text-slate-400'} shrink-0`} />
-                                  <span className="truncate">{isAr ? mod.labelAr : mod.labelEn}</span>
-                                </button>
-
-                                {hasBranch && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => checkBoundaryAndToggle(e, mod.id, 'module')}
-                                    className="p-2 hover:bg-slate-200/80 rounded-lg text-slate-400 hover:text-slate-700 transition cursor-pointer shrink-0"
-                                    title={isAr ? 'عرض التبويبات' : 'Expand tabs'}
-                                  >
-                                    <SubmenuArrow className={`h-3.5 w-3.5 transition-transform ${isExpanded ? 'scale-125 text-emerald-600' : ''}`} />
-                                  </button>
-                                )}
-                              </div>
-
-                              {isExpanded && hasBranch && (
-                                <>
-                                  <div
-                                    className={`hidden sm:block absolute top-0 ${
-                                      submenuFlip.module
-                                        ? (isAr ? 'start-full ms-2' : 'end-full me-2')
-                                        : (isAr ? 'end-full me-2' : 'start-full ms-2')
-                                    } z-70 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl p-1.5 animate-in fade-in zoom-in-95 duration-150`}
-                                  >
-                                    <div className="px-3 py-1.5 text-[10px] font-extrabold text-emerald-700 uppercase tracking-wider border-b border-slate-100 mb-1">
-                                      {isAr ? `تبويبات (${mod.labelAr})` : `${mod.labelEn} Tabs`}
-                                    </div>
-                                    <div className="space-y-0.5 max-h-[70vh] overflow-y-auto">
-                                      {mod.tabs.map((tab) => {
-                                        const TabIcon = tab.icon || FileText;
-                                        const isTabActive = activeTab === tab.id;
-                                        return (
-                                          <button
-                                            key={tab.id}
-                                            type="button"
-                                            onClick={() => {
-                                              closeAllMenus();
-                                              onSelectModule(mod.id, tab.id);
-                                            }}
-                                            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer text-start ${
-                                              isTabActive
-                                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                                                : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                                            }`}
-                                          >
-                                            <TabIcon className={`h-3.5 w-3.5 ${isTabActive ? 'text-emerald-600' : 'text-slate-400'} shrink-0`} />
-                                            <span className="truncate">{isAr ? tab.labelAr : tab.labelEn}</span>
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-
-                                  <div className="sm:hidden mt-1 ps-3 border-s-2 border-emerald-500/40 space-y-0.5 bg-slate-50/80 p-1.5 rounded-xl animate-in fade-in duration-150">
-                                    {mod.tabs.map((tab) => {
-                                      const TabIcon = tab.icon || FileText;
-                                      const isTabActive = activeTab === tab.id;
-                                      return (
-                                        <button
-                                          key={tab.id}
-                                          type="button"
-                                          onClick={() => {
-                                            closeAllMenus();
-                                            onSelectModule(mod.id, tab.id);
-                                          }}
-                                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-semibold transition text-start ${
-                                            isTabActive ? 'bg-emerald-100 text-emerald-900 font-bold' : 'text-slate-700 hover:bg-slate-200/70'
-                                          }`}
-                                        >
-                                          <TabIcon className={`h-3.5 w-3.5 ${isTabActive ? 'text-emerald-700' : 'text-slate-400'} shrink-0`} />
-                                          <span className="truncate">{isAr ? tab.labelAr : tab.labelEn}</span>
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <ChevronSep className="h-3.5 w-3.5 text-slate-400 shrink-0 hidden sm:block" />
-
-                {/* Level 3: Active Tab Droplist */}
-                <div className="relative hidden sm:block">
-                  {(() => {
-                    const tabColor = currentTabObj.color || '#059669';
-                    const { r, g, b } = hexToRgb(tabColor);
-                    const isOpen = openDropdown === 'tab';
-
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpenDropdown(isOpen ? null : 'tab');
-                          setExpandedModuleId(null);
-                        }}
-                        style={{
-                          background: `linear-gradient(135deg, rgba(${r}, ${g}, ${b}, ${isOpen ? '0.18' : '0.12'}) 0%, rgba(${r}, ${g}, ${b}, 0.04) 100%)`,
-                          borderColor: `rgba(${r}, ${g}, ${b}, ${isOpen ? '0.45' : '0.28'})`,
-                          color: tabColor,
-                          boxShadow: `0 2px 8px -2px rgba(${r}, ${g}, ${b}, 0.2)`
-                        }}
-                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl font-bold transition cursor-pointer border"
-                      >
-                        <currentTabObj.icon className="h-3.5 w-3.5 shrink-0" style={{ color: tabColor }} />
-                        <span className="truncate max-w-[120px] md:max-w-[180px]">
-                          {isAr ? currentTabObj.labelAr : currentTabObj.labelEn}
-                        </span>
-                        <ChevronDown className={`h-3 w-3 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} style={{ color: tabColor }} />
-                      </button>
-                    );
-                  })()}
-
-                  {openDropdown === 'tab' && (
-                    <div className="absolute top-full mt-2 start-0 z-60 w-68 bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 text-start space-y-0.5 animate-in fade-in zoom-in-95 duration-150 overflow-visible">
-                      <div className="px-3 py-1.5 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider border-b border-slate-100 mb-1">
-                        {isAr ? `تبويبات: ${currentModuleObj.labelAr}` : `${currentModuleObj.labelEn} Tabs`}
-                      </div>
-
-                      <div className="space-y-0.5 overflow-visible">
-                        {(currentModuleObj.tabs || []).map((tab) => {
-                          const TabIcon = tab.icon || FileText;
-                          const isCurrent = tab.id === activeTab;
-                          const tabColor = tab.color || '#059669';
-                          const { r, g, b } = hexToRgb(tabColor);
-                          const isExpanded = expandedTabId === tab.id;
-                          const hasBranch = Boolean(tab.subtabs && tab.subtabs.length > 0);
-
-                          return (
-                            <div key={tab.id} className="relative">
-                              <div
-                                style={isCurrent ? {
-                                  background: `linear-gradient(135deg, rgba(${r}, ${g}, ${b}, 0.14) 0%, rgba(${r}, ${g}, ${b}, 0.05) 100%)`,
-                                  borderColor: `rgba(${r}, ${g}, ${b}, 0.3)`,
-                                  color: tabColor
-                                } : undefined}
-                                className={`flex items-center justify-between rounded-xl transition border ${
-                                  isCurrent
-                                    ? 'shadow-2xs font-bold'
-                                    : 'border-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                                }`}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    closeAllMenus();
-                                    onSelectModule(activeModule, tab.id);
-                                  }}
-                                  className="flex-1 flex items-center gap-2 px-3 py-2 text-xs font-bold text-start truncate cursor-pointer"
-                                >
-                                  <TabIcon
-                                    className="h-4 w-4 shrink-0 transition-colors"
-                                    style={isCurrent ? { color: tabColor } : undefined}
-                                  />
-                                  <span className="truncate">{isAr ? tab.labelAr : tab.labelEn}</span>
-                                </button>
-
-                                {hasBranch && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => checkBoundaryAndToggle(e, tab.id, 'tab')}
-                                    className="p-2 hover:bg-slate-200/80 rounded-lg text-slate-400 hover:text-slate-700 transition cursor-pointer shrink-0"
-                                    title={isAr ? 'عرض الأقسام' : 'Expand sections'}
-                                  >
-                                    <SubmenuArrow className={`h-3.5 w-3.5 transition-transform ${isExpanded ? 'scale-125 text-emerald-600' : ''}`} />
-                                  </button>
-                                )}
-                              </div>
-
-                              {isExpanded && hasBranch && (
-                                <>
-                                  <div
-                                    className={`hidden sm:block absolute top-0 ${
-                                      submenuFlip.tab
-                                        ? (isAr ? 'start-full ms-2' : 'end-full me-2')
-                                        : (isAr ? 'end-full me-2' : 'start-full ms-2')
-                                    } z-70 w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl p-1.5 animate-in fade-in zoom-in-95 duration-150`}
-                                  >
-                                    <div className="px-3 py-1.5 text-[10px] font-extrabold text-emerald-700 uppercase tracking-wider border-b border-slate-100 mb-1">
-                                      {isAr ? 'الأقسام والوظائف' : 'Workspaces'}
-                                    </div>
-                                    <div className="space-y-0.5 max-h-[70vh] overflow-y-auto">
-                                      {tab.subtabs.map((sub, sIdx) => (
-                                        <button
-                                          key={sub.id || sIdx}
-                                          type="button"
-                                          onClick={() => {
-                                            closeAllMenus();
-                                            if (tab.id === 'cash_safes') {
-                                              if (sub.id === 'custodies_advances') {
-                                                window.location.hash = 'cash_safes?module=finance&subTab=custodies';
-                                              } else {
-                                                window.location.hash = 'cash_safes?module=finance&subTab=SAFE-01&safeId=SAFE-01';
-                                              }
-                                            } else if (tab.id === 'dues_tracking') {
-                                              window.location.hash = `dues_tracking?module=finance&subTab=${sub.id}`;
-                                            } else if (tab.id === 'party_statements') {
-                                              window.location.hash = `party_statements?module=finance&subTab=${sub.id}`;
-                                            } else {
-                                              onSelectModule(activeModule, tab.id);
-                                            }
-                                          }}
-                                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer text-start"
-                                        >
-                                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                                          <span className="truncate">{isAr ? sub.labelAr : sub.labelEn}</span>
-                                        </button>
-                                      ))}
-                                    </div>
-                                  </div>
-
-                                  <div className="sm:hidden mt-1 ps-3 border-s-2 border-emerald-500/40 space-y-0.5 bg-slate-50/80 p-1.5 rounded-xl animate-in fade-in duration-150">
-                                    {tab.subtabs.map((sub, sIdx) => (
-                                      <button
-                                        key={sub.id || sIdx}
-                                        type="button"
-                                        onClick={() => {
-                                          closeAllMenus();
-                                          if (tab.id === 'cash_safes') {
-                                            if (sub.id === 'custodies_advances') {
-                                              window.location.hash = 'cash_safes?module=finance&subTab=custodies';
-                                            } else {
-                                              window.location.hash = 'cash_safes?module=finance&subTab=SAFE-01&safeId=SAFE-01';
-                                            }
-                                          } else if (tab.id === 'dues_tracking') {
-                                            window.location.hash = `dues_tracking?module=finance&subTab=${sub.id}`;
-                                          } else if (tab.id === 'party_statements') {
-                                            window.location.hash = `party_statements?module=finance&subTab=${sub.id}`;
-                                          } else {
-                                            onSelectModule(activeModule, tab.id);
-                                          }
-                                        }}
-                                        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-200/70 hover:text-emerald-700 transition text-start"
-                                      >
-                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                                        <span className="truncate">{isAr ? sub.labelAr : sub.labelEn}</span>
-                                      </button>
-                                    ))}
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
-          </nav>
         </div>
 
         {/* Right Side: Universal Database Refresh, Actions Required, Notifications, & Online Teammates Header Presence Pill */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {/* 1. Actions Required Button & Popover */}
           <div className="relative">
             <button
@@ -924,7 +571,7 @@ export default function TopNavbar({
                 <div
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
-                  className="fixed inset-x-2.5 top-[58px] sm:absolute sm:inset-x-auto sm:top-full sm:mt-2 sm:w-96 sm:end-0 z-70 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+                  className="fixed inset-x-2.5 top-[calc(var(--erp-header-height,96px)+4px)] sm:absolute sm:inset-x-auto sm:top-full sm:mt-2 sm:w-96 sm:end-0 z-70 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
                 >
                   {/* Header */}
                   <div className="px-4 py-3 bg-gradient-to-r from-amber-500 to-amber-600 text-white flex items-center justify-between">
@@ -1065,7 +712,7 @@ export default function TopNavbar({
                 <div
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
-                  className="fixed inset-x-2.5 top-[58px] sm:absolute sm:inset-x-auto sm:top-full sm:mt-2 sm:w-96 sm:end-0 z-70 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+                  className="fixed inset-x-2.5 top-[calc(var(--erp-header-height,96px)+4px)] sm:absolute sm:inset-x-auto sm:top-full sm:mt-2 sm:w-96 sm:end-0 z-70 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
                 >
                   {/* Header */}
                   <div className="px-4 py-3 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
@@ -1300,9 +947,16 @@ export default function TopNavbar({
             </button>
           )}
 
-          {/* 3. Header User Persona Switcher (Admin Only) or Active User Badge */}
+          {/* 3. Online Teammates Header Presence Pill */}
+          <HeaderPresencePill
+            onlineUsers={onlineTeammates}
+            currentUser={currentUser}
+            isAr={isAr}
+          />
+
+          {/* 4. Header User Persona Switcher (Admin Only) or Active User Badge — desktop/tablet only (mobile uses sidebar footer) */}
           {onSelectUser && testUsers && testUsers.length > 0 ? (
-            <div className="flex items-center gap-1.5 bg-slate-100/90 hover:bg-slate-200/80 px-2 py-1.5 rounded-xl border border-slate-200/80 shadow-2xs transition">
+            <div className="hidden sm:flex items-center gap-1.5 bg-slate-100/90 hover:bg-slate-200/80 px-2 py-1.5 rounded-xl border border-slate-200/80 shadow-2xs transition">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
               <select
                 value={currentUser.id}
@@ -1326,31 +980,141 @@ export default function TopNavbar({
               </select>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 bg-slate-100/90 px-2.5 py-1.5 rounded-xl border border-slate-200/80 text-xs font-bold text-slate-800 max-w-[160px]">
+            <div className="hidden lg:flex items-center gap-1.5 bg-slate-100/90 px-2.5 py-1.5 rounded-xl border border-slate-200/80 text-xs font-bold text-slate-800 max-w-[160px]">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
               <span className="truncate">{isAr ? (currentUser.nameAr || currentUser.name) : (currentUser.name || currentUser.nameAr)}</span>
             </div>
           )}
 
+          {/* 5. Logout (outer edge) */}
           {onSignOut && (
             <button
               type="button"
               onClick={onSignOut}
               title={isAr ? 'تسجيل الخروج' : 'Sign Out'}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-600 border border-slate-200/80 transition cursor-pointer"
+              aria-label={isAr ? 'تسجيل الخروج' : 'Sign Out'}
+              className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-600 border border-slate-200/80 transition cursor-pointer"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-4 w-4 rtl:rotate-180" />
             </button>
           )}
-
-          {/* 4. Online Teammates Header Presence Pill */}
-          <HeaderPresencePill 
-            onlineUsers={onlineTeammates} 
-            currentUser={currentUser} 
-            isAr={isAr} 
-          />
         </div>
       </div>
+
+      {/* Row 2: Main Module Navigation Bar (compact chip per module) */}
+      <nav
+        aria-label={isAr ? 'وحدات النظام' : 'ERP Modules'}
+        className="border-t border-slate-100 bg-slate-50/80"
+      >
+        <ul className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {ERP_NAV_STRUCTURE.map((mod) => {
+            const ModIcon = mod.icon || FileText;
+            const isUpcoming = mod.status === 'upcoming';
+            const isCurrent = mod.id === activeModule && activeTab !== 'landing';
+            const isExpanded = expandedModuleId === mod.id;
+            return (
+              <li key={mod.id} className="shrink-0 snap-start">
+                <button
+                  type="button"
+                  disabled={isUpcoming}
+                  onClick={() => {
+                    setOpenDropdown(null);
+                    setExpandedModuleId((prev) => (prev === mod.id ? null : mod.id));
+                  }}
+                  aria-expanded={isUpcoming ? undefined : isExpanded}
+                  aria-controls={isUpcoming ? undefined : 'erp-module-tabs-strip'}
+                  aria-current={isCurrent ? 'true' : undefined}
+                  title={isUpcoming ? (isAr ? 'قريباً' : 'Coming soon') : undefined}
+                  className={`${chipBase} ${
+                    isUpcoming
+                      ? 'bg-white text-slate-400 border-dashed border-slate-200 cursor-not-allowed opacity-70'
+                      : isCurrent
+                      ? `bg-emerald-600 text-white border-emerald-600 shadow-xs ${isExpanded ? 'ring-2 ring-emerald-400/50' : ''}`
+                      : isExpanded
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 ring-2 ring-emerald-500/25'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <ModIcon className={`h-3.5 w-3.5 shrink-0 ${isCurrent ? 'text-white' : isUpcoming ? 'text-slate-300' : 'text-emerald-600'}`} />
+                  <span>{isAr ? mod.labelAr : mod.labelEn}</span>
+                  {isUpcoming && (
+                    <span className="text-[9px] font-semibold opacity-75">
+                      ({isAr ? 'قريباً' : 'Soon'})
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      {/* Row 3: Expandable Tabs Strip for the clicked module chip */}
+      {expandedModule && (
+        <div
+          id="erp-module-tabs-strip"
+          role="region"
+          aria-label={isAr ? `تبويبات ${expandedModule.labelAr}` : `${expandedModule.labelEn} tabs`}
+          className="border-t border-emerald-100 bg-emerald-50/60 animate-in fade-in duration-150"
+        >
+          <div className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center gap-2">
+            <span className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-800 shrink-0">
+              <expandedModule.icon className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              {isAr ? expandedModule.labelAr : expandedModule.labelEn}
+            </span>
+            <ul className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {expandedModule.tabs.length === 0 && (
+                <li className="text-xs font-semibold text-slate-500 px-2 py-2">
+                  {isAr ? 'لا توجد تبويبات متاحة لهذه الوحدة' : 'No tabs available in this module'}
+                </li>
+              )}
+              {expandedModule.tabs.map((tab) => {
+                const TabIcon = tab.icon || FileText;
+                const isTabActive = activeModule === expandedModule.id && activeTab === tab.id;
+                const tabColor = tab.color || '#059669';
+                const { r, g, b } = hexToRgb(tabColor);
+                return (
+                  <li key={tab.id} className="shrink-0 snap-start">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetModule = expandedModule.id;
+                        closeAllMenus();
+                        onSelectModule(targetModule, tab.id);
+                      }}
+                      aria-current={isTabActive ? 'page' : undefined}
+                      style={
+                        isTabActive
+                          ? {
+                              backgroundColor: `rgba(${r}, ${g}, ${b}, 0.12)`,
+                              borderColor: `rgba(${r}, ${g}, ${b}, 0.5)`,
+                              color: tabColor,
+                            }
+                          : undefined
+                      }
+                      className={`inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[32px] rounded-xl border text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
+                        isTabActive ? 'shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                      }`}
+                    >
+                      <TabIcon className="h-3.5 w-3.5 shrink-0" style={{ color: tabColor }} />
+                      <span>{isAr ? tab.labelAr : tab.labelEn}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <button
+              type="button"
+              onClick={() => setExpandedModuleId(null)}
+              aria-label={isAr ? 'إغلاق شريط التبويبات' : 'Close tabs strip'}
+              title={isAr ? 'إغلاق' : 'Close'}
+              className="shrink-0 inline-flex items-center justify-center min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-xl text-slate-500 hover:text-slate-800 hover:bg-white border border-transparent hover:border-slate-200 transition cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* iOS Safari Home Screen PWA Guide Modal */}
       {showIosGuideModal && (

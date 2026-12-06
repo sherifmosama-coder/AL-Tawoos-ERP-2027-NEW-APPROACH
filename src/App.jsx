@@ -60,6 +60,7 @@ import {
 import ItemMaster from './components/ItemMaster';
 import SupplierMaster from './components/SupplierMaster';
 import ClientMaster from './components/ClientMaster';
+import ClientContractsMaster from './components/ClientContractsMaster';
 import ClientSegmentsMaster from './components/ClientSegmentsMaster';
 import SalesOrdersMaster from './components/SalesOrdersMaster';
 import SalesLoadingPlanMaster from './components/SalesLoadingPlanMaster';
@@ -94,6 +95,7 @@ import StockCount from './components/StockCount';
 import SparePartsConsumption from './components/SparePartsConsumption';
 import CashSafesMaster from './components/CashSafesMaster';
 import ChartOfAccountsMaster from './components/ChartOfAccountsMaster';
+import BanksMaster from './components/BanksMaster';
 import FinancialStatementsMaster from './components/FinancialStatementsMaster';
 import PartnerStatementsMaster from './components/PartnerStatementsMaster';
 import DuesTrackingMaster from './components/DuesTrackingMaster';
@@ -1035,8 +1037,8 @@ export default function App() {
         {activeTab !== 'landing' && activeTab !== 'admin_panel' && (
           <aside 
             className={`
-              fixed inset-y-0 start-0 z-50 md:sticky md:top-[53px] md:z-30
-              h-full md:h-[calc(100vh-53px)] md:h-[calc(100dvh-53px)] md:max-h-[calc(100dvh-53px)]
+              fixed inset-y-0 start-0 z-50 md:sticky md:top-[var(--erp-header-height,96px)] md:z-30
+              h-full md:h-[calc(100dvh-var(--erp-header-height,96px))] md:max-h-[calc(100dvh-var(--erp-header-height,96px))]
               bg-white border-e border-slate-200 transition-all duration-300 ease-in-out flex flex-col py-2.5 shadow-xl md:shadow-xs shrink-0
               ${isSidebarExpanded ? 'w-72 md:w-72 px-3' : 'w-72 md:w-18 px-3 md:px-2'}
               ${isSidebarVisible ? 'translate-x-0' : '-translate-x-full md:translate-x-0 rtl:translate-x-full rtl:md:translate-x-0 hidden md:flex'}
@@ -1422,7 +1424,7 @@ export default function App() {
         )}
 
         {/* Viewport */}
-        <main className="flex-1 p-2.5 sm:p-4 md:p-8 pb-22 md:pb-8 overflow-x-hidden min-w-0">
+        <main className="flex-1 p-2.5 sm:p-4 md:p-8 pb-22 md:pb-8 overflow-x-clip min-w-0">
           <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-3 sm:p-5 md:p-6 min-h-[500px] flex flex-col justify-start">
             {isBooting ? (
               <div className="flex-1 min-h-[400px] flex items-center justify-center">
@@ -1719,27 +1721,10 @@ export default function App() {
               />
             )}
             {activeTab === 'client_contracts' && (
-              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center max-w-2xl mx-auto my-8 shadow-xs space-y-4">
-                <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto shadow-inner">
-                  <Handshake className="w-8 h-8" />
-                </div>
-                <div className="space-y-1">
-                  <h3 className="text-lg font-black text-slate-900">
-                    {isAr ? 'عقود وخصومات العملاء' : 'Client Contracts & Rebates'}
-                  </h3>
-                  <p className="text-sm text-slate-500 font-medium">
-                    {isAr
-                      ? 'المرحلة القادمة: سيتم ربط اتفاقيات العملاء السنوية، والخصومات الممنوحة، والعمولات الشرائحية في هذا التبويب.'
-                      : 'Upcoming milestone: Annual customer volume agreements, progressive discount tiers, and contractual rebates will be managed here.'}
-                  </p>
-                </div>
-                <div className="pt-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>{isAr ? 'قيد التطوير والتجهيز' : 'In Progress'}</span>
-                  </span>
-                </div>
-              </div>
+              <ClientContractsMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+              />
             )}
             {activeTab === 'customers' && (
               <ClientMaster 
@@ -1799,10 +1784,10 @@ export default function App() {
 
             {/* Bank Accounts & Cheques (#banks) in Finance */}
             {activeTab !== 'admin_panel' && activeTab !== 'landing' && activeTab === 'banks' && activeModule === 'finance' && (
-              <FinanceUpcomingView
-                tabId="banks"
-                onNavigateToCash={() => handleSelectModule('finance', 'cash_safes')}
-                onNavigateToBankMaster={() => handleSelectModule('master_data', 'banks')}
+              <BanksMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+                onNavigateToBankMaster={() => handleSelectModule('master_data', 'bank_accounts')}
                 isAr={isAr}
               />
             )}

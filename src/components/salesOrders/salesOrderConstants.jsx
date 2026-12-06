@@ -214,12 +214,24 @@ export const isGenericBranchLabel = (str) => {
 };
 
 /**
- * Resolves the real human-meaningful branch name, ensuring we never display native generic labels ("Branch 1", "Branch 2", etc.)
+ * Strips leading auto-generated prefixes like "Branch 6 - ", "Branch #2:", or "فرع 2 - "
+ * while preserving the meaningful branch name. Returns '' if the entire label is generic.
+ */
+export const stripGenericBranchPrefix = (str) => {
+  if (!str || typeof str !== 'string') return '';
+  let s = str.trim();
+  if (isGenericBranchLabel(s)) return '';
+  s = s.replace(/^(?:branch|فرع)\s*(?:#\s*)?\d+\s*[-–:|/]+\s*/i, '').trim();
+  return isGenericBranchLabel(s) ? '' : s;
+};
+
+/**
+ * Resolves the real human-meaningful branch name, ensuring we never display native generic labels ("Branch 1", "Branch 2", "Branch # - ...")
  */
 export const resolveBranchDisplayName = (b, isAr = true) => {
   if (!b) return '';
   if (typeof b === 'string') {
-    return isGenericBranchLabel(b) ? '' : b;
+    return stripGenericBranchPrefix(b);
   }
 
   const rawNameAr = (b.nameAr || '').trim();
@@ -227,17 +239,17 @@ export const resolveBranchDisplayName = (b, isAr = true) => {
   const region = (b.region || '').trim();
   const address = (b.address || '').trim();
 
-  // 1. Check for a non-generic real name in nameAr and nameEn
-  const hasRealAr = Boolean(rawNameAr && !isGenericBranchLabel(rawNameAr));
-  const hasRealEn = Boolean(rawNameEn && !isGenericBranchLabel(rawNameEn));
+  // 1. Check for a non-generic real name in nameAr and nameEn (with any leading "Branch #" stripped)
+  const cleanAr = stripGenericBranchPrefix(rawNameAr);
+  const cleanEn = stripGenericBranchPrefix(rawNameEn);
 
   if (isAr) {
-    if (hasRealAr) return rawNameAr;
-    if (hasRealEn) return rawNameEn;
+    if (cleanAr) return cleanAr;
+    if (cleanEn) return cleanEn;
   } else {
     // In English mode, if nameEn is generic (like "Branch 2"), fallback to real Arabic name!
-    if (hasRealEn) return rawNameEn;
-    if (hasRealAr) return rawNameAr;
+    if (cleanEn) return cleanEn;
+    if (cleanAr) return cleanAr;
   }
 
   // 2. If both names are generic (e.g. "فرع 2" / "Branch 2"), fall back to the Region (e.g. "اكتوبر", "مدينة نصر")
@@ -251,7 +263,7 @@ export const resolveBranchDisplayName = (b, isAr = true) => {
   }
 
   // 4. Fallback if absolutely nothing else is available
-  return rawNameAr || rawNameEn || (isAr ? 'الفرع الرئيسي' : 'Main Branch');
+  return cleanAr || cleanEn || (isAr ? 'الفرع الرئيسي' : 'Main Branch');
 };
 
 /**

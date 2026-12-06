@@ -42,10 +42,20 @@ import {
   FileText,
   Receipt,
   Handshake,
-  LogOut
+  LogOut,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  GripVertical,
+  RotateCcw
 } from 'lucide-react';
 import {
   getStoredTabConfigs,
+  getStoredModuleOrder,
+  sortModulesByOrder,
+  moveModuleInOrder,
+  reorderModuleByDrag,
+  resetModuleOrder,
   getIconComponent,
   hexToRgb
 } from '../utils/tabAppearanceConfig';
@@ -66,11 +76,17 @@ export default function LandingPage({
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser.isGeneralAdmin || currentUser.role === 'general_admin';
 
-  // Dynamic tab appearance sync
+  // Dynamic tab appearance & global module order sync
   const [tabConfigs, setTabConfigs] = useState(() => getStoredTabConfigs());
+  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
+  const [isReorderMode, setIsReorderMode] = useState(false);
+  const [draggedModuleId, setDraggedModuleId] = useState(null);
+  const [dragOverModuleId, setDragOverModuleId] = useState(null);
+
   useEffect(() => {
     const handleTabConfigUpdated = () => {
       setTabConfigs(getStoredTabConfigs());
+      setModuleOrder(getStoredModuleOrder());
     };
     window.addEventListener('app_tab_config_updated', handleTabConfigUpdated);
     return () => window.removeEventListener('app_tab_config_updated', handleTabConfigUpdated);
@@ -260,10 +276,12 @@ export default function LandingPage({
       .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99));
   };
 
+  const orderedModuleCards = sortModulesByOrder(MODULE_CARDS, (m) => m.id, moduleOrder);
+
   return (
     <div className="space-y-6">
-      {/* 1. Floating Utility Header Limited to Landing Page */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+      {/* 1. Utility Header Limited to Landing Page (normal flow so it never overlaps cards on scroll) */}
+      <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         {/* Left: Hub Badge */}
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 font-bold">
@@ -281,17 +299,42 @@ export default function LandingPage({
 
         {/* Right: Global Floating Controls */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Admin Control Panel Button (Only for General Admin) */}
+          {/* Admin Control Panel & Module Reorder Toggle (Only for General Admin) */}
           {isGeneralAdmin && (
-            <button
-              type="button"
-              onClick={onOpenAdminPanel}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs"
-              title={isAr ? 'فتح لوحة التحكم المركزية' : 'Open General Admin Control Panel'}
-            >
-              <ShieldAlert className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-              <span>{isAr ? 'لوحة التحكم' : 'Admin Panel'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsReorderMode((prev) => !prev);
+                  setDraggedModuleId(null);
+                  setDragOverModuleId(null);
+                }}
+                aria-pressed={isReorderMode}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs border ${
+                  isReorderMode
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
+                }`}
+                title={isAr ? 'إعادة ترتيب وحدات النظام للجميع' : 'Reorder ERP modules globally'}
+              >
+                <ArrowUpDown className={`h-3.5 w-3.5 shrink-0 ${isReorderMode ? 'text-white' : 'text-emerald-600'}`} />
+                <span>
+                  {isReorderMode
+                    ? (isAr ? 'إنهاء الترتيب' : 'Done Reordering')
+                    : (isAr ? 'ترتيب الوحدات' : 'Reorder Modules')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenAdminPanel}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs"
+                title={isAr ? 'فتح لوحة التحكم المركزية' : 'Open General Admin Control Panel'}
+              >
+                <ShieldAlert className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                <span>{isAr ? 'لوحة التحكم' : 'Admin Panel'}</span>
+              </button>
+            </>
           )}
 
           {/* User Persona Switcher (Admin Only) or Authenticated Identity Pill */}
@@ -351,9 +394,44 @@ export default function LandingPage({
         </div>
       </div>
 
+      {/* General Admin Module Reordering Hint Banner */}
+      {isGeneralAdmin && isReorderMode && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-150">
+          <div className="flex items-center gap-2.5 text-xs text-emerald-950 font-semibold">
+            <ArrowUpDown className="h-4 w-4 text-emerald-700 shrink-0" />
+            <span>
+              {isAr
+                ? 'وضع ترتيب الوحدات مفعل: اسحب البطاقات أو استخدم أزرار التقديم والتأخير لتغيير ترتيب الوحدات في الرئيسية والشريط العلوي ولوحة التحكم للجميع.'
+                : 'Module Reorder Mode: Drag cards or use the move buttons to reorder modules across Home, Navigation Bar, and Admin Panel for all users.'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const next = resetModuleOrder();
+                setModuleOrder(next);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-emerald-200 text-xs font-bold transition cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+              <span>{isAr ? 'الترتيب الافتراضي' : 'Reset Default'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsReorderMode(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>{isAr ? 'حفظ وإنهاء' : 'Done'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 2. Module Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {MODULE_CARDS.map((card) => {
+        {orderedModuleCards.map((card, cardIndex) => {
           const Icon = card.icon;
           const styling = getColorClasses(card.color);
           const isPermittedForUser =
@@ -400,23 +478,98 @@ export default function LandingPage({
           return (
             <div
               key={card.id}
+              draggable={isGeneralAdmin && isReorderMode}
+              onDragStart={(e) => {
+                if (!isGeneralAdmin || !isReorderMode) return;
+                setDraggedModuleId(card.id);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', card.id);
+              }}
+              onDragOver={(e) => {
+                if (!isGeneralAdmin || !isReorderMode || !draggedModuleId) return;
+                e.preventDefault();
+                if (dragOverModuleId !== card.id) {
+                  setDragOverModuleId(card.id);
+                }
+              }}
+              onDragLeave={() => {
+                if (dragOverModuleId === card.id) setDragOverModuleId(null);
+              }}
+              onDrop={(e) => {
+                if (!isGeneralAdmin || !isReorderMode) return;
+                e.preventDefault();
+                const srcId = draggedModuleId || e.dataTransfer.getData('text/plain');
+                if (srcId && srcId !== card.id) {
+                  const next = reorderModuleByDrag(srcId, card.id);
+                  setModuleOrder(next);
+                }
+                setDraggedModuleId(null);
+                setDragOverModuleId(null);
+              }}
+              onDragEnd={() => {
+                setDraggedModuleId(null);
+                setDragOverModuleId(null);
+              }}
               onClick={() => {
+                if (isGeneralAdmin && isReorderMode) return;
                 if (isAccessible) {
                   onSelectModule(card.id, effectiveDefaultTab);
                 }
               }}
-              className={`bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between transition-all duration-200 shadow-2xs hover:shadow-md ${
-                isAccessible ? `${styling.cardBorder} cursor-pointer` : 'opacity-80'
+              className={`bg-white rounded-2xl border p-5 flex flex-col justify-between transition-all duration-200 shadow-2xs ${
+                isGeneralAdmin && isReorderMode
+                  ? `cursor-grab active:cursor-grabbing ${
+                      dragOverModuleId === card.id && draggedModuleId !== card.id
+                        ? 'border-emerald-500 ring-2 ring-emerald-400/40 scale-[1.01]'
+                        : draggedModuleId === card.id
+                        ? 'border-emerald-300 opacity-60'
+                        : 'border-emerald-200 shadow-sm'
+                    }`
+                  : `border-slate-200 hover:shadow-md ${isAccessible ? `${styling.cardBorder} cursor-pointer` : 'opacity-80'}`
               } group`}
             >
               <div className="space-y-4">
-                {/* Top Row: Module Icon + Admin Permissions Shortcut */}
+                {/* Top Row: Module Icon + Reorder Controls / Admin Permissions Shortcut */}
                 <div className="flex items-center justify-between gap-2">
-                  <div className={`p-3 rounded-xl border ${styling.iconBg}`}>
-                    <Icon className="h-5 w-5" />
+                  <div className="flex items-center gap-2">
+                    <div className={`p-3 rounded-xl border ${styling.iconBg}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    {isGeneralAdmin && isReorderMode && (
+                      <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-black">
+                        <GripVertical className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>#{cardIndex + 1}</span>
+                      </div>
+                    )}
                   </div>
 
-                  {isGeneralAdmin && (
+                  {isGeneralAdmin && isReorderMode ? (
+                    <div
+                      className="flex items-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        disabled={cardIndex === 0}
+                        onClick={() => setModuleOrder(moveModuleInOrder(card.id, 'prev'))}
+                        title={isAr ? 'تقديم الوحدة للأمام' : 'Move module earlier'}
+                        aria-label={isAr ? `تقديم ${card.titleAr}` : `Move ${card.titleEn} earlier`}
+                        className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cardIndex === orderedModuleCards.length - 1}
+                        onClick={() => setModuleOrder(moveModuleInOrder(card.id, 'next'))}
+                        title={isAr ? 'تأخير الوحدة للخلف' : 'Move module later'}
+                        aria-label={isAr ? `تأخير ${card.titleAr}` : `Move ${card.titleEn} later`}
+                        className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                      >
+                        <ArrowDown className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : isGeneralAdmin && (
                     <button
                       type="button"
                       onClick={(e) => {

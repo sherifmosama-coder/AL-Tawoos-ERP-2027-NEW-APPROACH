@@ -1,0 +1,481 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Landmark,
+  Settings,
+  ExternalLink,
+  Search,
+  BookOpen,
+  CheckCircle2,
+  ShieldCheck,
+  TrendingUp,
+  AlertTriangle
+} from 'lucide-react';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
+import {
+  BANK_ACCOUNT_NATURES,
+  BANK_NATURE_MAP,
+  inferBankGroup,
+  resolveBankGroupBrand,
+  getAccountDisplayName,
+  getAccountBookBalance,
+  getAccountFacilityMetrics,
+} from '../utils/bankEngine';
+import BanksConfigTab from './banks/BanksConfigTab';
+import BankGroupAvatar from './banks/BankGroupAvatar';
+
+export default function BanksMaster({
+  currentUser = {},
+  permissions = {},
+  onNavigateToBankMaster = () => {},
+  isAr = true,
+}) {
+  const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
+  const bankPerms = permissions?.actions?.banks || {};
+  const canConfigureBanks = isGeneralAdmin || Boolean(bankPerms.canConfigureBanks);
+  const canOpenMasterData = isGeneralAdmin || permissions?.modules?.bank_accounts !== false;
+
+  const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'configuration'
+  const [banksList, setBanksList] = useState([]);
+  const [bankConfig, setBankConfig] = useState({});
+  const [searchTerm, setSearchTerm] = useState('');
+  const [groupFilter, setGroupFilter] = useState('all');
+  const [natureFilter, setNatureFilter] = useState('all');
+
+  useEffect(() => {
+    const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((d) => !d.isDeleted);
+      list.sort((a, b) => (a.code || a.id).localeCompare(b.code || b.id));
+      setBanksList(list);
+    });
+
+    const unsubConfig = onSnapshot(doc(db, 'system_config', 'bank_configuration'), (snap) => {
+      if (snap.exists()) {
+        setBankConfig(snap.data() || {});
+      }
+    });
+
+    return () => {
+      unsubBanks();
+      unsubConfig();
+    };
+  }, []);
+
+  const chequeBooksByAccount = useMemo(() => {
+    const map = {};
+    (bankConfig.chequeBookRanges || []).forEach((book) => {
+      if (book.isActive === false) return;
+      map[book.accountId] = (map[book.accountId] || 0) + 1;
+    });
+    return map;
+  }, [bankConfig.chequeBookRanges]);
+
+  const bankGroups = useMemo(() => {
+    return Array.from(new Set(banksList.map((b) => inferBankGroup(b)))).sort();
+  }, [banksList]);
+
+  const filteredBanks = useMemo(() => {
+    const q = searchTerm.toLowerCase().trim();
+    return banksList.filter((b) => {
+      const matchSearch =
+        !q ||
+        (b.id || '').toLowerCase().includes(q) ||
+        (b.accountLabel || '').toLowerCase().includes(q) ||
+        (b.bankNameAr || '').toLowerCase().includes(q) ||
+        (b.bankNameEn || '').toLowerCase().includes(q) ||
+        (b.accountNumber || '').includes(q);
+      const matchGroup = groupFilter === 'all' || inferBankGroup(b) === groupFilter;
+      const matchNature = natureFilter === 'all' || (b.accountType || 'current') === natureFilter;
+      return matchSearch && matchGroup && matchNature;
+    });
+  }, [banksList, searchTerm, groupFilter, natureFilter]);
+
+  const kpis = useMemo(() => {
+    let operatingCash = 0;
+    let investmentsTotal = 0;
+    let overdraftDrawn = 0;
+    let overdraftLimit = 0;
+    let loansOutstanding = 0;
+
+    banksList
+      .filter((b) => b.isActive !== false)
+      .forEach((b) => {
+        const nature = b.accountType || 'current';
+        const metrics = getAccountFacilityMetrics(b);
+        if (nature === 'current' || nature === 'saving') {
+          operatingCash += metrics.balance;
+        } else if (nature === 'investment') {
+          investmentsTotal += metrics.unitValuation ?? metrics.balance;
+        } else if (nature === 'overdraft') {
+          overdraftDrawn += metrics.drawnAmount || 0;
+          overdraftLimit += metrics.creditLimit || 0;
+        } else if (nature === 'loan') {
+          loansOutstanding += metrics.outstandingDebt || 0;
+        }
+      });
+
+    return {
+      operatingCash,
+      investmentsTotal,
+      overdraftDrawn,
+      overdraftHeadroom: Math.max(0, overdraftLimit - overdraftDrawn),
+      loansOutstanding,
+    };
+  }, [banksList]);
+
+  const formatMoney = (n) =>
+    Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  return (
+    <div className={`space-y-5 ${isAr ? 'text-right' : 'text-left'}`}>
+      {/* Navigation Bar: Primary Accounts Directory + Trailing Secondary Configuration Tab */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('overview')}
+            aria-current={activeSubTab === 'overview' ? 'page' : undefined}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+              activeSubTab === 'overview'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Landmark className="h-4 w-4 shrink-0" />
+            <span>{isAr ? 'دليل الحسابات والأرصدة' : 'Accounts Directory Overview'}</span>
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+              activeSubTab === 'overview' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+            }`}>
+              {banksList.length}
+            </span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 ms-auto">
+          {canOpenMasterData && (
+            <button
+              type="button"
+              onClick={onNavigateToBankMaster}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 text-xs font-bold transition cursor-pointer min-h-[38px]"
+              title={isAr ? 'فتح سجل الحسابات في البيانات الأساسية لإضافة أو تعديل الحسابات' : 'Open Master Data → Bank Accounts Master'}
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              <span>{isAr ? 'إدارة الحسابات (البيانات الأساسية)' : 'Master Data Accounts'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('configuration')}
+            aria-current={activeSubTab === 'configuration' ? 'page' : undefined}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer border min-h-[38px] ${
+              activeSubTab === 'configuration'
+                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Settings className={`h-3.5 w-3.5 shrink-0 ${activeSubTab === 'configuration' ? 'text-emerald-400' : 'text-slate-500'}`} />
+            <span>{isAr ? 'التهيئة والإعدادات' : 'Configuration'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* VIEW 1: ACCOUNTS DIRECTORY OVERVIEW */}
+      {activeSubTab === 'overview' && (
+        <div className="space-y-5">
+          {/* KPIs */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <span className="text-[11px] font-bold text-slate-500 block">
+                {isAr ? 'الرصيد التشغيلي (جاري وتوفير)' : 'Operating Balance (Current/Saving)'}
+              </span>
+              <div className="text-lg sm:text-xl font-black font-mono text-emerald-700 mt-1">
+                {formatMoney(kpis.operatingCash)} <span className="text-[10px] text-slate-400">EGP</span>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <span className="text-[11px] font-bold text-slate-500 block">
+                {isAr ? 'صناديق الاستثمار والودائع' : 'Investment Funds Value'}
+              </span>
+              <div className="text-lg sm:text-xl font-black font-mono text-violet-700 mt-1">
+                {formatMoney(kpis.investmentsTotal)} <span className="text-[10px] text-slate-400">EGP</span>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <span className="text-[11px] font-bold text-slate-500 block">
+                {isAr ? 'المسحوب على المكشوف (Overdraft)' : 'Overdraft Drawn'}
+              </span>
+              <div className="text-lg sm:text-xl font-black font-mono text-amber-700 mt-1">
+                {formatMoney(kpis.overdraftDrawn)} <span className="text-[10px] text-slate-400">EGP</span>
+              </div>
+              {kpis.overdraftHeadroom > 0 && (
+                <span className="text-[10px] font-mono text-slate-500 block mt-0.5">
+                  {isAr ? 'متاح:' : 'Avail:'} {formatMoney(kpis.overdraftHeadroom)}
+                </span>
+              )}
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs">
+              <span className="text-[11px] font-bold text-slate-500 block">
+                {isAr ? 'التزامات القروض والتمويل' : 'Loan Facilities Balance'}
+              </span>
+              <div className="text-lg sm:text-xl font-black font-mono text-rose-700 mt-1">
+                {formatMoney(kpis.loansOutstanding)} <span className="text-[10px] text-slate-400">EGP</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Filters */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'بحث باسم الحساب، البنك، أو رقم الحساب...' : 'Search account name, bank, or account #...'}
+                className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <select
+              value={groupFilter}
+              onChange={(e) => setGroupFilter(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كل البنوك' : 'All Banks'}</option>
+              {bankGroups.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+
+            <select
+              value={natureFilter}
+              onChange={(e) => setNatureFilter(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كل الأنواع' : 'All Natures'}</option>
+              {BANK_ACCOUNT_NATURES.map((nat) => (
+                <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Bank Group Visual Quick Filter Pills */}
+          {bankGroups.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setGroupFilter('all')}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                  groupFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {isAr ? 'كل البنوك' : 'All Banks'} ({banksList.length})
+              </button>
+              {bankGroups.map((g) => {
+                const brand = resolveBankGroupBrand(g, bankConfig);
+                const active = groupFilter === g;
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setGroupFilter(active ? 'all' : g)}
+                    style={
+                      active
+                        ? { backgroundColor: brand.secondaryColor, borderColor: brand.primaryColor, color: brand.textColor }
+                        : undefined
+                    }
+                    className={`inline-flex items-center gap-1.5 ps-1.5 pe-2.5 py-1 rounded-full text-xs font-bold border transition cursor-pointer ${
+                      active ? 'shadow-2xs ring-1 ring-inset' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <BankGroupAvatar bankGroup={g} brandOverride={brand} size="xs" />
+                    <span className="font-mono">{g}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Account Cards */}
+          {filteredBanks.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center space-y-3">
+              <Landmark className="h-10 w-10 mx-auto text-slate-300" />
+              <p className="text-xs font-bold text-slate-500">
+                {banksList.length === 0
+                  ? (isAr
+                      ? 'لم يتم تأسيس الحسابات البنكية بعد. افتح تبويب "التهيئة والإعدادات" لاستيراد الـ ٢٥ حساباً من شيت BANKS 25-26 أو أضف حساباً من البيانات الأساسية.'
+                      : 'No bank accounts configured yet. Open the Configuration tab to import the 25 accounts from BANKS 25-26 or add via Master Data.')
+                  : (isAr ? 'لا توجد حسابات تطابق الفلاتر الحالية.' : 'No accounts match the active filters.')}
+              </p>
+              {banksList.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('configuration')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  <Settings className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>{isAr ? 'الانتقال إلى التهيئة والإعدادات' : 'Open Configuration'}</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredBanks.map((bank) => {
+                const bankGroup = inferBankGroup(bank);
+                const brand = resolveBankGroupBrand(bankGroup, bankConfig);
+                const natureMeta = BANK_NATURE_MAP[bank.accountType || 'current'] || BANK_NATURE_MAP.current;
+                const metrics = getAccountFacilityMetrics(bank);
+                const bookBalance = getAccountBookBalance(bank);
+                const activeBooksCount = chequeBooksByAccount[bank.id] || 0;
+                const hasAccountOverride = Boolean(bankConfig?.accountRuleOverrides?.[bank.id]);
+                const hasBankRules = Boolean(bankConfig?.bankRules?.[bankGroup]);
+
+                return (
+                  <div
+                    key={bank.id}
+                    style={{ borderTopColor: brand.primaryColor }}
+                    className="bg-white border border-slate-200 border-t-4 rounded-3xl p-4 shadow-2xs hover:shadow-md transition flex flex-col justify-between space-y-3.5"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <BankGroupAvatar bankGroup={bankGroup} brandOverride={brand} size="md" />
+                          <div className="min-w-0">
+                            <h4 className="font-extrabold text-sm text-slate-900 truncate">
+                              {getAccountDisplayName(bank, isAr)}
+                            </h4>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              <span
+                                style={{
+                                  backgroundColor: brand.secondaryColor,
+                                  borderColor: brand.primaryColor,
+                                  color: brand.textColor,
+                                }}
+                                className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded border"
+                              >
+                                {bankGroup}
+                              </span>
+                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${natureMeta.badgeClass}`}>
+                                {isAr ? natureMeta.labelAr : natureMeta.labelEn}
+                              </span>
+                              {bank.isCps && (
+                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  CPS
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <span className="text-[10px] bg-blue-100 text-blue-800 font-black px-2 py-0.5 rounded-full font-mono shrink-0">
+                          {bank.currency || 'EGP'}
+                        </span>
+                      </div>
+
+                      <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between">
+                        <div>
+                          <span className="text-[10px] font-bold text-slate-400 block">
+                            {isAr ? 'الرصيد الحالي' : 'Book Balance'}
+                          </span>
+                          <span className={`font-mono font-black text-base ${bookBalance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                            {formatMoney(bookBalance)}
+                          </span>
+                        </div>
+                        <div className="text-end">
+                          <span className="text-[10px] font-bold text-slate-400 block">
+                            {isAr ? 'الرصيد الافتتاحي' : 'Opening'}
+                          </span>
+                          <span className="font-mono font-bold text-xs text-slate-600">
+                            {formatMoney(bank.openingBalance || 0)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {bank.accountType === 'overdraft' && metrics.creditLimit > 0 && (
+                        <div className="text-[11px] bg-amber-50 border border-amber-200/70 rounded-xl px-3 py-2 flex items-center justify-between font-bold text-amber-950">
+                          <span>{isAr ? 'المتاح من السقف:' : 'Available Limit:'}</span>
+                          <span className="font-mono">{formatMoney(metrics.availableHeadroom)} / {formatMoney(metrics.creditLimit)}</span>
+                        </div>
+                      )}
+
+                      {bank.accountType === 'loan' && metrics.installmentAmount > 0 && (
+                        <div className="text-[11px] bg-rose-50 border border-rose-200/70 rounded-xl px-3 py-2 flex items-center justify-between font-bold text-rose-900">
+                          <span>{isAr ? 'القسط الدوري:' : 'Installment:'}</span>
+                          <span className="font-mono">{formatMoney(metrics.installmentAmount)}</span>
+                        </div>
+                      )}
+
+                      {bank.accountType === 'investment' && bank.unitBased && metrics.heldUnits > 0 && (
+                        <div className="text-[11px] bg-violet-50 border border-violet-200/70 rounded-xl px-3 py-2 flex items-center justify-between font-bold text-violet-900">
+                          <span>{isAr ? 'الوحدات المملوكة:' : 'Held Units:'}</span>
+                          <span className="font-mono">{metrics.heldUnits}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                      <span className="font-mono text-slate-500">{bank.accountNumber}</span>
+                      <div className="flex items-center gap-1.5">
+                        {activeBooksCount > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-bold">
+                            <BookOpen className="h-3 w-3" />
+                            <span>{activeBooksCount}</span>
+                          </span>
+                        )}
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold border ${
+                          hasAccountOverride
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : hasBankRules
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-slate-100 text-slate-500 border-slate-200'
+                        }`}>
+                          {hasAccountOverride ? (
+                            <>
+                              <AlertTriangle className="h-3 w-3" />
+                              <span>{isAr ? 'قاعدة مخصصة' : 'Override Rule'}</span>
+                            </>
+                          ) : hasBankRules ? (
+                            <>
+                              <CheckCircle2 className="h-3 w-3" />
+                              <span>{isAr ? `قواعد ${bankGroup}` : `${bankGroup} Rules`}</span>
+                            </>
+                          ) : (
+                            <>
+                              <ShieldCheck className="h-3 w-3" />
+                              <span>{isAr ? 'افتراضي' : 'Default'}</span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* VIEW 2: SECONDARY CONFIGURATION TAB */}
+      {activeSubTab === 'configuration' && (
+        <BanksConfigTab
+          banksList={banksList}
+          bankConfig={bankConfig}
+          currentUser={currentUser}
+          canEditConfig={canConfigureBanks}
+          canOpenMasterData={canOpenMasterData}
+          onNavigateToBankMaster={onNavigateToBankMaster}
+          isAr={isAr}
+        />
+      )}
+    </div>
+  );
+}

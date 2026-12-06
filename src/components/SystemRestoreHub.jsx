@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { APP_ARCHITECTURE } from '../config/appArchitecture';
+import { getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
 import PeacockLoader from './PeacockLoader';
 import {
   DEFAULT_RESTORE_CONFIG,
@@ -117,15 +118,26 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
 
   const [selectedPointId, setSelectedPointId] = useState('');
 
+  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
+  useEffect(() => {
+    const handleModuleOrderUpdate = () => setModuleOrder(getStoredModuleOrder());
+    window.addEventListener('app_tab_config_updated', handleModuleOrderUpdate);
+    return () => window.removeEventListener('app_tab_config_updated', handleModuleOrderUpdate);
+  }, []);
+
   // Scope state: System-Wide | Module | Tab
   const moduleOptions = useMemo(() => {
-    return Object.values(APP_ARCHITECTURE.modules || {}).map((m) => ({
-      id: m.id,
-      labelAr: m.labelAr,
-      labelEn: m.labelEn,
-      tabs: Object.values(m.tabs || {}),
-    }));
-  }, []);
+    return sortModulesByOrder(
+      Object.values(APP_ARCHITECTURE.modules || {}).map((m) => ({
+        id: m.id,
+        labelAr: m.labelAr,
+        labelEn: m.labelEn,
+        tabs: Object.values(m.tabs || {}),
+      })),
+      (m) => m.id,
+      moduleOrder
+    );
+  }, [moduleOrder]);
 
   const [scopeType, setScopeType] = useState('system'); // 'system' | 'module' | 'tab'
   const [selectedModuleId, setSelectedModuleId] = useState(() => moduleOptions[0]?.id || 'sales');

@@ -320,12 +320,20 @@ export const APP_ARCHITECTURE = {
             { key: "canDelete", labelAr: "تعطيل أو حذف الحساب", labelEn: "Delete Bank Account" },
           ],
           fields: {
-            code: { labelAr: "كود الحساب الداخلي", labelEn: "Internal Code", type: "string", required: true, sample: "BANK-NBE-01" },
-            bankNameAr: { labelAr: "اسم البنك (عربي)", labelEn: "Bank Name (Ar)", type: "string", required: true, sample: "البنك الأهلي المصري" },
-            bankNameEn: { labelAr: "اسم البنك (إنجليزي)", labelEn: "Bank Name (En)", type: "string", sample: "National Bank of Egypt" },
-            accountNumber: { labelAr: "رقم الحساب الجاري", labelEn: "Account Number", type: "string", required: true, sample: "1234567890123" },
+            code: { labelAr: "كود الحساب الداخلي", labelEn: "Internal Code", type: "string", required: true, sample: "BANK-01" },
+            bankGroup: { labelAr: "المؤسسة المصرفية (مجموعة البنك)", labelEn: "Bank Institution Group", type: "string", required: true, sample: "QNB" },
+            accountLabel: { labelAr: "الاسم المختصر للحساب", labelEn: "Account Short Label", type: "string", sample: "QNB current" },
+            bankNameAr: { labelAr: "اسم البنك (عربي)", labelEn: "Bank Name (Ar)", type: "string", required: true, sample: "QNB الأهلي - الحساب الجاري" },
+            bankNameEn: { labelAr: "اسم البنك (إنجليزي)", labelEn: "Bank Name (En)", type: "string", sample: "QNB Alahli Current" },
+            accountNumber: { labelAr: "رقم الحساب الجاري", labelEn: "Account Number", type: "string", required: true, sample: "20317325582-52" },
+            accountType: { labelAr: "طبيعة الحساب", labelEn: "Account Nature", type: "enum", options: ["current", "saving", "overdraft", "investment", "loan"], required: true, sample: "current" },
+            isCps: { labelAr: "حساب مدفوعات حكومية (CPS)", labelEn: "Government Tax Payment (CPS)", type: "boolean", sample: false },
+            chequeBookEnabled: { labelAr: "يدعم دفاتر شيكات", labelEn: "Cheque Books Enabled", type: "boolean", sample: true },
+            openingBalance: { labelAr: "الرصيد الافتتاحي", labelEn: "Opening Balance", type: "number", isSensitive: true, sample: 589404.38 },
+            openingBalanceDate: { labelAr: "تاريخ الرصيد الافتتاحي", labelEn: "Opening Balance Date", type: "date", sample: "2025-01-01" },
+            creditLimit: { labelAr: "الحد الائتماني للسحب على المكشوف", labelEn: "Overdraft Credit Limit", type: "number", isSensitive: true, sample: 1000000 },
             iban: { labelAr: "رقم الآيبان الدولي (IBAN)", labelEn: "IBAN", type: "string", sample: "EG123456789012345678901234567" },
-            swiftCode: { labelAr: "سويفت كود البنك (SWIFT)", labelEn: "SWIFT / BIC", type: "string", sample: "NBEGEGCX" },
+            swiftCode: { labelAr: "سويفت كود البنك (SWIFT)", labelEn: "SWIFT / BIC", type: "string", sample: "QNBAEGCX" },
             currency: { labelAr: "العملة", labelEn: "Currency", type: "string", sample: "EGP" },
           }
         },
@@ -793,15 +801,24 @@ export const APP_ARCHITECTURE = {
         },
         banks: {
           id: "banks",
-          collection: "bank_accounts",
+          collection: "corporate_banks,system_config",
           labelAr: "الحسابات البنكية والشيكات",
           labelEn: "Bank Accounts & Cheques",
           icon: "Landmark",
+          subtabs: [
+            { id: "overview", labelAr: "دليل الحسابات والأرصدة", labelEn: "Accounts Directory Overview", isDefault: true },
+            { id: "configuration", labelAr: "التهيئة والإعدادات", labelEn: "Configuration" }
+          ],
           actions: [
             { key: "canView", labelAr: "معاينة الحسابات البنكية", labelEn: "View Banks" },
+            { key: "canConfigureBanks", labelAr: "تهيئة قواعد البنوك والأرصدة الافتتاحية ودفاتر الشيكات والشعارات", labelEn: "Configure Bank Rules, Opening Balances, Cheque Books & Branding" },
           ],
           fields: {
-            id: { labelAr: "كود الحساب البنكي", labelEn: "Bank ID", type: "string", sample: "BNK-01" },
+            id: { labelAr: "كود الحساب البنكي", labelEn: "Bank ID", type: "string", sample: "BANK-01" },
+            bankGroup: { labelAr: "المؤسسة المصرفية", labelEn: "Bank Institution Group", type: "string", sample: "QNB" },
+            accountType: { labelAr: "طبيعة الحساب", labelEn: "Account Nature", type: "enum", options: ["current", "saving", "overdraft", "investment", "loan"], sample: "current" },
+            openingBalance: { labelAr: "الرصيد الافتتاحي", labelEn: "Opening Balance", type: "number", isSensitive: true, sample: 589404.38 },
+            currentBalance: { labelAr: "الرصيد الدفتري الحالي", labelEn: "Current Book Balance", type: "number", isSensitive: true, sample: 589404.38 },
           }
         },
         dues_tracking: {
@@ -1077,13 +1094,18 @@ export const APP_ARCHITECTURE = {
             { key: "canDelete", labelAr: "إنهاء أو إلغاء العقد", labelEn: "Terminate/Delete Contract" },
           ],
           fields: {
+            recordType: { labelAr: "نوع السجل", labelEn: "Record Type", type: "enum", options: ["contract", "invoice_discount", "deduction"], sample: "contract" },
             contractNumber: { labelAr: "رقم العقد", labelEn: "Contract Number", type: "string", required: true, sample: "CNT-2026-001" },
             clientId: { labelAr: "معرف العميل", labelEn: "Client ID", type: "string", required: true, sample: "CLI-001" },
+            brandLine: { labelAr: "نطاق البراند", labelEn: "Brand Line", type: "enum", options: ["tawoos", "private_label", "both"], sample: "tawoos" },
             startDate: { labelAr: "تاريخ بدء العقد", labelEn: "Contract Start Date", type: "date", required: true, sample: "2026-01-01" },
             endDate: { labelAr: "تاريخ انتهاء العقد", labelEn: "Contract End Date", type: "date", sample: "2026-12-31" },
-            rebateRate: { labelAr: "نسبة الخصم / العمولة السنوية", labelEn: "Rebate Rate (%)", type: "number", sample: 3.5 },
-            paymentTerms: { labelAr: "شروط وتسهيلات السداد", labelEn: "Payment Terms", type: "string", sample: "30 days rolling" },
-            status: { labelAr: "حالة العقد", labelEn: "Contract Status", type: "enum", options: ["active", "expired", "terminated"], sample: "active" }
+            creditDays: { labelAr: "فترة الائتمان (أيام)", labelEn: "Credit Days", type: "number", sample: 45 },
+            dueDateAnchor: { labelAr: "بداية احتساب الاستحقاق", labelEn: "Due Date Anchor", type: "enum", options: ["invoice_date", "end_of_supply_month", "as_sold"], sample: "invoice_date" },
+            rules: { labelAr: "قواعد خصومات العقد (M$/M%/M%-CS/Q$/Q%/A$/A%)", labelEn: "Contract Deduction Rules", type: "object", sample: {} },
+            taxMode: { labelAr: "المعاملة الضريبية للخصم", labelEn: "Deduction Tax Mode", type: "enum", options: ["pre_vat", "vat_14", "vat_14_wht_1", "custom"], sample: "pre_vat" },
+            etaInvoice: { labelAr: "تتبع فاتورة العميل على منظومة الضرائب", labelEn: "Client ETA Portal Invoice Tracking", type: "object", sample: {} },
+            status: { labelAr: "حالة العقد", labelEn: "Contract Status", type: "enum", options: ["active", "draft", "expired", "terminated"], sample: "active" }
           }
         }
       }
@@ -1167,6 +1189,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canReceiveWarehouseReturn: true,
       canRegisterAccountantReturn: true,
       canResolveReturnDiscrepancy: true,
+      canConfigureBanks: true,
       canIssueInvoice: true,
       canApproveAndSubmitEta: true,
       canVoidInvoice: true,
@@ -1294,6 +1317,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canReceiveWarehouseReturn: false,
       canRegisterAccountantReturn: false,
       canResolveReturnDiscrepancy: false,
+      canConfigureBanks: false,
       canIssueInvoice: true,
       canApproveAndSubmitEta: false,
       canVoidInvoice: false,
@@ -1933,13 +1957,13 @@ export const SALES_DISTRIBUTION_UX_ARCHITECTURE = {
  * Sales Invoicing & Egypt ETA e-Invoicing Architecture Specification
  */
 export const SALES_INVOICING_AND_ETA_ARCHITECTURE = {
-  version: '2.0-eta-and-tax-transform',
+  version: '2.1-eta-unit-mapping-and-usb-cades',
   collections: ['sales_invoices', 'eta_pdf_archives'],
   rules: {
-    documentCentricIsolation: 'Tax Invoices (Tawoos/PL) and Internal Delivery Notes maintain strictly separated sequences, prefixes, starting serials, and subtabs sorted newest-serial-first.',
+    documentCentricIsolation: 'Tax Invoices (Tawoos/PL) and Internal Delivery Notes maintain strictly separated sequences, prefixes, configurable starting serials, and subtabs sorted newest-serial-first.',
     internalTaxTransformation: 'Internal Tax Transformation converts Delivery Notes to inclusive VAT Tax Invoices keeping original grand total exact, enforces configurable ETA Cash Sales cap (25,000 EGP), and suppresses Delivery Note GL upon Tax issuance.',
-    cairoTimezoneAndUnits: 'All invoicing timestamps and ETA dateTimeIssued conform to Africa/Cairo; ETA unit mappings use CT (Carton) and PK (Shrink/Pack) with banned placeholder packing labels stripped.',
-    etaSigningAndVerification: 'Supports v0.9/v1.0 payloads, USB e-Token signing bridge, automated 15m/post-push PDF archiving in eta_pdf_archives, and 6-point External ETA verification (external_valid vs external_mismatch).'
+    cairoTimezoneAndUnits: 'All invoicing timestamps and ETA dateTimeIssued conform to Africa/Cairo; System Configuration EtaUnitMappingModal maps internal product/packing units to official ETA codes (CT, PK, SH, IVL, RUN, etc.) with banned placeholder packing labels stripped.',
+    etaSigningAndVerification: 'Supports v0.9/v1.0 payloads, Windows USB e-Token CAdES-BES signing bridge using digestedData OID 1.2.840.113549.1.7.5 + full ESSCertIDv2 IssuerSerial + company-certificate matching, scannable EAN-13 B&W laser print, automated 15m/post-push PDF archiving in eta_pdf_archives, and 6-point External ETA verification.'
   }
 };
 
@@ -1947,7 +1971,7 @@ export const SALES_INVOICING_AND_ETA_ARCHITECTURE = {
  * Sales Financial Integrity, Fulfillment Gate & Pallet-Tracked Perpetual COGS Architecture
  */
 export const SALES_FINANCIAL_INTEGRITY_AND_COGS_ARCHITECTURE = {
-  version: '2.0-pallet-perpetual-cogs-and-gate',
+  version: '2.1-pallet-perpetual-cogs-and-dispatch-exceptions',
   glAccounts: {
     rawMaterialsInventory: '1020201',
     wipInventory: '1020202',
@@ -1962,7 +1986,34 @@ export const SALES_FINANCIAL_INTEGRITY_AND_COGS_ARCHITECTURE = {
   },
   rules: {
     preTransitFulfillmentGate: 'evaluateOrderAdvanceGate blocks supply orders (and merged_on_parent split children via parent billing order) past prepare unless both a confirmed truck dispatch and all required committed invoices exist; General Admin bypass logs a mandatory written reason.',
-    salesDeliveryGlAndAdvances: 'syncOrderDeliveryGlCore posts/reverses JE-SINV-{docId} and JE-COGS-{docId} honoring Dual-Ledger isTaxOfficial; paymentStatus is independent of fulfillmentStatus; excess cash/bank receipts book to Customer Advances 2020205; client pickers list Main Client Trade Names with optional Branch filtering.',
-    manualPalletCogsChain: 'Inventory valuation flows atomically via JE-WIP-{palletId} (1020201 -> 1020202), JE-FGI-{palletId} via inventoryAcceptFgTransfer (1020202 -> 1020203), strict manual dispatch picking in TruckDispatchModal (weightedCostPerLarge), RET-PAL-* (status: return_accepted) on warehouse returns, JE-COGS-{docId} (1020203 -> 3010101), and JE-OB-FG-INIT opening stock sync.'
+    salesDeliveryGlAndAdvances: 'syncOrderDeliveryGlCore posts/reverses JE-SINV-{docId} and JE-COGS-{docId} honoring Dual-Ledger isTaxOfficial; paymentStatus is independent of fulfillmentStatus; excess cash/bank receipts book to Customer Advances 2020205; ClientReceivablesSubTab and CashVoucherModal support chronological multi-invoice client settlements.',
+    manualPalletCogsChain: 'Inventory valuation flows atomically via JE-WIP-{palletId} (1020201 -> 1020202), JE-FGI-{palletId} via inventoryAcceptFgTransfer (1020202 -> 1020203), manual dispatch picking in TruckDispatchModal (weightedCostPerLarge), RET-PAL-* (status: return_accepted) on warehouse returns, JE-COGS-{docId} (1020203 -> 3010101), and JE-OB-FG-INIT opening stock sync.',
+    dispatchControlledExceptions: 'General Admin may approve two audited dispatch exceptions (with clear exception-type distinction in cards/actions): (1) Pallet-Picking Bypass using all-existing-stock weighted average cost (computeAllExistingStockWeightedCost) and flagging needsPalletizing for deferred pallet assignment via salesAssignDeferredPallets; (2) Temp Save on Insufficient Stock flagging pendingStockDeduction for automatic FIFO deduction upon inward stock via salesReconcilePendingDispatchStock, inventoryAcceptFgTransfer, returns, and opening stock updates.'
+  }
+};
+
+/**
+ * Client Contracts, Invoice Discounts & Commercial Deductions Architecture
+ */
+export const CLIENT_CONTRACTS_AND_DEDUCTIONS_ARCHITECTURE = {
+  version: '1.0-client-contracts-and-deductions',
+  collections: ['client_contracts'],
+  rules: {
+    contractsAndDiscounts: 'Manages client annual/periodic rebate contracts (M$/M%/M%-CS/Q$/Q%/A$/A% calculated strictly VAT-excluded via clientContractsEngine.js), standalone period-bounded invoice discounts (tab 2), and deduction claim settlements.',
+    scopedAuditAndReceivables: 'Provides scoped per-card/per-row Audit Trail menus across all 3 subtabs and integrates directly with ClientReceivablesSubTab in Dues Tracking.'
+  }
+};
+
+/**
+ * Finance Bank Accounts, 3-Date Engine, Branding & Rules Configuration Architecture
+ */
+export const BANKS_AND_TREASURY_CONFIG_ARCHITECTURE = {
+  version: '1.0-phase1-accounts-config-and-branding',
+  collections: ['corporate_banks', 'system_config'],
+  configDocPath: 'system_config/bank_configuration',
+  rules: {
+    ssotAccountOwnership: 'Master Data Bank Accounts Master (corporate_banks) is the canonical account SSOT supporting 5 natures (current, saving, overdraft, investment, loan), optional CPS tag on current accounts, cheque-book toggle, nature-specific limits/terms, and custom short Bank Group codes without Authorized Signatories UI. Finance Banks renders a permission-gated shortcut to Master Data.',
+    threeDateAndFeeRulesEngine: 'bankEngine.js models 3 transaction dates (postingDate, expectedValueDate, valueDate), resolves fee formulas (none, fixed, percent with min/max cap, fixed_plus_percent) and clearing timeframes (Egypt Sun-Thu working days vs calendar days) across Transaction > Account Override > Counterparty Override > Bank Rule precedence.',
+    brandingAndCustomizableSeed: 'system_config/bank_configuration stores per-group logoDataUrl (compressed PNG/SVG <=160px) and coordinated color schemes (bankBrands), Cheque Book Serial Ranges (chequeBookRanges with overlap detection), and Counterparty Banks Directory. BankSeedImportModal supports customizable import of the 25 BANKS 25-26 accounts, 19 counterparties, 5 cheque books, and baseline bank rules.'
   }
 };

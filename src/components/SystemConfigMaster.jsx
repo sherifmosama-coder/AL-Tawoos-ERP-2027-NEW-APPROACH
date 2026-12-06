@@ -4,14 +4,9 @@ import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
 import {
   doc,
-  getDoc,
   setDoc,
   onSnapshot,
   collection,
-  query,
-  where,
-  limit,
-  getDocs,
   serverTimestamp
 } from 'firebase/firestore';
 import {
@@ -33,11 +28,13 @@ import {
   Upload,
   RefreshCw,
   AlertTriangle,
-  Usb
+  Usb,
+  Ruler
 } from 'lucide-react';
 import { MASTER_COLLECTIONS_REGISTRY, COLLECTION_DISPLAY_NAMES, getCollectionDisplayName } from './AdminControlPanel';
 import VatNumberInput from './VatNumberInput';
 import { extractCoordinates } from '../utils/locationUtils';
+import EtaUnitMappingModal from './invoicing/EtaUnitMappingModal';
 
 export default function SystemConfigMaster({
   currentUser = {},
@@ -75,7 +72,6 @@ export default function SystemConfigMaster({
 
   const [collectionCounts, setCollectionCounts] = useState({});
   const [issuedSeqCounts, setIssuedSeqCounts] = useState({ tax: 0, dn: 0 });
-  const [savedProfileBaseline, setSavedProfileBaseline] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
@@ -96,6 +92,7 @@ export default function SystemConfigMaster({
   const [showProdConfirmBox, setShowProdConfirmBox] = useState(false);
   const [prodConfirmInput, setProdConfirmInput] = useState('');
   const [isSwitchingEtaEnv, setIsSwitchingEtaEnv] = useState(false);
+  const [showEtaUnitModal, setShowEtaUnitModal] = useState(false);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -107,19 +104,16 @@ export default function SystemConfigMaster({
     const unsubProfile = onSnapshot(doc(db, 'system_config', 'company_profile'), (snap) => {
       if (snap.exists()) {
         const data = snap.data();
-        setSavedProfileBaseline(data);
         setCompanyProfile((prev) => ({ ...prev, ...data }));
         setEtaVaultForm((prev) => ({
           ...prev,
           etaActivityCode: String(data.etaActivityCode || prev.etaActivityCode || '1079'),
           etaBranchCode: String(data.etaBranchCode ?? prev.etaBranchCode ?? '0'),
         }));
-      } else {
-        setSavedProfileBaseline({});
       }
     });
 
-    // Subscribe to sales_invoices to check whether Tax or DN sequences already have issued docs
+    // Subscribe to active sales_invoices to show how many docs currently exist per sequence
     const unsubInvoices = onSnapshot(
       collection(db, 'sales_invoices'),
       (snap) => {
@@ -127,6 +121,8 @@ export default function SystemConfigMaster({
         let dn = 0;
         snap.docs.forEach((d) => {
           const item = d.data();
+          const st = String(item?.status || 'issued').toLowerCase();
+          if (st === 'voided' || st === 'superseded' || item?.isLatestVersion === false) return;
           if (item?.docType === 'DeliveryNote' || item?.sequenceType === 'dn') dn += 1;
           else tax += 1;
         });
@@ -153,18 +149,7 @@ export default function SystemConfigMaster({
     };
   }, []);
 
-  const isTaxStartLocked = Boolean(
-    savedProfileBaseline?.taxStartingSerialLocked ||
-      Number(savedProfileBaseline?.taxStartingSerial || 0) > 0 ||
-      issuedSeqCounts.tax > 0
-  );
-  const isDnStartLocked = Boolean(
-    savedProfileBaseline?.dnStartingSerialLocked ||
-      Number(savedProfileBaseline?.dnStartingSerial || 0) > 0 ||
-      issuedSeqCounts.dn > 0
-  );
-
-  // Save company profile
+  // Save company profile (General Admin can freely adjust starting serials before going live)
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     if (!isGeneralAdmin) {
@@ -175,37 +160,11 @@ export default function SystemConfigMaster({
     setIsSaving(true);
     try {
       const profileRef = doc(db, 'system_config', 'company_profile');
-      const [latestSnap, taxExistSnap, dnExistSnap] = await Promise.all([
-        getDoc(profileRef),
-        getDocs(query(collection(db, 'sales_invoices'), where('sequenceType', '==', 'tax'), limit(1))),
-        getDocs(query(collection(db, 'sales_invoices'), where('sequenceType', '==', 'dn'), limit(1))),
-      ]);
-      const latestData = latestSnap.exists() ? latestSnap.data() : {};
-
-      const taxLockedOnServer = Boolean(
-        latestData.taxStartingSerialLocked ||
-          Number(latestData.taxStartingSerial || 0) > 0 ||
-          !taxExistSnap.empty
-      );
-      const dnLockedOnServer = Boolean(
-        latestData.dnStartingSerialLocked ||
-          Number(latestData.dnStartingSerial || 0) > 0 ||
-          !dnExistSnap.empty
-      );
-
       const parsedTaxStart = Math.floor(Number(companyProfile.taxStartingSerial || 0));
       const parsedDnStart = Math.floor(Number(companyProfile.dnStartingSerial || 0));
 
-      const finalTaxStart = taxLockedOnServer
-        ? Number(latestData.taxStartingSerial || 0) || ''
-        : parsedTaxStart > 0
-          ? parsedTaxStart
-          : '';
-      const finalDnStart = dnLockedOnServer
-        ? Number(latestData.dnStartingSerial || 0) || ''
-        : parsedDnStart > 0
-          ? parsedDnStart
-          : '';
+      const finalTaxStart = parsedTaxStart > 0 ? parsedTaxStart : '';
+      const finalDnStart = parsedDnStart > 0 ? parsedDnStart : '';
 
       await setDoc(
         profileRef,
@@ -214,9 +173,9 @@ export default function SystemConfigMaster({
           taxSerialPrefix: String(companyProfile.taxSerialPrefix || '').trim(),
           dnSerialPrefix: String(companyProfile.dnSerialPrefix || '').trim(),
           taxStartingSerial: finalTaxStart,
-          taxStartingSerialLocked: Boolean(taxLockedOnServer || parsedTaxStart > 0),
+          taxStartingSerialLocked: false,
           dnStartingSerial: finalDnStart,
-          dnStartingSerialLocked: Boolean(dnLockedOnServer || parsedDnStart > 0),
+          dnStartingSerialLocked: false,
           updatedAt: serverTimestamp(),
           updatedBy: currentUser?.id || 'admin',
         },
@@ -524,21 +483,24 @@ export default function SystemConfigMaster({
                 />
               </div>
 
-              {/* Invoice & Delivery Note Sequences (Prefix + One-Time Starting Serial) */}
+              {/* Invoice & Delivery Note Sequences (Prefix + Starting Serial) */}
               <div className="pt-3 border-t border-slate-100 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <Hash className="w-4 h-4 text-indigo-600" />
                     <h4 className="font-extrabold text-xs text-slate-800">
                       {isAr
-                        ? 'ترقيم وبادئة مستندات الفواتير وإذون التسليم (يُحدد رقم البداية مرة واحدة)'
-                        : 'Invoice & Delivery Note Serial Sequences & Prefixes (Starting # Set Once)'}
+                        ? 'ترقيم وبادئة مستندات الفواتير وإذون التسليم'
+                        : 'Invoice & Delivery Note Serial Sequences & Prefixes'}
                     </h4>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                    {isAr
-                      ? 'يُغلق رقم البداية نهائياً بعد الحفظ الأول أو إصدار أول مستند'
-                      : 'Starting serial locks permanently after first save or issuance'}
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200">
+                    <ShieldCheck className="w-3 h-3" />
+                    <span>
+                      {isAr
+                        ? 'قابل للتعديل بواسطة المسؤول العام فقط'
+                        : 'Editable by General Admin only'}
+                    </span>
                   </span>
                 </div>
 
@@ -549,10 +511,9 @@ export default function SystemConfigMaster({
                       <span className="font-black text-indigo-950 text-xs">
                         {isAr ? 'الفواتير الضريبية (طاووس + علامة خاصة)' : 'Tax Invoices (Tawoos + PL)'}
                       </span>
-                      {isTaxStartLocked && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black">
-                          <Lock className="w-2.5 h-2.5" />
-                          <span>{isAr ? 'مقفل (تم التحديد)' : 'Locked (Set)'}</span>
+                      {issuedSeqCounts.tax > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black font-mono">
+                          {issuedSeqCounts.tax} {isAr ? 'مستند صادر' : 'issued'}
                         </span>
                       )}
                     </div>
@@ -577,7 +538,7 @@ export default function SystemConfigMaster({
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'رقم بداية التسلسل (مرة واحدة)' : 'Starting Serial # (Once)'}
+                          {isAr ? 'رقم بداية التسلسل' : 'Starting Serial #'}
                         </label>
                         <input
                           type="number"
@@ -585,7 +546,7 @@ export default function SystemConfigMaster({
                           min={1}
                           step={1}
                           value={companyProfile.taxStartingSerial ?? ''}
-                          disabled={!isGeneralAdmin || isTaxStartLocked}
+                          disabled={!isGeneralAdmin}
                           placeholder="1"
                           onChange={(e) =>
                             setCompanyProfile({
@@ -605,10 +566,9 @@ export default function SystemConfigMaster({
                       <span className="font-black text-amber-950 text-xs">
                         {isAr ? 'إذون التسليم (Delivery Notes)' : 'Delivery Notes (DN)'}
                       </span>
-                      {isDnStartLocked && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black">
-                          <Lock className="w-2.5 h-2.5" />
-                          <span>{isAr ? 'مقفل (تم التحديد)' : 'Locked (Set)'}</span>
+                      {issuedSeqCounts.dn > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black font-mono">
+                          {issuedSeqCounts.dn} {isAr ? 'مستند صادر' : 'issued'}
                         </span>
                       )}
                     </div>
@@ -633,7 +593,7 @@ export default function SystemConfigMaster({
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'رقم بداية التسلسل (مرة واحدة)' : 'Starting Serial # (Once)'}
+                          {isAr ? 'رقم بداية التسلسل' : 'Starting Serial #'}
                         </label>
                         <input
                           type="number"
@@ -641,7 +601,7 @@ export default function SystemConfigMaster({
                           min={1}
                           step={1}
                           value={companyProfile.dnStartingSerial ?? ''}
-                          disabled={!isGeneralAdmin || isDnStartLocked}
+                          disabled={!isGeneralAdmin}
                           placeholder="1"
                           onChange={(e) =>
                             setCompanyProfile({
@@ -807,25 +767,42 @@ export default function SystemConfigMaster({
                 </div>
               </div>
 
-              <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-black ${
-                  companyProfile.etaEnvironment === 'production'
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                    : 'bg-sky-50 border-sky-300 text-sky-900'
-                }`}
-              >
-                {companyProfile.etaEnvironment === 'production' ? (
-                  <>
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>{isAr ? 'بيئة التشغيل الفعلي: PRODUCTION v1.0' : 'ACTIVE: PRODUCTION (v1.0)'}</span>
-                  </>
-                ) : (
-                  <>
-                    <FlaskConical className="w-3.5 h-3.5 text-sky-600" />
-                    <span>{isAr ? 'بيئة الاختبار: PRE-PROD Sandbox' : 'ACTIVE: PRE-PROD Sandbox'}</span>
-                  </>
-                )}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowEtaUnitModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-black cursor-pointer transition"
+                  title={isAr ? 'تعيين أكواد وحدات المنتجات الرسمية لبوابة الضرائب (ETA)' : 'Map product units to official ETA UnitTypes'}
+                >
+                  <Ruler className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>{isAr ? 'تعيين وحدات ETA للمنتجات' : 'ETA Product Units'}</span>
+                  {companyProfile?.etaUnitMappings && Object.keys(companyProfile.etaUnitMappings).length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono">
+                      {Object.keys(companyProfile.etaUnitMappings).length}
+                    </span>
+                  )}
+                </button>
+
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-black ${
+                    companyProfile.etaEnvironment === 'production'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                      : 'bg-sky-50 border-sky-300 text-sky-900'
+                  }`}
+                >
+                  {companyProfile.etaEnvironment === 'production' ? (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{isAr ? 'بيئة التشغيل الفعلي: PRODUCTION v1.0' : 'ACTIVE: PRODUCTION (v1.0)'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <FlaskConical className="w-3.5 h-3.5 text-sky-600" />
+                      <span>{isAr ? 'بيئة الاختبار: PRE-PROD Sandbox' : 'ACTIVE: PRE-PROD Sandbox'}</span>
+                    </>
+                  )}
+                </span>
+              </div>
             </div>
 
             {/* Active Environment Switcher (General Admin Explicit Confirmation Guard) */}
@@ -1223,6 +1200,16 @@ export default function SystemConfigMaster({
           </div>
         </div>
       </div>
+
+      <EtaUnitMappingModal
+        isOpen={showEtaUnitModal}
+        onClose={() => setShowEtaUnitModal(false)}
+        isAr={isAr}
+        isGeneralAdmin={isGeneralAdmin}
+        companyProfile={companyProfile}
+        currentUser={currentUser}
+        onSaved={() => showToast(isAr ? 'تم حفظ تعيينات وحدات ETA بنجاح' : 'ETA unit mappings saved')}
+      />
     </div>
   );
 }

@@ -28,6 +28,7 @@ import {
   Check,
   Edit3,
   Clock,
+  ShieldAlert,
 } from 'lucide-react';
 import { db, functions } from '../firebase.js';
 import { httpsCallable } from 'firebase/functions';
@@ -136,6 +137,7 @@ export default function TruckDispatchMaster({
   // Modals, Menus & Toast
   const [activeDispatchTripId, setActiveDispatchTripId] = useState(null);
   const [activeDispatchMode, setActiveDispatchMode] = useState('edit'); // 'edit' | 'view'
+  const [resolvingApprovalTripId, setResolvingApprovalTripId] = useState(null);
   const [activeReturnTripId, setActiveReturnTripId] = useState(null);
   const [auditTripId, setAuditTripId] = useState(null);
   const [versionsModalTripId, setVersionsModalTripId] = useState(null);
@@ -166,6 +168,29 @@ export default function TruckDispatchMaster({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [openMenuTripId, openQtyTooltipTripId]);
+
+  const handleResolveCardApproval = async (tripId, decision) => {
+    if (!isGeneralAdmin || !tripId) return;
+    setResolvingApprovalTripId(tripId);
+    try {
+      const fn = httpsCallable(functions, 'salesResolveDispatchExceptionApproval');
+      await fn({
+        tripId,
+        decision,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
+      showToast(
+        decision === 'approve'
+          ? (isAr ? 'تمت موافقة المسؤول العام وتنفيذ الصرف بنجاح ✓' : 'General Admin approved & confirmed dispatch ✓')
+          : (isAr ? 'تم رفض طلب الاستثناء.' : 'Exception request rejected.')
+      );
+    } catch (err) {
+      console.error('Error resolving exception approval:', err);
+      alert(isAr ? `تعذر تنفيذ القرار: ${err.message}` : `Failed to resolve approval: ${err.message}`);
+    } finally {
+      setResolvingApprovalTripId(null);
+    }
+  };
 
   const handleCopyPlateNumber = async (trip) => {
     const plate = trip?.plateNumber;
@@ -1425,6 +1450,143 @@ export default function TruckDispatchMaster({
                           {isAr ? `يُضاف للمخزن: ${dDoc.stockReturnDate}` : `Deferred to: ${dDoc.stockReturnDate}`}
                         </span>
                       )}
+
+                      {trip.approvalRequestStatus === 'pending_admin_approval' && (() => {
+                        const reqFlags = dDoc?.approvalRequestFlags || {};
+                        const reqBypass = Boolean(reqFlags.bypassPalletPicking);
+                        const reqShortage = Boolean(reqFlags.allowInsufficientStockTempSave);
+                        const shortfallMap = dDoc?.approvalShortfallByCol || {};
+                        const draftCols = Array.isArray(dDoc?.pendingApprovalDraft?.payload?.columns)
+                          ? dDoc.pendingApprovalDraft.payload.columns
+                          : [];
+                        const shortageItems = Object.entries(shortfallMap)
+                          .filter(([, q]) => Number(q || 0) > 0.001)
+                          .map(([ck, q]) => {
+                            const col = draftCols.find((c) => c.colKey === ck) || {};
+                            return {
+                              colKey: ck,
+                              label: isAr
+                                ? col.nameAr || col.optionCode || ck
+                                : col.nameEn || col.optionCode || ck,
+                              code: col.optionCode || col.productCode || '',
+                              shortQty: roundQty(q),
+                              reqQty: roundQty(col.totalDispatchedQty || 0),
+                            };
+                          });
+                        return (
+                          <div className="w-full mt-1.5 p-2.5 rounded-xl bg-purple-50 border border-purple-300 text-[11px] text-purple-950 flex flex-wrap items-center justify-between gap-2">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5 font-black">
+                                <Clock className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+                                <span>
+                                  {isAr ? 'طلب موافقة المسؤول العام:' : 'Pending Admin Approval:'}
+                                </span>
+                                {reqBypass && (
+                                  <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-950 border border-indigo-300 text-[10px] font-black">
+                                    {isAr ? 'تجاوز انتقاء الباليتات (يحتاج باليتات لاحقاً)' : 'Bypass Pallet Picking (Needs Palletizing)'}
+                                  </span>
+                                )}
+                                {reqShortage && (
+                                  <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-950 border border-amber-300 text-[10px] font-black">
+                                    {isAr
+                                      ? `نقص رصيد — حفظ مؤقت (عجز ${roundQty(dDoc?.approvalShortfallTotal || 0)} كرتونة)`
+                                      : `Stock Shortage — Temp Save (Short ${roundQty(dDoc?.approvalShortfallTotal || 0)} ctn)`}
+                                  </span>
+                                )}
+                                <span className="text-[10px] font-bold text-purple-700">
+                                  ({isAr ? 'بواسطة:' : 'By:'} {dDoc?.approvalRequestedByName || '—'})
+                                </span>
+                              </div>
+                              {shortageItems.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                                  <span className="font-bold text-amber-900">
+                                    {isAr ? 'الأصناف الناقصة:' : 'Short SKUs:'}
+                                  </span>
+                                  {shortageItems.map((si) => (
+                                    <span
+                                      key={si.colKey}
+                                      className="px-1.5 py-0.5 rounded bg-white border border-amber-300 text-amber-950 font-mono font-bold"
+                                    >
+                                      {si.label}{si.code ? ` [${si.code}]` : ''}: {isAr ? 'عجز' : 'Short'} {si.shortQty}
+                                      {si.reqQty > 0 ? ` / ${si.reqQty}` : ''}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {dDoc?.approvalRequestReason && (
+                                <div className="text-[10.5px] text-purple-800">
+                                  {isAr ? 'السبب:' : 'Reason:'} {dDoc.approvalRequestReason}
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveDispatchMode('edit');
+                                  setActiveDispatchTripId(trip.id);
+                                }}
+                                className="px-2.5 py-1 rounded-lg border border-purple-300 bg-white hover:bg-purple-100 text-purple-900 text-[10.5px] font-bold cursor-pointer"
+                              >
+                                {isAr ? 'مراجعة التفاصيل' : 'Review Details'}
+                              </button>
+                              {isGeneralAdmin && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={resolvingApprovalTripId === trip.id}
+                                    onClick={() => handleResolveCardApproval(trip.id, 'approve')}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-black cursor-pointer"
+                                  >
+                                    {resolvingApprovalTripId === trip.id
+                                      ? (isAr ? 'جاري التنفيذ...' : 'Processing...')
+                                      : (isAr ? 'موافقة ✓' : 'Approve ✓')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={resolvingApprovalTripId === trip.id}
+                                    onClick={() => handleResolveCardApproval(trip.id, 'reject')}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[10.5px] font-black cursor-pointer"
+                                  >
+                                    {isAr ? 'رفض' : 'Reject'}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      {trip.needsPalletizing && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveDispatchMode('edit');
+                            setActiveDispatchTripId(trip.id);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 text-[10.5px] font-black cursor-pointer transition"
+                          title={isAr ? 'انقر لتخصيص الباليتات الفعلية لهذا الإذن' : 'Click to assign actual pallets to this dispatch'}
+                        >
+                          <ShieldAlert className="w-3 h-3 text-amber-700" />
+                          <span>{isAr ? 'يحتاج تخصيص باليتات' : 'Needs Palletizing'}</span>
+                        </button>
+                      )}
+
+                      {trip.pendingStockDeduction && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300 text-[10.5px] font-black"
+                          title={isAr
+                            ? 'حفظ مؤقت مع نقص الرصيد — سيتم الخصم التلقائي فور تحديث رصيد المخزون'
+                            : 'Temporary save on insufficient stock — will auto-deduct when stock is updated'}
+                        >
+                          <AlertTriangle className="w-3 h-3 text-rose-600" />
+                          <span>
+                            {isAr
+                              ? `معلق - نقص رصيد (عجز ${roundQty(trip.pendingDeductionTotalQty || 0)})`
+                              : `Pending Stock Deduction (Short ${roundQty(trip.pendingDeductionTotalQty || 0)})`}
+                          </span>
+                        </span>
+                      )}
                     </div>
 
                     {/* Vehicle (Name/Model only + Hover Plate + Copy Plate Icon), Driver & Summary Cartons */}
@@ -2126,12 +2288,26 @@ export default function TruckDispatchMaster({
               ? canEditDispatchedTrip
               : canDispatchTruck
           }
-          onSaved={() => {
-            showToast(
-              isAr
-                ? `تم اعتماد بيان التحميل والصرف لتحميل #${activeDispatchTrip.loadingOrderNumber} بنجاح`
-                : `Confirmed FG Dispatch Gate for Trip #${activeDispatchTrip.loadingOrderNumber}`
-            );
+          onSaved={(_savedDoc, meta = {}) => {
+            if (meta?.isApprovalRequest) {
+              showToast(
+                isAr
+                  ? `تم إرسال طلب موافقة المسؤول العام لرحلة #${activeDispatchTrip.loadingOrderNumber}`
+                  : `Submitted General Admin approval request for Trip #${activeDispatchTrip.loadingOrderNumber}`
+              );
+            } else if (meta?.isPalletAssigned) {
+              showToast(
+                isAr
+                  ? `تم تخصيص الباليتات الفعلية لرحلة #${activeDispatchTrip.loadingOrderNumber} بنجاح ✓`
+                  : `Assigned actual pallets for Trip #${activeDispatchTrip.loadingOrderNumber} ✓`
+              );
+            } else {
+              showToast(
+                isAr
+                  ? `تم اعتماد بيان التحميل والصرف لتحميل #${activeDispatchTrip.loadingOrderNumber} بنجاح`
+                  : `Confirmed FG Dispatch Gate for Trip #${activeDispatchTrip.loadingOrderNumber}`
+              );
+            }
           }}
           isAr={isAr}
         />

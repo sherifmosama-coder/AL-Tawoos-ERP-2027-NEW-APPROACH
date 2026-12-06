@@ -7,6 +7,7 @@ import {
   DEFAULT_ROLE_PERMISSIONS,
   getPermissionCellMeta,
 } from '../config/appArchitecture';
+import { getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
 import { getRecordDepartmentIds } from '../utils/personnelDirectory';
 import {
   ShieldCheck,
@@ -39,6 +40,12 @@ export default function ScopedPermissionMatrixModal({
 
   const [activeMode, setActiveMode] = useState(initialMode || 'users');
   const [moduleFilter, setModuleFilter] = useState('all');
+  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
+  useEffect(() => {
+    const handleModuleOrderUpdate = () => setModuleOrder(getStoredModuleOrder());
+    window.addEventListener('app_tab_config_updated', handleModuleOrderUpdate);
+    return () => window.removeEventListener('app_tab_config_updated', handleModuleOrderUpdate);
+  }, []);
   const [userOverridesState, setUserOverridesState] = useState({});
   const [deptOverridesState, setDeptOverridesState] = useState({});
   const [liveDepartments, setLiveDepartments] = useState([]);
@@ -454,7 +461,7 @@ export default function ScopedPermissionMatrixModal({
                   className="px-2.5 py-1 text-[11px] font-bold border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="all">{isAr ? 'كل الوحدات' : 'All Modules'}</option>
-                  {Object.values(APP_ARCHITECTURE.modules).map((mod) => (
+                  {sortModulesByOrder(Object.values(APP_ARCHITECTURE.modules), (m) => m.id, moduleOrder).map((mod) => (
                     <option key={mod.id} value={mod.id}>
                       {isAr ? mod.labelAr : mod.labelEn}
                     </option>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import {
   collection,
   onSnapshot,
@@ -745,6 +746,17 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       }
 
       await setDoc(doc(db, 'finished_products', targetCode), payload, { merge: true });
+      const hasOpeningStock = (payload.packagingOptions || []).some(
+        (o) => Number(o?.openingQtyLarge || 0) > 0 || Number(o?.openingQtySmall || 0) > 0
+      );
+      if (hasOpeningStock) {
+        try {
+          const reconcileFn = httpsCallable(functions, 'salesReconcilePendingDispatchStock');
+          await reconcileFn({});
+        } catch (recErr) {
+          console.warn('Pending dispatch stock reconcile skipped/deferred:', recErr?.message);
+        }
+      }
       setShowModal(false);
     } catch (err) {
       console.error('Error saving finished product:', err);

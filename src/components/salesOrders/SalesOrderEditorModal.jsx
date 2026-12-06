@@ -73,6 +73,7 @@ import {
   detectProductPrice,
   detectPromotionalDiscount,
 } from '../../utils/pricingEngine';
+import { resolveContractInvoiceDiscount } from '../../utils/clientContractsEngine';
 import {
   compressImage,
   SALES_ORDER_TYPES,
@@ -109,6 +110,8 @@ export function SalesOrderEditorModal({
   products = [],
   productCategories = [],
   priceLists = [],
+  invoiceDiscountSchedules = [],
+  clientContracts = [],
   strategies = [],
   vehicles = [],
   employees = [],
@@ -234,17 +237,15 @@ export function SalesOrderEditorModal({
     return deliv.length > 0 ? deliv : selectedClient.branches;
   }, [selectedClient]);
 
-  // SearchableSelect options for Delivery Branch picker
+  // SearchableSelect options for Delivery Branch picker (branch name only; region/address stay searchable via `specs`)
   const branchSelectOptions = useMemo(() => {
     return deliveryBranches.map((b) => {
       const id = b.id || 'br_main';
       const label = resolveBranchDisplayName(b, isAr);
-      const altName = isAr ? (b.nameEn || '') : (b.nameAr || '');
-      const sublabel = [altName, b.region, b.address].filter(Boolean).join(' · ');
       return {
         value: id,
         label,
-        sublabel,
+        sublabel: '',
         specs: `${b.nameAr || ''} ${b.nameEn || ''} ${b.name || ''} ${b.code || ''} ${b.region || ''} ${b.address || ''} ${b.contactPerson || ''} ${id}`.toLowerCase(),
         icon: MapPin,
         iconColor: b.isMain ? '#6366f1' : '#059669'
@@ -361,7 +362,9 @@ export function SalesOrderEditorModal({
   const clientOperationalProfile = useMemo(() => {
     if (!selectedClient) return null;
 
-    const br = clientBranches.find((b) => (b.id || 'br_main') === formData.branchId) || clientBranches[0] || null;
+    const br = formData.branchId
+      ? (clientBranches.find((b) => (b.id || 'br_main') === formData.branchId) || null)
+      : (clientBranches.length === 1 ? clientBranches[0] : null);
 
     // 1. Region & Address
     const region = br?.region || selectedClient.region || (isAr ? 'غير محدد' : 'Not specified');
@@ -472,7 +475,11 @@ export function SalesOrderEditorModal({
     const branchNotes = (br?.notes || '').trim();
 
     return {
-      branchName: br ? resolveBranchDisplayName(br, isAr) : (isAr ? 'الفرع الرئيسي' : 'Main Branch'),
+      branchName: br
+        ? resolveBranchDisplayName(br, isAr)
+        : (clientBranches.length > 1
+            ? (isAr ? 'اختر فرع التسليم لعرض بياناته' : 'Select branch to view details')
+            : (isAr ? 'الفرع الرئيسي' : 'Main Branch')),
       region,
       address,
       contactPerson,
@@ -553,16 +560,15 @@ export function SalesOrderEditorModal({
       ? (cl.tradeNameAr || cl.legalName || cl.tradeNameEn || cl.name || cl.id)
       : (cl.tradeNameEn || cl.tradeNameAr || cl.legalName || cl.name || cl.id);
 
-    // Auto-select branch:
-    // If admin modal: main administrative branch (br_main)
-    // If sales modal: first delivery branch (excluding main branch when alternatives exist)
+    // Auto-select branch ONLY if there is a single branch (sales mode); otherwise leave empty until explicitly chosen
     const branches = Array.isArray(cl.branches) ? cl.branches : [];
     let selectedBr = null;
     if (isAdminModal) {
       selectedBr = branches.find((b) => b.isMain) || branches[0] || null;
     } else {
       const deliveryList = branches.filter((b) => !b.isMain && b.id !== 'br_main');
-      selectedBr = deliveryList.length > 0 ? deliveryList[0] : (branches[0] || null);
+      const availableBranches = deliveryList.length > 0 ? deliveryList : branches;
+      selectedBr = availableBranches.length === 1 ? availableBranches[0] : null;
     }
 
     const branchId = selectedBr ? (selectedBr.id || 'br_main') : '';
@@ -595,8 +601,17 @@ export function SalesOrderEditorModal({
           priceLists
         });
 
+        const contractInfo = resolveContractInvoiceDiscount({
+          clientId: cl.id,
+          branchId,
+          invoiceDate: prev.invoiceDate,
+          productId: line.productId,
+          invoiceDiscountSchedules,
+          contracts: clientContracts
+        });
+
         const detectedUnitPrice = resolved.price || 0;
-        return calculateLineTotals(line, detectedUnitPrice, resolved.isPromotional, promoInfo.discountPct, prev.vatMode);
+        return calculateLineTotals(line, detectedUnitPrice, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
       });
 
       return {
@@ -647,7 +662,15 @@ export function SalesOrderEditorModal({
           productId: line.productId,
           priceLists
         });
-        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode);
+        const contractInfo = resolveContractInvoiceDiscount({
+          clientId: prev.clientId,
+          branchId: newBranchId,
+          invoiceDate: prev.invoiceDate,
+          productId: line.productId,
+          invoiceDiscountSchedules,
+          contracts: clientContracts
+        });
+        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
       });
 
       return {
@@ -661,19 +684,18 @@ export function SalesOrderEditorModal({
     });
   };
 
-  // Auto-select valid delivery branch if currently empty or invalid
+  // Auto-select delivery branch ONLY when the selected client has exactly one delivery branch
   useEffect(() => {
-    if (isAdminModal || !selectedClient || deliveryBranches.length === 0) return;
-    const currentValid = deliveryBranches.some((b) => b.id === formData.branchId);
-    if (!currentValid) {
-      const firstBranch = deliveryBranches[0];
-      const newBranchId = firstBranch.id || 'br_main';
-      const bName = resolveBranchDisplayName(firstBranch, isAr);
-      const reg = firstBranch.region || selectedClient.region || '';
-      const addr = firstBranch.address || selectedClient.address || '';
+    if (isAdminModal || !selectedClient || deliveryBranches.length !== 1) return;
+    const onlyBranch = deliveryBranches[0];
+    const onlyBranchId = onlyBranch.id || 'br_main';
+    if (formData.branchId !== onlyBranchId) {
+      const bName = resolveBranchDisplayName(onlyBranch, isAr);
+      const reg = onlyBranch.region || selectedClient.region || '';
+      const addr = onlyBranch.address || selectedClient.address || '';
       setFormData((prev) => ({
         ...prev,
-        branchId: newBranchId,
+        branchId: onlyBranchId,
         branchName: bName,
         region: reg,
         deliveryAddress: addr
@@ -724,7 +746,15 @@ export function SalesOrderEditorModal({
           productId: line.productId,
           priceLists
         });
-        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode);
+        const contractInfo = resolveContractInvoiceDiscount({
+          clientId: prev.clientId,
+          branchId: prev.branchId,
+          invoiceDate: newDate,
+          productId: line.productId,
+          invoiceDiscountSchedules,
+          contracts: clientContracts
+        });
+        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
       });
 
       return {
@@ -737,10 +767,14 @@ export function SalesOrderEditorModal({
   };
 
   // Helper to calculate a line item's totals
-  const calculateLineTotals = (line, detectedUnitPrice, isPromotional = false, promoDiscountPct = 0, vatMode = 'none') => {
+  const calculateLineTotals = (line, detectedUnitPrice, isPromotional = false, promoDiscountPct = 0, vatMode = 'none', contractDiscountPct = null) => {
     const qty = Math.max(0, Number(line.qty) || 0);
     const bonus = Math.max(0, Number(line.bonus) || 0);
     const manualDiscount = Math.max(0, Number(line.manualDiscountPerUnit) || 0);
+    const resolvedContractPct =
+      contractDiscountPct !== null && contractDiscountPct !== undefined
+        ? Math.max(0, Number(contractDiscountPct) || 0)
+        : Math.max(0, Number(line.contractDiscountPct) || 0);
 
     const isTaxable = vatMode && vatMode !== 'none';
     const isInclusive = vatMode === 'inclusive' || vatMode === 'inclusive_wht';
@@ -753,7 +787,8 @@ export function SalesOrderEditorModal({
       effectiveBaseUnitPrice = detectedUnitPrice / 1.14;
     }
 
-    const netBasePriceAfterDiscount = Math.max(0, effectiveBaseUnitPrice - manualDiscount);
+    const contractDiscountPerUnit = effectiveBaseUnitPrice * (resolvedContractPct / 100);
+    const netBasePriceAfterDiscount = Math.max(0, effectiveBaseUnitPrice - contractDiscountPerUnit - manualDiscount);
     const lineNet = qty * netBasePriceAfterDiscount;
     const lineVat = (isTaxable && hasVat) ? lineNet * 0.14 : 0;
     const lineWht = isWhtApplicable ? lineNet * 0.01 : 0;
@@ -766,6 +801,8 @@ export function SalesOrderEditorModal({
       effectiveBaseUnitPrice,
       isPromotional,
       promoDiscountPct,
+      contractDiscountPct: resolvedContractPct,
+      contractDiscountAmount: qty * contractDiscountPerUnit,
       lineNet,
       lineVat,
       lineWht,
@@ -866,6 +903,15 @@ export function SalesOrderEditorModal({
       priceLists
     });
 
+    const contractInfo = resolveContractInvoiceDiscount({
+      clientId: formData.clientId,
+      branchId: formData.branchId,
+      invoiceDate: formData.invoiceDate,
+      productId: prod.id,
+      invoiceDiscountSchedules,
+      contracts: clientContracts
+    });
+
     const opts = prod.packagingOptions || [];
     const primaryOpt = opts[0] || {};
     const hasMulti = hasMultiplePackingOptions(prod);
@@ -912,7 +958,8 @@ export function SalesOrderEditorModal({
       resolved.price || 0,
       resolved.isPromotional,
       promoInfo.discountPct,
-      overrideVatMode || formData.vatMode
+      overrideVatMode || formData.vatMode,
+      contractInfo.discountPct
     );
   };
 
@@ -1245,6 +1292,12 @@ export function SalesOrderEditorModal({
     // Client validation: Optional for 'admin', mandatory for 'collection' and sales/invoice
     if (!isDirectAdmin && !formData.clientId) {
       setErrorMsg(isAr ? 'يرجى اختيار العميل أولاً.' : 'Please select a client.');
+      return;
+    }
+
+    // Delivery branch validation when multiple branches exist and user hasn't picked one
+    if (!isAdminModal && formData.clientId && deliveryBranches.length > 0 && !formData.branchId) {
+      setErrorMsg(isAr ? 'يرجى اختيار فرع التسليم والمستودع أولاً.' : 'Please select a delivery branch first.');
       return;
     }
 
@@ -2176,15 +2229,15 @@ export function SalesOrderEditorModal({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[11px]">
                   {/* 1. Region & Address */}
-                  <div className="bg-white p-2.5 rounded-lg border border-slate-200/70 space-y-1">
+                  <div className="bg-white p-2.5 rounded-lg border border-slate-200/70 space-y-1 min-w-0">
                     <div className="text-slate-500 font-bold flex items-center gap-1 text-[10px]">
                       <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                       <span>{isAr ? 'المنطقة والعنوان' : 'Region & Address'}</span>
                     </div>
-                    <div className="font-bold text-slate-800 truncate" title={clientOperationalProfile.region}>
+                    <div className="font-bold text-slate-800 whitespace-normal break-words">
                       [{clientOperationalProfile.region}]
                     </div>
-                    <div className="text-slate-600 truncate text-[10px]" title={clientOperationalProfile.address}>
+                    <div className="text-slate-600 whitespace-normal break-words leading-relaxed text-[10.5px]">
                       {clientOperationalProfile.address}
                     </div>
                   </div>
@@ -2946,6 +2999,14 @@ export function SalesOrderEditorModal({
                                       title={isAr ? `عرض ترويجي (${line.promoDiscountPct ? `${line.promoDiscountPct.toFixed(1)}%` : ''})` : `Promotional (-${line.promoDiscountPct?.toFixed(1)}%)`}
                                     >
                                       <Zap className="w-3 h-3 text-rose-500 fill-rose-500" />
+                                    </span>
+                                  )}
+                                  {Number(line.contractDiscountPct) > 0 && (
+                                    <span
+                                      className="inline-flex items-center gap-0.5 text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200 text-[10px] font-bold font-mono"
+                                      title={isAr ? `خصم فاتورة ثابت حسب العقد (${Number(line.contractDiscountPct).toFixed(2)}%)` : `Contract Invoice Discount (-${Number(line.contractDiscountPct).toFixed(2)}%)`}
+                                    >
+                                      {isAr ? `خصم عقد ${Number(line.contractDiscountPct).toFixed(1)}%` : `Contract -${Number(line.contractDiscountPct).toFixed(1)}%`}
                                     </span>
                                   )}
                                 </div>

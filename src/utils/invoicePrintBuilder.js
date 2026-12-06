@@ -34,6 +34,114 @@ const fmtMoney = (n) => {
   return num < 0 ? `(${Math.abs(num).toFixed(2)})` : num.toFixed(2);
 };
 
+// GS1 / ISO-15420 EAN-13 encoding tables
+const EAN13_L_CODES = [
+  '0001101', '0011001', '0010011', '0111101', '0100011',
+  '0110001', '0101111', '0111011', '0110111', '0001011',
+];
+const EAN13_G_CODES = [
+  '0100111', '0110011', '0011011', '0100001', '0011101',
+  '0111001', '0000101', '0010001', '0001001', '0010111',
+];
+const EAN13_R_CODES = [
+  '1110010', '1100110', '1101100', '1000010', '1011100',
+  '1001110', '1010000', '1000100', '1001000', '1110100',
+];
+const EAN13_PARITY_PATTERNS = [
+  'LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG',
+  'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL',
+];
+
+/**
+ * Checks whether a barcode string is a valid 13-digit EAN-13 code (including GS1 check digit).
+ */
+export function isValidEan13(raw) {
+  const clean = String(raw ?? '').trim();
+  if (!/^\d{13}$/.test(clean)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i += 1) {
+    const d = clean.charCodeAt(i) - 48;
+    sum += d * (i % 2 === 0 ? 1 : 3);
+  }
+  const expectedCheck = (10 - (sum % 10)) % 10;
+  return clean.charCodeAt(12) - 48 === expectedCheck;
+}
+
+/**
+ * Generates a scannable, crisp vector SVG for a valid 13-digit EAN-13 barcode.
+ * Returns null if `raw` is not EAN-13 compliant.
+ */
+export function renderEan13BarcodeSvg(raw) {
+  const clean = String(raw ?? '').trim();
+  if (!isValidEan13(clean)) return null;
+
+  const firstDigit = Number(clean[0]);
+  const parity = EAN13_PARITY_PATTERNS[firstDigit];
+  let bits = '101'; // Left guard (modules 0..2)
+
+  for (let i = 1; i <= 6; i += 1) {
+    const d = Number(clean[i]);
+    bits += parity[i - 1] === 'L' ? EAN13_L_CODES[d] : EAN13_G_CODES[d];
+  }
+
+  bits += '01010'; // Center guard (modules 45..49)
+
+  for (let i = 7; i <= 12; i += 1) {
+    const d = Number(clean[i]);
+    bits += EAN13_R_CODES[d];
+  }
+
+  bits += '101'; // Right guard (modules 92..94)
+
+  const quietLeft = 11;
+  const quietRight = 8;
+  const totalWidth = quietLeft + bits.length + quietRight; // 114
+  const dataBarHeight = 27;
+  const guardBarHeight = 32;
+
+  const isGuardBit = (idx) => idx < 3 || (idx >= 45 && idx < 50) || idx >= 92;
+
+  const rects = [];
+  let runStart = -1;
+  let runGuard = false;
+  for (let i = 0; i <= bits.length; i += 1) {
+    const isOne = i < bits.length && bits[i] === '1';
+    const currGuard = i < bits.length && isGuardBit(i);
+    if (isOne && runStart === -1) {
+      runStart = i;
+      runGuard = currGuard;
+    } else if (isOne && currGuard !== runGuard) {
+      const h = runGuard ? guardBarHeight : dataBarHeight;
+      rects.push(`<rect x="${quietLeft + runStart}" y="2" width="${i - runStart}" height="${h}" fill="#000000" />`);
+      runStart = i;
+      runGuard = currGuard;
+    } else if (!isOne && runStart !== -1) {
+      const h = runGuard ? guardBarHeight : dataBarHeight;
+      rects.push(`<rect x="${quietLeft + runStart}" y="2" width="${i - runStart}" height="${h}" fill="#000000" />`);
+      runStart = -1;
+    }
+  }
+
+  const leftDigits = clean.slice(1, 7);
+  const rightDigits = clean.slice(7, 13);
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalWidth} 41" width="114" height="41" class="ean13-svg" role="img" aria-label="EAN-13 ${escapeHtml(clean)}" shape-rendering="crispEdges">
+    <rect x="0" y="0" width="${totalWidth}" height="41" fill="#ffffff" />
+    ${rects.join('')}
+    <text x="5.5" y="38.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8" font-weight="700" fill="#0f172a">${escapeHtml(clean[0])}</text>
+    <text x="35" y="38.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8" font-weight="700" letter-spacing="0.4" fill="#0f172a">${escapeHtml(leftDigits)}</text>
+    <text x="82" y="38.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8" font-weight="700" letter-spacing="0.4" fill="#0f172a">${escapeHtml(rightDigits)}</text>
+  </svg>`;
+}
+
+function renderInvoiceBarcodeCellContent(raw) {
+  const clean = String(raw ?? '').trim();
+  if (!clean) return '<span class="barcode-text">—</span>';
+  const svg = renderEan13BarcodeSvg(clean);
+  if (svg) return `<div class="ean13-wrap">${svg}</div>`;
+  return `<span class="barcode-text">${escapeHtml(clean)}</span>`;
+}
+
 /**
  * Generates self-contained printable A4 HTML for an invoice or delivery note snapshot.
  */
@@ -44,7 +152,6 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
   const dir = isAr ? 'rtl' : 'ltr';
   const docType = m.docType || DOC_TYPES.TAWOOS;
   const isDN = docType === DOC_TYPES.DELIVERY_NOTE;
-  const isPL = docType === DOC_TYPES.PL;
   const isVoided =
     Boolean(options.isVoided) || String(m.status || '').toLowerCase() === 'voided';
   const hideBonus =
@@ -59,7 +166,11 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
   const sellerCr = profile.commercialRegister || m.seller?.commercialRegister || '';
   const sellerAddress = profile.registeredAddress || m.seller?.address || '';
   const sellerPhone = profile.contactPhone || m.seller?.phone || '';
-  const sellerLogo = profile.logoUrl || profile.logoDataUrl || m.seller?.logoUrl || '';
+  const defaultLogoUrl =
+    typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+      ? `${window.location.origin}/logo.svg`
+      : '/logo.svg';
+  const sellerLogo = profile.logoUrl || profile.logoDataUrl || m.seller?.logoUrl || defaultLogoUrl;
 
   const buyer = m.buyer || {};
   const buyerName = isAr ? buyer.nameAr || buyer.nameEn || '—' : buyer.nameEn || buyer.nameAr || '—';
@@ -76,13 +187,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       ? isAr
         ? 'إذن تسليم بضاعة'
         : 'DELIVERY NOTE'
-      : isPL
-        ? isAr
-          ? 'فاتورة ضريبية (علامة خاصة)'
-          : 'TAX INVOICE (PRIVATE LABEL)'
-        : isAr
-          ? 'فاتورة ضريبية'
-          : 'TAX INVOICE',
+      : isAr
+        ? 'فاتورة مبيعات'
+        : 'Sales Invoice',
     serialDisplay: serialDisplayText,
     date: isAr ? 'التاريخ' : 'Invoice Date',
     orderRef: isAr ? 'أمر بيع #' : 'Sales Order #',
@@ -214,7 +321,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
                   ${line.bonus > 0 ? `<span class="bonus-hint">${isAr ? `(شامل بونص ${line.bonus})` : `(incl. ${line.bonus} bonus)`}</span>` : ''}
                 </div>
               </td>
-              <td class="barcode-text">${escapeHtml(line.barcode || '—')}</td>
+              <td class="barcode-cell">${renderInvoiceBarcodeCellContent(line.barcode)}</td>
               <td>${escapeHtml(unitLabel)}</td>
               <td class="num-cell strong">${fmtNum(displayQty, 0)}</td>
               <td class="num-cell">${fmtNum(adjUnitPrice, 2)}</td>
@@ -281,9 +388,10 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     }
   }
 
-  const accentBg = isDN ? '#fffbeb' : isPL ? '#f5f3ff' : '#eff6ff';
-  const accentBorder = isDN ? '#fde68a' : isPL ? '#ddd6fe' : '#bfdbfe';
-  const accentInk = isDN ? '#92400e' : isPL ? '#5b21b6' : '#1e3a8a';
+  // Crisp Black/White laser-printer friendly palette (zero tinted/purple fills)
+  const accentBg = '#ffffff';
+  const accentBorder = '#334155';
+  const accentInk = '#0f172a';
 
   return `<!doctype html>
 <html dir="${dir}" lang="${lang}">
@@ -335,7 +443,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
           }`
         : ''
     }
-    /* Light-Fill / Dark-Ink Letterhead */
+    /* Monochrome Laser-Friendly Letterhead */
     .doc-header {
       display: flex;
       justify-content: space-between;
@@ -343,24 +451,24 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       gap: 14px;
       padding: 12px 14px;
       background: ${accentBg};
-      border: 1px solid ${accentBorder};
+      border: 1.5px solid ${accentBorder};
       border-radius: 10px;
       margin-bottom: 14px;
     }
     .brand-col {
       display: flex;
-      align-items: center;
-      gap: 12px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
       flex: 1.3;
     }
     .brand-logo {
-      width: 52px;
-      height: 52px;
+      height: 46px;
+      width: auto;
+      max-width: 140px;
       object-fit: contain;
       background: #ffffff;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      padding: 4px;
+      display: block;
     }
     .seller-title {
       font-size: 16px;
@@ -434,18 +542,18 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       margin-bottom: 14px;
     }
     .info-card {
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      border: 1px solid #94a3b8;
       border-radius: 8px;
       overflow: hidden;
     }
     .info-card-hdr {
-      background: #f1f5f9;
-      border-bottom: 1px solid #cbd5e1;
+      background: #ffffff;
+      border-bottom: 1px solid #94a3b8;
       padding: 5px 10px;
       font-size: 10.5px;
       font-weight: 800;
-      color: #334155;
+      color: #0f172a;
       text-transform: uppercase;
     }
     .info-card-body {
@@ -473,9 +581,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       border-collapse: collapse;
     }
     table.items-table thead th {
-      background: #f1f5f9;
+      background: #ffffff;
       color: #0f172a;
-      border-bottom: 1.5px solid #cbd5e1;
+      border-bottom: 1.5px solid #0f172a;
       padding: 7px 6px;
       font-size: 11px;
       font-weight: 800;
@@ -494,28 +602,31 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     .item-code { font-size: 9.5px; font-family: ui-monospace, monospace; color: #64748b; }
     .bonus-hint { font-size: 9.5px; color: #047857; font-weight: 700; }
     .bonus-cell { color: #047857; font-weight: 800; }
-    .barcode-text { font-family: ui-monospace, monospace; font-size: 10px; color: #475569; }
+    .barcode-cell { text-align: center !important; vertical-align: middle !important; direction: ltr; padding: 3px 4px !important; }
+    .ean13-wrap { display: inline-flex; align-items: center; justify-content: center; background: #ffffff; }
+    .ean13-svg { display: block; width: 114px; height: 41px; }
+    .barcode-text { font-family: ui-monospace, monospace; font-size: 10px; color: #475569; direction: ltr; unicode-bidi: isolate; display: inline-block; }
     .num-cell { font-variant-numeric: tabular-nums; direction: ltr; }
     .strong { font-weight: 800; color: #0f172a; }
     .muted { color: #64748b; }
     .empty-cell { padding: 24px !important; color: #64748b; font-weight: 700; }
 
     .discount-row td {
-      background: #fff1f2;
-      border-bottom: 1px solid #fecdd3 !important;
+      background: #ffffff;
+      border-bottom: 1px solid #cbd5e1 !important;
       padding: 4px 6px !important;
       font-size: 10.5px !important;
     }
-    .discount-label { text-align: start !important; color: #9f1239; font-weight: 700; padding-inline-start: 18px !important; }
-    .discount-val { color: #be123c; font-weight: 800; }
+    .discount-label { text-align: start !important; color: #334155; font-weight: 700; padding-inline-start: 18px !important; }
+    .discount-val { color: #0f172a; font-weight: 800; }
 
     .subtotal-row td {
-      background: #f8fafc;
-      border-top: 1.5px solid #cbd5e1 !important;
-      border-bottom: 1.5px solid #94a3b8 !important;
+      background: #ffffff;
+      border-top: 1.5px solid #475569 !important;
+      border-bottom: 1.5px solid #0f172a !important;
       padding: 6px 8px !important;
     }
-    .subtotal-label { text-align: end !important; font-weight: 800; color: #334155; font-size: 11px !important; }
+    .subtotal-label { text-align: end !important; font-weight: 800; color: #0f172a; font-size: 11px !important; }
     .subtotal-val { font-weight: 900; color: #0f172a; }
 
     .bottom-grid {
@@ -527,8 +638,8 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     }
     .notes-box {
       flex: 1;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      border: 1px solid #94a3b8;
       border-radius: 8px;
       padding: 8px 10px;
       font-size: 11px;
@@ -536,17 +647,17 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     .tafqeet-box {
       margin-top: 8px;
       padding: 6px 10px;
-      background: #ecfdf5;
-      border: 1px solid #a7f3d0;
+      background: #ffffff;
+      border: 1px solid #475569;
       border-radius: 6px;
-      color: #065f46;
+      color: #0f172a;
       font-weight: 800;
       font-size: 11px;
     }
     .totals-card {
       width: 280px;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      border: 1px solid #475569;
       border-radius: 8px;
       overflow: hidden;
     }
@@ -565,9 +676,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       font-weight: 800;
     }
     table.totals-table tr.grand-row td {
-      background: ${accentBg};
-      color: ${accentInk};
-      border-top: 2px solid #94a3b8;
+      background: #ffffff;
+      color: #0f172a;
+      border-top: 2px solid #0f172a;
       border-bottom: none;
       font-size: 13.5px;
       font-weight: 900;
@@ -575,9 +686,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     }
 
     .dn-disclaimer {
-      background: #fffbeb;
-      border: 1px solid #fde68a;
-      color: #92400e;
+      background: #ffffff;
+      border: 1.5px solid #334155;
+      color: #0f172a;
       border-radius: 8px;
       padding: 8px 12px;
       text-align: center;
@@ -828,17 +939,37 @@ export function openInvoicePrintWindow(html, { documentTitle = '' } = {}) {
         : new Promise((resolve) => setTimeout(resolve, 300));
 
     waitFonts.finally(() => {
-      setTimeout(() => {
-        try {
-          targetWin.focus();
-          targetWin.print();
-        } catch {
-          // Ignore focus/print cancellation
-        }
-        if (typeof cleanupFn === 'function') {
-          setTimeout(cleanupFn, 60000);
-        }
-      }, 180);
+      const imgs = Array.from(targetWin.document?.images || []);
+      const waitImages =
+        imgs.length > 0
+          ? Promise.race([
+              Promise.all(
+                imgs.map((img) =>
+                  img.complete
+                    ? Promise.resolve()
+                    : new Promise((resolve) => {
+                        img.addEventListener('load', resolve, { once: true });
+                        img.addEventListener('error', resolve, { once: true });
+                      })
+                )
+              ),
+              new Promise((resolve) => setTimeout(resolve, 650)),
+            ])
+          : Promise.resolve();
+
+      waitImages.finally(() => {
+        setTimeout(() => {
+          try {
+            targetWin.focus();
+            targetWin.print();
+          } catch {
+            // Ignore focus/print cancellation
+          }
+          if (typeof cleanupFn === 'function') {
+            setTimeout(cleanupFn, 60000);
+          }
+        }, 180);
+      });
     });
   };
 

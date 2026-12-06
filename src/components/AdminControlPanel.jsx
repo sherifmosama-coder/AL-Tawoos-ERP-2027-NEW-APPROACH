@@ -22,6 +22,7 @@ import {
   Timestamp
 } from 'firebase/firestore';
 import { APP_ARCHITECTURE, getMasterCollectionsRegistry, isMasterCollection } from '../config/appArchitecture';
+import { getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
 import TabAppearanceManager from './TabAppearanceManager';
 import OpeningStockSeederModal from './OpeningStockSeederModal';
 import NotificationControlCenter from './NotificationControlCenter';
@@ -381,6 +382,12 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
   };
 
   // --- LIVE WAREHOUSES MASTER STATE ---
+  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
+  useEffect(() => {
+    const handleModuleOrderUpdate = () => setModuleOrder(getStoredModuleOrder());
+    window.addEventListener('app_tab_config_updated', handleModuleOrderUpdate);
+    return () => window.removeEventListener('app_tab_config_updated', handleModuleOrderUpdate);
+  }, []);
   const [warehousesList, setWarehousesList] = useState([]);
   const [suppliersList, setSuppliersList] = useState([]);
   const [warehouseSearchTerm, setWarehouseSearchTerm] = useState('');
@@ -2805,7 +2812,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                             {isAr ? 'كافة الوحدات (All Access)' : 'All Modules'}
                           </span>
                         ) : (
-                          (u.allowedModules || ['purchases']).map((modKey) => (
+                          sortModulesByOrder(u.allowedModules || ['purchases'], (m) => m, moduleOrder).map((modKey) => (
                             <span
                               key={modKey}
                               className="px-1.5 py-0.2 bg-slate-100 text-slate-700 border border-slate-200 rounded text-[10px] font-semibold"
@@ -3231,14 +3238,18 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                     {isAr ? 'الوحدات المتاحة لهذا المستخدم (Module Access):' : 'Permitted Modules Checklist:'}
                   </span>
                   <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { key: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
-                      { key: 'purchases', labelAr: 'المشتريات والمخازن', labelEn: 'Purchases & Stock' },
-                      { key: 'production', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production' },
-                      { key: 'sales', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales' },
-                      { key: 'finance', labelAr: 'المالية والحسابات', labelEn: 'Finance' },
-                      { key: 'hr', labelAr: 'الموارد البشرية', labelEn: 'HR' },
-                    ].map((mod) => {
+                    {sortModulesByOrder(
+                      [
+                        { key: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
+                        { key: 'purchases', labelAr: 'المشتريات والمخازن', labelEn: 'Purchases & Stock' },
+                        { key: 'production', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production' },
+                        { key: 'sales', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales' },
+                        { key: 'finance', labelAr: 'المالية والحسابات', labelEn: 'Finance' },
+                        { key: 'hr', labelAr: 'الموارد البشرية', labelEn: 'HR' },
+                      ],
+                      (m) => m.key,
+                      moduleOrder
+                    ).map((mod) => {
                       const isChecked = (userForm.allowedModules || []).includes(mod.key);
                       return (
                         <label
@@ -3732,7 +3743,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                 </span>
 
                 <div className="space-y-3">
-                  {Object.values(APP_ARCHITECTURE.modules).map((mod) => (
+                  {sortModulesByOrder(Object.values(APP_ARCHITECTURE.modules), (m) => m.id, moduleOrder).map((mod) => (
                     <div key={mod.id} className="space-y-1">
                       <div className="text-xs font-bold text-slate-900 px-2 py-1 bg-slate-50 rounded-lg flex items-center gap-1.5">
                         <Boxes className="h-3.5 w-3.5 text-emerald-600" />
