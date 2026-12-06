@@ -404,3 +404,131 @@ export function checkChequeRangeOverlap(existingBooks = [], candidate = {}, igno
   });
   return conflict ? { error: 'overlap', conflict } : { error: null };
 }
+
+export const DEFAULT_BANK_BRANDS = {
+  QNB: {
+    primaryColor: '#7A1C4C',
+    secondaryColor: '#FDF2F8',
+    textColor: '#7A1C4C',
+    shortMark: 'QNB',
+    logoDataUrl: '',
+  },
+  CIB: {
+    primaryColor: '#004B9B',
+    secondaryColor: '#EFF6FF',
+    textColor: '#004B9B',
+    shortMark: 'CIB',
+    logoDataUrl: '',
+  },
+  NBE: {
+    primaryColor: '#0F6B3A',
+    secondaryColor: '#ECFDF5',
+    textColor: '#065F46',
+    shortMark: 'NBE',
+    logoDataUrl: '',
+  },
+  UNB: {
+    primaryColor: '#0D5C75',
+    secondaryColor: '#F0FDFA',
+    textColor: '#0F5257',
+    shortMark: 'UNB',
+    logoDataUrl: '',
+  },
+  AAIB: {
+    primaryColor: '#A16207',
+    secondaryColor: '#FEFCE8',
+    textColor: '#854D0E',
+    shortMark: 'AAIB',
+    logoDataUrl: '',
+  },
+  HSBC: {
+    primaryColor: '#DB0011',
+    secondaryColor: '#FEF2F2',
+    textColor: '#991B1B',
+    shortMark: 'HSBC',
+    logoDataUrl: '',
+  },
+  BANQUE_MISR: {
+    primaryColor: '#881337',
+    secondaryColor: '#FFF1F2',
+    textColor: '#881337',
+    shortMark: 'BM',
+    logoDataUrl: '',
+  },
+};
+
+export const BANK_BRAND_COLOR_PRESETS = [
+  { id: 'qnb', labelAr: 'أرجواني QNB', labelEn: 'Burgundy', primaryColor: '#7A1C4C', secondaryColor: '#FDF2F8', textColor: '#7A1C4C' },
+  { id: 'cib', labelAr: 'أزرق CIB', labelEn: 'Royal Blue', primaryColor: '#004B9B', secondaryColor: '#EFF6FF', textColor: '#004B9B' },
+  { id: 'nbe', labelAr: 'أخضر الأهلي', labelEn: 'Emerald', primaryColor: '#0F6B3A', secondaryColor: '#ECFDF5', textColor: '#065F46' },
+  { id: 'unb', labelAr: 'تركواز داكن', labelEn: 'Deep Teal', primaryColor: '#0D5C75', secondaryColor: '#F0FDFA', textColor: '#0F5257' },
+  { id: 'aaib', labelAr: 'ذهبي برونزي', labelEn: 'Gold Bronze', primaryColor: '#A16207', secondaryColor: '#FEFCE8', textColor: '#854D0E' },
+  { id: 'hsbc', labelAr: 'أحمر قرمزي', labelEn: 'Crimson', primaryColor: '#DB0011', secondaryColor: '#FEF2F2', textColor: '#991B1B' },
+  { id: 'indigo', labelAr: 'نيلي عصري', labelEn: 'Indigo', primaryColor: '#4338CA', secondaryColor: '#EEF2FF', textColor: '#3730A3' },
+  { id: 'slate', labelAr: 'رمادي معدني', labelEn: 'Slate', primaryColor: '#334155', secondaryColor: '#F8FAFC', textColor: '#1E293B' },
+];
+
+export function resolveBankGroupBrand(bankGroup = 'OTHER', bankConfig = {}) {
+  const code = normalizeBankCode(bankGroup) || 'OTHER';
+  const preset = DEFAULT_BANK_BRANDS[code] || {
+    primaryColor: '#475569',
+    secondaryColor: '#F8FAFC',
+    textColor: '#334155',
+    shortMark: code.slice(0, 4),
+    logoDataUrl: '',
+  };
+  const stored = bankConfig?.bankBrands?.[code] || {};
+  return {
+    code,
+    primaryColor: stored.primaryColor || preset.primaryColor,
+    secondaryColor: stored.secondaryColor || preset.secondaryColor,
+    textColor: stored.textColor || stored.primaryColor || preset.textColor,
+    shortMark: (stored.shortMark || preset.shortMark || code.slice(0, 4)).toUpperCase(),
+    logoDataUrl: stored.logoDataUrl || '',
+    hasCustomBrand: Boolean(bankConfig?.bankBrands?.[code]),
+  };
+}
+
+/**
+ * Compresses an uploaded bank logo image cleanly (preserving PNG/SVG transparency)
+ * to a compact Data URL suitable for Firestore `system_config/bank_configuration`.
+ */
+export function compressBankLogoFile(file, maxSize = 160) {
+  return new Promise((resolve, reject) => {
+    if (!file) {
+      reject(new Error('No file selected'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = (err) => reject(err);
+    reader.onload = (ev) => {
+      const dataUrl = ev.target?.result;
+      if (!dataUrl || typeof dataUrl !== 'string') {
+        reject(new Error('Invalid image file'));
+        return;
+      }
+      if (file.type === 'image/svg+xml' && dataUrl.length < 35000) {
+        resolve(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onerror = (err) => reject(err);
+      img.onload = () => {
+        let w = img.width || maxSize;
+        let h = img.height || maxSize;
+        const scale = Math.min(1, maxSize / Math.max(w, h));
+        w = Math.max(1, Math.round(w * scale));
+        h = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}

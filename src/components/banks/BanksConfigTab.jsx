@@ -12,7 +12,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Calculator,
-  RotateCcw
+  RotateCcw,
+  Palette
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -28,6 +29,8 @@ import {
 } from '../../utils/bankEngine';
 import BankFeeRuleEditorRow from './BankFeeRuleEditorRow';
 import BankSeedImportModal from './BankSeedImportModal';
+import BankBrandingSection from './BankBrandingSection';
+import BankGroupAvatar from './BankGroupAvatar';
 
 export default function BanksConfigTab({
   banksList = [],
@@ -348,6 +351,7 @@ export default function BanksConfigTab({
 
   const SUB_TABS = [
     { id: 'accounts', labelAr: 'الحسابات والأرصدة الافتتاحية', labelEn: 'Accounts & Opening Balances', icon: Landmark },
+    { id: 'branding', labelAr: 'الشعارات والألوان', labelEn: 'Logos & Color Schemes', icon: Palette },
     { id: 'rules', labelAr: 'قواعد العمولات وأيام التسوية', labelEn: 'Fee & Clearing Rules', icon: SlidersHorizontal },
     { id: 'cheque_books', labelAr: 'دفاتر ومسلسلات الشيكات', labelEn: 'Cheque Book Serials', icon: BookOpen },
     { id: 'counterparties', labelAr: 'دليل البنوك الأخرى', labelEn: 'Counterparty Banks', icon: Building2 },
@@ -470,8 +474,13 @@ export default function BanksConfigTab({
                         <tr key={bank.id} className="hover:bg-slate-50/70">
                           <td className="p-3 font-mono font-bold text-slate-500">{bank.id}</td>
                           <td className="p-3">
-                            <div className="font-bold text-slate-900">{getAccountDisplayName(bank, isAr)}</div>
-                            <div className="text-[10px] text-slate-500 font-mono">{inferBankGroup(bank)} • {bank.currency || 'EGP'}</div>
+                            <div className="flex items-center gap-2">
+                              <BankGroupAvatar bankGroup={inferBankGroup(bank)} bankConfig={bankConfig} size="sm" />
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900">{getAccountDisplayName(bank, isAr)}</div>
+                                <div className="text-[10px] text-slate-500 font-mono">{inferBankGroup(bank)} • {bank.currency || 'EGP'}</div>
+                              </div>
+                            </div>
                           </td>
                           <td className="p-3">
                             <span className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-bold ${natureMeta.badgeClass}`}>
@@ -535,6 +544,19 @@ export default function BanksConfigTab({
             </div>
           </div>
         </div>
+      )}
+
+      {/* SECTION 1.5: Bank Group Logos & Color Schemes */}
+      {subSection === 'branding' && (
+        <BankBrandingSection
+          availableBankGroups={availableBankGroups}
+          bankConfig={bankConfig}
+          canEditConfig={canEditConfig}
+          onSaveBrandsMap={(nextBrands) => persistBankConfigPatch({ bankBrands: nextBrands })}
+          onToast={showToast}
+          onError={(msg) => setErrorMsg(msg)}
+          isAr={isAr}
+        />
       )}
 
       {/* SECTION 2: Bank & Account Fee / Clearing Rules + Rule Simulator */}
@@ -963,9 +985,12 @@ export default function BanksConfigTab({
                 key={cp.id}
                 className="bg-white border border-slate-200 rounded-2xl p-3 flex items-center justify-between gap-2"
               >
-                <div className="min-w-0">
-                  <div className="font-bold text-xs text-slate-900 truncate">{isAr ? cp.nameAr : cp.nameEn}</div>
-                  <div className="font-mono text-[10px] text-slate-500">{cp.code}</div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <BankGroupAvatar bankGroup={cp.code} bankConfig={bankConfig} size="sm" />
+                  <div className="min-w-0">
+                    <div className="font-bold text-xs text-slate-900 truncate">{isAr ? cp.nameAr : cp.nameEn}</div>
+                    <div className="font-mono text-[10px] text-slate-500">{cp.code}</div>
+                  </div>
                 </div>
                 <button
                   type="button"

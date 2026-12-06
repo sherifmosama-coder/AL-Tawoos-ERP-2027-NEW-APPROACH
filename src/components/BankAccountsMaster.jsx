@@ -31,9 +31,11 @@ import {
   BANK_NATURE_MAP,
   BANK_INSTITUTION_OPTIONS,
   inferBankGroup,
+  resolveBankGroupBrand,
   getAccountBookBalance,
   getAccountFacilityMetrics
 } from '../utils/bankEngine.js';
+import BankGroupAvatar from './banks/BankGroupAvatar.jsx';
 
 const CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'GBP'];
 
@@ -86,6 +88,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
   const canDelete = isGeneralAdmin || Boolean(bankActions.canDelete);
 
   const [banksList, setBanksList] = useState([]);
+  const [bankConfig, setBankConfig] = useState({});
   const [isCustomBankGroup, setIsCustomBankGroup] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCurrencyFilter, setSelectedCurrencyFilter] = useState('all');
@@ -109,8 +112,15 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       setBanksList(list);
     });
 
+    const unsubConfig = onSnapshot(doc(db, 'system_config', 'bank_configuration'), (snap) => {
+      if (snap.exists()) {
+        setBankConfig(snap.data() || {});
+      }
+    });
+
     return () => {
       unsubBanks();
+      unsubConfig();
     };
   }, []);
 
@@ -454,26 +464,33 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
           filteredBanks.map((bank) => {
             const natureMeta = BANK_NATURE_MAP[bank.accountType || 'current'] || BANK_NATURE_MAP.current;
             const bankGroup = inferBankGroup(bank);
+            const brand = resolveBankGroupBrand(bankGroup, bankConfig);
             const metrics = getAccountFacilityMetrics(bank);
             const bookBalance = getAccountBookBalance(bank);
             return (
               <div
                 key={bank.id}
-                className="bg-white rounded-3xl border border-slate-200 shadow-2xs hover:shadow-md transition p-5 flex flex-col justify-between space-y-4"
+                style={{ borderTopColor: brand.primaryColor }}
+                className="bg-white rounded-3xl border border-slate-200 border-t-4 shadow-2xs hover:shadow-md transition p-5 flex flex-col justify-between space-y-4"
               >
                 <div className="space-y-3">
                   {/* Card Header: Icon, Bank Name, Nature, Currency */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-2xl text-blue-700 shrink-0">
-                        <Landmark className="h-5 w-5" />
-                      </div>
+                      <BankGroupAvatar bankGroup={bankGroup} brandOverride={brand} size="md" />
                       <div className="min-w-0">
                         <h4 className="font-extrabold text-sm text-slate-900 leading-tight truncate">
                           {isAr ? bank.bankNameAr : (bank.accountLabel || bank.bankNameEn || bank.bankNameAr)}
                         </h4>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                          <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                          <span
+                            style={{
+                              backgroundColor: brand.secondaryColor,
+                              borderColor: brand.primaryColor,
+                              color: brand.textColor,
+                            }}
+                            className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded border"
+                          >
                             {bankGroup}
                           </span>
                           <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${natureMeta.badgeClass}`}>

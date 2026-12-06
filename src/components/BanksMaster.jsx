@@ -16,11 +16,13 @@ import {
   BANK_ACCOUNT_NATURES,
   BANK_NATURE_MAP,
   inferBankGroup,
+  resolveBankGroupBrand,
   getAccountDisplayName,
   getAccountBookBalance,
   getAccountFacilityMetrics,
 } from '../utils/bankEngine';
 import BanksConfigTab from './banks/BanksConfigTab';
+import BankGroupAvatar from './banks/BankGroupAvatar';
 
 export default function BanksMaster({
   currentUser = {},
@@ -263,6 +265,45 @@ export default function BanksMaster({
             </select>
           </div>
 
+          {/* Bank Group Visual Quick Filter Pills */}
+          {bankGroups.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setGroupFilter('all')}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                  groupFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {isAr ? 'كل البنوك' : 'All Banks'} ({banksList.length})
+              </button>
+              {bankGroups.map((g) => {
+                const brand = resolveBankGroupBrand(g, bankConfig);
+                const active = groupFilter === g;
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setGroupFilter(active ? 'all' : g)}
+                    style={
+                      active
+                        ? { backgroundColor: brand.secondaryColor, borderColor: brand.primaryColor, color: brand.textColor }
+                        : undefined
+                    }
+                    className={`inline-flex items-center gap-1.5 ps-1.5 pe-2.5 py-1 rounded-full text-xs font-bold border transition cursor-pointer ${
+                      active ? 'shadow-2xs ring-1 ring-inset' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <BankGroupAvatar bankGroup={g} brandOverride={brand} size="xs" />
+                    <span className="font-mono">{g}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Account Cards */}
           {filteredBanks.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center space-y-3">
@@ -289,6 +330,7 @@ export default function BanksMaster({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredBanks.map((bank) => {
                 const bankGroup = inferBankGroup(bank);
+                const brand = resolveBankGroupBrand(bankGroup, bankConfig);
                 const natureMeta = BANK_NATURE_MAP[bank.accountType || 'current'] || BANK_NATURE_MAP.current;
                 const metrics = getAccountFacilityMetrics(bank);
                 const bookBalance = getAccountBookBalance(bank);
@@ -299,26 +341,37 @@ export default function BanksMaster({
                 return (
                   <div
                     key={bank.id}
-                    className="bg-white border border-slate-200 rounded-3xl p-4 shadow-2xs hover:shadow-md transition flex flex-col justify-between space-y-3.5"
+                    style={{ borderTopColor: brand.primaryColor }}
+                    className="bg-white border border-slate-200 border-t-4 rounded-3xl p-4 shadow-2xs hover:shadow-md transition flex flex-col justify-between space-y-3.5"
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h4 className="font-extrabold text-sm text-slate-900 truncate">
-                            {getAccountDisplayName(bank, isAr)}
-                          </h4>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                            <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                              {bankGroup}
-                            </span>
-                            <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${natureMeta.badgeClass}`}>
-                              {isAr ? natureMeta.labelAr : natureMeta.labelEn}
-                            </span>
-                            {bank.isCps && (
-                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                CPS
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <BankGroupAvatar bankGroup={bankGroup} brandOverride={brand} size="md" />
+                          <div className="min-w-0">
+                            <h4 className="font-extrabold text-sm text-slate-900 truncate">
+                              {getAccountDisplayName(bank, isAr)}
+                            </h4>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              <span
+                                style={{
+                                  backgroundColor: brand.secondaryColor,
+                                  borderColor: brand.primaryColor,
+                                  color: brand.textColor,
+                                }}
+                                className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded border"
+                              >
+                                {bankGroup}
                               </span>
-                            )}
+                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${natureMeta.badgeClass}`}>
+                                {isAr ? natureMeta.labelAr : natureMeta.labelEn}
+                              </span>
+                              {bank.isCps && (
+                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                  CPS
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
 
