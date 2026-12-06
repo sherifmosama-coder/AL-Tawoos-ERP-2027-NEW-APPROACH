@@ -20,6 +20,9 @@ Every new module, tab, or feature must align with the global system architecture
   - All movements affecting valuation or cash must sync with the General Ledger (`journal_entries`) and Cash Ledger (`cash_transactions`).
   - Strict validation: No transaction posted without valid GL account codes and sub-ledgers.
   - Tax logic: Non-taxable purchase orders must enforce 0% VAT and 0% WHT.
+  - **Bank Accounts SSOT & Rules Configuration (`corporate_banks` & `system_config/bank_configuration`)**:
+    - **`Master Data → Bank Accounts Master` (`corporate_banks`)** is the strict SSOT for creating/editing/deleting corporate bank accounts, supporting **5 Account Natures** (`current` with optional `isCps` tag, `saving`, `overdraft`, `investment`, `loan`), custom **Bank Group** short codes, and nature-specific terms. Authorized Signatories UI is excluded.
+    - **`Finance → Bank Accounts & Cheques` (`BanksMaster.jsx`)** links to Master Data via a permission-gated shortcut (`bank_accounts` access) and stores operational configuration in `system_config/bank_configuration` (`openingBalance` maintenance, per-bank/account fee rules with `Fixed` / `% (Min/Max)` + counterparty-bank overrides, 3-date tracking `postingDate` / `expectedValueDate` / `valueDate` over Egypt Sun–Thu working days, cheque book serial ranges with overlap validation, counterparty banks, and per-group logos & color schemes).
   - **Dues & Installments Tracking (`dues_tracking`)**:
     - Every approved `GRN` (+) and `RTN` (-) inherits and snapshots the supplier's `paymentTerms` (`delivery_date`, `end_of_month`, or `advance_payment`) and allocates its `netPayable` independently into scheduled tranches.
     - **Strict Overpayment Prevention & Chronological Batch Settlement**: Overpayment is strictly forbidden ($0 < \text{Released} \le \text{Remaining}$). Multi-record batch payments sort selected records chronologically by due date ascending and allow partial release on any row (`partially_closed`).
@@ -43,14 +46,17 @@ Every new module, tab, or feature must align with the global system architecture
 - **Sales Rep Personnel Sourcing**: Sales Rep selectors (`SalesOrderEditorModal`) pull from unified active `employees` prioritized by Sales tag/department via `resolveSalesRepOptions`, storing both `salesRep` and `salesRepId` and preserving any legacy custom string.
 - **Sales Invoicing, Egypt ETA & Timezone Discipline (`#sales_invoicing`)**:
   - `sales_invoices` and `eta_pdf_archives` are strictly server-owned via regional `me-central1` callables (`salesCommitInvoiceDocument`, `salesVoidInvoiceDocument`, ETA sync/archive callables). Never mix Tax (`Tawoos`/`PL`) and `DeliveryNote` serial sequences.
-  - Enforce `Africa/Cairo` timezone (`dateUtils.js`) across all invoice dates, ETA timestamps, and `dateTimeIssued` fields; apply ETA official unit mapping (`Carton` → `CT`, `Shrink/شرنك` → `PK`), banned default packing label stripping, and ETA Cash Sales Cap (`etaCashSalesCapEgp`, default `25,000 EGP`).
+  - Enforce `Africa/Cairo` timezone (`dateUtils.js`) across all invoice dates, ETA timestamps, and `dateTimeIssued` fields; use System Configuration's **ETA Product Unit Mapping** modal (`EtaUnitMappingModal`) to map product/packing units to official ETA codes (`CT`, `PK`, `SH`, `IVL`, `RUN`), strip banned default packing labels, enforce ETA Cash Sales Cap (`etaCashSalesCapEgp`, default `25,000 EGP`), and sign via the Windows USB e-Token bridge (`digestedData` OID `1.2.840.113549.1.7.5` + full `ESSCertIDv2` `IssuerSerial` matching company certificate).
+- **Client Contracts, Invoice Discounts & Commercial Deductions (`#client_contracts`)**:
+  - Rebate contract rules (`M$/M%/M%-CS/Q$/Q%/A$/A%`) calculate strictly VAT-excluded (`clientContractsEngine.js`), standalone period invoice discounts live on tab 2, and deduction claims sync with `dues_tracking` Client Receivables (`ClientReceivablesSubTab`) and multi-invoice cash receipts, with scoped 3-dots Audit Trail access (`ContractAuditModal`).
 - **Sales Financial Integrity, Customer Advances (`2020205`) & Partner Scopes**:
   - Maintain strict Dual-Ledger classification (`isTaxOfficial: true` for Tax Invoices, `false` for Delivery Notes), suppress/reverse Delivery Note GL automatically upon Internal Tax Transformation, keep `paymentStatus` / `paidAmount` independent from `fulfillmentStatus`, and route unallocated customer prepayments through Customer Advances Liability (`2020205`).
   - Client pickers in Cash/Bank Vouchers and Partner Statements must list Main Client Trade Names cleanly with optional Branch invoice filtering.
 - **Pre-Transit Dispatch + Invoice Fulfillment Gate**:
   - Outbound `supply` orders cannot advance past `prepare` without **both** a confirmed `truck_dispatches` document and all required committed `sales_invoices` (`evaluateOrderAdvanceGate`). General Admin bypass requires an explicit written audit reason logged to `order.auditTrail`.
-- **Pallet-Tracked Perpetual Inventory (`1020201 → 1020202 → 1020203`) & Exact Sales COGS (`3010101`)**:
-  - Warehouse Dispatch (`TruckDispatchModal`) requires strictly **manual** pallet picking matching 100% of dispatched cartons (never auto-FIFO); Warehouse Returns allocate back to an existing pallet or create `RET-PAL-*` (`status: 'return_accepted'`, excluded from `producedIn` in `fgStockEngine.js` to avoid double-counting).
+- **Pallet-Tracked Perpetual Inventory (`1020201 → 1020202 → 1020203`) & Dispatch Exceptions (`3010101`)**:
+  - Warehouse Dispatch (`TruckDispatchModal`) defaults strictly to **manual** pallet picking matching 100% of dispatched cartons unless a General Admin explicitly approves **(a) Pallet-Picking Bypass** (costed via all-stock weighted average `computeAllExistingStockWeightedCost` and flagged `needsPalletizing` for later pallet assignment) or **(b) Temporary Save on Insufficient Stock** (flagged `pendingStockDeduction` for automatic FIFO deduction upon inward stock). Approval prompts must clearly distinguish which exception is being approved.
+  - Warehouse Returns allocate back to an existing pallet or create `RET-PAL-*` (`status: 'return_accepted'`, excluded from `producedIn` in `fgStockEngine.js` to avoid double-counting).
   - Sales invoice `totalQty` (`qty + bonus`) is already in **cartons (large units)** — never divide by `packagingRatio` during COGS computation. All `db.runTransaction` Cloud Functions must execute every `tx.get(...)` strictly in the READ PHASE before any `tx.set` / `tx.update`.
 - **Real-Time Authenticated Presence (`user_presence/{uid}`)**:
   - User online/away status (`TopNavbar.jsx`) must reflect live Firebase Auth presence only; never seed fake or static teammate status arrays.
@@ -74,6 +80,9 @@ Every new module, tab, or feature must align with the global system architecture
 ---
 
 ## 3. UI/UX Global Standards
+- **Responsive Navigation Shell & Global Module Ordering (`TopNavbar.jsx`, `LandingPage.jsx`, `tabAppearanceConfig.js`)**:
+  - Header consists of Row 1 (Logo / compact icon mark on mobile, desktop sidebar toggle, Actions, Notifications, Comments/Tasks, Active Teammates, desktop-only Persona Switcher, and Logout at the outer edge) + Row 2 (compact concise Module Chips bar without Home chip, tab counters, or chevrons) + conditional Row 3 (expandable tabs strip for the clicked module), dynamically publishing `--erp-header-height` via `ResizeObserver` so `<aside>` and mobile popovers clear `<header>`. Keep `<main>` `overflow-x-clip` and Home utility header in normal flow.
+  - General Admins reorder modules on the Home page (synced globally to `system_config/tab_appearance.moduleOrder` across Home, Top Module Bar, and Admin Control Panel).
 - **Zero Component Header Duplication (Page Header Banner SSOT)**:
   `App.jsx` automatically and globally renders `<TabPageHeaderBanner />` at the top of every tab view (displaying the tab's icon, module badge, `#tabId`, tab title, scoped permissions trigger, and appearance customizer). Individual tab components (`src/components/*Master.jsx`, etc.) must **NEVER** render an internal top title banner or container displaying the tab's name, icon, or description. All tab-level action buttons (such as "Add New", "Export", "Import CSV", filters, or switches) must reside cleanly in the search/filter action ribbon below the global header banner. Never stack a second header container inside a tab.
 - **Dropdowns**: Any selector for GL accounts, cost centers, or partners must use `SearchableSelect`.
@@ -96,7 +105,7 @@ Every new module, tab, or feature must align with the global system architecture
 ## 4. Code Quality, Verification & Deployment
 - **Static Diagnostic Scan**: Audit imports and identifiers across modified files to guarantee zero `ReferenceError` or missing icon/function imports.
 - **Build Verification**: Run `npm run build` to verify clean bundling.
-- **Live Deployment**: Deploy validated builds to Firebase Hosting (`firebase deploy --only hosting`) and report the live URL.
+- **Live Deployment & Git Sync**: Always deploy validated updates to Firebase Hosting (`firebase deploy --only hosting`) and commit/push changes cleanly, reporting the live URL and commit hash.
 
 ---
 
