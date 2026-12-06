@@ -577,10 +577,21 @@ export const SEED_BANK_RULES = {
  * Idempotently seeds `corporate_banks` (SSOT) and `system_config/bank_configuration`
  * using the extracted BANKS 25-26 Index & Bank Serials catalog.
  */
+/**
+ * Idempotently seeds `corporate_banks` (SSOT) and `system_config/bank_configuration`
+ * using the user's customized selections from BANKS 25-26 Index & Bank Serials.
+ */
 export async function seedBanksCatalogFromSheet({
   existingBanks = [],
   existingConfig = {},
   overwriteAccounts = false,
+  accountsToImport = SEED_BANK_ACCOUNTS,
+  bankRulesToImport = SEED_BANK_RULES,
+  ruleActionByBank = null,
+  chequeBooksToImport = SEED_CHEQUE_BOOK_RANGES,
+  chequeBookDuplicateAction = 'skip',
+  counterpartyBanksToImport = SEED_COUNTERPARTY_BANKS,
+  counterpartyDuplicateAction = 'skip',
   currentUser = null,
 }) {
   const nowIso = new Date().toISOString();
@@ -597,27 +608,31 @@ export async function seedBanksCatalogFromSheet({
   let accountsSkipped = 0;
   const resolvedAccountIdBySeedId = {};
 
-  SEED_BANK_ACCOUNTS.forEach((seedAcc) => {
-    const matched = byAccNumber.get(seedAcc.accountNumber) || byId.get(seedAcc.id);
+  (accountsToImport || []).forEach((seedAcc) => {
+    const matched = byAccNumber.get(String(seedAcc.accountNumber || '').trim()) || byId.get(seedAcc.id);
     const targetId = matched?.id || seedAcc.id;
     resolvedAccountIdBySeedId[seedAcc.id] = targetId;
 
-    if (matched && !overwriteAccounts) {
+    const action = seedAcc.existingAction || (overwriteAccounts ? 'overwrite' : 'skip');
+    if (matched && action === 'skip') {
       accountsSkipped += 1;
       return;
     }
 
+    const { include: _inc, existingAction: _act, ...cleanSeedAcc } = seedAcc;
+    const openingNum = Number(cleanSeedAcc.openingBalance) || 0;
     const payload = {
-      ...seedAcc,
+      ...cleanSeedAcc,
       id: targetId,
-      code: matched?.code || seedAcc.code,
-      signatories: matched?.signatories || [],
+      code: matched?.code || cleanSeedAcc.code || targetId,
+      bankGroup: String(cleanSeedAcc.bankGroup || 'OTHER').trim().toUpperCase(),
+      openingBalance: openingNum,
       isActive: matched ? matched.isActive !== false : true,
       isBank: true,
       currentBalance:
         typeof matched?.currentBalance === 'number'
           ? matched.currentBalance
-          : seedAcc.openingBalance,
+          : openingNum,
       updatedAt: nowIso,
       updatedBy: currentUser?.id || 'system_seed',
     };
@@ -630,36 +645,50 @@ export async function seedBanksCatalogFromSheet({
     batch.set(doc(collection(db, 'corporate_banks'), targetId), payload, { merge: true });
   });
 
-  await batch.commit();
+  if (accountsCreated + accountsUpdated > 0) {
+    await batch.commit();
+  }
 
   const existingCp = Array.isArray(existingConfig?.counterpartyBanks) ? existingConfig.counterpartyBanks : [];
   const cpByCode = new Map(existingCp.map((c) => [c.code, c]));
-  SEED_COUNTERPARTY_BANKS.forEach((cp) => {
-    if (!cpByCode.has(cp.code)) cpByCode.set(cp.code, cp);
+  (counterpartyBanksToImport || []).forEach((cp) => {
+    const exists = cpByCode.has(cp.code);
+    if (!exists || counterpartyDuplicateAction === 'overwrite') {
+      const { include: _inc, ...cleanCp } = cp;
+      cpByCode.set(cleanCp.code, cleanCp);
+    }
   });
 
   const existingBooks = Array.isArray(existingConfig?.chequeBookRanges) ? existingConfig.chequeBookRanges : [];
   const bookById = new Map(existingBooks.map((b) => [b.id, b]));
-  SEED_CHEQUE_BOOK_RANGES.forEach((book) => {
-    const mappedAccId = resolvedAccountIdBySeedId[book.accountId] || book.accountId;
-    const duplicate = existingBooks.some(
+  (chequeBooksToImport || []).forEach((book) => {
+    const { include: _inc, ...cleanBook } = book;
+    const mappedAccId = resolvedAccountIdBySeedId[cleanBook.accountId] || cleanBook.accountId;
+    const existingMatch = existingBooks.find(
       (eb) =>
-        eb.id === book.id ||
+        eb.id === cleanBook.id ||
         (eb.accountId === mappedAccId &&
-          Number(eb.fromSerial) === Number(book.fromSerial) &&
-          Number(eb.toSerial) === Number(book.toSerial))
+          Number(eb.fromSerial) === Number(cleanBook.fromSerial) &&
+          Number(eb.toSerial) === Number(cleanBook.toSerial))
     );
-    if (!duplicate) {
-      bookById.set(book.id, { ...book, accountId: mappedAccId });
+    if (!existingMatch || chequeBookDuplicateAction === 'overwrite') {
+      const targetBookId = existingMatch?.id || cleanBook.id;
+      bookById.set(targetBookId, { ...cleanBook, id: targetBookId, accountId: mappedAccId });
     }
   });
 
   const mergedRules = { ...(existingConfig?.bankRules || {}) };
-  Object.entries(SEED_BANK_RULES).forEach(([bankCode, ruleSet]) => {
-    mergedRules[bankCode] = {
-      ...ruleSet,
-      ...(mergedRules[bankCode] || {}),
-    };
+  Object.entries(bankRulesToImport || {}).forEach(([bankCode, ruleSet]) => {
+    const action = ruleActionByBank?.[bankCode] || 'fill_missing';
+    if (action === 'skip') return;
+    if (action === 'overwrite') {
+      mergedRules[bankCode] = { ...ruleSet };
+    } else {
+      mergedRules[bankCode] = {
+        ...ruleSet,
+        ...(mergedRules[bankCode] || {}),
+      };
+    }
   });
 
   await setDoc(

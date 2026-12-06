@@ -14,7 +14,6 @@ import {
   Globe,
   Save,
   X,
-  Users,
   Copy,
   Check
 } from 'lucide-react';
@@ -87,7 +86,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
   const canDelete = isGeneralAdmin || Boolean(bankActions.canDelete);
 
   const [banksList, setBanksList] = useState([]);
-  const [usersList, setUsersList] = useState([]);
+  const [isCustomBankGroup, setIsCustomBankGroup] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCurrencyFilter, setSelectedCurrencyFilter] = useState('all');
   const [selectedNatureFilter, setSelectedNatureFilter] = useState('all');
@@ -110,13 +109,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       setBanksList(list);
     });
 
-    const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
-      setUsersList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
-
     return () => {
       unsubBanks();
-      unsubUsers();
     };
   }, []);
 
@@ -140,6 +134,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
     const nextNum = Math.max(banksList.length, ...existingNums, 0) + 1;
     const nextCode = `BANK-${String(nextNum).padStart(2, '0')}`;
     setErrorMsg('');
+    setIsCustomBankGroup(false);
     setBankModal({
       ...buildEmptyBankForm(nextCode),
       isOpen: true,
@@ -149,6 +144,12 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
   // Open Modal for Edit
   const handleOpenEdit = (bank) => {
+    const resolvedGroup = inferBankGroup(bank);
+    const knownCodes = new Set([
+      ...BANK_INSTITUTION_OPTIONS.map((i) => i.code),
+      ...bankGroupsAvailable,
+    ]);
+    setIsCustomBankGroup(Boolean(resolvedGroup) && !knownCodes.has(resolvedGroup));
     setErrorMsg('');
     setBankModal({
       ...buildEmptyBankForm(bank.id),
@@ -213,6 +214,11 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       const openingNum = Number(bankModal.openingBalance) || 0;
       const existingRecord = banksList.find((b) => b.id === bankModal.id);
 
+      if (!bankModal.bankGroup.trim()) {
+        setErrorMsg(isAr ? 'يرجى تحديد أو كتابة كود المؤسسة المصرفية' : 'Please enter bank institution group code');
+        return;
+      }
+
       const payload = {
         id: bankModal.id,
         code: bankModal.code || bankModal.id,
@@ -233,7 +239,6 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
           : false,
         openingBalance: openingNum,
         openingBalanceDate: bankModal.openingBalanceDate || '2025-01-01',
-        signatories: bankModal.signatories,
         isActive: bankModal.isActive,
         updatedAt: nowIso
       };
@@ -363,9 +368,9 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
           </div>
         </div>
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'المفوضون بالتوقيع' : 'Signatories Configured'}</span>
+          <span className="text-[11px] font-bold text-slate-500 block">{isAr ? 'المؤسسات المصرفية' : 'Bank Institutions'}</span>
           <div className="text-2xl font-black text-amber-600 font-mono mt-1">
-            {new Set(banksList.flatMap((b) => b.signatories || [])).size}
+            {bankGroupsAvailable.length}
           </div>
         </div>
       </div>
@@ -583,28 +588,6 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </div>
                     )}
                   </div>
-
-                  {/* Signatories Details */}
-                  {Array.isArray(bank.signatories) && bank.signatories.length > 0 && (
-                    <div className="pt-1">
-                      <span className="text-[10px] text-slate-500 font-bold block mb-1">
-                        {isAr ? 'المفوضون بالتوقيع وإصدار الشيكات:' : 'Authorized Signatories:'}
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {bank.signatories.map((sigId) => {
-                          const sigUser = usersList.find((u) => u.id === sigId);
-                          return (
-                            <span
-                              key={sigId}
-                              className="px-2 py-0.5 bg-blue-50 text-blue-900 border border-blue-200/60 rounded-lg text-[10px] font-bold"
-                            >
-                              {sigUser ? (sigUser.nameAr || sigUser.name) : sigId}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
                 </div>
 
                 {/* Card Actions */}
@@ -671,16 +654,51 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     {isAr ? 'المؤسسة المصرفية (مجموعة البنك):' : 'Bank Institution (Group):'} *
                   </label>
                   <select
-                    value={bankModal.bankGroup}
-                    onChange={(e) => setBankModal((prev) => ({ ...prev, bankGroup: e.target.value }))}
+                    value={isCustomBankGroup ? '__NEW__' : bankModal.bankGroup}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__NEW__') {
+                        setIsCustomBankGroup(true);
+                        setBankModal((prev) => ({ ...prev, bankGroup: '' }));
+                      } else {
+                        setIsCustomBankGroup(false);
+                        setBankModal((prev) => ({ ...prev, bankGroup: val }));
+                      }
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500"
                   >
-                    {BANK_INSTITUTION_OPTIONS.map((inst) => (
-                      <option key={inst.code} value={inst.code}>
-                        {inst.code} — {isAr ? inst.labelAr : inst.labelEn}
-                      </option>
-                    ))}
+                    {(() => {
+                      const seen = new Set();
+                      const opts = [];
+                      BANK_INSTITUTION_OPTIONS.forEach((inst) => {
+                        seen.add(inst.code);
+                        opts.push({ code: inst.code, label: `${inst.code} — ${isAr ? inst.labelAr : inst.labelEn}` });
+                      });
+                      bankGroupsAvailable.forEach((code) => {
+                        if (!seen.has(code)) {
+                          seen.add(code);
+                          opts.push({ code, label: code });
+                        }
+                      });
+                      return opts.map((o) => (
+                        <option key={o.code} value={o.code}>{o.label}</option>
+                      ));
+                    })()}
+                    <option value="__NEW__">
+                      {isAr ? '+ إضافة مؤسسة مصرفية جديدة...' : '+ Add New Bank Group...'}
+                    </option>
                   </select>
+                  {isCustomBankGroup && (
+                    <input
+                      type="text"
+                      required
+                      maxLength={20}
+                      value={bankModal.bankGroup}
+                      onChange={(e) => setBankModal((prev) => ({ ...prev, bankGroup: e.target.value.toUpperCase() }))}
+                      placeholder={isAr ? 'اكتب كود مختصر للبنك (مثل: FAB أو BM)' : 'Short group code (e.g., FAB, ADCB)'}
+                      className="mt-1.5 w-full px-3 py-2 bg-blue-50/70 border border-blue-300 rounded-xl text-xs font-mono font-bold text-slate-900 uppercase focus:bg-white focus:ring-2 focus:ring-blue-500"
+                    />
+                  )}
                 </div>
 
                 <div>
@@ -1058,38 +1076,6 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     placeholder={isAr ? 'فرع المنطقة الصناعية 6 أكتوبر' : '6th of October Industrial Branch'}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500"
                   />
-                </div>
-              </div>
-
-              {/* Signatories Selector */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
-                  {isAr ? 'المفوضون بالتوقيع والشيكات:' : 'Authorized Signatories:'}
-                </label>
-                <div className="max-h-32 overflow-y-auto border border-slate-200 rounded-xl p-2 space-y-1 bg-slate-50">
-                  {usersList.map((u) => {
-                    const isChecked = bankModal.signatories.includes(u.id);
-                    return (
-                      <label key={u.id} className="flex items-center gap-2 p-1.5 hover:bg-white rounded-lg transition cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            setBankModal((prev) => ({
-                              ...prev,
-                              signatories: checked
-                                ? [...prev.signatories, u.id]
-                                : prev.signatories.filter((id) => id !== u.id)
-                            }));
-                          }}
-                          className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                        />
-                        <span className="text-xs font-bold text-slate-800">{u.nameAr || u.name}</span>
-                        <span className="text-[10px] text-slate-400 font-mono">({u.email || u.id})</span>
-                      </label>
-                    );
-                  })}
                 </div>
               </div>
 

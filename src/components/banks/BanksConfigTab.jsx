@@ -12,7 +12,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Calculator,
-  X,
   RotateCcw
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
@@ -27,13 +26,8 @@ import {
   checkChequeRangeOverlap,
   normalizeBankCode,
 } from '../../utils/bankEngine';
-import {
-  SEED_BANK_ACCOUNTS,
-  SEED_COUNTERPARTY_BANKS,
-  SEED_CHEQUE_BOOK_RANGES,
-  seedBanksCatalogFromSheet,
-} from '../../utils/bankSeedCatalog';
 import BankFeeRuleEditorRow from './BankFeeRuleEditorRow';
+import BankSeedImportModal from './BankSeedImportModal';
 
 export default function BanksConfigTab({
   banksList = [],
@@ -52,12 +46,12 @@ export default function BanksConfigTab({
   const [openingDrafts, setOpeningDrafts] = useState({});
   const [savingAccountId, setSavingAccountId] = useState(null);
   const [seedModalOpen, setSeedModalOpen] = useState(false);
-  const [overwriteSeed, setOverwriteSeed] = useState(false);
-  const [isSeeding, setIsSeeding] = useState(false);
 
   // Section 2: Fee Rules & Simulator
   const [ruleScope, setRuleScope] = useState('bank'); // 'bank' | 'account'
   const [selectedBankCode, setSelectedBankCode] = useState('QNB');
+  const [newBankGroupCode, setNewBankGroupCode] = useState('');
+  const [isAddingBankGroup, setIsAddingBankGroup] = useState(false);
   const [selectedOverrideAccountId, setSelectedOverrideAccountId] = useState('');
   const [isSavingRules, setIsSavingRules] = useState(false);
 
@@ -155,29 +149,13 @@ export default function BanksConfigTab({
     }
   };
 
-  // Handler 2: Run BANKS 25-26 Seed
-  const handleRunSeed = async () => {
-    if (!canEditConfig) return;
-    setIsSeeding(true);
-    setErrorMsg('');
-    try {
-      const res = await seedBanksCatalogFromSheet({
-        existingBanks: banksList,
-        existingConfig: bankConfig,
-        overwriteAccounts: overwriteSeed,
-        currentUser,
-      });
-      setSeedModalOpen(false);
-      showToast(
-        isAr
-          ? `تم الاستيراد: +${res.accountsCreated} جديد، ${res.accountsUpdated} محدث، ${res.accountsSkipped} موجود مسبقاً`
-          : `Seed complete: +${res.accountsCreated} created, ${res.accountsUpdated} updated, ${res.accountsSkipped} skipped`
-      );
-    } catch (err) {
-      setErrorMsg(err.message || 'Failed to seed BANKS 25-26 data');
-    } finally {
-      setIsSeeding(false);
-    }
+  // Handler 2: Complete BANKS 25-26 Customized Import
+  const handleSeedCompleted = (res) => {
+    showToast(
+      isAr
+        ? `تم الاستيراد: +${res.accountsCreated} جديد، ${res.accountsUpdated} محدث، ${res.accountsSkipped} تم الإبقاء عليه`
+        : `Import complete: +${res.accountsCreated} created, ${res.accountsUpdated} updated, ${res.accountsSkipped} kept`
+    );
   };
 
   // Handler 3: Save Rules (Bank or Account Override)
@@ -591,15 +569,66 @@ export default function BanksConfigTab({
               </div>
 
               {ruleScope === 'bank' ? (
-                <select
-                  value={selectedBankCode}
-                  onChange={(e) => setSelectedBankCode(e.target.value)}
-                  className="px-3 py-2 bg-blue-50 border border-blue-200 rounded-xl text-xs font-black text-blue-900 cursor-pointer"
-                >
-                  {availableBankGroups.map((code) => (
-                    <option key={code} value={code}>{code}</option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <select
+                    value={selectedBankCode}
+                    onChange={(e) => setSelectedBankCode(e.target.value)}
+                    className="px-3 py-2 bg-blue-50 border border-blue-200 rounded-xl text-xs font-black text-blue-900 cursor-pointer"
+                  >
+                    {availableBankGroups.map((code) => (
+                      <option key={code} value={code}>{code}</option>
+                    ))}
+                  </select>
+                  {canEditConfig && (
+                    isAddingBankGroup ? (
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          maxLength={20}
+                          value={newBankGroupCode}
+                          onChange={(e) => setNewBankGroupCode(e.target.value.toUpperCase())}
+                          placeholder={isAr ? 'كود البنك (FAB)' : 'Code (e.g. FAB)'}
+                          className="w-28 px-2.5 py-1.5 bg-white border border-blue-300 rounded-xl text-xs font-mono font-bold uppercase"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const clean = normalizeBankCode(newBankGroupCode);
+                            if (!clean) return;
+                            const nextRules = {
+                              ...(bankConfig?.bankRules || {}),
+                              [clean]: bankConfig?.bankRules?.[clean] || {},
+                            };
+                            await persistBankConfigPatch({ bankRules: nextRules });
+                            setSelectedBankCode(clean);
+                            setNewBankGroupCode('');
+                            setIsAddingBankGroup(false);
+                            showToast(isAr ? `تمت إضافة مؤسسة ${clean} ✓` : `Bank group ${clean} added ✓`);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          {isAr ? 'حفظ' : 'Add'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setIsAddingBankGroup(false); setNewBankGroupCode(''); }}
+                          className="px-2 py-1.5 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-bold cursor-pointer"
+                        >
+                          {isAr ? 'إلغاء' : 'Cancel'}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setIsAddingBankGroup(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'إضافة بنك جديد' : 'New Bank Group'}</span>
+                      </button>
+                    )
+                  )}
+                </div>
               ) : (
                 <div className="flex items-center gap-2 flex-wrap">
                   <select
@@ -956,78 +985,18 @@ export default function BanksConfigTab({
         </div>
       )}
 
-      {/* BANKS 25-26 Seed Preview Modal */}
+      {/* Customizable BANKS 25-26 Import Modal */}
       {seedModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden text-start">
-            <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-900">
-                {isAr ? 'معاينة التأسيس من شيت BANKS 25-26' : 'BANKS 25-26 Catalog Import Preview'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setSeedModalOpen(false)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4 text-xs text-slate-700">
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div className="p-3 rounded-2xl bg-blue-50 border border-blue-200">
-                  <div className="text-lg font-black text-blue-900 font-mono">{SEED_BANK_ACCOUNTS.length}</div>
-                  <div className="text-[10px] font-bold text-blue-700">{isAr ? 'حساباً بنكياً' : 'Bank Accounts'}</div>
-                </div>
-                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
-                  <div className="text-lg font-black text-emerald-900 font-mono">{SEED_COUNTERPARTY_BANKS.length}</div>
-                  <div className="text-[10px] font-bold text-emerald-700">{isAr ? 'بنوك أخرى' : 'Counterparty Banks'}</div>
-                </div>
-                <div className="p-3 rounded-2xl bg-indigo-50 border border-indigo-200">
-                  <div className="text-lg font-black text-indigo-900 font-mono">{SEED_CHEQUE_BOOK_RANGES.length}</div>
-                  <div className="text-[10px] font-bold text-indigo-700">{isAr ? 'دفاتر شيكات' : 'Cheque Books'}</div>
-                </div>
-              </div>
-
-              <p className="text-[11px] leading-relaxed text-slate-600">
-                {isAr
-                  ? 'سيتم حفظ الحسابات في سجل البيانات الأساسية (corporate_banks) مطابقةً برقم الحساب دون تكرار، مع تأسيس الأرصدة الافتتاحية (1-Jan-2025) وقواعد العمولات الأساسية للبنوك الخمسة (QNB, CIB, NBE, UNB, AAIB).'
-                  : 'Accounts are written idempotently to corporate_banks (matched by account number) along with 2025-01-01 opening balances and baseline fee/clearing rules for QNB, CIB, NBE, UNB, and AAIB.'}
-              </p>
-
-              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={overwriteSeed}
-                  onChange={(e) => setOverwriteSeed(e.target.checked)}
-                  className="h-4 w-4 rounded text-amber-600"
-                />
-                <span className="text-[11px] font-bold text-amber-950">
-                  {isAr
-                    ? 'تحديث بيانات الحسابات الموجودة مسبقاً ببيانات الشيت (مع الحفاظ على الحركات)'
-                    : 'Update already-matched accounts with catalog nature & opening balances'}
-                </span>
-              </label>
-            </div>
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setSeedModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-200 cursor-pointer"
-              >
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button
-                type="button"
-                disabled={isSeeding}
-                onClick={handleRunSeed}
-                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black cursor-pointer"
-              >
-                <Download className="h-4 w-4" />
-                <span>{isSeeding ? (isAr ? 'جاري التأسيس...' : 'Importing...') : (isAr ? 'تأكيد الاستيراد والتأسيس' : 'Run Seed Import')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <BankSeedImportModal
+          isOpen={seedModalOpen}
+          onClose={() => setSeedModalOpen(false)}
+          existingBanks={banksList}
+          existingConfig={bankConfig}
+          currentUser={currentUser}
+          onSeedComplete={handleSeedCompleted}
+          onError={(msg) => setErrorMsg(msg)}
+          isAr={isAr}
+        />
       )}
     </div>
   );
