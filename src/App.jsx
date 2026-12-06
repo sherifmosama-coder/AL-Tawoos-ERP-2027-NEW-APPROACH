@@ -1423,7 +1423,7 @@ export default function App() {
         )}
 
         {/* Viewport */}
-        <main className="flex-1 p-2.5 sm:p-4 md:p-8 pb-22 md:pb-8 overflow-x-hidden min-w-0">
+        <main className="flex-1 p-2.5 sm:p-4 md:p-8 pb-22 md:pb-8 overflow-x-clip min-w-0">
           <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-3 sm:p-5 md:p-6 min-h-[500px] flex flex-col justify-start">
             {isBooting ? (
               <div className="flex-1 min-h-[400px] flex items-center justify-center">

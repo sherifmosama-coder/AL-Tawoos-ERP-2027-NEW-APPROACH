@@ -280,8 +280,8 @@ export default function LandingPage({
 
   return (
     <div className="space-y-6">
-      {/* 1. Floating Utility Header Limited to Landing Page */}
-      <div className="sticky top-[calc(var(--erp-header-height,90px)+6px)] z-20 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+      {/* 1. Utility Header Limited to Landing Page (normal flow so it never overlaps cards on scroll) */}
+      <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         {/* Left: Hub Badge */}
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 font-bold">
