@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Home,
   ShoppingCart,
   Factory,
   TrendingUp,
@@ -9,9 +8,6 @@ import {
   Users,
   ShieldAlert,
   ShieldCheck,
-  ChevronDown,
-  ChevronRight,
-  ChevronLeft,
   Package,
   Building2,
   ArrowDownLeft,
@@ -61,6 +57,8 @@ import PeacockLoader from './PeacockLoader';
 import { useRecordComments } from '../context/CommentContext';
 import {
   getStoredTabConfigs,
+  getStoredModuleOrder,
+  sortModulesByOrder,
   getIconComponent,
   hexToRgb
 } from '../utils/tabAppearanceConfig';
@@ -97,6 +95,7 @@ export default function TopNavbar({
   const [openDropdown, setOpenDropdown] = useState(null);
   const [expandedModuleId, setExpandedModuleId] = useState(null);
   const [tabConfigs, setTabConfigs] = useState(() => getStoredTabConfigs());
+  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
   const [showIosGuideModal, setShowIosGuideModal] = useState(false);
   const [permissionNoticeModal, setPermissionNoticeModal] = useState(null);
   const [isLinkingDevice, setIsLinkingDevice] = useState(false);
@@ -114,6 +113,7 @@ export default function TopNavbar({
   useEffect(() => {
     const handleTabConfigUpdated = () => {
       setTabConfigs(getStoredTabConfigs());
+      setModuleOrder(getStoredModuleOrder());
     };
     window.addEventListener('app_tab_config_updated', handleTabConfigUpdated);
     return () => window.removeEventListener('app_tab_config_updated', handleTabConfigUpdated);
@@ -205,8 +205,8 @@ export default function TopNavbar({
   const RAW_ERP_STRUCTURE = [
     {
       id: 'master_data',
-      labelAr: 'قاعدة البيانات الأساسية',
-      labelEn: 'Master Database',
+      labelAr: 'البيانات الأساسية',
+      labelEn: 'Master Data',
       icon: Database,
       defaultTab: 'items',
       status: 'active',
@@ -232,8 +232,8 @@ export default function TopNavbar({
     },
     {
       id: 'purchases',
-      labelAr: 'الخامات والمشتريات',
-      labelEn: 'Materials & Procurement',
+      labelAr: 'المشتريات',
+      labelEn: 'Purchases',
       icon: ShoppingCart,
       defaultTab: 'orders',
       status: 'active',
@@ -268,8 +268,8 @@ export default function TopNavbar({
     },
     {
       id: 'production',
-      labelAr: 'الإنتاج والتشغيل',
-      labelEn: 'Production & Manufacturing',
+      labelAr: 'الإنتاج',
+      labelEn: 'Production',
       icon: Factory,
       defaultTab: 'work_orders',
       status: 'active',
@@ -296,8 +296,8 @@ export default function TopNavbar({
     },
     {
       id: 'finance',
-      labelAr: 'المالية والحسابات والسيولة',
-      labelEn: 'Finance, Accounts & Treasury',
+      labelAr: 'المالية',
+      labelEn: 'Finance',
       icon: BadgeDollarSign,
       defaultTab: 'cash_safes',
       status: 'active',
@@ -375,8 +375,8 @@ export default function TopNavbar({
     },
     {
       id: 'sales',
-      labelAr: 'المبيعات والتوزيع',
-      labelEn: 'Sales & Distribution',
+      labelAr: 'المبيعات',
+      labelEn: 'Sales',
       icon: TrendingUp,
       defaultTab: 'sales_orders',
       tabs: [
@@ -427,7 +427,7 @@ export default function TopNavbar({
     {
       id: 'hr',
       labelAr: 'الموارد البشرية',
-      labelEn: 'Human Resources',
+      labelEn: 'HR',
       icon: Users,
       defaultTab: 'employees',
       status: 'upcoming',
@@ -450,36 +450,40 @@ export default function TopNavbar({
     return true;
   };
 
-  const ERP_NAV_STRUCTURE = RAW_ERP_STRUCTURE
-    .filter(isModulePermitted)
-    .map((mod) => ({
-      ...mod,
-      tabs: (mod.tabs || [])
-        .map((tab) => {
-          const customConfig = tabConfigs[tab.id];
-          if (customConfig) {
-            return {
-              ...tab,
-              labelAr: customConfig.labelAr || tab.labelAr,
-              labelEn: customConfig.labelEn || tab.labelEn,
-              icon: customConfig.iconName ? getIconComponent(customConfig.iconName) : tab.icon,
-              color: customConfig.color || '#059669',
-              order: typeof customConfig.order === 'number' ? customConfig.order : 99,
-            };
-          }
-          return { ...tab, color: '#059669', order: 99 };
-        })
-        .filter(isTabPermitted)
-        .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99)),
-    }))
-    .filter((mod) => isGeneralAdmin || mod.status === 'upcoming' || mod.tabs.length > 0);
+  const ERP_NAV_STRUCTURE = sortModulesByOrder(
+    RAW_ERP_STRUCTURE
+      .filter(isModulePermitted)
+      .map((mod) => ({
+        ...mod,
+        tabs: (mod.tabs || [])
+          .map((tab) => {
+            const customConfig = tabConfigs[tab.id];
+            if (customConfig) {
+              return {
+                ...tab,
+                labelAr: customConfig.labelAr || tab.labelAr,
+                labelEn: customConfig.labelEn || tab.labelEn,
+                icon: customConfig.iconName ? getIconComponent(customConfig.iconName) : tab.icon,
+                color: customConfig.color || '#059669',
+                order: typeof customConfig.order === 'number' ? customConfig.order : 99,
+              };
+            }
+            return { ...tab, color: '#059669', order: 99 };
+          })
+          .filter(isTabPermitted)
+          .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99)),
+      }))
+      .filter((mod) => isGeneralAdmin || mod.status === 'upcoming' || mod.tabs.length > 0),
+    (mod) => mod.id,
+    moduleOrder
+  );
 
   const expandedModule = ERP_NAV_STRUCTURE.find(
     (m) => m.id === expandedModuleId && m.status !== 'upcoming'
   ) || null;
 
   const chipBase =
-    'inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[34px] rounded-full border text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
+    'inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] [@media(pointer:coarse)]:min-h-[38px] rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
 
   return (
     <header ref={headerRef} className="bg-white text-slate-800 border-b border-slate-200 sticky top-0 z-50 shadow-xs">
@@ -997,37 +1001,17 @@ export default function TopNavbar({
         </div>
       </div>
 
-      {/* Row 2: Main Module Navigation Bar (one chip per module) */}
+      {/* Row 2: Main Module Navigation Bar (compact chip per module) */}
       <nav
         aria-label={isAr ? 'وحدات النظام' : 'ERP Modules'}
         className="border-t border-slate-100 bg-slate-50/80"
       >
         <ul className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <li className="shrink-0 snap-start">
-            <button
-              type="button"
-              onClick={() => {
-                closeAllMenus();
-                onSelectModule('landing', 'landing');
-              }}
-              aria-current={activeTab === 'landing' ? 'page' : undefined}
-              className={`${chipBase} ${
-                activeTab === 'landing'
-                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <Home className={`h-4 w-4 shrink-0 ${activeTab === 'landing' ? 'text-white' : 'text-emerald-600'}`} />
-              <span>{isAr ? 'الرئيسية' : 'Home'}</span>
-            </button>
-          </li>
-
           {ERP_NAV_STRUCTURE.map((mod) => {
             const ModIcon = mod.icon || FileText;
             const isUpcoming = mod.status === 'upcoming';
             const isCurrent = mod.id === activeModule && activeTab !== 'landing';
             const isExpanded = expandedModuleId === mod.id;
-            const tabCount = mod.tabs?.length || 0;
             return (
               <li key={mod.id} className="shrink-0 snap-start">
                 <button
@@ -1051,23 +1035,12 @@ export default function TopNavbar({
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  <ModIcon className={`h-4 w-4 shrink-0 ${isCurrent ? 'text-white' : isUpcoming ? 'text-slate-300' : 'text-emerald-600'}`} />
+                  <ModIcon className={`h-3.5 w-3.5 shrink-0 ${isCurrent ? 'text-white' : isUpcoming ? 'text-slate-300' : 'text-emerald-600'}`} />
                   <span>{isAr ? mod.labelAr : mod.labelEn}</span>
-                  {isUpcoming ? (
-                    <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500">
-                      {isAr ? 'قريباً' : 'Soon'}
+                  {isUpcoming && (
+                    <span className="text-[9px] font-semibold opacity-75">
+                      ({isAr ? 'قريباً' : 'Soon'})
                     </span>
-                  ) : (
-                    <>
-                      <span
-                        className={`text-[10px] font-mono font-black px-1.5 rounded-full ${
-                          isCurrent ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {tabCount}
-                      </span>
-                      <ChevronDown className={`h-3 w-3 shrink-0 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
-                    </>
                   )}
                 </button>
               </li>

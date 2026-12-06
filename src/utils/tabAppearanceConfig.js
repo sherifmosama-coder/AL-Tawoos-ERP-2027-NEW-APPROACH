@@ -1314,11 +1314,48 @@ export const DEFAULT_TABS_CONFIG = {
 };
 
 const STORAGE_KEY = 'APP_TAB_APPEARANCE_CONFIG_V1';
+const MODULE_ORDER_STORAGE_KEY = 'APP_MODULE_ORDER_CONFIG_V1';
 const TAB_APPEARANCE_DOC_REF = doc(db, 'system_config', 'tab_appearance');
 
+export const DEFAULT_MODULE_ORDER = [
+  'master_data',
+  'purchases',
+  'production',
+  'finance',
+  'sales',
+  'hr',
+];
+
 let inMemoryTabConfigs = null;
+let inMemoryModuleOrder = null;
 let isLiveSyncInitialized = false;
 let syncTimeoutId = null;
+
+function normalizeModuleIdForOrder(moduleId) {
+  if (moduleId === 'materials') return 'purchases';
+  return moduleId;
+}
+
+export function mergeModuleOrderWithDefaults(incomingOrder) {
+  const seen = new Set();
+  const merged = [];
+  if (Array.isArray(incomingOrder)) {
+    incomingOrder.forEach((rawId) => {
+      const id = normalizeModuleIdForOrder(rawId);
+      if (DEFAULT_MODULE_ORDER.includes(id) && !seen.has(id)) {
+        seen.add(id);
+        merged.push(id);
+      }
+    });
+  }
+  DEFAULT_MODULE_ORDER.forEach((id) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      merged.push(id);
+    }
+  });
+  return merged;
+}
 
 const DEPRECATED_TAB_IDS = ['material_issue', 'yield_recon'];
 
@@ -1388,6 +1425,13 @@ export function initTabAppearanceLiveSync(onSyncCallback = null) {
 
           const merged = mergeWithDefaults(cloudConfigs);
           inMemoryTabConfigs = merged;
+          if (Array.isArray(cloudData?.moduleOrder)) {
+            const mergedOrder = mergeModuleOrderWithDefaults(cloudData.moduleOrder);
+            inMemoryModuleOrder = mergedOrder;
+            try {
+              localStorage.setItem(MODULE_ORDER_STORAGE_KEY, JSON.stringify(mergedOrder));
+            } catch (_) {}
+          }
           try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
           } catch (e) {
@@ -1613,6 +1657,97 @@ export function resetAllTabConfigs() {
     console.error('Failed to reset all tab configs:', err);
     return { ...DEFAULT_TABS_CONFIG };
   }
+}
+
+export function getStoredModuleOrder() {
+  if (inMemoryModuleOrder) {
+    return mergeModuleOrderWithDefaults(inMemoryModuleOrder);
+  }
+  if (typeof window === 'undefined') {
+    return [...DEFAULT_MODULE_ORDER];
+  }
+  try {
+    const raw = localStorage.getItem(MODULE_ORDER_STORAGE_KEY);
+    if (!raw) return [...DEFAULT_MODULE_ORDER];
+    const parsed = JSON.parse(raw);
+    const merged = mergeModuleOrderWithDefaults(parsed);
+    inMemoryModuleOrder = merged;
+    return merged;
+  } catch (err) {
+    console.warn('Failed to load module order from storage:', err);
+    return [...DEFAULT_MODULE_ORDER];
+  }
+}
+
+export function saveModuleOrder(nextOrder) {
+  try {
+    const normalized = mergeModuleOrderWithDefaults(nextOrder);
+    inMemoryModuleOrder = normalized;
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(MODULE_ORDER_STORAGE_KEY, JSON.stringify(normalized));
+      } catch (_) {}
+    }
+    dispatchTabConfigUpdatedEvent();
+    setDoc(
+      TAB_APPEARANCE_DOC_REF,
+      {
+        moduleOrder: normalized,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    ).catch((err) => {
+      console.error('Error syncing module order to Firestore:', err);
+    });
+    return normalized;
+  } catch (err) {
+    console.error('Failed to save module order:', err);
+    return getStoredModuleOrder();
+  }
+}
+
+export function moveModuleInOrder(moduleId, direction) {
+  const current = [...getStoredModuleOrder()];
+  const normalizedId = normalizeModuleIdForOrder(moduleId);
+  const idx = current.indexOf(normalizedId);
+  if (idx === -1) return current;
+  const targetIdx = direction === 'prev' || direction === 'up' ? idx - 1 : idx + 1;
+  if (targetIdx < 0 || targetIdx >= current.length) return current;
+  const swapped = [...current];
+  [swapped[idx], swapped[targetIdx]] = [swapped[targetIdx], swapped[idx]];
+  return saveModuleOrder(swapped);
+}
+
+export function reorderModuleByDrag(sourceModuleId, targetModuleId) {
+  const srcId = normalizeModuleIdForOrder(sourceModuleId);
+  const dstId = normalizeModuleIdForOrder(targetModuleId);
+  if (!srcId || !dstId || srcId === dstId) return getStoredModuleOrder();
+  const current = [...getStoredModuleOrder()];
+  const fromIdx = current.indexOf(srcId);
+  const toIdx = current.indexOf(dstId);
+  if (fromIdx === -1 || toIdx === -1) return current;
+  const next = [...current];
+  const [moved] = next.splice(fromIdx, 1);
+  next.splice(toIdx, 0, moved);
+  return saveModuleOrder(next);
+}
+
+export function resetModuleOrder() {
+  return saveModuleOrder([...DEFAULT_MODULE_ORDER]);
+}
+
+export function getModuleRank(moduleId, orderList = null) {
+  const normalizedId = normalizeModuleIdForOrder(moduleId);
+  if (normalizedId === 'settings') return 999;
+  const order = orderList || getStoredModuleOrder();
+  const idx = order.indexOf(normalizedId);
+  return idx === -1 ? 99 : idx;
+}
+
+export function sortModulesByOrder(list, getId = (m) => m?.id || m?.key || m, orderList = null) {
+  if (!Array.isArray(list)) return [];
+  const order = orderList || getStoredModuleOrder();
+  return [...list].sort((a, b) => getModuleRank(getId(a), order) - getModuleRank(getId(b), order));
 }
 
 export function dispatchTabConfigUpdatedEvent() {

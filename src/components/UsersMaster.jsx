@@ -22,6 +22,7 @@ import {
   Mail,
   Building
 } from 'lucide-react';
+import { getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
 
 const MODULES_LIST = [
   { id: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
@@ -55,6 +56,13 @@ export default function UsersMaster({ currentUser = {}, permissions = {} }) {
   const [editingUserId, setEditingUserId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
+  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
+
+  useEffect(() => {
+    const handleModuleOrderUpdate = () => setModuleOrder(getStoredModuleOrder());
+    window.addEventListener('app_tab_config_updated', handleModuleOrderUpdate);
+    return () => window.removeEventListener('app_tab_config_updated', handleModuleOrderUpdate);
+  }, []);
 
   const [formData, setFormData] = useState({
     id: '',
@@ -346,7 +354,7 @@ export default function UsersMaster({ currentUser = {}, permissions = {} }) {
                             {isAr ? 'كافة الوحدات (All Modules)' : 'All Modules'}
                           </span>
                         ) : (
-                          (u.allowedModules || ['master_data']).map((mKey) => {
+                          sortModulesByOrder(u.allowedModules || ['master_data'], (m) => m, moduleOrder).map((mKey) => {
                             const modMeta = MODULES_LIST.find((m) => m.id === mKey);
                             return (
                               <span
@@ -530,7 +538,7 @@ export default function UsersMaster({ currentUser = {}, permissions = {} }) {
                     {isAr ? 'الوحدات المصرح بالوصول إليها' : 'Permitted Modules'}
                   </label>
                   <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
-                    {MODULES_LIST.map((mod) => {
+                    {sortModulesByOrder(MODULES_LIST, (m) => m.id, moduleOrder).map((mod) => {
                       const isChecked = (formData.allowedModules || []).includes(mod.id);
                       return (
                         <label
