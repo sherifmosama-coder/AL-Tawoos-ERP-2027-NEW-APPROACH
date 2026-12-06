@@ -799,6 +799,7 @@ export const APP_ARCHITECTURE = {
           icon: "Landmark",
           actions: [
             { key: "canView", labelAr: "معاينة الحسابات البنكية", labelEn: "View Banks" },
+            { key: "canConfigureBanks", labelAr: "تهيئة قواعد البنوك والأرصدة الافتتاحية ودفاتر الشيكات", labelEn: "Configure Bank Rules, Opening Balances & Cheque Books" },
           ],
           fields: {
             id: { labelAr: "كود الحساب البنكي", labelEn: "Bank ID", type: "string", sample: "BNK-01" },

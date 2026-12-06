@@ -95,6 +95,7 @@ import StockCount from './components/StockCount';
 import SparePartsConsumption from './components/SparePartsConsumption';
 import CashSafesMaster from './components/CashSafesMaster';
 import ChartOfAccountsMaster from './components/ChartOfAccountsMaster';
+import BanksMaster from './components/BanksMaster';
 import FinancialStatementsMaster from './components/FinancialStatementsMaster';
 import PartnerStatementsMaster from './components/PartnerStatementsMaster';
 import DuesTrackingMaster from './components/DuesTrackingMaster';
@@ -1783,10 +1784,10 @@ export default function App() {
 
             {/* Bank Accounts & Cheques (#banks) in Finance */}
             {activeTab !== 'admin_panel' && activeTab !== 'landing' && activeTab === 'banks' && activeModule === 'finance' && (
-              <FinanceUpcomingView
-                tabId="banks"
-                onNavigateToCash={() => handleSelectModule('finance', 'cash_safes')}
-                onNavigateToBankMaster={() => handleSelectModule('master_data', 'banks')}
+              <BanksMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+                onNavigateToBankMaster={() => handleSelectModule('master_data', 'bank_accounts')}
                 isAr={isAr}
               />
             )}

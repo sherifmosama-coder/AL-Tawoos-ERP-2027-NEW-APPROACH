@@ -1,0 +1,406 @@
+export const BANK_ACCOUNT_NATURES = [
+  {
+    id: 'current',
+    labelAr: 'حساب جاري',
+    labelEn: 'Current Account',
+    descAr: 'حساب تشغيلي يدعم إصدار وتحصيل الشيكات والتحويلات (مع إمكانية تفعيل علامة CPS الحكومي).',
+    descEn: 'Operating checking account supporting cheque books, collections, and transfers (optional CPS tax tag).',
+    badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
+    allowChequeBooksByDefault: true,
+    isLiabilityByDefault: false,
+  },
+  {
+    id: 'saving',
+    labelAr: 'حساب توفير',
+    labelEn: 'Saving Account',
+    descAr: 'حساب ادخاري بعائد دوري بدون دفاتر شيكات عادةً.',
+    descEn: 'Interest-bearing savings account for treasury reserves.',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    allowChequeBooksByDefault: false,
+    isLiabilityByDefault: false,
+  },
+  {
+    id: 'overdraft',
+    labelAr: 'جاري مدين / سحب على المكشوف',
+    labelEn: 'Overdraft Facility',
+    descAr: 'تسهيل ائتماني بسقف سحب محدد؛ يوضح الرصيد المتاح وفق الحد الائتماني المعتمد.',
+    descEn: 'Credit-line current account with an approved borrowing limit and available headroom tracking.',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    allowChequeBooksByDefault: false,
+    isLiabilityByDefault: true,
+  },
+  {
+    id: 'investment',
+    labelAr: 'صندوق استثمار / وديعة',
+    labelEn: 'Investment / Fund',
+    descAr: 'صناديق النقد والودائع الاستثمارية (مثل أصول وتكامل وثمار) مع تتبع الوحدات أو العائد.',
+    descEn: 'Money-market or mutual fund account (e.g., Osoul, Takamol, Themar) tracking units or yield.',
+    badgeClass: 'bg-violet-50 text-violet-800 border-violet-200',
+    allowChequeBooksByDefault: false,
+    isLiabilityByDefault: false,
+  },
+  {
+    id: 'loan',
+    labelAr: 'حساب قرض / تمويل',
+    labelEn: 'Loan / Finance Facility',
+    descAr: 'تسهيل تمويلي أو قرض أصول/سيارات يتابع المتبقي والأقساط والفوائد.',
+    descEn: 'Term loan / asset financing facility tracking outstanding debt, installments, and interest.',
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
+    allowChequeBooksByDefault: false,
+    isLiabilityByDefault: true,
+  },
+];
+
+export const BANK_NATURE_MAP = Object.fromEntries(
+  BANK_ACCOUNT_NATURES.map((n) => [n.id, n])
+);
+
+export const BANK_INSTITUTION_OPTIONS = [
+  { code: 'QNB', labelAr: 'QNB الأهلي', labelEn: 'QNB Alahli' },
+  { code: 'CIB', labelAr: 'البنك التجاري الدولي CIB', labelEn: 'CIB Egypt' },
+  { code: 'NBE', labelAr: 'البنك الأهلي المصري NBE', labelEn: 'National Bank of Egypt (NBE)' },
+  { code: 'UNB', labelAr: 'المصرف المتحد UNB', labelEn: 'United Bank (UNB)' },
+  { code: 'AAIB', labelAr: 'العربي الأفريقي AAIB', labelEn: 'Arab African International Bank (AAIB)' },
+  { code: 'HSBC', labelAr: 'HSBC مصر', labelEn: 'HSBC Egypt' },
+  { code: 'BANQUE_MISR', labelAr: 'بنك مصر', labelEn: 'Banque Misr' },
+  { code: 'OTHER', labelAr: 'بنك آخر', labelEn: 'Other Bank' },
+];
+
+export const BANK_TRANX_TYPES = [
+  {
+    id: 'cheque_in',
+    labelAr: 'شيك وارد (تحصيل)',
+    labelEn: 'Incoming Cheque Collection',
+    sheetType: 'شيك',
+    direction: 'in',
+    supportsCounterparty: true,
+  },
+  {
+    id: 'cheque_out',
+    labelAr: 'شيك صادر (صرف)',
+    labelEn: 'Outgoing Cheque Payment',
+    sheetType: 'شيك',
+    direction: 'out',
+    supportsCounterparty: true,
+  },
+  {
+    id: 'transfer_in',
+    labelAr: 'تحويل بنكي وارد',
+    labelEn: 'Incoming Transfer',
+    sheetType: 'تحويل',
+    direction: 'in',
+    supportsCounterparty: true,
+  },
+  {
+    id: 'transfer_out',
+    labelAr: 'تحويل بنكي صادر',
+    labelEn: 'Outgoing Transfer',
+    sheetType: 'تحويل',
+    direction: 'out',
+    supportsCounterparty: true,
+  },
+  {
+    id: 'cash_deposit',
+    labelAr: 'إيداع نقدي',
+    labelEn: 'Cash Deposit',
+    sheetType: 'نقدي',
+    direction: 'in',
+    supportsCounterparty: false,
+  },
+  {
+    id: 'cash_withdrawal',
+    labelAr: 'سحب نقدي',
+    labelEn: 'Cash Withdrawal',
+    sheetType: 'نقدي',
+    direction: 'out',
+    supportsCounterparty: false,
+  },
+];
+
+export const FEE_MODES = [
+  { id: 'none', labelAr: 'بدون عمولة', labelEn: 'No Fee' },
+  { id: 'fixed', labelAr: 'مبلغ ثابت', labelEn: 'Fixed Amount' },
+  { id: 'percent', labelAr: 'نسبة % (بحد أدنى/أقصى)', labelEn: '% Rate (Min / Max)' },
+  { id: 'fixed_plus_percent', labelAr: 'ثابت + نسبة %', labelEn: 'Fixed + % Rate' },
+];
+
+export const DAY_MODES = [
+  { id: 'working_days', labelAr: 'أيام عمل (الأحد–الخميس)', labelEn: 'Working Days (Sun–Thu)' },
+  { id: 'calendar_days', labelAr: 'أيام تقويمية', labelEn: 'Calendar Days' },
+];
+
+export function createEmptyRuleSpec(overrides = {}) {
+  return {
+    feeMode: 'none',
+    fixedAmount: 0,
+    percentRate: 0,
+    minFee: 0,
+    maxFee: 0,
+    clearingDays: 0,
+    dayMode: 'working_days',
+    ...overrides,
+  };
+}
+
+export function createEmptyTranxRuleGroup() {
+  return {
+    sameBank: createEmptyRuleSpec(),
+    otherBank: createEmptyRuleSpec(),
+    counterpartyOverrides: {},
+  };
+}
+
+export function normalizeBankCode(value = '') {
+  return String(value || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '_');
+}
+
+/**
+ * Infers parent bank institution code (QNB, CIB, NBE, UNB, AAIB, etc.)
+ * from explicit `bankGroup` or account naming fields.
+ */
+export function inferBankGroup(account = {}) {
+  const explicit = String(account.bankGroup || '').trim();
+  if (explicit) return explicit.toUpperCase();
+  const hay = `${account.accountLabel || ''} ${account.bankNameEn || ''} ${account.bankNameAr || ''}`.toUpperCase();
+  if (hay.includes('QNB')) return 'QNB';
+  if (hay.includes('CIB')) return 'CIB';
+  if (hay.includes('NBE') || hay.includes('الأهلي المصري') || hay.includes('NATIONAL BANK OF EGYPT')) return 'NBE';
+  if (hay.includes('UNB') || hay.includes('المتحد') || hay.includes('UNITED BANK')) return 'UNB';
+  if (hay.includes('AAIB') || hay.includes('العربي الأفريقي') || hay.includes('العربي الافريقي')) return 'AAIB';
+  if (hay.includes('HSBC')) return 'HSBC';
+  return 'OTHER';
+}
+
+export function getAccountDisplayName(account = {}, isAr = true) {
+  if (isAr) {
+    return account.bankNameAr || account.accountLabel || account.bankNameEn || account.id || '';
+  }
+  return account.accountLabel || account.bankNameEn || account.bankNameAr || account.id || '';
+}
+
+export function getAccountBookBalance(account = {}) {
+  if (typeof account.currentBalance === 'number' && Number.isFinite(account.currentBalance)) {
+    return account.currentBalance;
+  }
+  if (typeof account.openingBalance === 'number' && Number.isFinite(account.openingBalance)) {
+    return account.openingBalance;
+  }
+  const parsedCurrent = Number(account.currentBalance);
+  if (Number.isFinite(parsedCurrent) && account.currentBalance !== undefined && account.currentBalance !== '') {
+    return parsedCurrent;
+  }
+  const parsedOpening = Number(account.openingBalance);
+  return Number.isFinite(parsedOpening) ? parsedOpening : 0;
+}
+
+export function getAccountFacilityMetrics(account = {}) {
+  const nature = account.accountType || 'current';
+  const balance = getAccountBookBalance(account);
+  const openingBalance = Number(account.openingBalance) || 0;
+  const creditLimit = Math.max(0, Number(account.creditLimit) || 0);
+  const loanPrincipal = Math.max(0, Number(account.loanPrincipal) || 0);
+  const installmentAmount = Math.max(0, Number(account.installmentAmount) || 0);
+  const totalInstallments = Math.max(0, Number(account.totalInstallments) || 0);
+  const heldUnits = Math.max(0, Number(account.heldUnits) || 0);
+  const currentUnitPrice = Math.max(0, Number(account.currentUnitPrice) || 0);
+
+  if (nature === 'overdraft') {
+    const drawnAmount = balance < 0 ? Math.abs(balance) : 0;
+    const availableHeadroom = creditLimit > 0 ? Math.max(0, creditLimit + balance) : 0;
+    return {
+      nature,
+      balance,
+      openingBalance,
+      creditLimit,
+      drawnAmount,
+      availableHeadroom,
+      utilizationPct: creditLimit > 0 ? Math.min(100, Math.round((drawnAmount / creditLimit) * 100)) : 0,
+    };
+  }
+
+  if (nature === 'loan') {
+    const outstandingDebt = balance < 0 ? Math.abs(balance) : balance;
+    return {
+      nature,
+      balance,
+      openingBalance,
+      loanPrincipal,
+      outstandingDebt,
+      installmentAmount,
+      totalInstallments,
+    };
+  }
+
+  if (nature === 'investment') {
+    const unitValuation = account.unitBased && heldUnits > 0 && currentUnitPrice > 0
+      ? Number((heldUnits * currentUnitPrice).toFixed(2))
+      : balance;
+    return {
+      nature,
+      balance,
+      openingBalance,
+      heldUnits,
+      currentUnitPrice,
+      unitValuation,
+    };
+  }
+
+  return {
+    nature,
+    balance,
+    openingBalance,
+  };
+}
+
+/**
+ * Computes transaction fee from a rule specification and gross amount.
+ */
+export function computeFeeFromRule(rule = {}, amount = 0) {
+  const safeRule = createEmptyRuleSpec(rule || {});
+  const absAmount = Math.max(0, Number(amount) || 0);
+  const fixed = Math.max(0, Number(safeRule.fixedAmount) || 0);
+  const pct = Math.max(0, Number(safeRule.percentRate) || 0);
+  const minFee = Math.max(0, Number(safeRule.minFee) || 0);
+  const maxFee = Math.max(0, Number(safeRule.maxFee) || 0);
+
+  if (safeRule.feeMode === 'none') return 0;
+  if (safeRule.feeMode === 'fixed') return Number(fixed.toFixed(2));
+
+  let rawPercentFee = (absAmount * pct) / 100;
+  if (minFee > 0) rawPercentFee = Math.max(minFee, rawPercentFee);
+  if (maxFee > 0) rawPercentFee = Math.min(maxFee, rawPercentFee);
+
+  if (safeRule.feeMode === 'percent') {
+    return Number(rawPercentFee.toFixed(2));
+  }
+  if (safeRule.feeMode === 'fixed_plus_percent') {
+    return Number((fixed + rawPercentFee).toFixed(2));
+  }
+  return 0;
+}
+
+/**
+ * Advances a YYYY-MM-DD date string by `days` clearing days.
+ * In `working_days` mode, Friday (5) and Saturday (6) are skipped (Egypt Sun-Thu banking week).
+ */
+export function addClearingDays(startDateStr, days = 0, dayMode = 'working_days') {
+  const cleanDays = Math.max(0, Math.floor(Number(days) || 0));
+  const baseDate = startDateStr && /^\d{4}-\d{2}-\d{2}$/.test(startDateStr)
+    ? new Date(`${startDateStr}T12:00:00Z`)
+    : new Date();
+  if (Number.isNaN(baseDate.getTime())) return '';
+
+  if (cleanDays === 0) {
+    return baseDate.toISOString().slice(0, 10);
+  }
+
+  const cursor = new Date(baseDate.getTime());
+  if (dayMode === 'calendar_days') {
+    cursor.setUTCDate(cursor.getUTCDate() + cleanDays);
+    return cursor.toISOString().slice(0, 10);
+  }
+
+  let remaining = cleanDays;
+  while (remaining > 0) {
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    const dow = cursor.getUTCDay();
+    if (dow !== 5 && dow !== 6) {
+      remaining -= 1;
+    }
+  }
+  return cursor.toISOString().slice(0, 10);
+}
+
+/**
+ * Resolves standard fee & expected value date for a transaction following hierarchy:
+ * Transaction Override > Account Counterparty Override > Account Rule > Bank Counterparty Override > Bank Rule > Fallback.
+ */
+export function resolveTransactionRuleDefaults({
+  account = {},
+  bankConfig = {},
+  tranxType = 'cheque_in',
+  amount = 0,
+  counterpartyBankCode = '',
+  postingDate = '',
+  chequeDueDate = '',
+}) {
+  const bankGroup = inferBankGroup(account);
+  const cpCode = normalizeBankCode(counterpartyBankCode);
+  const ownCode = normalizeBankCode(bankGroup);
+  const isSameBank = !cpCode || cpCode === ownCode;
+
+  const accountRuleGroup = bankConfig?.accountRuleOverrides?.[account.id]?.[tranxType] || null;
+  const bankRuleGroup = bankConfig?.bankRules?.[bankGroup]?.[tranxType] || null;
+
+  let chosenRule = null;
+  let ruleSource = 'fallback';
+
+  if (accountRuleGroup) {
+    if (!isSameBank && accountRuleGroup.counterpartyOverrides?.[cpCode]) {
+      chosenRule = accountRuleGroup.counterpartyOverrides[cpCode];
+      ruleSource = 'account_counterparty_override';
+    } else {
+      const candidate = isSameBank ? accountRuleGroup.sameBank : accountRuleGroup.otherBank;
+      if (candidate && (candidate.feeMode !== 'none' || Number(candidate.clearingDays) > 0)) {
+        chosenRule = candidate;
+        ruleSource = 'account_override';
+      }
+    }
+  }
+
+  if (!chosenRule && bankRuleGroup) {
+    if (!isSameBank && bankRuleGroup.counterpartyOverrides?.[cpCode]) {
+      chosenRule = bankRuleGroup.counterpartyOverrides[cpCode];
+      ruleSource = 'bank_counterparty_override';
+    } else {
+      chosenRule = isSameBank ? bankRuleGroup.sameBank : bankRuleGroup.otherBank;
+      ruleSource = 'bank_default';
+    }
+  }
+
+  const normalizedRule = createEmptyRuleSpec(chosenRule || {});
+  const anchorDate = chequeDueDate || postingDate || new Date().toISOString().slice(0, 10);
+  const expectedValueDate = addClearingDays(
+    anchorDate,
+    normalizedRule.clearingDays,
+    normalizedRule.dayMode
+  );
+  const feeAmount = computeFeeFromRule(normalizedRule, amount);
+
+  return {
+    bankGroup,
+    isSameBank,
+    rule: normalizedRule,
+    ruleSource,
+    feeAmount,
+    clearingDays: normalizedRule.clearingDays,
+    dayMode: normalizedRule.dayMode,
+    expectedValueDate,
+  };
+}
+
+/**
+ * Checks whether a candidate cheque book serial range overlaps an existing active range
+ * on the same account (or same bankGroup if accountId is missing).
+ */
+export function checkChequeRangeOverlap(existingBooks = [], candidate = {}, ignoreId = null) {
+  const fromA = Number(candidate.fromSerial);
+  const toA = Number(candidate.toSerial);
+  if (!Number.isInteger(fromA) || !Number.isInteger(toA) || fromA <= 0 || toA < fromA) {
+    return { error: 'invalid_range' };
+  }
+  const conflict = (existingBooks || []).find((book) => {
+    if (ignoreId && book.id === ignoreId) return false;
+    const sameAccount = candidate.accountId && book.accountId
+      ? book.accountId === candidate.accountId
+      : book.bankGroup === candidate.bankGroup;
+    if (!sameAccount) return false;
+    const fromB = Number(book.fromSerial);
+    const toB = Number(book.toSerial);
+    return Math.max(fromA, fromB) <= Math.min(toA, toB);
+  });
+  return conflict ? { error: 'overlap', conflict } : { error: null };
+}
