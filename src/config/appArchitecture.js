@@ -829,7 +829,7 @@ export const APP_ARCHITECTURE = {
         },
         dues_tracking: {
           id: "dues_tracking",
-          collection: "dues_settlements,dues_batches,wht_notes",
+          collection: "dues_settlements,dues_batches,wht_notes,client_settlements",
           labelAr: "متابعة الاستحقاقات والدفعات",
           labelEn: "Dues & Installments Tracking",
           icon: "Receipt",
@@ -1891,7 +1891,7 @@ export const DUES_TRACKING_ARCHITECTURE = {
   tabId: 'dues_tracking',
   module: 'finance',
   subtabs: ['suppliers', 'clients'],
-  collections: ['dues_settlements', 'dues_batches', 'wht_notes'],
+  collections: ['dues_settlements', 'dues_batches', 'wht_notes', 'client_settlements'],
   rules: {
     paymentTermsInheritance: 'Each PO, GRN (+), and RTN (-) inherits and snapshots paymentTermsSnapshot (1..4 tranches with percent %, days grace period, and baseDate: advance_payment | delivery_date | end_of_month) and whtComplianceSnapshot from Supplier Master.',
     independentReturns: 'Each RTN (Return Note) is treated independently in terms of due dates and negative netPayable tranches according to its VAT/WHT assignment, regardless of LOT/price linkedGrnId.',

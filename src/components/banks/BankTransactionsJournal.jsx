@@ -19,7 +19,8 @@ import {
   ArrowLeftRight,
   Coins,
   AlertCircle,
-  X
+  X,
+  ArrowRightLeft
 } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../firebase';
@@ -83,6 +84,35 @@ export default function BankTransactionsJournal({
       onClearInitialAccount();
     }
   }, [initialAccountFilter, onClearInitialAccount]);
+
+  useEffect(() => {
+    const focusTx = (targetId) => {
+      if (!targetId) return;
+      setAccountFilter('all');
+      setGroupFilter('all');
+      setStatusFilter('all');
+      setTypeFilter('all');
+      setSearchTerm('');
+      setHighlightedTxId(targetId);
+      setTimeout(() => {
+        rowRefs.current[targetId]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 150);
+    };
+    if (typeof window !== 'undefined' && window.__appFocusBankTxId) {
+      const id = window.__appFocusBankTxId;
+      delete window.__appFocusBankTxId;
+      focusTx(id);
+    }
+    const handler = (evt) => {
+      const id = evt?.detail?.txId;
+      if (id) {
+        if (typeof window !== 'undefined') delete window.__appFocusBankTxId;
+        focusTx(id);
+      }
+    };
+    window.addEventListener('app_focus_bank_tx', handler);
+    return () => window.removeEventListener('app_focus_bank_tx', handler);
+  }, []);
 
   // Inline / Modal / Popover / Audit States
   const [isAddingInline, setIsAddingInline] = useState(false);
@@ -727,6 +757,65 @@ export default function BankTransactionsJournal({
                             {tx.partnerName}
                           </span>
                         )}
+                        <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                          {tx.duesBatchId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                window.__appFocusDuesTracking = { subTab: 'suppliers' };
+                                window.dispatchEvent(
+                                  new CustomEvent('app_focus_dues_tracking', { detail: { subTab: 'suppliers' } })
+                                );
+                                window.dispatchEvent(
+                                  new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'dues_tracking' } })
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[9px] font-mono font-extrabold cursor-pointer"
+                              title={isAr ? 'مرتبط بدفعة مستحقات مورد' : 'Linked Supplier Dues Batch'}
+                            >
+                              <span>Batch: {tx.duesBatchId}</span>
+                            </button>
+                          )}
+                          {tx.partnerType === 'client' &&
+                            tx.partnerId &&
+                            debitVal > 0 &&
+                            tx.status === 'done' && (() => {
+                              const alloc = Number(tx.allocatedAmount) || 0;
+                              const unalloc =
+                                tx.unallocatedAmount !== undefined
+                                  ? Number(tx.unallocatedAmount)
+                                  : Math.max(0, debitVal - alloc);
+                              return unalloc > 0.01 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    window.__appFocusDuesTracking = { subTab: 'clients', clientId: tx.partnerId };
+                                    window.dispatchEvent(
+                                      new CustomEvent('app_focus_dues_tracking', {
+                                        detail: { subTab: 'clients', clientId: tx.partnerId },
+                                      })
+                                    );
+                                    window.dispatchEvent(
+                                      new CustomEvent('navigate_to_tab', {
+                                        detail: { module: 'finance', tab: 'dues_tracking' },
+                                      })
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[9px] font-black cursor-pointer"
+                                  title={isAr ? 'تخصيص التحصيل على فواتير العميل في متابعة المستحقات' : 'Allocate in Dues Tracking'}
+                                >
+                                  <ArrowRightLeft className="h-2.5 w-2.5" />
+                                  <span>
+                                    {isAr ? `غير مخصص: ${unalloc.toLocaleString()} ج` : `Unallocated: ${unalloc.toLocaleString()}`}
+                                  </span>
+                                </button>
+                              ) : alloc > 0.01 ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
+                                  {isAr ? 'مُخصص للفواتير ✓' : 'Settled ✓'}
+                                </span>
+                              ) : null;
+                            })()}
+                        </div>
                       </td>
 
                       {/* Col 5: Debit / Credit */}

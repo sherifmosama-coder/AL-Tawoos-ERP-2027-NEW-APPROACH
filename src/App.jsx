@@ -507,6 +507,27 @@ export default function App() {
       } else if (targetTab === 'sales_invoicing') {
         setActiveModule('sales');
         setActiveTab('sales_invoicing');
+      } else if (targetTab === 'banks' && targetModule !== 'master_data') {
+        setActiveModule('finance');
+        setActiveTab('banks');
+        if (recordId) {
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('app_focus_bank_tx', { detail: { txId: recordId, subTab: subTab || 'journal' } })
+            );
+          }, 350);
+        }
+      } else if (targetTab === 'dues_tracking' || targetTab === 'dues') {
+        setActiveModule('finance');
+        setActiveTab('dues_tracking');
+        const clientId = searchParams.get('clientId') || hashParams.get('clientId') || '';
+        if (subTab || clientId || recordId) {
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('app_focus_dues_tracking', { detail: { subTab: subTab || '', clientId, recordId } })
+            );
+          }, 350);
+        }
       } else if (targetTab === 'cash_safes' || targetTab === 'cash_safes_hub' || targetTab === 'custodies_advances' || voucherId || recordId) {
         setActiveModule('finance');
         setActiveTab('cash_safes');

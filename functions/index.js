@@ -97,6 +97,10 @@ import {
   financeReverseClientAdvanceSettlement,
 } from "./finance/clientReceivablesEngine.js";
 import {
+  financeApplyClientManyToManySettlement,
+  financeReverseClientManyToManySettlement,
+} from "./finance/clientManyToManyEngine.js";
+import {
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
 } from "./aggregates/rollupsEngine.js";
@@ -171,6 +175,8 @@ export {
   financeSyncOpeningFgInventoryGl,
   financeApplyClientAdvanceToInvoices,
   financeReverseClientAdvanceSettlement,
+  financeApplyClientManyToManySettlement,
+  financeReverseClientManyToManySettlement,
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
   systemSoftDeleteDocument,

@@ -41,12 +41,14 @@ import {
   Lock
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
+import AdaptiveSelect from './banks/AdaptiveSelect';
 import WhtNotePrintSlip from './WhtNotePrintSlip';
 import CashVoucherModal from './CashVoucherModal';
 import ClientReceivablesSubTab from './ClientReceivablesSubTab';
 import PeacockLoader from './PeacockLoader';
 import { RowCommentButton, useRecordComments } from './comments';
 import { useNotification } from '../context/NotificationContext';
+import { sortBankAccountsCurrentNonCpsFirst } from '../utils/bankEngine';
 
 // Helper: Calculate Due Date from Source Date, Base Date Rule, and Grace Days
 const computeDueDate = (sourceDateStr, baseDateType, graceDays) => {
@@ -88,7 +90,14 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     : (currentUser?.name || currentUser?.nameAr || 'Finance Officer');
 
   // Active Subtab: 'suppliers' | 'clients'
-  const [activeSubTab, setActiveSubTab] = useState('suppliers');
+  const [activeSubTab, setActiveSubTab] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    return pre?.subTab === 'clients' ? 'clients' : 'suppliers';
+  });
+  const [focusedClientTarget, setFocusedClientTarget] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    return pre?.clientId ? { clientId: pre.clientId, ts: Date.now() } : null;
+  });
 
   // Live Firestore Data
   const [suppliers, setSuppliers] = useState([]);
@@ -96,6 +105,8 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   const [goodsReceipts, setGoodsReceipts] = useState([]);
   const [cashSafes, setCashSafes] = useState([]);
   const [bankAccounts, setBankAccounts] = useState([]);
+  const [bankConfig, setBankConfig] = useState(null);
+  const [bankTransactions, setBankTransactions] = useState([]);
   const [settlementsMap, setSettlementsMap] = useState({});
   const [paymentBatches, setPaymentBatches] = useState([]);
   const [whtNotesMap, setWhtNotesMap] = useState({});
@@ -125,6 +136,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   const [sourceSafeId, setSourceSafeId] = useState('');
   const [sourceBankId, setSourceBankId] = useState('');
   const [transferRefNumber, setTransferRefNumber] = useState('');
+  const [chequeBookId, setChequeBookId] = useState('');
   const [chequeNumber, setChequeNumber] = useState('');
   const [chequeDueDate, setChequeDueDate] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
@@ -166,9 +178,19 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       setCashSafes(list);
     });
 
-    const unsubBanks = onSnapshot(collection(db, 'bank_accounts'), (snap) => {
-      const list = snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((b) => b.status !== 'inactive');
-      setBankAccounts(list);
+    const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ ...d.data(), id: d.id }))
+        .filter((b) => !b.isDeleted && b.isActive !== false && b.status !== 'inactive');
+      setBankAccounts(sortBankAccountsCurrentNonCpsFirst(list));
+    });
+
+    const unsubBankConfig = onSnapshot(doc(db, 'system_config', 'bank_configuration'), (snap) => {
+      setBankConfig(snap.exists() ? snap.data() : null);
+    });
+
+    const unsubBankTxs = onSnapshot(collection(db, 'bank_transactions'), (snap) => {
+      setBankTransactions(snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((t) => !t.isDeleted));
     });
 
     const unsubSettlements = onSnapshot(collection(db, 'dues_settlements'), (snap) => {
@@ -193,12 +215,27 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       setWhtNotesMap(map);
     });
 
+    const handleFocusEvent = (evt) => {
+      const d = evt?.detail || {};
+      if (d.subTab === 'clients' || d.subTab === 'suppliers') {
+        setActiveSubTab(d.subTab);
+      }
+      if (d.clientId) {
+        setActiveSubTab('clients');
+        setFocusedClientTarget({ clientId: d.clientId, ts: Date.now() });
+      }
+    };
+    window.addEventListener('app_focus_dues_tracking', handleFocusEvent);
+
     return () => {
+      window.removeEventListener('app_focus_dues_tracking', handleFocusEvent);
       unsubSuppliers();
       unsubPos();
       unsubGrns();
       unsubSafes();
       unsubBanks();
+      unsubBankConfig();
+      unsubBankTxs();
       unsubSettlements();
       unsubBatches();
       unsubWht();
@@ -626,6 +663,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     setSourceSafeId(cashSafes[0]?.id || '');
     setSourceBankId(bankAccounts[0]?.id || '');
     setTransferRefNumber('');
+    setChequeBookId('');
     setChequeNumber('');
     setChequeDueDate('');
     setPaymentNotes('');
@@ -635,6 +673,33 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     setRecordDropdownSearch('');
     setIsPaymentModalOpen(true);
   };
+
+  // Active Cheque Books & Unused Leaves for Selected Bank in Batch Modal
+  const accountChequeBooks = useMemo(() => {
+    return (bankConfig?.chequeBookRanges || []).filter(
+      (b) => b.isActive !== false && b.accountId === sourceBankId
+    );
+  }, [bankConfig?.chequeBookRanges, sourceBankId]);
+
+  const availableChequeLeaves = useMemo(() => {
+    if (!chequeBookId) return [];
+    const book = accountChequeBooks.find((b) => b.id === chequeBookId);
+    if (!book) return [];
+    const from = Number(book.fromSerial) || 0;
+    const to = Number(book.toSerial) || 0;
+    if (!from || to < from || to - from > 500) return [];
+    const usedSet = new Set(
+      (bankTransactions || [])
+        .filter((t) => !t.isDeleted && t.status !== 'cancelled' && t.chequeSerial)
+        .map((t) => String(t.chequeSerial).trim())
+    );
+    const leaves = [];
+    for (let s = from; s <= to; s += 1) {
+      const str = String(s);
+      leaves.push({ serial: str, used: usedSet.has(str) });
+    }
+    return leaves;
+  }, [chequeBookId, accountChequeBooks, bankTransactions]);
 
   // Eligible Unpaid / Incomplete Records for Modal Supplier
   const supplierOpenRecords = useMemo(() => {
@@ -797,8 +862,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       resolvedSourceLabel = `${isAr ? safeObj.nameAr : (safeObj.nameEn || safeObj.nameAr)} (${safeObj.id})`;
     } else if (paymentMethod === 'transfer') {
       const bankObj = bankAccounts.find((b) => b.id === sourceBankId);
+      const bankTitle = bankObj
+        ? (isAr ? (bankObj.bankNameAr || bankObj.accountLabel || bankObj.bankNameEn) : (bankObj.accountLabel || bankObj.bankNameEn || bankObj.bankNameAr))
+        : (isAr ? 'تحويل بنكي' : 'Bank Transfer');
       resolvedSourceLabel = bankObj
-        ? `${bankObj.bankName} - ${bankObj.accountNumber}${transferRefNumber ? ` [مستند: ${transferRefNumber}]` : ''}`
+        ? `${bankTitle}${bankObj.accountNumber ? ` - ${bankObj.accountNumber}` : ''}${transferRefNumber ? ` [مستند: ${transferRefNumber}]` : ''}`
         : transferRefNumber || (isAr ? 'تحويل بنكي' : 'Bank Transfer');
     } else if (paymentMethod === 'cheque') {
       if (!chequeNumber.trim()) {
@@ -806,7 +874,10 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         return;
       }
       const bankObj = bankAccounts.find((b) => b.id === sourceBankId);
-      resolvedSourceLabel = `${bankObj ? bankObj.bankName : (isAr ? 'بنك' : 'Bank')} - شيك رقم ${chequeNumber.trim()}${
+      const bankTitle = bankObj
+        ? (isAr ? (bankObj.bankNameAr || bankObj.accountLabel || bankObj.bankNameEn) : (bankObj.accountLabel || bankObj.bankNameEn || bankObj.bankNameAr))
+        : (isAr ? 'بنك' : 'Bank');
+      resolvedSourceLabel = `${bankTitle} - شيك رقم ${chequeNumber.trim()}${
         chequeDueDate ? ` (استحقاق: ${chequeDueDate})` : ''
       }`;
     }
@@ -825,6 +896,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         sourceBankId: paymentMethod !== 'cash' ? sourceBankId : null,
         transferRefNumber: paymentMethod === 'transfer' ? transferRefNumber : null,
         chequeNumber: paymentMethod === 'cheque' ? chequeNumber : null,
+        chequeBookId: paymentMethod === 'cheque' ? chequeBookId : '',
         chequeDueDate: paymentMethod === 'cheque' ? chequeDueDate : null,
         paymentNotes: paymentNotes || '',
         paymentAttachment: paymentAttachment || null,
@@ -1093,6 +1165,9 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         <ClientReceivablesSubTab
           cashSafes={cashSafes}
           bankAccounts={bankAccounts}
+          bankTransactions={bankTransactions}
+          focusedClientTarget={focusedClientTarget}
+          currentUser={currentUser}
           onOpenClientCollection={(safeObj, clientId, clientsList) => {
             setCashVoucherModalContext({
               initialType: 'collection',
@@ -2064,36 +2139,57 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       {isAr ? 'الخزينة النقدية (المصدر) *' : 'Source Cash Safe *'}
                     </label>
-                    <select
+                    <AdaptiveSelect
+                      options={cashSafes.map((s) => ({
+                        value: s.id,
+                        label: `${isAr ? s.nameAr : s.nameEn || s.nameAr} (${s.id})`,
+                        sublabel: `${Number(s.balances?.EGP?.currentBalance ?? s.currentBalance ?? 0).toLocaleString()} EGP`,
+                      }))}
                       value={sourceSafeId}
-                      onChange={(e) => setSourceSafeId(e.target.value)}
+                      onChange={(val) => setSourceSafeId(val)}
+                      placeholder={isAr ? 'اختر الخزينة...' : 'Select cash safe...'}
+                      isAr={isAr}
                       className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
-                    >
-                      {cashSafes.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {isAr ? s.nameAr : s.nameEn || s.nameAr} ({s.id})
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                 ) : (
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {isAr ? 'الحساب البنكي (المصدر) *' : 'Source Bank Account *'}
+                      {isAr ? 'الحساب البنكي (المصدر — الحسابات الجارية أولاً) *' : 'Source Bank Account (Current Non-CPS First) *'}
                     </label>
-                    <select
+                    <AdaptiveSelect
+                      options={bankAccounts.map((b) => ({
+                        value: b.id,
+                        label: isAr
+                          ? (b.bankNameAr || b.accountLabel || b.bankNameEn || b.id)
+                          : (b.accountLabel || b.bankNameEn || b.bankNameAr || b.id),
+                        sublabel: `${b.accountNumber || b.id} • ${b.currency || 'EGP'}${b.isCps ? ' • CPS' : ''}`,
+                      }))}
                       value={sourceBankId}
-                      onChange={(e) => setSourceBankId(e.target.value)}
+                      onChange={(val) => {
+                        setSourceBankId(val);
+                        setChequeBookId('');
+                      }}
+                      placeholder={isAr ? 'اختر الحساب البنكي...' : 'Select bank account...'}
+                      isAr={isAr}
                       className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
-                    >
-                      {bankAccounts.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.bankName} - {b.accountNumber} ({b.currency || 'EGP'})
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                 )}
+              </div>
+
+              {/* Execution Workflow Notice */}
+              <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-[11px] text-sky-900 font-semibold">
+                <Info className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
+                <span>
+                  {paymentMethod === 'cash'
+                    ? (isAr
+                        ? 'سيتم حجز الأقساط فوراً وإنشاء إذن صرف نقدي معلق ومهمة اعتماد لأمين الخزينة في تبويب الخزائن لإتمام الصرف.'
+                        : 'Tranches will be reserved and a pending Cash Voucher + Action Task will be created in Cash Safes for cashier approval.')
+                    : (isAr
+                        ? 'سيتم حجز الأقساط فوراً وإنشاء حركة بنكية معلقة (Not Yet) ومهمة تنفيذ في تبويب البنوك حتى تأكيد الصرف (Done). عند الرفض أو الإلغاء تعود الأقساط مفتوحة تلقائياً.'
+                        : 'Tranches will be reserved and a pending Bank Transaction (Not Yet) + Action Task will be created in Banks until confirmed Done. Rejecting/cancelling automatically restores the tranches.')}
+                </span>
               </div>
 
               {/* Extra Method Details: Transfer Reference or Cheque Number & Maturity Date */}
@@ -2127,41 +2223,92 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               )}
 
               {paymentMethod === 'cheque' && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-amber-50/60 p-3 rounded-xl border border-amber-200">
-                  <div>
-                    <label className="block text-xs font-bold text-amber-900 mb-1">
-                      {isAr ? 'رقم الشيك البنكي *' : 'Cheque Number *'}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={chequeNumber}
-                      onChange={(e) => setChequeNumber(e.target.value)}
-                      placeholder={isAr ? 'أدخل رقم الشيك...' : 'Enter cheque no...'}
-                      className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-amber-900 mb-1">
-                      {isAr ? 'تاريخ استحقاق الشيك' : 'Cheque Maturity Date'}
-                    </label>
-                    <input
-                      type="date"
-                      value={chequeDueDate}
-                      onChange={(e) => setChequeDueDate(e.target.value)}
-                      className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-amber-900 mb-1">
-                      {isAr ? 'ملاحظات' : 'Notes'}
-                    </label>
-                    <input
-                      type="text"
-                      value={paymentNotes}
-                      onChange={(e) => setPaymentNotes(e.target.value)}
-                      className="w-full p-2 border border-amber-300 rounded-xl text-xs bg-white"
-                    />
+                <div className="space-y-3 bg-amber-50/60 p-3 rounded-xl border border-amber-200">
+                  {accountChequeBooks.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-2.5 border-b border-amber-200/70">
+                      <div>
+                        <label className="block text-xs font-bold text-amber-900 mb-1">
+                          {isAr ? 'دفتر الشيكات (اختياري)' : 'Cheque Book (Optional)'}
+                        </label>
+                        <AdaptiveSelect
+                          options={[
+                            { value: '', label: isAr ? 'إدخال رقم الشيك يدوياً' : 'Enter Cheque Serial Manually' },
+                            ...accountChequeBooks.map((bk) => ({
+                              value: bk.id,
+                              label: `${bk.fromSerial} → ${bk.toSerial}`,
+                              sublabel: bk.id,
+                            })),
+                          ]}
+                          value={chequeBookId}
+                          onChange={(val) => setChequeBookId(val)}
+                          placeholder={isAr ? 'اختر دفتر الشيكات...' : 'Select cheque book...'}
+                          isAr={isAr}
+                          className="w-full p-2 border border-amber-300 rounded-xl text-xs font-bold bg-white"
+                        />
+                      </div>
+                      {availableChequeLeaves.length > 0 && (
+                        <div>
+                          <label className="block text-xs font-bold text-amber-900 mb-1">
+                            {isAr ? 'ورقة الشيك المتاحة *' : 'Pick Available Leaf Serial *'}
+                          </label>
+                          <AdaptiveSelect
+                            options={[
+                              { value: '', label: isAr ? 'اختر ورقة الشيك...' : 'Select serial...' },
+                              ...availableChequeLeaves.map((item) => ({
+                                value: item.serial,
+                                label: item.serial,
+                                badgeText: item.used ? (isAr ? 'مستخدم' : 'Used') : '',
+                                isLinked: item.used,
+                                disabled: item.used,
+                              })),
+                            ]}
+                            value={chequeNumber}
+                            onChange={(val) => setChequeNumber(val)}
+                            placeholder={isAr ? 'ابحث برقم الشيك...' : 'Search cheque serial...'}
+                            isAr={isAr}
+                            className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono font-bold bg-white"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-amber-900 mb-1">
+                        {isAr ? 'رقم الشيك البنكي *' : 'Cheque Number *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={chequeNumber}
+                        onChange={(e) => setChequeNumber(e.target.value)}
+                        placeholder={isAr ? 'أدخل رقم الشيك...' : 'Enter cheque no...'}
+                        className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-amber-900 mb-1">
+                        {isAr ? 'تاريخ استحقاق الشيك' : 'Cheque Maturity Date'}
+                      </label>
+                      <input
+                        type="date"
+                        value={chequeDueDate}
+                        onChange={(e) => setChequeDueDate(e.target.value)}
+                        className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-amber-900 mb-1">
+                        {isAr ? 'ملاحظات' : 'Notes'}
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentNotes}
+                        onChange={(e) => setPaymentNotes(e.target.value)}
+                        className="w-full p-2 border border-amber-300 rounded-xl text-xs bg-white"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -2300,26 +2447,79 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 </div>
               )}
 
-              {(historyModalTranche.paymentsHistory || []).map((p, idx) => (
-                <div
-                  key={idx}
-                  className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-slate-900">
-                      {p.batchId} — {p.sourceLabel}
+              {(historyModalTranche.paymentsHistory || []).map((p, idx) => {
+                const batchDoc = paymentBatches.find((b) => b.id === p.batchId);
+                const execStatus = p.reversed
+                  ? 'reversed'
+                  : batchDoc?.executionStatus || 'completed';
+                const linkedBankTxId = p.linkedBankTxId || batchDoc?.linkedBankTxId;
+                const linkedCashVoucherId = p.linkedCashVoucherId || batchDoc?.linkedCashVoucherId;
+                return (
+                  <div
+                    key={idx}
+                    className={`p-3 border rounded-xl flex items-center justify-between gap-2 ${
+                      p.reversed ? 'bg-rose-50/50 border-rose-200 opacity-75' : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5 font-bold text-slate-900">
+                        <span>{p.batchId}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold border ${
+                            execStatus === 'completed'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : execStatus === 'pending_execution'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-rose-100 text-rose-800 border-rose-200'
+                          }`}
+                        >
+                          {execStatus === 'completed'
+                            ? isAr ? 'منفذة' : 'Executed'
+                            : execStatus === 'pending_execution'
+                              ? isAr ? 'بانتظار التنفيذ' : 'Pending Execution'
+                              : isAr ? 'ملغاة / مستردة' : 'Reversed'}
+                        </span>
+                        <span className="text-slate-600 font-semibold">— {p.sourceLabel}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
+                        <span>{isAr ? 'التاريخ:' : 'Date:'} {p.paymentDate}</span>
+                        <span>• {isAr ? 'بواسطة:' : 'By:'} {p.recordedBy}</span>
+                        {linkedBankTxId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              window.__appFocusBankTxId = linkedBankTxId;
+                              window.dispatchEvent(new CustomEvent('app_focus_bank_tx', { detail: { txId: linkedBankTxId } }));
+                              window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }));
+                              setHistoryModalTranche(null);
+                            }}
+                            className="text-indigo-700 hover:underline font-mono font-bold cursor-pointer"
+                          >
+                            {isAr ? `فتح في البنوك (${linkedBankTxId})` : `Open in Banks (${linkedBankTxId})`}
+                          </button>
+                        )}
+                        {linkedCashVoucherId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }));
+                              setHistoryModalTranche(null);
+                            }}
+                            className="text-emerald-700 hover:underline font-mono font-bold cursor-pointer"
+                          >
+                            {isAr ? `فتح في الخزائن (${linkedCashVoucherId})` : `Open in Cash Safes (${linkedCashVoucherId})`}
+                          </button>
+                        )}
+                      </div>
+                      {p.notes && <div className="text-[11px] text-slate-600">{p.notes}</div>}
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      {isAr ? 'التاريخ:' : 'Date:'} {p.paymentDate} | {isAr ? 'بواسطة:' : 'By:'} {p.recordedBy}
+                    <div className={`font-mono font-black text-sm shrink-0 ${p.reversed ? 'text-rose-600 line-through' : 'text-emerald-700'}`}>
+                      {Number(p.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                      {isAr ? 'ج.م' : 'EGP'}
                     </div>
-                    {p.notes && <div className="text-[11px] text-slate-600">{p.notes}</div>}
                   </div>
-                  <div className="font-mono font-black text-emerald-700 text-sm">
-                    {Number(p.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                    {isAr ? 'ج.م' : 'EGP'}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

@@ -14,7 +14,13 @@ import {
   Lock,
   ArrowRight
 } from 'lucide-react';
-import { approveCashVoucher, rejectCashVoucher, canAuthorizeCashVoucher } from '../utils/cashLedgerEngine';
+import {
+  approveCashVoucher,
+  rejectCashVoucher,
+  canAuthorizeCashVoucher,
+  EGP_DENOMINATIONS,
+  calculateBanknoteTotal,
+} from '../utils/cashLedgerEngine';
 
 export default function CashVoucherApprovalModal({
   isOpen = false,
@@ -33,10 +39,16 @@ export default function CashVoucherApprovalModal({
   const [approvalNotes, setApprovalNotes] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [allowOverdraft, setAllowOverdraft] = useState(false);
+  const [customDenoms, setCustomDenoms] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   if (!isOpen || !voucher) return null;
+
+  const storedDenomTotal = calculateBanknoteTotal(voucher.denominations || {});
+  const customDenomTotal = calculateBanknoteTotal(customDenoms);
+  const showCustomDenomsPicker =
+    mode === 'approve' && (voucher.currency || 'EGP') === 'EGP' && storedDenomTotal <= 0;
 
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
   const authCheck = canAuthorizeCashVoucher({ voucher, safe, currentUser, treasuryConfig });
@@ -74,7 +86,8 @@ export default function CashVoucherApprovalModal({
         voucherId: voucher.id,
         currentUser,
         approvalNotes: approvalNotes.trim(),
-        allowOverdraft
+        allowOverdraft,
+        denominations: showCustomDenomsPicker && customDenomTotal > 0 ? customDenoms : null,
       });
       if (onSuccess) onSuccess(res);
       onClose();
@@ -329,6 +342,52 @@ export default function CashVoucherApprovalModal({
           </div>
 
           {/* Mode-Specific Input: Approval Notes vs Rejection Reason */}
+          {voucher.duesBatchId && (
+            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-900 text-[11px] font-bold">
+              {mode === 'approve'
+                ? (isAr
+                    ? `مرتبط بدفعة مستحقات المورد (${voucher.duesBatchId}) — عند الاعتماد تكتمل تسوية الدفعة، وعند الرفض تعود الأقساط مفتوحة للمورد تلقائياً.`
+                    : `Linked to Supplier Dues Batch (${voucher.duesBatchId}) — approving completes the batch; rejecting automatically restores the supplier tranches.`)
+                : (isAr
+                    ? `سيؤدي رفض هذا السند إلى استعادة أقساط المورد في الدفعة (${voucher.duesBatchId}) تلقائياً.`
+                    : `Rejecting this voucher will automatically restore the supplier tranches in batch ${voucher.duesBatchId}.`)}
+            </div>
+          )}
+
+          {showCustomDenomsPicker && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-extrabold text-slate-700">
+                <span className="flex items-center gap-1.5">
+                  <Coins className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>{isAr ? 'تحديد الفئات الورقية عند الصرف (اختياري):' : 'Assign Banknote Breakdown (Optional):'}</span>
+                </span>
+                <span className={`font-mono ${Math.abs(customDenomTotal - amount) <= 0.01 ? 'text-emerald-700' : 'text-slate-600'}`}>
+                  {customDenomTotal.toLocaleString()} / {amount.toLocaleString()} EGP
+                </span>
+              </div>
+              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+                {EGP_DENOMINATIONS.map((d) => (
+                  <div key={d} className="bg-white border border-slate-200 rounded-lg p-1 text-center">
+                    <div className="text-[9px] font-mono font-bold text-slate-500">{d}</div>
+                    <input
+                      type="number"
+                      min="0"
+                      value={customDenoms[d] ?? ''}
+                      onChange={(e) =>
+                        setCustomDenoms((p) => ({
+                          ...p,
+                          [d]: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
+                        }))
+                      }
+                      placeholder="0"
+                      className="w-full text-center text-[11px] font-mono font-black focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {mode === 'approve' ? (
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">

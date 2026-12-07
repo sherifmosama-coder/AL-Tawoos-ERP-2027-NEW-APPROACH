@@ -17,6 +17,7 @@ import {
   EGP_DENOMINATIONS,
   CASH_TRANSACTION_TYPES,
   CORPORATE_BANK_ACCOUNTS,
+  round2,
   calculateBanknoteTotal,
   validateBanknoteMatch,
   checkSufficientBanknotes,
@@ -32,6 +33,7 @@ import {
   applyClientReversalWritesInTx,
 } from "./clientReceivablesEngine.js";
 import { ensureCustomerAdvancesCoaExists } from "../sales/salesAccountingEngine.js";
+import { restoreDuesBatchTranchesInTx } from "./duesSettlementEngine.js";
 
 const CUSTODY_VOUCHER_TYPES = new Set([
   "custody_issue",
@@ -280,6 +282,9 @@ export const financePostCashVoucher = onCall(
       subAccountName,
       supplierAllocation: data.supplierAllocation || null,
       clientAllocation: data.clientAllocation || null,
+      allocatedAmount: 0,
+      unallocatedAmount: round2(currency === "EGP" ? numAmount : numAmount * exchangeRate),
+      settlementRefs: [],
       taxDocumentType: data.taxDocumentType || "no_document",
       taxDetails: data.taxDetails || {},
       description,
@@ -572,22 +577,45 @@ export const financeApproveCashVoucher = onCall(
         ? db.collection("custodies_and_advances").doc(ssotRefId)
         : null;
       const custodySnap = custodyRef ? await tx.get(custodyRef) : null;
-      const clientPreRead = clientPrefetch
-        ? await readClientAllocationSnapsInTx(tx, db, {
-            voucherId,
-            prefetch: clientPrefetch,
-          })
+      const duesBatchRef = voucherData.duesBatchId
+        ? db.collection("dues_batches").doc(voucherData.duesBatchId)
         : null;
+      const duesQueueRef = voucherData.duesBatchId
+        ? db.collection("user_actions_queue").doc(`dues_cash_payment_finalize_${voucherId}`)
+        : null;
+      const [clientPreRead, duesBatchSnap, duesQueueSnap] = await Promise.all([
+        clientPrefetch
+          ? readClientAllocationSnapsInTx(tx, db, {
+              voucherId,
+              prefetch: clientPrefetch,
+            })
+          : Promise.resolve(null),
+        duesBatchRef ? tx.get(duesBatchRef) : Promise.resolve(null),
+        duesQueueRef ? tx.get(duesQueueRef) : Promise.resolve(null),
+      ]);
 
       const currency = voucherData.currency || "EGP";
       const numAmount = Number(voucherData.amount) || 0;
       const safeDataObj = safeSnap.data() || {};
+      const storedDenomTotal = calculateBanknoteTotal(voucherData.denominations || {});
+      const incomingDenomTotal = calculateBanknoteTotal(data.denominations || {});
+      let effectiveDenominations = voucherData.denominations || {};
+      if (storedDenomTotal <= 0 && incomingDenomTotal > 0) {
+        if (currency === "EGP" && Math.abs(incomingDenomTotal - numAmount) > 0.01) {
+          throw new HttpsError(
+            "invalid-argument",
+            `إجمالي الفئات الورقية المدخلة (${incomingDenomTotal}) لا يطابق مبلغ السند (${numAmount})`
+          );
+        }
+        effectiveDenominations = data.denominations;
+      }
+
       const { newBal, newDenoms } = validateAndComputeSafeMutation({
         safeData: safeDataObj,
         safeId: voucherData.safeId,
         currency,
         numAmount,
-        denominations: voucherData.denominations || {},
+        denominations: effectiveDenominations,
         isOutflow: voucherData.direction === "out",
         isInflow: voucherData.direction === "in",
         allowOverdraft,
@@ -621,10 +649,38 @@ export const financeApproveCashVoucher = onCall(
         approvedAt: nowIso,
         balanceAfter: newBal,
         approvalNotes,
+        denominations: effectiveDenominations,
         updatedAt: nowIso,
         ...(appliedClientAlloc ? { clientAllocation: appliedClientAlloc } : {}),
       };
       tx.update(voucherRef, updatePayload);
+
+      if (voucherData.duesBatchId && duesBatchSnap?.exists) {
+        tx.set(
+          duesBatchRef,
+          {
+            executionStatus: "completed",
+            executedCashVoucherId: voucherId,
+            executedAt: nowIso,
+            executedBy: actor.effectiveUserName,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+        if (duesQueueSnap?.exists) {
+          tx.set(
+            duesQueueRef,
+            {
+              status: "resolved",
+              resolutionOutcome: "approved",
+              resolvedAt: nowIso,
+              resolvedBy: actor.effectiveUserName,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
 
       if (hasCustodySideEffect) {
         applyCustodyLedgerUpdateInTx(tx, db, {
@@ -695,6 +751,29 @@ export const financeRejectCashVoucher = onCall(
         );
       }
 
+      const duesBatchRef = voucherData.duesBatchId
+        ? db.collection("dues_batches").doc(voucherData.duesBatchId)
+        : null;
+      const duesQueueRef = voucherData.duesBatchId
+        ? db.collection("user_actions_queue").doc(`dues_cash_payment_finalize_${voucherId}`)
+        : null;
+      const [duesBatchSnap, duesQueueSnap] = await Promise.all([
+        duesBatchRef ? tx.get(duesBatchRef) : Promise.resolve(null),
+        duesQueueRef ? tx.get(duesQueueRef) : Promise.resolve(null),
+      ]);
+      const duesTrancheIds = duesBatchSnap?.exists
+        ? Array.from(
+            new Set(
+              (duesBatchSnap.data()?.allocatedItems || [])
+                .map((it) => it?.trancheId)
+                .filter(Boolean)
+            )
+          )
+        : [];
+      const duesSnaps = duesTrancheIds.length
+        ? await Promise.all(duesTrancheIds.map((id) => tx.get(db.collection("dues_settlements").doc(id))))
+        : [];
+
       const updateFields = {
         status: "rejected",
         rejectedByUserId: actor.effectiveUserId,
@@ -704,6 +783,29 @@ export const financeRejectCashVoucher = onCall(
         updatedAt: nowIso,
       };
       tx.update(voucherRef, updateFields);
+      if (voucherData.duesBatchId && duesBatchSnap?.exists) {
+        restoreDuesBatchTranchesInTx(tx, db, {
+          batchSnap: duesBatchSnap,
+          duesSnaps,
+          targetStatus: "rejected",
+          reason: cleanReason,
+          actor,
+          nowIso,
+        });
+        if (duesQueueSnap?.exists) {
+          tx.set(
+            duesQueueRef,
+            {
+              status: "resolved",
+              resolutionOutcome: "rejected",
+              resolvedAt: nowIso,
+              resolvedBy: actor.effectiveUserName,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
       writeAuditLogInTx(tx, db, {
         action: "cash_voucher_rejected",
         module: "finance",
@@ -738,6 +840,12 @@ export const financeReverseCashVoucher = onCall(
 
     const preVoucherSnap = await db.collection("cash_transactions").doc(voucherId).get();
     const preVoucherData = preVoucherSnap.exists ? preVoucherSnap.data() : null;
+    if ((Number(preVoucherData?.allocatedAmount) || 0) > 0.01) {
+      throw new HttpsError(
+        "failed-precondition",
+        `هذا السند مخصص منه مبلغ (${Number(preVoucherData.allocatedAmount).toFixed(2)} ج.م) في متابعة مستحقات العملاء. يجب عكس التسوية في متابعة المستحقات أولاً.`
+      );
+    }
     const clientRevPrefetch = preVoucherData
       ? await prefetchClientReversalContext(db, voucherId, preVoucherData)
       : null;
@@ -762,9 +870,27 @@ export const financeReverseCashVoucher = onCall(
           throw new HttpsError("not-found", "الخزينة غير موجودة");
         }
       }
-      const clientRevPreRead = clientRevPrefetch
-        ? await readClientReversalSnapsInTx(tx, db, clientRevPrefetch)
+      const duesBatchRef = v.duesBatchId ? db.collection("dues_batches").doc(v.duesBatchId) : null;
+      const duesQueueRef = v.duesBatchId
+        ? db.collection("user_actions_queue").doc(`dues_cash_payment_finalize_${voucherId}`)
         : null;
+      const [clientRevPreRead, duesBatchSnap, duesQueueSnap] = await Promise.all([
+        clientRevPrefetch ? readClientReversalSnapsInTx(tx, db, clientRevPrefetch) : Promise.resolve(null),
+        duesBatchRef ? tx.get(duesBatchRef) : Promise.resolve(null),
+        duesQueueRef ? tx.get(duesQueueRef) : Promise.resolve(null),
+      ]);
+      const duesTrancheIds = duesBatchSnap?.exists
+        ? Array.from(
+            new Set(
+              (duesBatchSnap.data()?.allocatedItems || [])
+                .map((it) => it?.trancheId)
+                .filter(Boolean)
+            )
+          )
+        : [];
+      const duesSnaps = duesTrancheIds.length
+        ? await Promise.all(duesTrancheIds.map((id) => tx.get(db.collection("dues_settlements").doc(id))))
+        : [];
 
       if (safeRef && safeSnap) {
         const safeData = safeSnap.data();
@@ -819,6 +945,29 @@ export const financeReverseCashVoucher = onCall(
         updatedAt: nowIso,
       };
       tx.update(voucherRef, revFields);
+      if (v.duesBatchId && duesBatchSnap?.exists) {
+        restoreDuesBatchTranchesInTx(tx, db, {
+          batchSnap: duesBatchSnap,
+          duesSnaps,
+          targetStatus: "reversed",
+          reason: reason || "عكس سند الصرف النقدي",
+          actor,
+          nowIso,
+        });
+        if (duesQueueSnap?.exists) {
+          tx.set(
+            duesQueueRef,
+            {
+              status: "resolved",
+              resolutionOutcome: "reversed",
+              resolvedAt: nowIso,
+              resolvedBy: actor.effectiveUserName,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
       writeAuditLogInTx(tx, db, {
         action: "cash_voucher_reversed",
         module: "finance",

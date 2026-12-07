@@ -3111,7 +3111,8 @@ export async function approveCashVoucher({
   voucherId,
   currentUser,
   approvalNotes = '',
-  allowOverdraft = false
+  allowOverdraft = false,
+  denominations = null
 }) {
   if (!voucherId) throw new Error('رقم السند مطلوب');
   if (!currentUser?.id) throw new Error('بيانات المستخدم المعتمِد مطلوبة');
@@ -3120,6 +3121,7 @@ export async function approveCashVoucher({
     voucherId,
     approvalNotes,
     allowOverdraft,
+    ...(denominations ? { denominations } : {}),
     currentUser: serializeActorUser(currentUser)
   });
 

@@ -268,6 +268,7 @@ export const COLLECTION_DISPLAY_NAMES = {
   custodies_and_advances: { ar: 'حركات العهد والسلف المؤقتة', en: 'Custodies & Advances Records' },
   dues_settlements: { ar: 'سجل تسويات ودفعات الموردين والعملاء', en: 'Dues & Installments Settlements' },
   dues_batches: { ar: 'حافظات السداد المجمعة للموردين', en: 'Batch Payment Ledgers' },
+  client_settlements: { ar: 'تسويات وتخصيصات تحصيلات العملاء (فواتير وعقود)', en: 'Client Many-to-Many Receivable Settlements' },
   wht_notes: { ar: 'إشعارات وشهادات الخصم والإضافة (1%)', en: '1% WHT Certificates' },
   sales_orders: { ar: 'أوامر البيع والتوريد وخطط التحميل والتوزيع', en: 'Sales Orders & Dispatch Loading Plans' },
   truck_dispatches: { ar: 'رحلات التوزيع واستلام المرتجعات', en: 'Truck Dispatches & Receiving' },
@@ -860,9 +861,15 @@ export const PURGE_TARGETS_CATALOG = [
     category: 'operational',
     labelAr: 'تسويات الاستحقاقات، حافظات السداد المجمعة، وشهادات الخصم 1% (Dues & WHT)',
     labelEn: 'Dues Settlements, Payment Batches & 1% WHT Certificates (dues_tracking)',
-    collectionsLabel: 'dues_settlements + dues_batches + wht_notes + Auto-Made Vouchers & JEs',
-    primaryCollections: ['dues_settlements', 'dues_batches', 'wht_notes'],
+    collectionsLabel: 'dues_settlements + dues_batches + client_settlements + wht_notes + Auto-Made Vouchers & JEs',
+    primaryCollections: ['dues_settlements', 'dues_batches', 'client_settlements', 'wht_notes'],
     relatedCascades: [
+      {
+        collection: 'bank_transactions',
+        labelAr: 'حركات البنوك المرتبطة بدفعات الموردين (bank_transactions)',
+        labelEn: 'Bank transactions created by Dues Tracking (bank_transactions)',
+        predicate: (d) => Boolean(d.duesBatchId),
+      },
       {
         collection: 'cash_transactions',
         labelAr: 'سندات الصرف والتحصيل المنشأة تلقائياً من شاشة الاستحقاقات (cash_transactions)',

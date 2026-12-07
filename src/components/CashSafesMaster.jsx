@@ -1541,6 +1541,52 @@ export default function CashSafesMaster({
                             {subAccLabel && (
                               <div className="text-[11px] text-slate-500 font-medium">{subAccLabel}</div>
                             )}
+                            {tx.duesBatchId && (
+                              <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-mono font-extrabold">
+                                Batch: {tx.duesBatchId}
+                              </span>
+                            )}
+                            {tx.type === 'collection' &&
+                              tx.status === 'posted' &&
+                              (tx.clientAllocation?.clientId || tx.subAccountId) && (() => {
+                                const cid = tx.clientAllocation?.clientId || tx.subAccountId;
+                                const gross = Number(tx.amountInEGP ?? tx.amount) || 0;
+                                const alloc = Number(tx.allocatedAmount) || 0;
+                                const unalloc =
+                                  tx.unallocatedAmount !== undefined
+                                    ? Number(tx.unallocatedAmount)
+                                    : Math.max(0, gross - alloc);
+                                return unalloc > 0.01 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      window.__appFocusDuesTracking = { subTab: 'clients', clientId: cid };
+                                      window.dispatchEvent(
+                                        new CustomEvent('app_focus_dues_tracking', {
+                                          detail: { subTab: 'clients', clientId: cid },
+                                        })
+                                      );
+                                      window.dispatchEvent(
+                                        new CustomEvent('navigate_to_tab', {
+                                          detail: { module: 'finance', tab: 'dues_tracking' },
+                                        })
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[9px] font-black cursor-pointer"
+                                    title={isAr ? 'فتح في متابعة المستحقات لتسوية فواتير العميل' : 'Allocate in Dues Tracking'}
+                                  >
+                                    <span>
+                                      {isAr
+                                        ? `تخصيص (${unalloc.toLocaleString()} ج)`
+                                        : `Allocate (${unalloc.toLocaleString()})`}
+                                    </span>
+                                  </button>
+                                ) : alloc > 0.01 ? (
+                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
+                                    {isAr ? 'مُخصص بالكامل ✓' : 'Settled ✓'}
+                                  </span>
+                                ) : null;
+                              })()}
                           </td>
 
                           {/* Description */}

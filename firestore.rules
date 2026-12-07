@@ -867,6 +867,11 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow write: if false;
     }
+    match /client_settlements/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if false;
+      allow delete: if isGeneralAdmin();
+    }
     match /eta_portal_documents/{docId} {
       allow read: if isSignedIn();
       allow create, update, delete: if false;

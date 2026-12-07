@@ -42,6 +42,7 @@ export default function BanksMaster({
 
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
+      if (window.__appFocusBankTxId) return 'journal';
       const q = (window.location.hash || '').split('?')[1] || '';
       const sub = new URLSearchParams(q).get('subTab');
       if (['overview', 'journal', 'configuration'].includes(sub)) return sub;
@@ -70,8 +71,15 @@ export default function BanksMaster({
         setActiveSubTab(sub);
       }
     };
+    const onFocusBankTx = () => {
+      setActiveSubTab('journal');
+    };
     window.addEventListener('hashchange', syncFromHash);
-    return () => window.removeEventListener('hashchange', syncFromHash);
+    window.addEventListener('app_focus_bank_tx', onFocusBankTx);
+    return () => {
+      window.removeEventListener('hashchange', syncFromHash);
+      window.removeEventListener('app_focus_bank_tx', onFocusBankTx);
+    };
   }, []);
 
   const handleSelectSubTab = (nextSub) => {

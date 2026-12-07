@@ -49,6 +49,93 @@ export function computeBankTxClearedEffect(txDoc = {}) {
   return resolveSignedDelta(txDoc);
 }
 
+export function addClearingDaysServer(startDateStr, days = 0, dayMode = "working_days") {
+  const cleanDays = Math.max(0, Math.floor(Number(days) || 0));
+  const baseDate =
+    startDateStr && /^\d{4}-\d{2}-\d{2}$/.test(startDateStr)
+      ? new Date(`${startDateStr}T12:00:00Z`)
+      : new Date();
+  if (Number.isNaN(baseDate.getTime())) return "";
+  if (cleanDays === 0) return baseDate.toISOString().slice(0, 10);
+
+  const cursor = new Date(baseDate.getTime());
+  if (dayMode === "calendar_days") {
+    cursor.setUTCDate(cursor.getUTCDate() + cleanDays);
+    return cursor.toISOString().slice(0, 10);
+  }
+  let remaining = cleanDays;
+  while (remaining > 0) {
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    const dow = cursor.getUTCDay();
+    if (dow !== 5 && dow !== 6) remaining -= 1;
+  }
+  return cursor.toISOString().slice(0, 10);
+}
+
+export function computeFeeFromRuleServer(rule = {}, amount = 0) {
+  const feeMode = rule?.feeMode || "none";
+  const absAmount = Math.max(0, Number(amount) || 0);
+  const fixed = Math.max(0, Number(rule?.fixedAmount) || 0);
+  const pct = Math.max(0, Number(rule?.percentRate) || 0);
+  const minFee = Math.max(0, Number(rule?.minFee) || 0);
+  const maxFee = Math.max(0, Number(rule?.maxFee) || 0);
+  if (feeMode === "none") return 0;
+  if (feeMode === "fixed") return round2(fixed);
+  let rawPct = (absAmount * pct) / 100;
+  if (minFee > 0) rawPct = Math.max(minFee, rawPct);
+  if (maxFee > 0) rawPct = Math.min(maxFee, rawPct);
+  if (feeMode === "percent") return round2(rawPct);
+  if (feeMode === "fixed_plus_percent") return round2(fixed + rawPct);
+  return 0;
+}
+
+export function resolveBankRuleDefaultsServer({
+  account = {},
+  bankConfig = {},
+  tranxType = "transfer_out",
+  amount = 0,
+  counterpartyBankCode = "",
+  postingDate = "",
+  chequeDueDate = "",
+}) {
+  const bankGroup = String(account.bankGroup || "OTHER").trim().toUpperCase();
+  const cpCode = String(counterpartyBankCode || "").trim().toUpperCase();
+  const isSameBank = !cpCode || cpCode === bankGroup;
+  const accountRuleGroup = bankConfig?.accountRuleOverrides?.[account.id]?.[tranxType] || null;
+  const bankRuleGroup = bankConfig?.bankRules?.[bankGroup]?.[tranxType] || null;
+
+  let chosenRule = null;
+  let ruleSource = "fallback";
+  if (accountRuleGroup) {
+    if (!isSameBank && accountRuleGroup.counterpartyOverrides?.[cpCode]) {
+      chosenRule = accountRuleGroup.counterpartyOverrides[cpCode];
+      ruleSource = "account_counterparty_override";
+    } else {
+      const cand = isSameBank ? accountRuleGroup.sameBank : accountRuleGroup.otherBank;
+      if (cand && (cand.feeMode !== "none" || Number(cand.clearingDays) > 0)) {
+        chosenRule = cand;
+        ruleSource = "account_override";
+      }
+    }
+  }
+  if (!chosenRule && bankRuleGroup) {
+    if (!isSameBank && bankRuleGroup.counterpartyOverrides?.[cpCode]) {
+      chosenRule = bankRuleGroup.counterpartyOverrides[cpCode];
+      ruleSource = "bank_counterparty_override";
+    } else {
+      chosenRule = isSameBank ? bankRuleGroup.sameBank : bankRuleGroup.otherBank;
+      ruleSource = "bank_default";
+    }
+  }
+  const safeRule = chosenRule || { feeMode: "none", clearingDays: 0, dayMode: "working_days" };
+  const anchor = chequeDueDate || postingDate || new Date().toISOString().slice(0, 10);
+  return {
+    ruleSource,
+    feeAmount: computeFeeFromRuleServer(safeRule, amount),
+    expectedValueDate: addClearingDaysServer(anchor, safeRule.clearingDays || 0, safeRule.dayMode || "working_days"),
+  };
+}
+
 export function resolveServerBankGlCode(accountDoc = {}, accountingLinks = {}) {
   const explicit = String(accountDoc?.glAccountCode || "").trim();
   if (explicit) return explicit;

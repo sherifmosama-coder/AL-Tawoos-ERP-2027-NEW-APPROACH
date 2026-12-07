@@ -23,6 +23,7 @@ import {
   applyClientReversalWritesInTx,
 } from "./clientReceivablesEngine.js";
 import { buildServerReversalJournalEntry } from "./journalEngine.js";
+import { restoreDuesBatchTranchesInTx } from "./duesSettlementEngine.js";
 import {
   round2,
   normalizeBankTxStatus,
@@ -308,6 +309,9 @@ export const financePostBankTransaction = onCall(
         attachments: Array.isArray(payload.attachments) ? payload.attachments : [],
         clientAllocation: payload.clientAllocation || null,
         duesItems: duesItems || [],
+        allocatedAmount: 0,
+        unallocatedAmount: round2(debit > 0 ? debit : credit),
+        settlementRefs: [],
         createdBy: actor.effectiveUserName,
         createdByUserId: actor.effectiveUserId,
         createdAt: nowIso,
@@ -578,12 +582,18 @@ export const financeUpdateBankTransaction = onCall(
       const safeIdsToRead = Array.from(new Set([prevSafeId, nextSafeId].filter(Boolean)));
       const cashTxId = existing.linkedCashTxId || (nextSafeId ? `VCH-BNK-${txId}` : "");
       const cashTxRef = cashTxId ? db.collection("cash_transactions").doc(cashTxId) : null;
+      const duesBatchRef = existing.duesBatchId ? db.collection("dues_batches").doc(existing.duesBatchId) : null;
+      const duesQueueRef = existing.duesBatchId
+        ? db.collection("user_actions_queue").doc(`dues_bank_payment_finalize_${txId}`)
+        : null;
 
       const bankIdsToRead = Array.from(new Set([existing.bankAccountId, nextBankId, prevOwnId, nextOwnId].filter(Boolean)));
-      const [bankSnaps, safeSnaps, cashTxSnap] = await Promise.all([
+      const [bankSnaps, safeSnaps, cashTxSnap, duesBatchSnap, duesQueueSnap] = await Promise.all([
         Promise.all(bankIdsToRead.map((id) => tx.get(db.collection("corporate_banks").doc(id)))),
         Promise.all(safeIdsToRead.map((id) => tx.get(db.collection("cash_safes").doc(id)))),
         cashTxRef ? tx.get(cashTxRef) : Promise.resolve(null),
+        duesBatchRef ? tx.get(duesBatchRef) : Promise.resolve(null),
+        duesQueueRef ? tx.get(duesQueueRef) : Promise.resolve(null),
       ]);
       const bankMap = new Map();
       bankSnaps.forEach((s) => {
@@ -616,6 +626,29 @@ export const financeUpdateBankTransaction = onCall(
 
       if ((nextDebit <= 0 && nextCredit <= 0) || (nextDebit > 0 && nextCredit > 0)) {
         throw new HttpsError("invalid-argument", "Exactly one of Debit or Credit must be > 0.");
+      }
+
+      const prevAllocated = round2(Number(existing.allocatedAmount) || 0);
+      const nextGrossAmt = round2(Math.max(nextDebit, nextCredit));
+      if (prevAllocated > 0.01) {
+        if (nextDebit + 0.01 < prevAllocated) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Cannot reduce amount below ${prevAllocated.toFixed(2)} EGP because this receipt is already allocated in Dues Tracking.`
+          );
+        }
+        if (String(patch.partnerId ?? existing.partnerId ?? "") !== String(existing.partnerId ?? "")) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Cannot change the assigned client after receipts are allocated in Dues Tracking. Reverse the settlement first."
+          );
+        }
+        if (nextStatus !== "done") {
+          throw new HttpsError(
+            "failed-precondition",
+            "Cannot move a settled bank receipt out of 'Done' while it has active Dues Tracking allocations."
+          );
+        }
       }
 
       const updatedDoc = {
@@ -659,6 +692,9 @@ export const financeUpdateBankTransaction = onCall(
         attachments: Array.isArray(patch.attachments) ? patch.attachments : existing.attachments || [],
         hasFeeChild: nextFeeAmount > 0 && String(patch.tranxType ?? existing.tranxType) !== "fees",
         hasMirrorChild: Boolean(nextOwnData),
+        allocatedAmount: prevAllocated,
+        unallocatedAmount: round2(Math.max(0, nextGrossAmt - prevAllocated)),
+        settlementRefs: Array.isArray(existing.settlementRefs) ? existing.settlementRefs : [],
         updatedAt: nowIso,
       };
 
@@ -864,6 +900,54 @@ export const financeUpdateBankTransaction = onCall(
         }
       }
 
+      if (existing.duesBatchId && duesBatchSnap?.exists) {
+        if (nextStatus === "done" && existing.status !== "done") {
+          tx.set(
+            duesBatchRef,
+            {
+              executionStatus: "completed",
+              executedValueDate: nextValueDate,
+              executedAt: nowIso,
+              executedBy: actor.effectiveUserName,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+          if (duesQueueSnap?.exists) {
+            tx.set(
+              duesQueueRef,
+              {
+                status: "resolved",
+                resolvedAt: nowIso,
+                resolvedBy: actor.effectiveUserName,
+                updatedAt: nowIso,
+              },
+              { merge: true }
+            );
+          }
+        } else if (existing.status === "done" && nextStatus !== "done") {
+          tx.set(
+            duesBatchRef,
+            {
+              executionStatus: "pending_execution",
+              executedValueDate: "",
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+          if (duesQueueSnap?.exists) {
+            tx.set(
+              duesQueueRef,
+              {
+                status: "pending",
+                updatedAt: nowIso,
+              },
+              { merge: true }
+            );
+          }
+        }
+      }
+
       writeAuditLogInTx(tx, db, {
         action: `bank_transaction_${actionName}`,
         module: "finance",
@@ -966,6 +1050,12 @@ export const financeReverseBankTransaction = onCall(
       throw new HttpsError("not-found", `Bank transaction ${txId} not found.`);
     }
     const mainPreview = mainSnap.data() || {};
+    if ((Number(mainPreview.allocatedAmount) || 0) > 0.01) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Transaction ${txId} has ${(Number(mainPreview.allocatedAmount) || 0).toFixed(2)} EGP allocated in Dues Tracking. Reverse its client settlement(s) first.`
+      );
+    }
     const clientRevPrefetch = mainPreview.clientAllocation
       ? await prefetchClientReversalContext(db, txId, {
           clientAllocation: mainPreview.clientAllocation,
@@ -1005,11 +1095,29 @@ export const financeReverseBankTransaction = onCall(
 
       const safeRef = existing.linkedSafeId ? db.collection("cash_safes").doc(existing.linkedSafeId) : null;
       const cashTxRef = existing.linkedCashTxId ? db.collection("cash_transactions").doc(existing.linkedCashTxId) : null;
-      const [safeSnap, cashTxSnap, clientRevPreRead] = await Promise.all([
+      const duesBatchRef = existing.duesBatchId ? db.collection("dues_batches").doc(existing.duesBatchId) : null;
+      const duesQueueRef = existing.duesBatchId
+        ? db.collection("user_actions_queue").doc(`dues_bank_payment_finalize_${txId}`)
+        : null;
+      const [safeSnap, cashTxSnap, clientRevPreRead, duesBatchSnap, duesQueueSnap] = await Promise.all([
         safeRef ? tx.get(safeRef) : Promise.resolve(null),
         cashTxRef ? tx.get(cashTxRef) : Promise.resolve(null),
         clientRevPrefetch ? readClientReversalSnapsInTx(tx, db, clientRevPrefetch) : Promise.resolve(null),
+        duesBatchRef ? tx.get(duesBatchRef) : Promise.resolve(null),
+        duesQueueRef ? tx.get(duesQueueRef) : Promise.resolve(null),
       ]);
+      const duesTrancheIds = duesBatchSnap?.exists
+        ? Array.from(
+            new Set(
+              (duesBatchSnap.data()?.allocatedItems || [])
+                .map((it) => it?.trancheId)
+                .filter(Boolean)
+            )
+          )
+        : [];
+      const duesSnaps = duesTrancheIds.length
+        ? await Promise.all(duesTrancheIds.map((id) => tx.get(db.collection("dues_settlements").doc(id))))
+        : [];
 
       // ─── WRITE PHASE ───
       const bankDeltas = new Map();
@@ -1136,65 +1244,23 @@ export const financeReverseBankTransaction = onCall(
         }
       }
 
-      // Sync Cash Safe voucher if linkedSafeId changed or status crossed 'done'
-      const safeDeltas = new Map();
-      const addSafeDelta = (sId, delta) => {
-        if (!sId || !delta) return;
-        safeDeltas.set(sId, round2((safeDeltas.get(sId) || 0) + delta));
-      };
-      if (cashTxSnap?.exists && cashTxSnap.data()?.status === "posted") {
-        const prevCash = cashTxSnap.data();
-        const prevCashAmt = Number(prevCash.amount) || 0;
-        addSafeDelta(prevCash.safeId, prevCash.direction === "out" ? prevCashAmt : -prevCashAmt);
-      }
-      if (nextSafeId && safeMap.get(nextSafeId) && nextStatus === "done") {
-        const nextSafeData = safeMap.get(nextSafeId);
-        const cashAmt = round2(Math.max(nextDebit, nextCredit));
-        const isSafeOutflow = nextDebit > 0;
-        const bankGlCode = resolveServerBankGlCode(nextBankData, accountingLinks);
-        addSafeDelta(nextSafeId, isSafeOutflow ? -cashAmt : cashAmt);
-        tx.set(cashTxRef, {
-          id: cashTxId,
-          safeId: nextSafeId,
-          safeNameAr: nextSafeData.nameAr || nextSafeId,
-          type: isSafeOutflow ? "disbursement" : "collection",
-          typeAr: isSafeOutflow ? "إيداع نقدي بالبنك" : "سحب نقدي من البنك",
-          typeEn: isSafeOutflow ? "Cash Deposit to Bank" : "Cash Withdrawal from Bank",
-          direction: isSafeOutflow ? "out" : "in",
-          amount: cashAmt,
-          amountInEGP: cashAmt,
-          currency: nextBankData.currency || "EGP",
-          exchangeRate: 1,
-          mainAccount: bankGlCode,
-          mainAccountAr: nextBankData.bankNameAr || bankGlCode,
-          subAccountId: nextBankId,
-          subAccountName: nextBankData.bankNameAr || nextBankId,
-          description: updatedDoc.description || `حركة بنكية مرتبطة بالخزينة (${txId})`,
-          referenceNumber: updatedDoc.refNumber || txId,
-          linkedBankTxId: txId,
-          bankId: nextBankId,
-          bankAccountId: nextBankId,
-          isTaxOfficial: updatedDoc.isTaxOfficial,
-          status: "posted",
-          date: nextValueDate || nextPostingDate,
-          createdBy: existing.createdBy || actor.effectiveUserName,
-          createdAt: existing.createdAt || nowIso,
-          updatedAt: nowIso,
+      if (existing.duesBatchId && duesBatchSnap?.exists) {
+        restoreDuesBatchTranchesInTx(tx, db, {
+          batchSnap: duesBatchSnap,
+          duesSnaps,
+          targetStatus,
+          reason,
+          actor,
+          nowIso,
         });
-      } else if (cashTxSnap?.exists && cashTxSnap.data()?.status === "posted") {
-        tx.update(cashTxRef, { status: "reversed", updatedAt: nowIso });
-      }
-      for (const [sId, delta] of safeDeltas.entries()) {
-        const sObj = safeMap.get(sId);
-        if (sObj && delta !== 0) {
-          const prevBal = Number(sObj.balances?.EGP?.currentBalance ?? sObj.currentBalance ?? 0) || 0;
-          const nextBal = round2(prevBal + delta);
+        if (duesQueueSnap?.exists) {
           tx.set(
-            sObj.ref,
+            duesQueueRef,
             {
-              currentBalance: nextBal,
-              balance: nextBal,
-              "balances.EGP.currentBalance": nextBal,
+              status: "resolved",
+              resolutionOutcome: targetStatus,
+              resolvedAt: nowIso,
+              resolvedBy: actor.effectiveUserName,
               updatedAt: nowIso,
             },
             { merge: true }

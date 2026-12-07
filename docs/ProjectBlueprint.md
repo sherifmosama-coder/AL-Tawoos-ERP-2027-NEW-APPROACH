@@ -1902,3 +1902,18 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
   - **Audit Trail Timeline & `Revised` Lock (`BankTxAuditModal.jsx`)**: Every mutation appends to `audit_logs` and structured `auditTrail[]` with **Before → After field diffs** (`computeBankTxFieldDiffs`); toggling `isRevised` (`canMarkRevised`) locks inline edits until unlocked.
 - **Granular RBAC & Purge/Restore Immunity**:
   - Added `canCreateBankTx`, `canEditBankTx`, `canMarkRevised`, `canReverseOrCancelBankTx`, and `canViewBankAudit` under `finance.tabs.banks.actions`, and registered `bank_transactions` in `adminCatalogs.js`, `systemRestoreScopeCatalog.js`, `systemRestoreEngine.js`, `FactoryResetHub.jsx`, and `firestore.rules`.
+
+---
+
+## 47. Unified Dues Linking (`#dues_tracking` ↔ `#banks` ↔ `#cash_safes`)
+
+- **Asymmetric Flows Matching Accounting Controls**:
+  1. **Suppliers (Initiated in `#dues_tracking` → Finalized via Action Queue in `#banks` / `#cash_safes`)**:
+     - `DuesTrackingMaster.jsx` reads live `corporate_banks` (Current non-CPS first via `sortBankAccountsCurrentNonCpsFirst`, searchable `AdaptiveSelect` for `> 10` choices, and cheque-book leaf picker from `system_config/bank_configuration`).
+     - Releasing a batch (`financeReleaseDuesBatchPayment`) reserves `dues_settlements` tranches (`dues_batches` `executionStatus: 'pending_execution'`) and creates either a pending `bank_transactions` row (`status: 'not_yet'`, `duesBatchId`) + `user_actions_queue/dues_bank_payment_finalize_{txId}`, or a pending `cash_transactions` voucher (`status: 'pending_approval'`, `mainAccount: '2020101'`, `duesBatchId`) + `user_actions_queue/dues_cash_payment_finalize_{voucherId}`.
+     - Finalizing in `#banks` (`Done` + `valueDate`) or `#cash_safes` (`CashVoucherApprovalModal` with optional banknote breakdown) completes the batch (`executionStatus: 'completed'`) and resolves the queue task; rejecting, cancelling, or reversing automatically calls `restoreDuesBatchTranchesInTx` to reopen `dues_settlements` tranches.
+  2. **Clients (Recorded in `#banks` / `#cash_safes` → Settled Many-to-Many in `#dues_tracking → Clients`)**:
+     - Client receipts track `allocatedAmount`, `unallocatedAmount`, and `settlementRefs[]` across `bank_transactions` and `cash_transactions`, surfaced via `Unallocated` / `Settled ✓` badges with 1-click **"Allocate in Dues Tracking"** navigation (`#dues_tracking?subTab=clients&clientId=...`).
+     - `ClientManyToManySettlementModal.jsx` + `functions/finance/clientManyToManyEngine.js` (`financeApplyClientManyToManySettlement` / `financeReverseClientManyToManySettlement`) atomically settle 1..N Cleared Bank Receipts (`done`), Posted Cash Collections, Open `client_advances` (`2020205`), and Open Contract Deductions (`client_contracts` `recordType === 'deduction'` → `3020108`) across 1..N open `sales_invoices` (`1→N`, `N→1`, `N→M`), displaying un-cleared cheques as **Awaiting Clearing**, persisting `client_settlements` (`STL-YYYYMMDD-NNN`), rolling up `sales_orders`, posting balanced `JE-STL-{stlId}` entries when advances/deductions apply, and supporting full atomic reversal.
+     - Registered `client_settlements` in `firestore.rules`, `appArchitecture.js`, `adminCatalogs.js`, and `systemRestoreScopeCatalog.js`.
+

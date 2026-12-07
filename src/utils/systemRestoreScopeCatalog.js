@@ -55,6 +55,7 @@ export const OPERATIONAL_COLLECTIONS_COMPLETE = [
   'custodies_and_advances',
   'dues_settlements',
   'dues_batches',
+  'client_settlements',
   'wht_notes',
   'sales_orders',
   'truck_dispatches',
@@ -992,8 +993,14 @@ function buildTabRelationalDefinition(moduleId, tabId, architecture = APP_ARCHIT
 
   if (moduleId === 'finance' && tabId === 'dues_tracking') {
     return {
-      primaryCollections: ['dues_settlements', 'dues_batches', 'wht_notes'],
+      primaryCollections: ['dues_settlements', 'dues_batches', 'client_settlements', 'wht_notes'],
       cascadeRules: [
+        {
+          collection: 'bank_transactions',
+          labelAr: 'حركات البنوك المنشأة من شاشة الاستحقاقات',
+          labelEn: 'Auto-created bank transactions from Dues Tracking',
+          predicate: (d) => Boolean(d.duesBatchId),
+        },
         {
           collection: 'cash_transactions',
           labelAr: 'سندات الخزينة المنشأة من شاشة الاستحقاقات',
