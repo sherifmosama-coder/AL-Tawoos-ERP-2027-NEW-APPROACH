@@ -739,15 +739,17 @@ export const APP_ARCHITECTURE = {
         },
         fg_balances: {
           id: "fg_balances",
-          collection: "finished_products",
-          labelAr: "أرصدة مخزون المنتج التام (FG SSOT)",
-          labelEn: "FG Stock Balances",
+          collection: ["finished_products", "fg_daily_stocktakes"],
+          labelAr: "أرصدة مخزون المنتج التام (FG SSOT) والجرد اليومي",
+          labelEn: "FG Stock Balances & Daily Stocktake",
           icon: "Boxes",
-          descAr: "نظرة موحدة لحظية لأرصدة المنتج التام (بالكرتونة والوحدة الصغرى) متضمنة الرصيد الافتتاحي، الاستلامات المعتمدة، السحب التالف، صرف المبيعات، والطلبات قيد التجهيز.",
+          descAr: "نظرة موحدة لحظية لأرصدة المنتج التام (بالكرتونة والوحدة الصغرى) متضمنة الجرد اليومي ومقارنة الإقفال المتوقع واعتماد التسويات.",
           actions: [
             { key: "canViewKardex", labelAr: "عرض كارت حركة المنتج التام (FG Kardex)", labelEn: "View FG Product Kardex" },
-            { key: "canExport", labelAr: "تصدير أرصدة المنتج التام (CSV)", labelEn: "Export FG Stock CSV" },
+            { key: "canExport", labelAr: "تصدير أرصدة المنتج التام والجرد (CSV/PDF)", labelEn: "Export FG Stock & Stocktake CSV/PDF" },
             { key: "canPrint", labelAr: "طباعة كارت حركة المنتج التام", labelEn: "Print FG Kardex" },
+            { key: "canPerformDailyStocktake", labelAr: "تسجيل وتعديل الجرد اليومي للمنتج التام", labelEn: "Record & Adjust FG Daily Stocktake" },
+            { key: "canApproveDailyStocktake", labelAr: "اعتماد فروقات الجرد اليومي للمنتج التام", labelEn: "Approve FG Daily Stocktake Discrepancies" },
           ],
           fields: {
             unitCost: { labelAr: "متوسط تكلفة الوحدة التامة", labelEn: "Avg FG Unit Cost", type: "number", isSensitive: true },

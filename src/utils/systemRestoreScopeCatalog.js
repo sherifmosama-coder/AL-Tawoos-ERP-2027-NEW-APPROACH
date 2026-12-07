@@ -46,6 +46,7 @@ export const OPERATIONAL_COLLECTIONS_COMPLETE = [
   'shift_handovers',
   'faulty_fg_returns',
   'fg_receipts',
+  'fg_daily_stocktakes',
   'cash_transactions',
   'bank_transactions',
   'cash_count_sessions',
@@ -879,7 +880,7 @@ function buildTabRelationalDefinition(moduleId, tabId, architecture = APP_ARCHIT
 
   if (moduleId === 'production' && tabId === 'fg_balances') {
     return {
-      primaryCollections: ['fg_receipts', 'faulty_fg_returns', 'truck_dispatches', 'dispatch_documents'],
+      primaryCollections: ['fg_receipts', 'fg_daily_stocktakes', 'faulty_fg_returns', 'truck_dispatches', 'dispatch_documents'],
       cascadeRules: [
         {
           collection: 'sales_orders',
@@ -887,10 +888,19 @@ function buildTabRelationalDefinition(moduleId, tabId, architecture = APP_ARCHIT
           labelEn: 'Trip-linked sales orders affecting FG balances',
           predicate: isTripLinkedOrder,
         },
+        {
+          collection: 'journal_entries',
+          labelAr: 'قيود تسوية فروقات جرد المنتج التام (JE-FGST-*)',
+          labelEn: 'FG daily stocktake variance journal entries',
+          predicate: (d, docId) => {
+            const idStr = String(docId || d.id || '');
+            return d.sourceDocType === 'fg_daily_stocktake' || idStr.startsWith('JE-FGST-') || idStr.startsWith('JE-REV-FGST-');
+          },
+        },
         ...makeCollabCascadeRules(
-          ['fg_receipts', 'faulty_fg_returns', 'truck_dispatches', 'dispatch_documents'],
+          ['fg_receipts', 'fg_daily_stocktakes', 'faulty_fg_returns', 'truck_dispatches', 'dispatch_documents'],
           ['fg_balances', 'fg_inward', 'faulty_fg', 'truck_dispatch'],
-          ['FGR-', 'RTN-FG-', 'LO-', 'DD-']
+          ['FGR-', 'FG-ST-', 'RTN-FG-', 'LO-', 'DD-']
         ),
       ],
       recalculate: {},

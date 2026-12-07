@@ -1,0 +1,615 @@
+/**
+ * Server-Side Daily Finished Goods Stocktake & Variance Approval Engine (`me-central1`)
+ * - Saves / adjusts daily working-day stocktakes (`fg_daily_stocktakes/FG-ST-YYYYMMDD`)
+ * - Flags inconsistencies against Expected Closure and creates `user_actions_queue` tasks
+ * - Allows General Admin / authorized approver to adjust counts and approve inconsistencies:
+ *   activates `STOCKTAKE_ADJUST` in `fgStockEngine.js` and posts balanced GL variance JE (`1020203`).
+ * - Supports General Admin reopening (`inventoryReopenFgDailyStocktake`) with GL reversal.
+ */
+
+import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { getFirestore } from "firebase-admin/firestore";
+import {
+  assertErpCaller,
+  resolveActorIdentity,
+  writeAuditLogInTx,
+} from "../shared/serverAuthAndAudit.js";
+import { round2, assertBalancedJournalEntryServer } from "../finance/financeValidators.js";
+import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
+
+function roundQty(val) {
+  return Math.round((Number(val) || 0) * 1000) / 1000;
+}
+
+function normalizeLine(raw = {}) {
+  const ratio = Math.max(1, Number(raw.packagingRatio) || 1);
+  const expectedSmall = roundQty(Number(raw.expectedSmallQty) || 0);
+  const expectedLarge = roundQty(
+    raw.expectedLargeQty !== undefined ? Number(raw.expectedLargeQty) : expectedSmall / ratio
+  );
+
+  const actualCartons = Number(raw.actualCartons ?? 0) || 0;
+  const actualLooseUnits = Number(raw.actualLooseUnits ?? 0) || 0;
+  const computedActualSmall = roundQty(actualCartons * ratio + actualLooseUnits);
+  const actualSmall =
+    raw.actualSmallQty !== undefined && Number.isFinite(Number(raw.actualSmallQty))
+      ? roundQty(Number(raw.actualSmallQty))
+      : computedActualSmall;
+  const actualLarge = roundQty(actualSmall / ratio);
+
+  const varianceSmall = roundQty(actualSmall - expectedSmall);
+  const varianceLarge = roundQty(varianceSmall / ratio);
+  const isDiscrepant = Math.abs(varianceSmall) > 0.001;
+  const avgCostPerSmall = Math.max(0, Number(raw.avgCostPerSmall) || 0);
+  const varianceValue = round2(varianceSmall * avgCostPerSmall);
+
+  const skuCode = String(raw.skuCode || "").trim();
+  const optionSuffix = String(raw.optionSuffix || "A").trim().toUpperCase();
+
+  return {
+    lineKey: String(raw.lineKey || `${skuCode}::${optionSuffix}`),
+    skuCode,
+    skuNameAr: String(raw.skuNameAr || skuCode).trim(),
+    skuNameEn: String(raw.skuNameEn || raw.skuNameAr || skuCode).trim(),
+    shortName: String(raw.shortName || "").trim(),
+    productionLine: String(raw.productionLine || "").trim(),
+    brandOwnership: String(raw.brandOwnership || "own_brand").trim(),
+    hasMultiOptions: Boolean(raw.hasMultiOptions),
+    optionSuffix,
+    optionCode: String(raw.optionCode || `${skuCode}-${optionSuffix}`).trim(),
+    optionNameAr: String(raw.optionNameAr || "").trim(),
+    optionNameEn: String(raw.optionNameEn || "").trim(),
+    largeUnitName: String(raw.largeUnitName || "كرتونة").trim(),
+    smallUnit: String(raw.smallUnit || "عبوة").trim(),
+    packagingRatio: ratio,
+    expectedSmallQty: expectedSmall,
+    expectedLargeQty: expectedLarge,
+    actualCartons: roundQty(actualCartons),
+    actualLooseUnits: roundQty(actualLooseUnits),
+    actualSmallQty: actualSmall,
+    actualLargeQty: actualLarge,
+    varianceSmall,
+    varianceLarge,
+    isDiscrepant,
+    avgCostPerSmall,
+    varianceValue,
+    notes: String(raw.notes || "").trim(),
+  };
+}
+
+function summarizeLines(lines = []) {
+  let discrepancyCount = 0;
+  let surplusLinesCount = 0;
+  let shortageLinesCount = 0;
+  let totalExpectedSmall = 0;
+  let totalActualSmall = 0;
+  let totalVarianceSmall = 0;
+  let totalVarianceLarge = 0;
+  let surplusValue = 0;
+  let shortageValue = 0;
+
+  lines.forEach((l) => {
+    totalExpectedSmall = roundQty(totalExpectedSmall + l.expectedSmallQty);
+    totalActualSmall = roundQty(totalActualSmall + l.actualSmallQty);
+    totalVarianceSmall = roundQty(totalVarianceSmall + l.varianceSmall);
+    totalVarianceLarge = roundQty(totalVarianceLarge + l.varianceLarge);
+    if (l.isDiscrepant) {
+      discrepancyCount += 1;
+      if (l.varianceSmall > 0) {
+        surplusLinesCount += 1;
+        surplusValue = round2(surplusValue + Math.max(0, l.varianceValue));
+      } else {
+        shortageLinesCount += 1;
+        shortageValue = round2(shortageValue + Math.abs(Math.min(0, l.varianceValue)));
+      }
+    }
+  });
+
+  return {
+    totalLines: lines.length,
+    discrepancyCount,
+    surplusLinesCount,
+    shortageLinesCount,
+    totalExpectedSmall,
+    totalActualSmall,
+    totalVarianceSmall,
+    totalVarianceLarge,
+    surplusValue,
+    shortageValue,
+    netVarianceValue: round2(surplusValue - shortageValue),
+  };
+}
+
+function checkIsWorkingDay(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return true;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  // Egypt working week: Sunday (0) .. Thursday (4)
+  return dow !== 5 && dow !== 6;
+}
+
+export const inventorySaveFgDailyStocktake = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+
+    const stocktakeDate = String(data.stocktakeDate || "").trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(stocktakeDate)) {
+      throw new HttpsError("invalid-argument", "Valid stocktakeDate (YYYY-MM-DD) is required.");
+    }
+    const rawLines = Array.isArray(data.lines) ? data.lines : [];
+    if (rawLines.length === 0) {
+      throw new HttpsError("invalid-argument", "At least one product / packaging option line is required.");
+    }
+
+    const lines = rawLines.map(normalizeLine);
+    const summary = summarizeLines(lines);
+    const notes = String(data.notes || "").trim();
+    const dateCompact = stocktakeDate.replace(/-/g, "");
+    const stocktakeId = `FG-ST-${dateCompact}`;
+    const queueId = `fg_stocktake_variance_${stocktakeId}`;
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const saved = await db.runTransaction(async (tx) => {
+      // ─── READ PHASE ───
+      const docRef = db.collection("fg_daily_stocktakes").doc(stocktakeId);
+      const queueRef = db.collection("user_actions_queue").doc(queueId);
+      const [docSnap, queueSnap] = await Promise.all([tx.get(docRef), tx.get(queueRef)]);
+
+      const existing = docSnap.exists ? docSnap.data() : null;
+      if (existing?.status === "approved") {
+        throw new HttpsError(
+          "failed-precondition",
+          `Stocktake ${stocktakeId} is already approved by admin. Reopen it before editing.`
+        );
+      }
+
+      const nextStatus = summary.discrepancyCount > 0 ? "discrepancy_pending" : "matched";
+      const prevTrail = Array.isArray(existing?.auditTrail) ? existing.auditTrail : [];
+      const auditEntry = {
+        id: `AUD-${Date.now()}`,
+        action: existing ? "adjusted" : "created",
+        actorId: actor.effectiveUserId,
+        actorName: actor.effectiveUserName,
+        timestamp: nowIso,
+        discrepancyCount: summary.discrepancyCount,
+        note:
+          notes ||
+          (summary.discrepancyCount > 0
+            ? `Recorded with ${summary.discrepancyCount} discrepant item(s)`
+            : "All items matched expected closure"),
+      };
+
+      const docPayload = {
+        id: stocktakeId,
+        stocktakeDate,
+        isWorkingDay: checkIsWorkingDay(stocktakeDate),
+        status: nextStatus,
+        notes,
+        lines,
+        ...summary,
+        createdBy: existing?.createdBy || actor.effectiveUserName,
+        createdById: existing?.createdById || actor.effectiveUserId,
+        createdAt: existing?.createdAt || nowIso,
+        updatedBy: actor.effectiveUserName,
+        updatedById: actor.effectiveUserId,
+        updatedAt: nowIso,
+        auditTrail: [...prevTrail, auditEntry],
+      };
+
+      // ─── WRITE PHASE ───
+      tx.set(docRef, docPayload, { merge: true });
+
+      if (summary.discrepancyCount > 0) {
+        tx.set(
+          queueRef,
+          {
+            id: queueId,
+            actionType: "fg_stocktake_variance",
+            module: "production",
+            targetTab: "fg_balances",
+            recordId: stocktakeId,
+            stocktakeId,
+            stocktakeDate,
+            titleAr: `مراجعة واعتماد فروقات جرد المنتج التام ليوم ${stocktakeDate} (${summary.discrepancyCount} بند)`,
+            titleEn: `Review & Approve FG Daily Stocktake Variances for ${stocktakeDate} (${summary.discrepancyCount} items)`,
+            status: "pending",
+            createdAt: queueSnap.exists ? queueSnap.data()?.createdAt || nowIso : nowIso,
+            createdBy: existing?.createdBy || actor.effectiveUserName,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      } else if (queueSnap.exists) {
+        tx.set(
+          queueRef,
+          {
+            status: "resolved",
+            resolutionOutcome: "matched_on_recount",
+            resolvedAt: nowIso,
+            resolvedBy: actor.effectiveUserName,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: existing ? "fg_daily_stocktake_adjusted" : "fg_daily_stocktake_saved",
+        module: "production",
+        collectionName: "fg_daily_stocktakes",
+        docId: stocktakeId,
+        actor,
+        summary: `Saved FG daily stocktake ${stocktakeId}: ${summary.discrepancyCount} discrepancies across ${summary.totalLines} lines`,
+        before: existing ? { status: existing.status, discrepancyCount: existing.discrepancyCount } : null,
+        after: { status: nextStatus, discrepancyCount: summary.discrepancyCount, totalVarianceLarge: summary.totalVarianceLarge },
+      });
+
+      return docPayload;
+    });
+
+    return { success: true, stocktake: saved };
+  }
+);
+
+export const inventoryApproveFgDailyStocktake = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+
+    const stocktakeId = String(data.stocktakeId || "").trim();
+    const approvalNotes = String(data.approvalNotes || "").trim();
+    const adjustedLinesRaw = Array.isArray(data.lines) ? data.lines : null;
+
+    if (!stocktakeId) {
+      throw new HttpsError("invalid-argument", "stocktakeId is required.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const queueId = `fg_stocktake_variance_${stocktakeId}`;
+
+    const approvedDoc = await db.runTransaction(async (tx) => {
+      // ─── READ PHASE (ALL tx.get BEFORE WRITES) ───
+      const docRef = db.collection("fg_daily_stocktakes").doc(stocktakeId);
+      const queueRef = db.collection("user_actions_queue").doc(queueId);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const overrideRef = db.collection("user_overrides").doc(caller.erpUserId);
+
+      const [docSnap, queueSnap, linksSnap, overrideSnap] = await Promise.all([
+        tx.get(docRef),
+        tx.get(queueRef),
+        tx.get(linksRef),
+        tx.get(overrideRef),
+      ]);
+
+      const explicitApprovePerm = Boolean(
+        overrideSnap.exists &&
+          overrideSnap.data()?.permissions?.production?.tabs?.fg_balances?.actions?.canApproveDailyStocktake
+      );
+      if (!caller.isGeneralAdmin && !explicitApprovePerm) {
+        throw new HttpsError(
+          "permission-denied",
+          "Approving FG daily stocktake inconsistencies requires General Admin or explicit stocktake approval rights."
+        );
+      }
+
+      if (!docSnap.exists) {
+        throw new HttpsError("not-found", `FG stocktake ${stocktakeId} not found.`);
+      }
+      const existing = docSnap.data() || {};
+      if (existing.status === "approved") {
+        throw new HttpsError("failed-precondition", `Stocktake ${stocktakeId} is already approved.`);
+      }
+
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+      const fgInvCode =
+        accountingLinks?.finishedGoodsInventoryAccount?.primaryCode ||
+        accountingLinks?.finishedGoodsInventoryAccount?.code ||
+        "1020203";
+      const shortageCode =
+        accountingLinks?.fgStocktakeShortageAccount?.primaryCode ||
+        accountingLinks?.fgStocktakeShortageAccount?.code ||
+        "3020210";
+      const surplusCode =
+        accountingLinks?.fgStocktakeSurplusAccount?.primaryCode ||
+        accountingLinks?.fgStocktakeSurplusAccount?.code ||
+        "4010205";
+
+      const coaFgRef = db.collection("chart_of_accounts").doc(fgInvCode);
+      const coaShortRef = db.collection("chart_of_accounts").doc(shortageCode);
+      const coaSurpRef = db.collection("chart_of_accounts").doc(surplusCode);
+      const dateCompact = String(existing.stocktakeDate || stocktakeId.replace("FG-ST-", "")).replace(/-/g, "");
+      const jeId = `JE-FGST-${dateCompact}`;
+      const jeRef = db.collection("journal_entries").doc(jeId);
+
+      const [coaFgSnap, coaShortSnap, coaSurpSnap, jeSnap] = await Promise.all([
+        tx.get(coaFgRef),
+        tx.get(coaShortRef),
+        tx.get(coaSurpRef),
+        tx.get(jeRef),
+      ]);
+
+      const lines = (adjustedLinesRaw || existing.lines || []).map(normalizeLine);
+      const summary = summarizeLines(lines);
+
+      const postJe = summary.surplusValue >= 0.01 || summary.shortageValue >= 0.01;
+      const fgInvNameAr = coaFgSnap.exists
+        ? coaFgSnap.data()?.nameAr || "مخزون الإنتاج التام"
+        : "مخزون الإنتاج التام";
+      const shortageNameAr = coaShortSnap.exists
+        ? coaShortSnap.data()?.nameAr || "عجز وفروق تسوية جرد المنتج التام"
+        : "عجز وفروق تسوية جرد المنتج التام";
+      const surplusNameAr = coaSurpSnap.exists
+        ? coaSurpSnap.data()?.nameAr || "أرباح وفروق تسوية جرد المنتج التام"
+        : "أرباح وفروق تسوية جرد المنتج التام";
+
+      const auditEntry = {
+        id: `AUD-${Date.now()}`,
+        action: "approved",
+        actorId: actor.effectiveUserId,
+        actorName: actor.effectiveUserName,
+        timestamp: nowIso,
+        discrepancyCount: summary.discrepancyCount,
+        note: approvalNotes || `Approved by Admin (${summary.discrepancyCount} discrepancies)`,
+      };
+
+      const nextDoc = {
+        ...existing,
+        status: "approved",
+        lines,
+        ...summary,
+        approvalNotes,
+        approvedBy: actor.effectiveUserName,
+        approvedById: actor.effectiveUserId,
+        approvedAt: nowIso,
+        jeId: postJe ? jeId : "",
+        updatedBy: actor.effectiveUserName,
+        updatedById: actor.effectiveUserId,
+        updatedAt: nowIso,
+        auditTrail: [...(Array.isArray(existing.auditTrail) ? existing.auditTrail : []), auditEntry],
+      };
+
+      // ─── WRITE PHASE ───
+      if (postJe) {
+        if (summary.shortageValue >= 0.01 && !coaShortSnap.exists) {
+          tx.set(
+            coaShortRef,
+            {
+              code: shortageCode,
+              nameAr: shortageNameAr,
+              nameEn: "FG Stocktake Shortage Expense",
+              parentCode: "30202",
+              statement: "income_statement",
+              reportCategory: "admin_expense",
+              nature: "debit",
+              isActive: true,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+        if (summary.surplusValue >= 0.01 && !coaSurpSnap.exists) {
+          tx.set(
+            coaSurpRef,
+            {
+              code: surplusCode,
+              nameAr: surplusNameAr,
+              nameEn: "FG Stocktake Surplus Revenue",
+              parentCode: "40102",
+              statement: "income_statement",
+              reportCategory: "other_revenue_expense",
+              nature: "credit",
+              isActive: true,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+
+        const jeLines = [];
+        if (summary.surplusValue >= 0.01) {
+          jeLines.push({
+            accountCode: fgInvCode,
+            accountNameAr: fgInvNameAr,
+            nature: "debit",
+            debit: summary.surplusValue,
+            credit: 0,
+            notes: `فائض جرد يومي للمنتج التام (${stocktakeId})`,
+          });
+          jeLines.push({
+            accountCode: surplusCode,
+            accountNameAr: surplusNameAr,
+            nature: "credit",
+            debit: 0,
+            credit: summary.surplusValue,
+            notes: `إيراد تسوية فائض جرد المنتج التام (${stocktakeId})`,
+          });
+        }
+        if (summary.shortageValue >= 0.01) {
+          jeLines.push({
+            accountCode: shortageCode,
+            accountNameAr: shortageNameAr,
+            nature: "debit",
+            debit: summary.shortageValue,
+            credit: 0,
+            notes: `مصروف تسوية عجز جرد المنتج التام (${stocktakeId})`,
+          });
+          jeLines.push({
+            accountCode: fgInvCode,
+            accountNameAr: fgInvNameAr,
+            nature: "credit",
+            debit: 0,
+            credit: summary.shortageValue,
+            notes: `تخفيض مخزون المنتج التام بعجز الجرد (${stocktakeId})`,
+          });
+        }
+
+        const totalDebit = round2(summary.surplusValue + summary.shortageValue);
+        const jePayload = {
+          id: jeId,
+          entryNumber: jeId,
+          sourceDocType: "fg_daily_stocktake",
+          sourceDocId: stocktakeId,
+          docLabelAr: "قيد تسوية فروقات جرد المنتج التام اليومي",
+          docLabelEn: "FG Daily Stocktake Variance Journal Entry",
+          entryDate: existing.stocktakeDate || nowIso.slice(0, 10),
+          descriptionAr: `تسوية فروقات جرد المنتج التام (${stocktakeId}) — فائض: ${summary.surplusValue} ج.م | عجز: ${summary.shortageValue} ج.م`,
+          descriptionEn: `FG daily stocktake adjustment (${stocktakeId})`,
+          referenceNumber: stocktakeId,
+          status: "posted",
+          isReversed: false,
+          lines: jeLines,
+          totalDebit,
+          totalCredit: totalDebit,
+          isBalanced: true,
+          createdAt: jeSnap.exists ? jeSnap.data()?.createdAt || nowIso : nowIso,
+          updatedAt: nowIso,
+          createdBy: actor.effectiveUserName,
+        };
+        assertBalancedJournalEntryServer(jePayload);
+        tx.set(jeRef, jePayload);
+      }
+
+      tx.set(docRef, nextDoc);
+
+      if (queueSnap.exists) {
+        tx.set(
+          queueRef,
+          {
+            status: "resolved",
+            resolutionOutcome: "approved_by_admin",
+            resolvedAt: nowIso,
+            resolvedBy: actor.effectiveUserName,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "fg_daily_stocktake_approved",
+        module: "production",
+        collectionName: "fg_daily_stocktakes",
+        docId: stocktakeId,
+        actor,
+        summary: `Approved FG stocktake ${stocktakeId} (${summary.discrepancyCount} variances, Surplus=${summary.surplusValue}, Shortage=${summary.shortageValue})`,
+        before: { status: existing.status },
+        after: { status: "approved", jeId: postJe ? jeId : "" },
+      });
+
+      return nextDoc;
+    });
+
+    return { success: true, stocktake: approvedDoc };
+  }
+);
+
+export const inventoryReopenFgDailyStocktake = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError("permission-denied", "Only General Admin can reopen an approved FG stocktake.");
+    }
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const stocktakeId = String(data.stocktakeId || "").trim();
+    const reason = String(data.reason || "").trim();
+    if (!stocktakeId || !reason) {
+      throw new HttpsError("invalid-argument", "stocktakeId and written reason are required.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      const docRef = db.collection("fg_daily_stocktakes").doc(stocktakeId);
+      const queueRef = db.collection("user_actions_queue").doc(`fg_stocktake_variance_${stocktakeId}`);
+      const docSnap = await tx.get(docRef);
+      if (!docSnap.exists) {
+        throw new HttpsError("not-found", `FG stocktake ${stocktakeId} not found.`);
+      }
+      const existing = docSnap.data() || {};
+      if (existing.status !== "approved") {
+        throw new HttpsError("failed-precondition", `Stocktake ${stocktakeId} is not approved.`);
+      }
+      const jeRef = existing.jeId ? db.collection("journal_entries").doc(existing.jeId) : null;
+      const [queueSnap, jeSnap] = await Promise.all([
+        tx.get(queueRef),
+        jeRef ? tx.get(jeRef) : Promise.resolve(null),
+      ]);
+
+      if (jeSnap?.exists) {
+        const jeData = { id: jeSnap.id, ...jeSnap.data() };
+        if (jeData.status !== "reversed" && !jeData.isReversed) {
+          const revJe = buildServerReversalJournalEntry(jeData, reason, actor.effectiveUserName);
+          tx.update(jeRef, {
+            status: "reversed",
+            isReversed: true,
+            reversalReason: reason,
+            reversedBy: actor.effectiveUserName,
+            reversedAt: nowIso,
+            updatedAt: nowIso,
+          });
+          if (revJe) {
+            tx.set(db.collection("journal_entries").doc(revJe.id), revJe);
+          }
+        }
+      }
+
+      const nextStatus = (existing.discrepancyCount || 0) > 0 ? "discrepancy_pending" : "matched";
+      const auditEntry = {
+        id: `AUD-${Date.now()}`,
+        action: "reopened",
+        actorId: actor.effectiveUserId,
+        actorName: actor.effectiveUserName,
+        timestamp: nowIso,
+        note: reason,
+      };
+
+      tx.update(docRef, {
+        status: nextStatus,
+        reopenedBy: actor.effectiveUserName,
+        reopenedAt: nowIso,
+        reopenReason: reason,
+        jeId: "",
+        updatedAt: nowIso,
+        auditTrail: [...(Array.isArray(existing.auditTrail) ? existing.auditTrail : []), auditEntry],
+      });
+
+      if ((existing.discrepancyCount || 0) > 0) {
+        tx.set(
+          queueRef,
+          {
+            status: "pending",
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      } else if (queueSnap.exists) {
+        tx.set(queueRef, { status: "resolved", updatedAt: nowIso }, { merge: true });
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "fg_daily_stocktake_reopened",
+        module: "production",
+        collectionName: "fg_daily_stocktakes",
+        docId: stocktakeId,
+        actor,
+        summary: `Reopened approved FG stocktake ${stocktakeId}: ${reason}`,
+        before: { status: "approved", jeId: existing.jeId || "" },
+        after: { status: nextStatus },
+      });
+    });
+
+    return { success: true, stocktakeId };
+  }
+);

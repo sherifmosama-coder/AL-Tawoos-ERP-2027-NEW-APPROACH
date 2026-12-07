@@ -130,6 +130,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
   const [faultyReturnsList, setFaultyReturnsList] = useState([]);
   const [salesOrdersList, setSalesOrdersList] = useState([]);
   const [truckDispatchesList, setTruckDispatchesList] = useState([]);
+  const [fgStocktakesList, setFgStocktakesList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -271,6 +272,10 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       setTruckDispatchesList(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubFgStocktakes = onSnapshot(collection(db, 'fg_daily_stocktakes'), (snap) => {
+      setFgStocktakesList(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    });
+
     const unsubClients = onSnapshot(collection(db, 'clients'), (snap) => {
       const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
       list.sort((a, b) => (a.tradeNameAr || a.name || '').localeCompare(b.tradeNameAr || b.name || '', 'ar'));
@@ -285,6 +290,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       unsubFaulty();
       unsubSales();
       unsubDispatches();
+      unsubFgStocktakes();
       unsubClients();
     };
   }, []);
@@ -320,13 +326,14 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       faultyReturns: faultyReturnsList,
       salesOrders: salesOrdersList,
       truckDispatches: truckDispatchesList,
+      fgStocktakes: fgStocktakesList,
     });
     const map = {};
     skuList.forEach((sku) => {
       map[sku.code] = sku.physicalOnHandSmall;
     });
     return map;
-  }, [products, stagedPalletsList, faultyReturnsList, salesOrdersList, truckDispatchesList]);
+  }, [products, stagedPalletsList, faultyReturnsList, salesOrdersList, truckDispatchesList, fgStocktakesList]);
 
   // Sequential Next SKU Code Generator
   const generateNextProductCode = () => {

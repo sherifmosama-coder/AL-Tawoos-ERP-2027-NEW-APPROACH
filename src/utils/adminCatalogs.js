@@ -81,6 +81,7 @@ export const STATIC_GRAPH_METADATA = {
   shift_handovers: { labelAr: 'تسليم واستلام الورديات وتتبع السيريال', labelEn: 'Shift Handovers & Serials', category: 'Production', color: '#06b6d4' },
   faulty_fg_returns: { labelAr: 'مرتجعات ومعيب المنتج التام (RTN)', labelEn: 'Faulty FG Returns', category: 'Quality & Production', color: '#ef4444' },
   fg_receipts: { labelAr: 'استلام وحفظ المنتج التام (FGR)', labelEn: 'FG Receipts', category: 'Finished Goods', color: '#10b981' },
+  fg_daily_stocktakes: { labelAr: 'الجرد اليومي للمنتج التام وتسوياته', labelEn: 'FG Daily Stocktakes', category: 'Finished Goods', color: '#0d9488' },
   purchase_orders: { labelAr: 'أوامر الشراء (PO)', labelEn: 'Purchase Orders', category: 'Procurement', color: '#1d4ed8' },
   goods_receipts: { labelAr: 'أذون استلام المخزن (GRN/RTN)', labelEn: 'Goods Receipts & Returns', category: 'Inventory', color: '#0f766e' },
   stock_transfers: { labelAr: 'أذون التحويل المخزني (TRN)', labelEn: 'Stock Transfers', category: 'Inventory', color: '#6366f1' },
@@ -259,6 +260,7 @@ export const COLLECTION_DISPLAY_NAMES = {
   shift_handovers: { ar: 'تسليم واستلام الورديات', en: 'Shift Handovers' },
   faulty_fg_returns: { ar: 'مرتجعات ومعيب المنتج التام', en: 'Faulty FG Returns' },
   fg_receipts: { ar: 'استلام وحفظ المنتج التام', en: 'FG Receipts' },
+  fg_daily_stocktakes: { ar: 'الجرد اليومي للمنتج التام', en: 'FG Daily Stocktakes' },
   cash_transactions: { ar: 'سجل حركات وسندات الخزينة والبنوك', en: 'Cash & Bank Vouchers' },
   bank_transactions: { ar: 'سجل الحركات البنكية والشيكات (3-Date Journal)', en: 'Bank Transactions & Clearing Journal' },
   cash_count_sessions: { ar: 'محاضر جرد ومطابقة الخزينة', en: 'Cash Count Audit Sessions' },
@@ -763,6 +765,29 @@ export const PURGE_TARGETS_CATALOG = [
     },
     descAr: 'يمسح أذون استلام وترحيل باليتات المنتج التام (stock_transfers الخاصة بالمنتج التام + fg_receipts)، ويعيد حالة الباليتات في صالة الإنتاج إلى (مشدودة بالصالة - staged_on_floor) لتجنب أي ارتباطات معلقة.',
     descEn: 'Wipes all Finished Goods inward transfer vouchers in stock_transfers and fg_receipts, resetting staged floor pallets back to staged_on_floor status so no dangling transfer links remain.',
+  },
+  {
+    key: 'fg_daily_stocktakes',
+    category: 'operational',
+    labelAr: 'محاضر الجرد اليومي للمنتج التام وفروقات الإقفال (fg_daily_stocktakes)',
+    labelEn: 'FG Daily Working-Day Stocktakes & Variance Adjustments (fg_daily_stocktakes)',
+    collectionsLabel: 'fg_daily_stocktakes + Auto-Made JE-FGST-* Journal Entries',
+    primaryCollections: ['fg_daily_stocktakes'],
+    relatedCascades: [
+      {
+        collection: 'journal_entries',
+        labelAr: 'قيود اليومية لتسوية فروقات جرد المنتج التام (JE-FGST-*)',
+        labelEn: 'Auto-generated FG daily stocktake variance journal entries (journal_entries)',
+        predicate: (d, docId) => {
+          const idStr = String(docId || d.id || '');
+          return d.sourceDocType === 'fg_daily_stocktake' || idStr.startsWith('JE-FGST-') || idStr.startsWith('JE-REV-FGST-');
+        },
+      },
+      ...makeCollabCascadeEntries(['fg_daily_stocktakes'], ['fg_balances'], ['FG-ST-']),
+    ],
+    recalculate: {},
+    descAr: 'يمسح محاضر الجرد اليومي للمنتج التام وقيود التسوية المحاسبية المرتبطة بها ويعيد احتساب الأرصدة الدفترية للمنتج التام.',
+    descEn: 'Wipes all FG daily stocktake sessions and linked JE-FGST-* variance journal entries.',
   },
   {
     key: 'faulty_fg',

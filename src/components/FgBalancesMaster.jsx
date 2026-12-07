@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   Search,
@@ -23,8 +23,10 @@ import {
   Lock,
   ShieldAlert,
   Calendar,
+  ClipboardCheck,
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
+import FgDailyStocktakePanel from './FgDailyStocktakePanel';
 import { RowCommentButton } from './comments';
 import { buildFgStockMatrix } from '../utils/fgStockEngine';
 import { canAccessAction, canAccessField } from '../config/appArchitecture';
@@ -70,6 +72,11 @@ const MOVEMENT_TYPE_META = {
     labelEn: 'WH Confirmed Client Return',
     badgeClass: 'bg-teal-50 text-teal-800 border-teal-300',
   },
+  STOCKTAKE_ADJUST: {
+    labelAr: 'تسوية جرد يومي',
+    labelEn: 'Daily Stocktake Adjust',
+    badgeClass: 'bg-purple-50 text-purple-800 border-purple-300',
+  },
 };
 
 function fmtNum(n, decimals = 2) {
@@ -100,6 +107,12 @@ function TransactionEquationStrip({ item, largeUnitName, smallUnit, isAr, compac
       <span className="px-1.5 py-0.5 rounded bg-indigo-50 font-mono font-bold text-indigo-800">
         {isAr ? 'صرف مبيعات:' : 'Disp:'} -{fmtNum(item.dispatchedOutLarge)}
       </span>
+      {Math.abs(Number(item.stocktakeAdjustLarge) || 0) > 0.0001 && (
+        <span className="px-1.5 py-0.5 rounded bg-purple-50 font-mono font-bold text-purple-800 border border-purple-200">
+          {isAr ? 'تسوية جرد:' : 'Adj:'}{' '}
+          {Number(item.stocktakeAdjustLarge) > 0 ? `+${fmtNum(item.stocktakeAdjustLarge)}` : fmtNum(item.stocktakeAdjustLarge)}
+        </span>
+      )}
       <span className="px-2 py-0.5 rounded bg-emerald-700 text-white font-mono font-extrabold">
         = {fmtNum(item.physicalOnHandLarge)} {largeUnitName} ({fmtNum(item.physicalOnHandSmall, 0)} {smallUnit})
       </span>
@@ -112,11 +125,17 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const isAr = i18n.language === 'ar';
 
   // RBAC Gates
+  const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
   const canExport = canAccessAction(permissions, 'fg_balances', 'canExport', currentUser);
   const canViewKardex = canAccessAction(permissions, 'fg_balances', 'canViewKardex', currentUser);
   const canPrintKardex = canAccessAction(permissions, 'fg_balances', 'canPrint', currentUser);
+  const canPerformDailyStocktake = canAccessAction(permissions, 'fg_balances', 'canPerformDailyStocktake', currentUser);
+  const canApproveDailyStocktake =
+    isGeneralAdmin || permissions?.actions?.canApproveDailyStocktake === true;
   const canViewPrices = canAccessField(permissions, 'fg_balances', 'unitCost', currentUser);
   const canViewTotals = canAccessField(permissions, 'fg_balances', 'totalValue', currentUser);
+
+  const [activeSubTab, setActiveSubTab] = useState('balances'); // 'balances' | 'stocktake'
 
   // Firestore Collections State
   const [finishedProducts, setFinishedProducts] = useState([]);
@@ -126,6 +145,8 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const [faultyReturns, setFaultyReturns] = useState([]);
   const [salesOrders, setSalesOrders] = useState([]);
   const [truckDispatches, setTruckDispatches] = useState([]);
+  const [fgStocktakes, setFgStocktakes] = useState([]);
+  const [companyProfile, setCompanyProfile] = useState({});
   const [loading, setLoading] = useState(true);
 
   // Filters & Period State
@@ -195,6 +216,14 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       setTruckDispatches(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubStocktakes = onSnapshot(collection(db, 'fg_daily_stocktakes'), (snap) => {
+      setFgStocktakes(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    });
+
+    const unsubCompany = onSnapshot(doc(db, 'system_config', 'company_profile'), (snap) => {
+      if (snap.exists()) setCompanyProfile(snap.data() || {});
+    });
+
     return () => {
       mounted = false;
       unsubProducts();
@@ -204,8 +233,15 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       unsubFaulty();
       unsubOrders();
       unsubDispatches();
+      unsubStocktakes();
+      unsubCompany();
     };
   }, []);
+
+  const pendingStocktakeDiscrepancies = useMemo(
+    () => fgStocktakes.filter((s) => s.status === 'discrepancy_pending').length,
+    [fgStocktakes]
+  );
 
   // Build SSOT Matrix scoped to chosen [periodStartDate, periodEndDate]
   const { skuList, skuMap, totals } = useMemo(() => {
@@ -216,10 +252,11 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       faultyReturns,
       salesOrders,
       truckDispatches,
+      fgStocktakes,
       startDate: periodStartDate,
       endDate: periodEndDate,
     });
-  }, [finishedProducts, stagedPallets, stockTransfers, faultyReturns, salesOrders, truckDispatches, periodStartDate, periodEndDate]);
+  }, [finishedProducts, stagedPallets, stockTransfers, faultyReturns, salesOrders, truckDispatches, fgStocktakes, periodStartDate, periodEndDate]);
 
   const categoryMap = useMemo(() => {
     const map = {};
@@ -486,6 +523,61 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
 
   return (
     <div className="space-y-4 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* Subtab Bar: Live Balances SSOT vs Daily Working-Day Stocktake */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2.5 rounded-2xl border border-slate-200 shadow-xs print:hidden">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('balances')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              activeSubTab === 'balances'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Boxes className="h-4 w-4" />
+            <span>{isAr ? 'أرصدة مخزون المنتج التام' : 'FG Stock Balances'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('stocktake')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+              activeSubTab === 'stocktake'
+                ? 'bg-teal-700 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <ClipboardCheck className="h-4 w-4" />
+            <span>{isAr ? 'الجرد اليومي للمنتج التام (أيام العمل)' : 'Daily Stocktake (Working Days)'}</span>
+            {pendingStocktakeDiscrepancies > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-rose-600 text-white">
+                {pendingStocktakeDiscrepancies} !
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {activeSubTab === 'stocktake' ? (
+        <FgDailyStocktakePanel
+          finishedProducts={finishedProducts}
+          categories={categories}
+          stagedPallets={stagedPallets}
+          stockTransfers={stockTransfers}
+          faultyReturns={faultyReturns}
+          salesOrders={salesOrders}
+          truckDispatches={truckDispatches}
+          fgStocktakes={fgStocktakes}
+          companyProfile={companyProfile}
+          currentUser={currentUser}
+          canPerformStocktake={canPerformDailyStocktake}
+          canApproveStocktake={canApproveDailyStocktake}
+          canExport={canExport}
+          isAr={isAr}
+        />
+      ) : (
+        <>
       {/* KPI Summary Strip (Strictly Cartons & Small Units — NO Weight / Tons) */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 print:hidden">
         <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
@@ -1545,6 +1637,8 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

@@ -195,6 +195,15 @@ export const WORKFLOW_EVENT_CATALOG = [
     requiredPermission: { tabId: 'stock_count', actionKey: 'canApprove' },
     defaultIncludeGeneralAdmins: true,
   },
+  {
+    key: 'fg_stocktake_variance',
+    module: 'production',
+    kind: 'action_required',
+    labelAr: 'فروقات جرد يومي للمنتج التام بانتظار الاعتماد',
+    labelEn: 'FG Daily Stocktake Variance Review',
+    requiredPermission: { tabId: 'fg_balances', actionKey: 'canApproveDailyStocktake' },
+    defaultIncludeGeneralAdmins: true,
+  },
 
   // 5. Finance & Safes
   {

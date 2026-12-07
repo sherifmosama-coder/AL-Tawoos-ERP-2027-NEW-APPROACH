@@ -39,6 +39,7 @@ const MOVEMENT_TYPE_PRIORITY = {
   FAULTY_PULL: 4,
   SALES_DISPATCH: 5,
   TRIP_EXTRAS_OUT: 6,
+  STOCKTAKE_ADJUST: 7,
 };
 
 export function roundQty(val) {
@@ -132,6 +133,8 @@ function createEmptyOptionBucket(opt, sku, isAnyPool = false) {
     dispatchedOutLarge: 0,
     faultyOutSmall: 0,
     faultyOutLarge: 0,
+    stocktakeAdjustSmall: 0,
+    stocktakeAdjustLarge: 0,
     physicalOnHandSmall: 0,
     physicalOnHandLarge: 0,
     preparingSmall: 0,
@@ -230,13 +233,25 @@ function finalizeOptionMetrics(opt) {
   opt.dispatchedOutLarge = roundQty(opt.dispatchedOutLarge);
   opt.faultyOutSmall = roundQty(opt.faultyOutSmall);
   opt.faultyOutLarge = roundQty(opt.faultyOutLarge);
+  opt.stocktakeAdjustSmall = roundQty(opt.stocktakeAdjustSmall);
+  opt.stocktakeAdjustLarge = roundQty(opt.stocktakeAdjustLarge);
 
   const physSmall = roundQty(
-    opt.openingSmall + opt.producedInSmall + opt.salesReturnedInSmall - opt.dispatchedOutSmall - opt.faultyOutSmall
+    opt.openingSmall +
+      opt.producedInSmall +
+      opt.salesReturnedInSmall -
+      opt.dispatchedOutSmall -
+      opt.faultyOutSmall +
+      opt.stocktakeAdjustSmall
   );
   opt.physicalOnHandSmall = physSmall;
   opt.physicalOnHandLarge = roundQty(
-    opt.openingLarge + opt.producedInLarge + opt.salesReturnedInLarge - opt.dispatchedOutLarge - opt.faultyOutLarge
+    opt.openingLarge +
+      opt.producedInLarge +
+      opt.salesReturnedInLarge -
+      opt.dispatchedOutLarge -
+      opt.faultyOutLarge +
+      opt.stocktakeAdjustLarge
   );
   opt.preparingSmall = roundQty(opt.preparingSmall);
   opt.preparingLarge = roundQty(opt.preparingLarge);
@@ -280,6 +295,7 @@ export function buildFgStockMatrix({
   faultyReturns = [],
   salesOrders = [],
   truckDispatches = [],
+  fgStocktakes = [],
   startDate = '',
   endDate = '',
   todayStr = '',
@@ -337,6 +353,8 @@ export function buildFgStockMatrix({
       dispatchedOutLarge: 0,
       faultyOutSmall: 0,
       faultyOutLarge: 0,
+      stocktakeAdjustSmall: 0,
+      stocktakeAdjustLarge: 0,
       physicalOnHandSmall: 0,
       physicalOnHandLarge: 0,
       preparingSmall: 0,
@@ -1109,6 +1127,72 @@ export function buildFgStockMatrix({
     });
   });
 
+  // 5B. Approved Daily FG Stocktake Adjustments (`fg_daily_stocktakes` status === 'approved')
+  (fgStocktakes || []).forEach((st) => {
+    if (!st || st.status !== 'approved') return;
+    const stDate = formatDateStr(st.stocktakeDate || st.approvedAt || st.updatedAt);
+    const sortMs = parseTimestampMs(st.stocktakeDate ? `${stDate}T23:59:59Z` : st.approvedAt, Date.now());
+    const win = classifyDateWindow(stDate, normStart, normEnd);
+    if (win === 'after') return;
+    const actor = resolveActorName(st.approvedBy || st.createdBy, 'Admin Stocktake');
+
+    (st.lines || []).forEach((line, lIdx) => {
+      const varSmall = roundQty(Number(line.varianceSmall) || 0);
+      if (Math.abs(varSmall) <= 0.0001) return;
+      const code = String(line.skuCode || line.code || '').trim();
+      const entry = skuMap[code];
+      if (!entry) return;
+
+      const opt = resolveOptionForProduct(entry, line.optionSuffix, line.packagingRatio);
+      const ratio = opt ? opt.packagingRatio : entry.packagingRatio;
+      const varLarge =
+        line.varianceLarge !== undefined && Number.isFinite(Number(line.varianceLarge))
+          ? roundQty(Number(line.varianceLarge))
+          : roundQty(varSmall / ratio);
+
+      if (win === 'before') {
+        entry.priorNetSmall = roundQty(entry.priorNetSmall + varSmall);
+        entry.priorNetLarge = roundQty(entry.priorNetLarge + varLarge);
+        if (opt) {
+          opt.priorNetSmall = roundQty(opt.priorNetSmall + varSmall);
+          opt.priorNetLarge = roundQty(opt.priorNetLarge + varLarge);
+        }
+      } else {
+        entry.stocktakeAdjustSmall = roundQty(entry.stocktakeAdjustSmall + varSmall);
+        entry.stocktakeAdjustLarge = roundQty(entry.stocktakeAdjustLarge + varLarge);
+        if (opt) {
+          opt.stocktakeAdjustSmall = roundQty(opt.stocktakeAdjustSmall + varSmall);
+          opt.stocktakeAdjustLarge = roundQty(opt.stocktakeAdjustLarge + varLarge);
+        }
+
+        const isSurplus = varSmall > 0;
+        const absSmall = roundQty(Math.abs(varSmall));
+        const absLarge = roundQty(Math.abs(varLarge));
+        const mov = {
+          id: `FGST-${st.id}-${lIdx}`,
+          type: 'STOCKTAKE_ADJUST',
+          direction: isSurplus ? 'IN' : 'OUT',
+          date: stDate,
+          sortMs,
+          refDocId: st.id,
+          refNumber: st.id,
+          optionSuffix: opt?.suffix || line.optionSuffix || 'A',
+          optionCode: opt?.optionCode || line.optionCode || `${code}-A`,
+          batchOrLot: isSurplus ? (line.notes || 'فائض جرد') : (line.notes || 'عجز جرد'),
+          qtyInSmall: isSurplus ? absSmall : 0,
+          qtyOutSmall: isSurplus ? 0 : absSmall,
+          qtyInLarge: isSurplus ? absLarge : 0,
+          qtyOutLarge: isSurplus ? 0 : absLarge,
+          actor,
+          noteAr: `تسوية جرد يومي (${st.id}): ${isSurplus ? '+' : '-'}${absLarge} ${entry.largeUnitName}${line.notes ? ` — ${line.notes}` : ''}`,
+          noteEn: `Daily Stocktake Adjustment (${st.id}): ${isSurplus ? '+' : '-'}${absLarge} ${entry.largeUnitName}${line.notes ? ` — ${line.notes}` : ''}`,
+        };
+        entry.movements.push(mov);
+        if (opt) opt.movements.push(mov);
+      }
+    });
+  });
+
   // 6. Finalize per-SKU & per-Option Net Balances, Valuation, Health Status, and Chronological Kardex
   const totals = {
     totalSkus: 0,
@@ -1159,14 +1243,16 @@ export function buildFgStockMatrix({
         entry.producedInSmall +
         entry.salesReturnedInSmall -
         entry.dispatchedOutSmall -
-        entry.faultyOutSmall
+        entry.faultyOutSmall +
+        entry.stocktakeAdjustSmall
     );
     entry.physicalOnHandLarge = roundQty(
       entry.openingLarge +
         entry.producedInLarge +
         entry.salesReturnedInLarge -
         entry.dispatchedOutLarge -
-        entry.faultyOutLarge
+        entry.faultyOutLarge +
+        entry.stocktakeAdjustLarge
     );
 
     entry.netAvailableSmall = roundQty(entry.physicalOnHandSmall - entry.preparingSmall);
@@ -2130,4 +2216,161 @@ export function buildOrderTripAvailabilityMap({
 
   return resultMap;
 }
+
+/**
+ * Splits a small-unit quantity into whole cartons + loose small units for daily FG counting.
+ */
+export function splitSmallQtyToCartonsAndLoose(totalSmall, ratio = 1) {
+  const r = Math.max(1, Number(ratio) || 1);
+  const small = roundQty(totalSmall);
+  if (Math.abs(small) < 0.0001) return { cartons: 0, looseUnits: 0 };
+  const sign = small < 0 ? -1 : 1;
+  const absSmall = Math.abs(small);
+  const wholeCartons = Math.floor(absSmall / r);
+  const loose = roundQty(absSmall - wholeCartons * r);
+  // Handle floating-point rounding near whole carton boundary (e.g., loose === r)
+  if (Math.abs(loose - r) < 0.001) {
+    return { cartons: sign * (wholeCartons + 1), looseUnits: 0 };
+  }
+  return { cartons: sign * wholeCartons, looseUnits: sign * loose };
+}
+
+/**
+ * Formats a cartons/units closure qty cleanly for display & simple PDF rows.
+ */
+export function formatFgClosureDisplay(smallQty, ratio = 1, largeUnitName = 'كرتونة', smallUnit = 'عبوة') {
+  const r = Math.max(1, Number(ratio) || 1);
+  const small = roundQty(smallQty);
+  const { cartons, looseUnits } = splitSmallQtyToCartonsAndLoose(small, r);
+  if (Math.abs(looseUnits) < 0.01) {
+    return `${cartons.toLocaleString()} ${largeUnitName} (${small.toLocaleString()} ${smallUnit})`;
+  }
+  return `${cartons.toLocaleString()} ${largeUnitName} + ${looseUnits.toLocaleString()} ${smallUnit} (${small.toLocaleString()})`;
+}
+
+/**
+ * Builds canonical Daily FG Stocktake lines as of `stocktakeDate`:
+ * - One row per active SKU (or one row per active packaging option when SKU has > 1 active options).
+ * - Excludes any adjustment created by `stocktakeDate` itself so Expected Closure stays pure prior + intraday movements.
+ */
+export function buildDailyStocktakeTemplateLines({
+  finishedProducts = [],
+  stagedPallets = [],
+  stockTransfers = [],
+  faultyReturns = [],
+  salesOrders = [],
+  truckDispatches = [],
+  fgStocktakes = [],
+  stocktakeDate = '',
+} = {}) {
+  const targetDate = formatDateStr(stocktakeDate) || getCairoTodayDateKey();
+  const approvedPriorStocktakes = (fgStocktakes || []).filter(
+    (s) => s && s.status === 'approved' && formatDateStr(s.stocktakeDate) < targetDate
+  );
+
+  const { skuList } = buildFgStockMatrix({
+    finishedProducts,
+    stagedPallets,
+    stockTransfers,
+    faultyReturns,
+    salesOrders,
+    truckDispatches,
+    fgStocktakes: approvedPriorStocktakes,
+    endDate: targetDate,
+    todayStr: targetDate,
+  });
+
+  const lines = [];
+  skuList.forEach((sku) => {
+    const isActiveSku = sku.status !== 'inactive';
+    if (!isActiveSku && Math.abs(sku.physicalOnHandSmall) <= 0.001) return;
+
+    const realOpts = (sku.optionsBreakdown || []).filter((o) => !o.isAnyPool && o.isActive !== false);
+    const anyBucket = (sku.optionsBreakdown || []).find(
+      (o) => o.isAnyPool && Math.abs(o.physicalOnHandSmall) > 0.001
+    );
+
+    if (realOpts.length > 1) {
+      realOpts.forEach((opt) => {
+        const expSplit = splitSmallQtyToCartonsAndLoose(opt.physicalOnHandSmall, opt.packagingRatio);
+        lines.push({
+          lineKey: `${sku.code}::${opt.suffix}`,
+          skuCode: sku.code,
+          skuNameAr: sku.nameAr,
+          skuNameEn: sku.nameEn,
+          shortName: sku.shortName || '',
+          productionLine: sku.productionLine || '',
+          brandOwnership: sku.brandOwnership || 'own_brand',
+          hasMultiOptions: true,
+          optionSuffix: opt.suffix,
+          optionCode: opt.optionCode,
+          optionNameAr: opt.nameAr,
+          optionNameEn: opt.nameEn,
+          largeUnitName: sku.largeUnitName,
+          smallUnit: sku.smallUnit,
+          packagingRatio: opt.packagingRatio,
+          expectedSmallQty: roundQty(opt.physicalOnHandSmall),
+          expectedLargeQty: roundQty(opt.physicalOnHandLarge),
+          expectedCartons: expSplit.cartons,
+          expectedLooseUnits: expSplit.looseUnits,
+          avgCostPerSmall: Number(opt.avgCostPerSmall || sku.avgCostPerSmall || 0),
+        });
+      });
+      if (anyBucket) {
+        const expSplit = splitSmallQtyToCartonsAndLoose(anyBucket.physicalOnHandSmall, anyBucket.packagingRatio);
+        lines.push({
+          lineKey: `${sku.code}::ANY`,
+          skuCode: sku.code,
+          skuNameAr: sku.nameAr,
+          skuNameEn: sku.nameEn,
+          shortName: sku.shortName || '',
+          productionLine: sku.productionLine || '',
+          brandOwnership: sku.brandOwnership || 'own_brand',
+          hasMultiOptions: true,
+          optionSuffix: 'ANY',
+          optionCode: anyBucket.optionCode,
+          optionNameAr: anyBucket.nameAr,
+          optionNameEn: anyBucket.nameEn,
+          largeUnitName: sku.largeUnitName,
+          smallUnit: sku.smallUnit,
+          packagingRatio: anyBucket.packagingRatio,
+          expectedSmallQty: roundQty(anyBucket.physicalOnHandSmall),
+          expectedLargeQty: roundQty(anyBucket.physicalOnHandLarge),
+          expectedCartons: expSplit.cartons,
+          expectedLooseUnits: expSplit.looseUnits,
+          avgCostPerSmall: Number(sku.avgCostPerSmall || 0),
+        });
+      }
+    } else {
+      const singleOpt = realOpts[0] || sku.optionsBreakdown?.[0];
+      const ratio = singleOpt?.packagingRatio || sku.packagingRatio || 1;
+      const expSplit = splitSmallQtyToCartonsAndLoose(sku.physicalOnHandSmall, ratio);
+      lines.push({
+        lineKey: `${sku.code}::${singleOpt?.suffix || 'A'}`,
+        skuCode: sku.code,
+        skuNameAr: sku.nameAr,
+        skuNameEn: sku.nameEn,
+        shortName: sku.shortName || '',
+        productionLine: sku.productionLine || '',
+        brandOwnership: sku.brandOwnership || 'own_brand',
+        hasMultiOptions: false,
+        optionSuffix: singleOpt?.suffix || 'A',
+        optionCode: singleOpt?.optionCode || `${sku.code}-A`,
+        optionNameAr: singleOpt?.nameAr || sku.nameAr,
+        optionNameEn: singleOpt?.nameEn || sku.nameEn,
+        largeUnitName: sku.largeUnitName,
+        smallUnit: sku.smallUnit,
+        packagingRatio: ratio,
+        expectedSmallQty: roundQty(sku.physicalOnHandSmall),
+        expectedLargeQty: roundQty(sku.physicalOnHandLarge),
+        expectedCartons: expSplit.cartons,
+        expectedLooseUnits: expSplit.looseUnits,
+        avgCostPerSmall: Number(sku.avgCostPerSmall || 0),
+      });
+    }
+  });
+
+  return lines;
+}
+
 

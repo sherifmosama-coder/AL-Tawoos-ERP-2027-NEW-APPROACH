@@ -113,6 +113,7 @@ export default function TruckDispatchMaster({
   const [stockTransfers, setStockTransfers] = useState([]);
   const [faultyReturns, setFaultyReturns] = useState([]);
   const [truckDispatches, setTruckDispatches] = useState([]);
+  const [fgStocktakes, setFgStocktakes] = useState([]);
   const [clients, setClients] = useState([]);
   const [segments, setSegments] = useState([]);
   const [productCategories, setProductCategories] = useState([]);
@@ -837,6 +838,10 @@ export default function TruckDispatchMaster({
       setRegistryDocs(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubFgStocktakes = onSnapshot(collection(db, 'fg_daily_stocktakes'), (snap) => {
+      setFgStocktakes(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    });
+
     return () => {
       unsubOrders();
       unsubDispatches();
@@ -848,6 +853,7 @@ export default function TruckDispatchMaster({
       unsubClients();
       unsubCompany();
       unsubRegistryDocs();
+      unsubFgStocktakes();
       orderLookupUnsubsRef.current.forEach((u) => {
         try { u(); } catch (_) {}
       });
@@ -991,9 +997,10 @@ export default function TruckDispatchMaster({
       faultyReturns,
       salesOrders: orders,
       truckDispatches,
+      fgStocktakes,
     });
     return skuMap;
-  }, [products, stagedPallets, stockTransfers, faultyReturns, orders, truckDispatches]);
+  }, [products, stagedPallets, stockTransfers, faultyReturns, orders, truckDispatches, fgStocktakes]);
 
   // All Catalog Trips sorted Most Recent First + Live Post-Dispatch Plan Drift Detection
   const allTrips = useMemo(() => {

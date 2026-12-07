@@ -59,6 +59,11 @@ import {
   inventoryReverseWorkOrderPallet,
 } from "./inventory/productionInventoryEngine.js";
 import {
+  inventorySaveFgDailyStocktake,
+  inventoryApproveFgDailyStocktake,
+  inventoryReopenFgDailyStocktake,
+} from "./inventory/fgStocktakeEngine.js";
+import {
   salesConfirmTruckDispatch,
   salesRequestDispatchExceptionApproval,
   salesResolveDispatchExceptionApproval,
@@ -147,6 +152,9 @@ export {
   inventoryAcceptFgTransfer,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
+  inventorySaveFgDailyStocktake,
+  inventoryApproveFgDailyStocktake,
+  inventoryReopenFgDailyStocktake,
   salesConfirmTruckDispatch,
   salesRequestDispatchExceptionApproval,
   salesResolveDispatchExceptionApproval,

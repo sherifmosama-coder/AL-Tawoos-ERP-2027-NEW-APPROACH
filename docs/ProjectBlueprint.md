@@ -1917,3 +1917,17 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
      - `ClientManyToManySettlementModal.jsx` + `functions/finance/clientManyToManyEngine.js` (`financeApplyClientManyToManySettlement` / `financeReverseClientManyToManySettlement`) atomically settle 1..N Cleared Bank Receipts (`done`), Posted Cash Collections, Open `client_advances` (`2020205`), and Open Contract Deductions (`client_contracts` `recordType === 'deduction'` → `3020108`) across 1..N open `sales_invoices` (`1→N`, `N→1`, `N→M`), displaying un-cleared cheques as **Awaiting Clearing**, persisting `client_settlements` (`STL-YYYYMMDD-NNN`), rolling up `sales_orders`, posting balanced `JE-STL-{stlId}` entries when advances/deductions apply, and supporting full atomic reversal.
      - Registered `client_settlements` in `firestore.rules`, `appArchitecture.js`, `adminCatalogs.js`, and `systemRestoreScopeCatalog.js`.
 
+---
+
+## 48. Finished Goods Daily Working-Day Stocktake & Simple PDF (`#fg_balances`)
+
+- **Daily Working-Day Stocktake Workflow (`FgDailyStocktakePanel.jsx`, `FgBalancesMaster.jsx`, `fgStockEngine.js`)**:
+  - Supports daily physical counts keyed by `FG-ST-{YYYYMMDD}` with an Egypt Sun–Thu working-day calendar strip (flagging weekend overtime dates if chosen).
+  - Expands all active SKUs into one row per SKU, or **one row per active packaging option when a product has `> 1` option** (`buildDailyStocktakeTemplateLines`), accepting **Cartons + Loose Units** inputs and comparing them against end-of-day **Expected Closure** computed from `buildFgStockMatrix`.
+  - Automatically flags surpluses/shortages (`discrepancy_pending`), permits pre-approval count adjustments (`inventorySaveFgDailyStocktake`), and enqueues `user_actions_queue/fg_stocktake_variance_{stocktakeId}` notifications (`fg_stocktake_variance`).
+- **Admin Inconsistency Approval, FG Ledger Adjustment & GL Integration (`functions/inventory/fgStocktakeEngine.js`)**:
+  - General Admins (or users granted `canApproveDailyStocktake`) review, optionally adjust final counts, and approve (`inventoryApproveFgDailyStocktake`): activates `STOCKTAKE_ADJUST` in `fgStockEngine.js` (propagated to `FgBalancesMaster.jsx`, `TruckDispatchMaster.jsx`, `FinishedProductsMaster.jsx`, and Kardex) and posts a balanced `JE-FGST-{YYYYMMDD}` journal entry (`1020203 Finished Goods Inventory` vs `3020210 FG Stocktake Shortage Expense` / `4010205 FG Stocktake Surplus Revenue`). General Admins may also reopen (`inventoryReopenFgDailyStocktake`) with GL reversal.
+- **Simple PDF Export**: Generates an A4 print-to-PDF sheet listing each active product (or packaging option if `> 1`), with **Expected Closure** and **Actual (Stocktake) Closure** displayed clearly side-by-side in front of the item.
+- **Governance & Purge/Restore**: Registered `fg_daily_stocktakes` in `firestore.rules` (server-owned), `appArchitecture.js`, `adminCatalogs.js`, `systemRestoreScopeCatalog.js`, and `routingEngine.js`.
+
+

@@ -748,6 +748,11 @@ service cloud.firestore {
       allow read, delete: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
     }
+    match /fg_daily_stocktakes/{docId} {
+      allow read: if isSignedIn();
+      allow create, update: if false;
+      allow delete: if isGeneralAdmin();
+    }
     match /spare_parts_issues/{docId} {
       allow read: if isSignedIn();
       allow create, update: if false;
