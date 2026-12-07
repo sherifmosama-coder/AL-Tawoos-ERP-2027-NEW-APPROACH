@@ -15,6 +15,7 @@ import {
   arrayUnion
 } from 'firebase/firestore';
 import { resolveTargetUsers, WORKFLOW_EVENTS_BY_KEY } from './routingEngine';
+import { buildCanonicalHash } from './urlRouting';
 
 // =========================================================================
 // 1. SOUND & AUDIO ALERT (Web Audio API Synthesizer)
@@ -107,6 +108,13 @@ export function highlightTargetRow(highlightId) {
 export function resolveModuleAndTab(targetModule, targetTab) {
   let mod = targetModule;
   let tab = targetTab;
+
+  if (tab === 'landing') {
+    return { module: 'landing', tab: 'landing' };
+  }
+  if (tab === 'admin_panel') {
+    return { module: mod && mod !== 'landing' ? mod : 'landing', tab: 'admin_panel' };
+  }
 
   // If targetModule is explicitly master_data, preserve master_data for safes, bank_accounts, and vehicles
   if (targetModule === 'master_data') {
@@ -201,26 +209,26 @@ export function resolveModuleAndTab(targetModule, targetTab) {
     tab = 'client_segments';
   }
 
-  // Infer module if missing or general/landing
-  if (!mod || mod === 'landing') {
-    const purchasesTabs = ['orders', 'receipts', 'transfers', 'stock', 'stock_count', 'spare_parts'];
-    const productionTabs = ['work_orders', 'liquid_tanks', 'liquid_storage', 'faulty_fg', 'fg_inward', 'fg_balances', 'production_reports'];
-    const masterTabs = ['items', 'suppliers', 'clients', 'client_segments', 'categories', 'finished_products', 'finished_product_categories', 'bom', 'intermediate_bom', 'production_processes', 'warehouses', 'safes', 'banks', 'vehicles', 'departments', 'employees', 'production_workers', 'users', 'system_config'];
-    const financeTabs = ['cash_safes', 'cash_safes_hub', 'custodies_advances', 'dues_tracking', 'banks', 'accounts', 'party_statements', 'financial_statements'];
-    const salesTabs = ['sales_orders', 'loading_plan', 'truck_dispatch', 'sales_invoicing', 'delivery_plan', 'dispatch_plan', 'price_lists', 'client_contracts', 'contracts'];
+  // Always infer the canonical module for unambiguous tabs, even if a stale/wrong targetModule was passed
+  const purchasesTabs = ['orders', 'receipts', 'transfers', 'stock', 'stock_count', 'spare_parts'];
+  const productionTabs = ['work_orders', 'liquid_tanks', 'liquid_storage', 'faulty_fg', 'fg_inward', 'fg_balances', 'production_reports'];
+  const masterTabs = ['items', 'suppliers', 'clients', 'client_segments', 'categories', 'finished_products', 'finished_product_categories', 'bom', 'intermediate_bom', 'production_processes', 'warehouses', 'safes', 'bank_accounts', 'vehicles', 'departments', 'production_workers', 'users', 'system_config'];
+  const financeTabs = ['cash_safes', 'cash_safes_hub', 'custodies_advances', 'dues_tracking', 'accounts', 'party_statements', 'financial_statements'];
+  const salesTabs = ['sales_orders', 'loading_plan', 'truck_dispatch', 'sales_invoicing', 'delivery_plan', 'dispatch_plan', 'price_lists', 'client_contracts', 'contracts'];
 
-    if (purchasesTabs.includes(tab)) {
-      mod = 'purchases';
-    } else if (productionTabs.includes(tab)) {
-      mod = 'production';
-    } else if (masterTabs.includes(tab)) {
-      mod = 'master_data';
-    } else if (financeTabs.includes(tab)) {
-      mod = 'finance';
-    } else if (salesTabs.includes(tab)) {
-      mod = 'sales';
-      if (tab === 'contracts') tab = 'client_contracts';
-    }
+  if (tab === 'employees') {
+    mod = targetModule === 'hr' ? 'hr' : 'master_data';
+  } else if (purchasesTabs.includes(tab)) {
+    mod = 'purchases';
+  } else if (productionTabs.includes(tab)) {
+    mod = 'production';
+  } else if (masterTabs.includes(tab)) {
+    mod = 'master_data';
+  } else if (financeTabs.includes(tab)) {
+    mod = 'finance';
+  } else if (salesTabs.includes(tab)) {
+    mod = 'sales';
+    if (tab === 'contracts') tab = 'client_contracts';
   }
 
   return { module: mod || 'purchases', tab: tab || 'orders' };
@@ -453,7 +461,10 @@ export async function showDesktopNotification({
       if (typeof onClick === 'function') {
         onClick();
       } else if (targetTab) {
-        window.location.hash = `#tab=${targetTab}${highlightId ? `&highlight=${highlightId}` : ''}`;
+        const resolved = resolveModuleAndTab(targetModule, targetTab);
+        const p = new URLSearchParams();
+        if (highlightId) p.set('highlight', highlightId);
+        window.location.hash = buildCanonicalHash(resolved.tab, resolved.module, p);
       }
       notification.close();
     };

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import PeacockLoader from './PeacockLoader';
 import {
   BadgeDollarSign,
@@ -112,13 +113,9 @@ export default function ChartOfAccountsMaster({
 
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
-      const raw = window.location.hash || '';
-      if (raw.includes('?')) {
-        const params = new URLSearchParams(raw.split('?')[1]);
-        const s = params.get('subTab');
-        if (s && ['journal', 'trial_balance', 'directory', 'master_links'].includes(s)) {
-          return s;
-        }
+      const s = getScopedHashParams(['accounts', 'general_ledger']).get('subTab');
+      if (s && ['journal', 'trial_balance', 'directory', 'master_links'].includes(s)) {
+        return s;
       }
     }
     return 'journal';
@@ -126,16 +123,9 @@ export default function ChartOfAccountsMaster({
 
   // Sync activeSubTab into URL hash query param so database refresh returns to same subtab
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '#accounts';
-    const [base, query] = raw.split('?');
-    const params = new URLSearchParams(query || '');
-    if (params.get('subTab') !== activeSubTab || !params.has('module')) {
+    syncTabHashParams(['accounts', 'general_ledger'], 'finance', (params) => {
       params.set('subTab', activeSubTab);
-      if (!params.has('module')) params.set('module', 'finance');
-      const targetHash = `${base || '#accounts'}?${params.toString()}`;
-      window.history.replaceState(null, '', targetHash);
-    }
+    });
   }, [activeSubTab]);
   const [accountsList, setAccountsList] = useState([]);
   const [transactionsList, setTransactionsList] = useState([]);

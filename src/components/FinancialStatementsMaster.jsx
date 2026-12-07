@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   TrendingUp,
   Scale,
@@ -63,13 +64,9 @@ export default function FinancialStatementsMaster({
   // 'income_statement' | 'balance_sheet' | 'cash_flow' | 'cost_centers'
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window !== 'undefined') {
-      const raw = window.location.hash || '';
-      if (raw.includes('?')) {
-        const p = new URLSearchParams(raw.split('?')[1]);
-        const s = p.get('subTab');
-        if (s && ['income_statement', 'balance_sheet', 'cash_flow', 'cost_centers'].includes(s)) {
-          return s;
-        }
+      const s = getScopedHashParams(['financial_statements']).get('subTab');
+      if (s && ['income_statement', 'balance_sheet', 'cash_flow', 'cost_centers'].includes(s)) {
+        return s;
       }
     }
     return 'income_statement';
@@ -77,16 +74,9 @@ export default function FinancialStatementsMaster({
 
   // Sync activeTab into URL hash subTab so refresh returns to same view
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '#financial_statements';
-    const [base, queryStr] = raw.split('?');
-    const params = new URLSearchParams(queryStr || '');
-    if (params.get('subTab') !== activeTab || !params.has('module')) {
+    syncTabHashParams(['financial_statements'], 'finance', (params) => {
       params.set('subTab', activeTab);
-      if (!params.has('module')) params.set('module', 'finance');
-      const newHash = `${base || '#financial_statements'}?${params.toString()}`;
-      window.history.replaceState(null, '', newHash);
-    }
+    });
   }, [activeTab]);
 
   // Filters & Hierarchy Display Controls State

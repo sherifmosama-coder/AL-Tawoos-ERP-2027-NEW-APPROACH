@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, parseHashLocation, syncTabHashParams } from '../utils/urlRouting';
 import {
   Vault,
   Wallet,
@@ -208,10 +209,10 @@ export default function CashSafesMaster({
   const [selectedSafeId, setSelectedSafeId] = useState(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      const hp = new URLSearchParams((window.location.hash || '').split('?')[1] || '');
-      const sId = sp.get('safeId') || hp.get('safeId') || sp.get('safe') || hp.get('safe');
+      const hp = getScopedHashParams(['cash_safes', 'cash_safes_hub', 'custodies_advances']);
+      const sId = hp.get('safeId') || hp.get('safe') || sp.get('safeId') || sp.get('safe');
       if (sId) return sId;
-      const sTab = sp.get('subTab') || hp.get('subTab') || sp.get('subtab') || hp.get('subtab');
+      const sTab = hp.get('subTab') || hp.get('subtab') || sp.get('subTab') || sp.get('subtab');
       if (sTab && !['safes', 'custodies', 'custodies_advances', 'safes_hub'].includes(sTab)) {
         return sTab;
       }
@@ -222,8 +223,8 @@ export default function CashSafesMaster({
   const [activeMainTab, setActiveMainTab] = useState(() => {
     if (typeof window !== 'undefined') {
       const sp = new URLSearchParams(window.location.search);
-      const hp = new URLSearchParams((window.location.hash || '').split('?')[1] || '');
-      const sTab = sp.get('subTab') || hp.get('subTab') || sp.get('subtab') || hp.get('subtab');
+      const hp = getScopedHashParams(['cash_safes', 'cash_safes_hub', 'custodies_advances']);
+      const sTab = hp.get('subTab') || hp.get('subtab') || sp.get('subTab') || sp.get('subtab');
       if (sTab === 'custodies' || sTab === 'custodies_advances' || activeTab === 'custodies_advances') {
         return 'custodies';
       }
@@ -241,48 +242,16 @@ export default function CashSafesMaster({
 
   // Sync selectedSafeId and activeMainTab into URL hash query params so refresh / sharing returns to exact safe subtab
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '#cash_safes';
-    const [base, query] = raw.split('?');
-    const params = new URLSearchParams(query || '');
-
-    const mainHashTab = base && base !== '#' ? base : '#cash_safes';
-
-    // The subTab is now the selected safe ID (e.g. SAFE-01, SAFE-02) or 'custodies'
     const targetSubTab = activeMainTab === 'custodies' ? 'custodies' : (selectedSafeId || 'SAFE-01');
-    const currentSubTab = params.get('subTab') || params.get('subtab');
-    const currentSafeId = params.get('safeId');
-
-    let changed = false;
-
-    if (currentSubTab !== targetSubTab) {
+    syncTabHashParams(['cash_safes', 'cash_safes_hub', 'custodies_advances'], 'finance', (params) => {
       params.set('subTab', targetSubTab);
-      if (params.has('subtab')) params.delete('subtab');
-      changed = true;
-    }
-
-    if (activeMainTab === 'safes') {
-      const targetSafe = selectedSafeId || 'SAFE-01';
-      if (currentSafeId !== targetSafe) {
-        params.set('safeId', targetSafe);
-        changed = true;
-      }
-    } else {
-      if (params.has('safeId')) {
+      params.delete('subtab');
+      if (activeMainTab === 'safes') {
+        params.set('safeId', selectedSafeId || 'SAFE-01');
+      } else {
         params.delete('safeId');
-        changed = true;
       }
-    }
-
-    if (!params.has('module')) {
-      params.set('module', 'finance');
-      changed = true;
-    }
-
-    if (changed) {
-      const newHash = `${mainHashTab}?${params.toString()}`;
-      window.history.replaceState(null, '', newHash);
-    }
+    });
   }, [activeMainTab, selectedSafeId]);
 
   const { registerRowActions } = useRecordComments();
@@ -410,12 +379,14 @@ export default function CashSafesMaster({
 
     const parseUrlRoute = () => {
       if (typeof window === 'undefined') return;
+      const parsed = parseHashLocation();
+      if (parsed.tab && !['cash_safes', 'cash_safes_hub', 'custodies_advances'].includes(parsed.tab)) return;
       const sp = new URLSearchParams(window.location.search);
-      const hp = new URLSearchParams((window.location.hash || '').split('?')[1] || '');
-      const vId = sp.get('voucherId') || hp.get('voucherId');
-      const rId = sp.get('recordId') || hp.get('recordId') || sp.get('id') || hp.get('id');
-      const sId = sp.get('safeId') || hp.get('safeId') || sp.get('safe') || hp.get('safe');
-      const sTab = sp.get('subTab') || hp.get('subTab') || sp.get('subtab') || hp.get('subtab');
+      const hp = parsed.params;
+      const vId = hp.get('voucherId') || sp.get('voucherId');
+      const rId = hp.get('recordId') || hp.get('id') || sp.get('recordId') || sp.get('id');
+      const sId = hp.get('safeId') || hp.get('safe') || sp.get('safeId') || sp.get('safe');
+      const sTab = hp.get('subTab') || hp.get('subtab') || sp.get('subTab') || sp.get('subtab');
 
       if (sId) {
         setSelectedSafeId(sId);

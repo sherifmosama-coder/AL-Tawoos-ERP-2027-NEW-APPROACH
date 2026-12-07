@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { db, functions, openBase64Document } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
 import {
@@ -182,13 +183,9 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (initialSubTab) return initialSubTab;
     if (typeof window !== 'undefined') {
-      const raw = window.location.hash || '';
-      if (raw.includes('?')) {
-        const p = new URLSearchParams(raw.split('?')[1]);
-        const s = p.get('subTab');
-        if (s && ['users', 'warehouses', 'permissions', 'tab_appearance', 'import', 'backup_restore', 'system_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
-          return s;
-        }
+      const s = getScopedHashParams(['admin_panel']).get('subTab');
+      if (s && ['users', 'warehouses', 'permissions', 'tab_appearance', 'import', 'backup_restore', 'system_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
+        return s;
       }
     }
     return 'users';
@@ -203,17 +200,9 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
 
   // Sync activeSubTab into URL hash subTab so refresh returns to same view
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '';
-    if (raw.startsWith('#admin_panel')) {
-      const [base, query] = raw.split('?');
-      const params = new URLSearchParams(query || '');
-      if (params.get('subTab') !== activeSubTab) {
-        params.set('subTab', activeSubTab);
-        const newHash = `${base || '#admin_panel'}?${params.toString()}`;
-        window.history.replaceState(null, '', newHash);
-      }
-    }
+    syncTabHashParams(['admin_panel'], '', (params) => {
+      params.set('subTab', activeSubTab);
+    });
   }, [activeSubTab]);
 
   // --- SUB-TAB: CONSOLIDATED VIEW SECURITY PASSCODE STATE ---

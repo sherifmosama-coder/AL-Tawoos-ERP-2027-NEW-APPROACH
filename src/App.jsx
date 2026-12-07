@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { 
   LayoutDashboard, 
@@ -106,6 +106,7 @@ import { useHeaderAlerts } from './hooks/useHeaderAlerts';
 import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
+import { parseHashLocation, buildCanonicalHash } from './utils/urlRouting';
 import { syncOneSignalUser } from './utils/oneSignalEngine';
 import { startAutoRestoreScheduler } from './utils/systemRestoreEngine';
 import PeacockLoader from './components/PeacockLoader';
@@ -186,24 +187,32 @@ const getInitialRoute = () => {
   const rawHash = window.location.hash || '';
   const rawSearch = window.location.search || '';
   const searchParams = new URLSearchParams(rawSearch);
-  let hashParams = new URLSearchParams();
-  let tabName = '';
+  const parsedHash = parseHashLocation(rawHash);
 
-  if (rawHash) {
-    const cleanHash = rawHash.replace(/^#/, '');
-    const [hName, hQuery] = cleanHash.split('?');
-    tabName = hName;
-    if (hQuery) hashParams = new URLSearchParams(hQuery);
+  const urlTab = parsedHash.tab || parsedHash.params.get('tab') || searchParams.get('tab') || '';
+  const urlModule = parsedHash.params.get('module') || searchParams.get('module') || '';
+
+  if (urlTab) {
+    if (urlTab === 'landing') {
+      return { module: 'landing', tab: 'landing' };
+    }
+    if (urlTab === 'admin_panel') {
+      return { module: urlModule && urlModule !== 'landing' ? urlModule : 'landing', tab: 'admin_panel' };
+    }
+    const resolved = resolveModuleAndTab(urlModule, urlTab);
+    if (resolved && resolved.module && resolved.tab) {
+      return { module: resolved.module, tab: resolved.tab };
+    }
   }
 
   const savedTab = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('tawoos_last_active_tab') : null;
   const savedModule = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('tawoos_last_active_module') : null;
 
-  const targetTab = tabName || searchParams.get('tab') || hashParams.get('tab') || savedTab || '';
-  const targetModule = searchParams.get('module') || hashParams.get('module') || savedModule || '';
-
-  if (targetTab && targetTab !== 'landing') {
-    const resolved = resolveModuleAndTab(targetModule, targetTab);
+  if (savedTab && savedTab !== 'landing') {
+    if (savedTab === 'admin_panel') {
+      return { module: savedModule && savedModule !== 'landing' ? savedModule : 'landing', tab: 'admin_panel' };
+    }
+    const resolved = resolveModuleAndTab(savedModule || '', savedTab);
     if (resolved && resolved.module && resolved.tab) {
       return { module: resolved.module, tab: resolved.tab };
     }
@@ -409,9 +418,13 @@ export default function App() {
       setTabAppearanceMap(getStoredTabConfigs());
     };
     const handleAppNavigate = (e) => {
-      const { tab, module: modId } = e.detail || {};
-      if (modId) setActiveModule(modId);
-      if (tab) setActiveTab(tab);
+      const detail = e?.detail;
+      const rawTab = typeof detail === 'string' ? detail : detail?.tab;
+      const rawMod = typeof detail === 'string' ? '' : detail?.module;
+      if (!rawTab) return;
+      const resolved = resolveModuleAndTab(rawMod, rawTab);
+      if (resolved?.module) setActiveModule(resolved.module);
+      if (resolved?.tab) setActiveTab(resolved.tab);
     };
     const handleHashRouting = () => {
       if (typeof window === 'undefined') return;
@@ -419,24 +432,32 @@ export default function App() {
       const rawSearch = window.location.search || '';
 
       const searchParams = new URLSearchParams(rawSearch);
-      let hashParams = new URLSearchParams();
-      let tabName = '';
+      const parsedHash = parseHashLocation(rawHash);
+      const hashParams = parsedHash.params;
+      const hasHash = Boolean(rawHash && rawHash !== '#');
 
-      if (rawHash) {
-        const cleanHash = rawHash.replace(/^#/, '');
-        const [hName, hQuery] = cleanHash.split('?');
-        tabName = hName;
-        if (hQuery) {
-          hashParams = new URLSearchParams(hQuery);
-        }
+      // Prefer hash query params over window.location.search so old search params never override hash navigation
+      const getParam = (key) =>
+        (hasHash ? hashParams.get(key) || searchParams.get(key) : searchParams.get(key) || hashParams.get(key)) || '';
+
+      const targetTab = parsedHash.tab || hashParams.get('tab') || searchParams.get('tab') || '';
+      const targetModule = getParam('module');
+      const voucherId = getParam('voucherId');
+      const recordId = getParam('recordId') || getParam('id');
+      const safeId = getParam('safeId') || getParam('safe');
+      const subTab = getParam('subTab') || getParam('subtab');
+
+      if (targetTab === 'landing') {
+        setActiveModule('landing');
+        setActiveTab('landing');
+        return;
       }
 
-      const targetTab = tabName || searchParams.get('tab') || hashParams.get('tab') || '';
-      const targetModule = searchParams.get('module') || hashParams.get('module') || '';
-      const voucherId = searchParams.get('voucherId') || hashParams.get('voucherId') || '';
-      const recordId = searchParams.get('recordId') || hashParams.get('recordId') || searchParams.get('id') || hashParams.get('id') || '';
-      const safeId = searchParams.get('safeId') || hashParams.get('safeId') || searchParams.get('safe') || hashParams.get('safe') || '';
-      const subTab = searchParams.get('subTab') || hashParams.get('subTab') || searchParams.get('subtab') || hashParams.get('subtab') || '';
+      if (targetTab === 'admin_panel') {
+        if (subTab) setAdminPanelSubTab(subTab);
+        setActiveTab('admin_panel');
+        return;
+      }
 
       if (targetTab === 'fg_inward' || targetTab === 'fg_inwards' || targetTab === 'finished_goods_inward' || targetTab === 'finished_goods_inwards') {
         setActiveModule('production');
@@ -459,15 +480,14 @@ export default function App() {
       } else if (targetTab === 'sales_orders') {
         setActiveModule('sales');
         setActiveTab('sales_orders');
-        const orderId = searchParams.get('orderId') || hashParams.get('orderId') || '';
-        const focusOrder = searchParams.get('focusOrder') || hashParams.get('focusOrder') || '';
-        const openAdjust = searchParams.get('openAdjust') || hashParams.get('openAdjust') || '';
-        const openRetailSettle = searchParams.get('openRetailSettle') || hashParams.get('openRetailSettle') || '';
-        const createForTrip = searchParams.get('createForTrip') || hashParams.get('createForTrip') || '';
-        const orderType = searchParams.get('orderType') || hashParams.get('orderType') || '';
-        const fromTripExtras = searchParams.get('fromTripExtras') || hashParams.get('fromTripExtras') || '';
-        const settlementTripId =
-          searchParams.get('settlementTripId') || hashParams.get('settlementTripId') || recordId || '';
+        const orderId = getParam('orderId');
+        const focusOrder = getParam('focusOrder');
+        const openAdjust = getParam('openAdjust');
+        const openRetailSettle = getParam('openRetailSettle');
+        const createForTrip = getParam('createForTrip');
+        const orderType = getParam('orderType');
+        const fromTripExtras = getParam('fromTripExtras');
+        const settlementTripId = getParam('settlementTripId') || recordId;
         if (orderId || focusOrder || openAdjust || openRetailSettle || createForTrip || settlementTripId) {
           setTimeout(() => {
             window.dispatchEvent(
@@ -489,11 +509,11 @@ export default function App() {
       } else if (targetTab === 'truck_dispatch') {
         setActiveModule('sales');
         setActiveTab('truck_dispatch');
-        const tripId = searchParams.get('tripId') || hashParams.get('tripId') || recordId;
-        const docVersion = searchParams.get('docVersion') || hashParams.get('docVersion') || '';
-        const docNumber = searchParams.get('docNumber') || hashParams.get('docNumber') || '';
-        const openLatestDoc = searchParams.get('openLatestDoc') || hashParams.get('openLatestDoc') || '';
-        const openReturn = searchParams.get('openReturn') || hashParams.get('openReturn') || '';
+        const tripId = getParam('tripId') || recordId;
+        const docVersion = getParam('docVersion');
+        const docNumber = getParam('docNumber');
+        const openLatestDoc = getParam('openLatestDoc');
+        const openReturn = getParam('openReturn');
         if (tripId || docNumber) {
           setTimeout(() => {
             window.dispatchEvent(
@@ -520,7 +540,7 @@ export default function App() {
       } else if (targetTab === 'dues_tracking' || targetTab === 'dues') {
         setActiveModule('finance');
         setActiveTab('dues_tracking');
-        const clientId = searchParams.get('clientId') || hashParams.get('clientId') || '';
+        const clientId = getParam('clientId');
         if (subTab || clientId || recordId) {
           setTimeout(() => {
             window.dispatchEvent(
@@ -528,7 +548,12 @@ export default function App() {
             );
           }, 350);
         }
-      } else if (targetTab === 'cash_safes' || targetTab === 'cash_safes_hub' || targetTab === 'custodies_advances' || voucherId || recordId) {
+      } else if (
+        targetTab === 'cash_safes' ||
+        targetTab === 'cash_safes_hub' ||
+        targetTab === 'custodies_advances' ||
+        (!targetTab && (voucherId || recordId))
+      ) {
         setActiveModule('finance');
         setActiveTab('cash_safes');
         setTimeout(() => {
@@ -551,55 +576,53 @@ export default function App() {
     window.addEventListener('popstate', handleHashRouting);
     window.addEventListener('app_tab_config_updated', handleTabConfigUpdated);
     window.addEventListener('app_navigate_tab', handleAppNavigate);
+    window.addEventListener('navigate_to_tab', handleAppNavigate);
     return () => {
       window.removeEventListener('hashchange', handleHashRouting);
       window.removeEventListener('popstate', handleHashRouting);
       window.removeEventListener('app_tab_config_updated', handleTabConfigUpdated);
       window.removeEventListener('app_navigate_tab', handleAppNavigate);
+      window.removeEventListener('navigate_to_tab', handleAppNavigate);
     };
   }, []);
 
-  // Synchronize browser URL hash with activeTab and activeModule to guarantee return to same screen
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (activeTab && activeTab !== 'landing' && activeTab !== 'admin_panel') {
-      const rawHash = window.location.hash || '';
-      const [currTab, currQuery] = rawHash.replace(/^#/, '').split('?');
-      const hashParams = new URLSearchParams(currQuery || '');
-      const hashModule = hashParams.get('module');
+  // Synchronize browser URL hash synchronously (useLayoutEffect) BEFORE child sub-tab effects run
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined' || !activeTab) return;
+    const rawHash = window.location.hash || '';
+    const parsed = parseHashLocation(rawHash);
+    const currTab = parsed.tab;
+    const currParams = parsed.params;
 
-      if (currTab !== activeTab) {
-        // Main tab changed: Fresh parameter scoping — discard stale parameters unless targeted for new tab
-        const freshParams = new URLSearchParams();
-        if (activeModule) freshParams.set('module', activeModule);
-        const currSubTab = hashParams.get('subTab') || hashParams.get('subtab');
-        const currSafeId = hashParams.get('safeId') || hashParams.get('safe');
-        if (currSubTab) freshParams.set('subTab', currSubTab);
-        if (currSafeId) freshParams.set('safeId', currSafeId);
-        if (activeTab === 'sales_orders') {
-          ['orderId', 'focusOrder', 'openAdjust', 'openRetailSettle', 'createForTrip', 'orderType', 'fromTripExtras', 'settlementTripId'].forEach((k) => {
-            const v = hashParams.get(k);
-            if (v) freshParams.set(k, v);
-          });
-        }
-        const queryStr = freshParams.toString();
-        window.location.hash = queryStr ? `${activeTab}?${queryStr}` : activeTab;
+    let nextHash = '#landing';
+    if (activeTab === 'landing') {
+      nextHash = '#landing';
+    } else if (activeTab === 'admin_panel') {
+      nextHash = buildCanonicalHash('admin_panel', activeModule, currTab === 'admin_panel' ? currParams : null);
+    } else {
+      const currResolved = currTab ? resolveModuleAndTab(currParams.get('module') || '', currTab) : null;
+      const isSameLogicalTab =
+        currTab === activeTab ||
+        Boolean(currResolved && currResolved.tab === activeTab && currResolved.module === activeModule);
+      nextHash = buildCanonicalHash(activeTab, activeModule, isSameLogicalTab ? currParams : null);
+    }
 
-        if (typeof sessionStorage !== 'undefined') {
-          sessionStorage.setItem('tawoos_last_active_tab', activeTab);
-          if (activeModule) sessionStorage.setItem('tawoos_last_active_module', activeModule);
-        }
-      } else if (activeModule && hashModule !== activeModule) {
-        // Same tab, but module changed: update module while preserving current tab's own subTab
-        hashParams.set('module', activeModule);
-        const queryStr = hashParams.toString();
-        window.location.hash = queryStr ? `${activeTab}?${queryStr}` : activeTab;
+    if (window.location.hash !== nextHash) {
+      if (!rawHash || rawHash === '#') {
+        window.history.replaceState(null, '', nextHash);
+      } else {
+        window.location.hash = nextHash.slice(1);
+      }
+    }
 
-        if (typeof sessionStorage !== 'undefined') {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('tawoos_last_active_tab', activeTab);
+        if (activeModule) {
           sessionStorage.setItem('tawoos_last_active_module', activeModule);
         }
       }
-    }
+    } catch (_) {}
   }, [activeTab, activeModule]);
 
   // 1. Subscribe to Live Cloud Users, Permissions & Departments ONLY after Firebase Auth + Claims verification
@@ -863,6 +886,12 @@ export default function App() {
     setActiveModule(resolvedModule);
     if (resolvedModule === 'landing') {
       setActiveTab('landing');
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem('tawoos_last_active_tab', 'landing');
+          sessionStorage.setItem('tawoos_last_active_module', 'landing');
+        }
+      } catch (_) {}
       return;
     }
 

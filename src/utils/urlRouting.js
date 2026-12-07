@@ -1,0 +1,150 @@
+/**
+ * Centralized URL hash routing & tab-scoped query parameter utilities.
+ *
+ * Canonical hash format:
+ *   #landing
+ *   #admin_panel?subTab=<subTab>
+ *   #<tabId>?module=<moduleId>[&subTab=<subTab>][&<allowedTabParams>]
+ */
+
+export const TAB_ALLOWED_PARAMS = {
+  cash_safes: ['subTab', 'safeId', 'voucherId', 'recordId', 'id', 'highlight'],
+  cash_safes_hub: ['subTab', 'safeId', 'voucherId', 'recordId', 'id', 'highlight'],
+  custodies_advances: ['subTab', 'safeId', 'voucherId', 'recordId', 'id', 'highlight'],
+  banks: ['subTab', 'recordId', 'id', 'highlight'],
+  dues_tracking: ['subTab', 'clientId', 'recordId', 'id', 'highlight'],
+  accounts: ['subTab', 'highlight'],
+  party_statements: ['subTab', 'highlight'],
+  financial_statements: ['subTab', 'highlight'],
+  stock: ['subTab', 'highlight'],
+  work_orders: ['subTab', 'highlight'],
+  admin_panel: ['subTab'],
+  sales_orders: [
+    'orderId',
+    'focusOrder',
+    'openAdjust',
+    'openRetailSettle',
+    'createForTrip',
+    'orderType',
+    'fromTripExtras',
+    'settlementTripId',
+    'recordId',
+    'highlight',
+  ],
+  loading_plan: ['orderId', 'date', 'highlight'],
+  truck_dispatch: ['tripId', 'docVersion', 'docNumber', 'openLatestDoc', 'openReturn', 'recordId', 'highlight'],
+  sales_invoicing: ['highlight', 'orderId'],
+  fg_inward: ['palletId', 'highlight'],
+};
+
+const DEFAULT_ALLOWED_PARAMS = ['highlight'];
+
+/**
+ * Parses `window.location.hash` cleanly, including legacy `#tab=<id>&...` strings.
+ * @returns {{ raw: string, tab: string, params: URLSearchParams, hasQuery: boolean }}
+ */
+export function parseHashLocation(hashOverride) {
+  const raw =
+    typeof hashOverride === 'string'
+      ? hashOverride
+      : typeof window !== 'undefined'
+        ? window.location.hash || ''
+        : '';
+
+  const clean = raw.replace(/^#/, '');
+  if (!clean) {
+    return { raw, tab: '', params: new URLSearchParams(), hasQuery: false };
+  }
+
+  // Handle legacy notification hash format `#tab=orders&highlight=123` (no `?`)
+  if (clean.startsWith('tab=')) {
+    const legacyParams = new URLSearchParams(clean);
+    const extractedTab = legacyParams.get('tab') || '';
+    legacyParams.delete('tab');
+    return {
+      raw,
+      tab: extractedTab,
+      params: legacyParams,
+      hasQuery: Array.from(legacyParams.keys()).length > 0,
+    };
+  }
+
+  const qIdx = clean.indexOf('?');
+  if (qIdx === -1) {
+    return { raw, tab: clean, params: new URLSearchParams(), hasQuery: false };
+  }
+
+  const tab = clean.slice(0, qIdx);
+  const query = clean.slice(qIdx + 1);
+  return {
+    raw,
+    tab,
+    params: new URLSearchParams(query),
+    hasQuery: true,
+  };
+}
+
+/**
+ * Builds a canonical `#tab?params` hash string, keeping ONLY parameters valid for `tabId`.
+ */
+export function buildCanonicalHash(tabId, moduleId, sourceParams = null) {
+  if (!tabId) return '#landing';
+  if (tabId === 'landing') return '#landing';
+
+  const nextParams = new URLSearchParams();
+
+  if (tabId !== 'admin_panel' && moduleId && moduleId !== 'landing') {
+    nextParams.set('module', moduleId);
+  }
+
+  if (sourceParams) {
+    const allowed = TAB_ALLOWED_PARAMS[tabId] || DEFAULT_ALLOWED_PARAMS;
+    allowed.forEach((key) => {
+      let val = sourceParams.get(key);
+      if (!val && key === 'subTab') val = sourceParams.get('subtab');
+      if (!val && key === 'safeId') val = sourceParams.get('safe');
+      if (val) nextParams.set(key, val);
+    });
+  }
+
+  const q = nextParams.toString();
+  return q ? `#${tabId}?${q}` : `#${tabId}`;
+}
+
+/**
+ * Reads hash query params ONLY if the current URL hash actually belongs to one of `expectedTabs`.
+ * Prevents a newly mounted tab from reading stale query params left over from an outgoing tab.
+ */
+export function getScopedHashParams(expectedTabs = []) {
+  if (typeof window === 'undefined') return new URLSearchParams();
+  const { tab, params } = parseHashLocation();
+  if (!tab || !expectedTabs.includes(tab)) {
+    return new URLSearchParams();
+  }
+  return params;
+}
+
+/**
+ * Safely updates tab-scoped query params via `history.replaceState` ONLY when the current
+ * `window.location.hash` belongs to one of `expectedTabs`.
+ */
+export function syncTabHashParams(expectedTabs = [], expectedModule = '', updater) {
+  if (typeof window === 'undefined') return;
+  const { tab, params } = parseHashLocation();
+  if (!tab || !expectedTabs.includes(tab)) return;
+
+  const working = new URLSearchParams(params.toString());
+  if (expectedModule && working.get('module') !== expectedModule) {
+    working.set('module', expectedModule);
+  }
+
+  if (typeof updater === 'function') {
+    updater(working);
+  }
+
+  const nextQuery = working.toString();
+  const nextHash = nextQuery ? `#${tab}?${nextQuery}` : `#${tab}`;
+  if (window.location.hash !== nextHash) {
+    window.history.replaceState(null, '', nextHash);
+  }
+}

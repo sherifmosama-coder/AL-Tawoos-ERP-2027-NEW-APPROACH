@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   collection,
   doc,
@@ -92,8 +93,16 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   // Active Subtab: 'suppliers' | 'clients'
   const [activeSubTab, setActiveSubTab] = useState(() => {
     const pre = window.__appFocusDuesTracking;
-    return pre?.subTab === 'clients' ? 'clients' : 'suppliers';
+    if (pre?.subTab === 'clients' || pre?.subTab === 'suppliers') return pre.subTab;
+    const hashSub = getScopedHashParams(['dues_tracking', 'dues']).get('subTab');
+    return hashSub === 'clients' ? 'clients' : 'suppliers';
   });
+
+  useEffect(() => {
+    syncTabHashParams(['dues_tracking', 'dues'], 'finance', (params) => {
+      params.set('subTab', activeSubTab);
+    });
+  }, [activeSubTab]);
   const [focusedClientTarget, setFocusedClientTarget] = useState(() => {
     const pre = window.__appFocusDuesTracking;
     return pre?.clientId ? { clientId: pre.clientId, ts: Date.now() } : null;

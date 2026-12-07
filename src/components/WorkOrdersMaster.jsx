@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   hasMultiplePackingOptions,
   resolveDisplayPackingOptionLabel,
@@ -224,13 +225,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // 3 Unified Sub-Tabs: 'plan' | 'today_prod' | 'live_tracking' (Synchronized with URL hash subTab)
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
-      const raw = window.location.hash || '';
-      if (raw.includes('?')) {
-        const p = new URLSearchParams(raw.split('?')[1]);
-        const s = p.get('subTab');
-        if (s && ['plan', 'today_prod', 'live_tracking'].includes(s)) {
-          return s;
-        }
+      const s = getScopedHashParams(['work_orders']).get('subTab');
+      if (s && ['plan', 'today_prod', 'live_tracking'].includes(s)) {
+        return s;
       }
     }
     return 'plan';
@@ -238,16 +235,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   // Sync activeSubTab into URL hash subTab so refresh returns to same view
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '#work_orders';
-    const [base, query] = raw.split('?');
-    const params = new URLSearchParams(query || '');
-    if (params.get('subTab') !== activeSubTab || !params.has('module')) {
+    syncTabHashParams(['work_orders'], 'production', (params) => {
       params.set('subTab', activeSubTab);
-      if (!params.has('module')) params.set('module', 'production');
-      const newHash = `${base || '#work_orders'}?${params.toString()}`;
-      window.history.replaceState(null, '', newHash);
-    }
+    });
   }, [activeSubTab]);
 
   // Cloud Collections State
@@ -11375,7 +11365,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
             {/* Pending Transfers (FG Inward) KPI */}
             <div
-              onClick={() => { window.location.hash = '#fg_inward'; }}
+              onClick={() => { window.location.hash = '#fg_inward?module=production'; }}
               className="p-4 bg-white hover:bg-amber-50/40 border border-slate-200 hover:border-amber-300 rounded-2xl shadow-2xs flex items-center justify-between cursor-pointer transition"
               title={isAr ? 'الانتقال لتبويب استلام المنتج التام للاعتماد' : 'Go to Finished Goods Inward tab'}
             >

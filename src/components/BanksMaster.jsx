@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   Landmark,
   Settings,
@@ -43,8 +44,7 @@ export default function BanksMaster({
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
       if (window.__appFocusBankTxId) return 'journal';
-      const q = (window.location.hash || '').split('?')[1] || '';
-      const sub = new URLSearchParams(q).get('subTab');
+      const sub = getScopedHashParams(['banks']).get('subTab');
       if (['overview', 'journal', 'configuration'].includes(sub)) return sub;
     }
     return 'overview';
@@ -65,8 +65,7 @@ export default function BanksMaster({
 
   useEffect(() => {
     const syncFromHash = () => {
-      const q = (window.location.hash || '').split('?')[1] || '';
-      const sub = new URLSearchParams(q).get('subTab');
+      const sub = getScopedHashParams(['banks']).get('subTab');
       if (['overview', 'journal', 'configuration'].includes(sub)) {
         setActiveSubTab(sub);
       }
@@ -82,15 +81,17 @@ export default function BanksMaster({
     };
   }, []);
 
+  useEffect(() => {
+    syncTabHashParams(['banks'], 'finance', (params) => {
+      params.set('subTab', activeSubTab);
+    });
+  }, [activeSubTab]);
+
   const handleSelectSubTab = (nextSub) => {
     setActiveSubTab(nextSub);
-    if (typeof window !== 'undefined') {
-      const [base, q = ''] = (window.location.hash || '#banks?module=finance').replace(/^#/, '').split('?');
-      const params = new URLSearchParams(q);
-      params.set('module', 'finance');
+    syncTabHashParams(['banks'], 'finance', (params) => {
       params.set('subTab', nextSub);
-      window.location.hash = `${base || 'banks'}?${params.toString()}`;
-    }
+    });
   };
 
   useEffect(() => {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   FileText,
   Building2,
@@ -112,28 +113,17 @@ export default function PartnerStatementsMaster({ currentUser }) {
   // 2. Selection & Filter State (Synchronized with URL hash subTab)
   const [partyType, setPartyType] = useState(() => {
     if (typeof window !== 'undefined') {
-      const raw = window.location.hash || '';
-      if (raw.includes('?')) {
-        const p = new URLSearchParams(raw.split('?')[1]);
-        const s = p.get('subTab');
-        if (s === 'supplier' || s === 'client') return s;
-      }
+      const s = getScopedHashParams(['party_statements', 'partner_statements', 'statements']).get('subTab');
+      if (s === 'supplier' || s === 'client') return s;
     }
     return 'supplier';
   });
 
   // Sync partyType into URL hash subTab so refresh returns to same view
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '#party_statements';
-    const [base, query] = raw.split('?');
-    const params = new URLSearchParams(query || '');
-    if (params.get('subTab') !== partyType || !params.has('module')) {
+    syncTabHashParams(['party_statements', 'partner_statements', 'statements'], 'finance', (params) => {
       params.set('subTab', partyType);
-      if (!params.has('module')) params.set('module', 'finance');
-      const newHash = `${base || '#party_statements'}?${params.toString()}`;
-      window.history.replaceState(null, '', newHash);
-    }
+    });
   }, [partyType]);
 
   const [selectedPartyId, setSelectedPartyId] = useState('');

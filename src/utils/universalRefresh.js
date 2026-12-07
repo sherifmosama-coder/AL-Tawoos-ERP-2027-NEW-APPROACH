@@ -20,7 +20,12 @@ export function triggerDatabaseRefresh(tabName, moduleName) {
 
       // Preserve query params / sub-tab in hash if present
       if (activeTab && (!currentHash || !currentHash.startsWith('#' + activeTab))) {
-        window.location.hash = activeTab;
+        window.location.hash =
+          activeTab === 'landing'
+            ? 'landing'
+            : moduleName && moduleName !== 'landing'
+              ? `${activeTab}?module=${encodeURIComponent(moduleName)}`
+              : activeTab;
       }
 
       // Dispatch custom refresh notification event across active windows

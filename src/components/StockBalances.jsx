@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import { db } from '../firebase';
 import {
@@ -100,13 +101,9 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
   // View & Filter States (Synchronized with URL hash subTab)
   const [viewMode, setViewMode] = useState(() => {
     if (typeof window !== 'undefined') {
-      const raw = window.location.hash || '';
-      if (raw.includes('?')) {
-        const params = new URLSearchParams(raw.split('?')[1]);
-        const s = params.get('subTab');
-        if (s && ['consolidated', 'warehouse', 'lots', 'lifecycle'].includes(s)) {
-          return s;
-        }
+      const s = getScopedHashParams(['stock']).get('subTab');
+      if (s && ['consolidated', 'warehouse', 'lots', 'lifecycle'].includes(s)) {
+        return s;
       }
     }
     return 'consolidated';
@@ -114,16 +111,9 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
 
   // Sync viewMode into URL hash subTab so native browser reload / mobile pull-down preserves exact view
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '#stock';
-    const [base, query] = raw.split('?');
-    const params = new URLSearchParams(query || '');
-    if (params.get('subTab') !== viewMode || !params.has('module')) {
+    syncTabHashParams(['stock'], 'purchases', (params) => {
       params.set('subTab', viewMode);
-      if (!params.has('module')) params.set('module', 'purchases');
-      const newHash = `${base || '#stock'}?${params.toString()}`;
-      window.history.replaceState(null, '', newHash);
-    }
+    });
   }, [viewMode]);
 
   const [selectedWarehouseFilter, setSelectedWarehouseFilter] = useState('all');
