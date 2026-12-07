@@ -852,6 +852,7 @@ export function buildFgStockMatrix({
             refNumber: orderRef,
             optionSuffix: opt?.suffix || 'A',
             optionCode: opt?.optionCode || `${code}-A`,
+            clientName: clientDisplay,
             batchOrLot: clientDisplay,
             qtyInSmall: 0,
             qtyOutSmall: origSmall,
@@ -929,6 +930,7 @@ export function buildFgStockMatrix({
                 refNumber: orderRef,
                 optionSuffix: opt?.suffix || 'A',
                 optionCode: opt?.optionCode || `${code}-A`,
+                clientName: clientDisplay,
                 batchOrLot: clientDisplay,
                 qtyInSmall: retSmall,
                 qtyOutSmall: 0,
@@ -964,6 +966,7 @@ export function buildFgStockMatrix({
             refNumber: orderRef,
             optionSuffix: opt?.suffix || 'A',
             optionCode: opt?.optionCode || `${code}-A`,
+            clientName: clientDisplay,
             batchOrLot: clientDisplay,
             qtyInSmall: 0,
             qtyOutSmall: smallQty,
@@ -1012,6 +1015,7 @@ export function buildFgStockMatrix({
           refNumber: orderRef,
           optionSuffix: opt?.suffix || 'A',
           optionCode: opt?.optionCode || `${code}-A`,
+          clientName: clientDisplay,
           batchOrLot: clientDisplay,
           qtyInSmall: smallQty,
           qtyOutSmall: 0,
@@ -2252,6 +2256,7 @@ export function formatFgClosureDisplay(smallQty, ratio = 1, largeUnitName = 'ÙƒØ
  * Builds canonical Daily FG Stocktake lines as of `stocktakeDate`:
  * - One row per active SKU (or one row per active packaging option when SKU has > 1 active options).
  * - Excludes any adjustment created by `stocktakeDate` itself so Expected Closure stays pure prior + intraday movements.
+ * - Includes `dayBreakdown` with Opening Balance and exact `stocktakeDate` movements (production, client sales/returns, faulty floor returns).
  */
 export function buildDailyStocktakeTemplateLines({
   finishedProducts = [],
@@ -2276,9 +2281,24 @@ export function buildDailyStocktakeTemplateLines({
     salesOrders,
     truckDispatches,
     fgStocktakes: approvedPriorStocktakes,
+    startDate: targetDate,
     endDate: targetDate,
     todayStr: targetDate,
   });
+
+  const buildDayBreakdown = (sourceObj) => {
+    const dayMovs = (sourceObj?.movements || []).filter(
+      (m) => m && m.date === targetDate && m.type !== 'OPENING_BALANCE'
+    );
+    return {
+      date: targetDate,
+      openingLarge: roundQty(sourceObj?.openingLarge || 0),
+      openingSmall: roundQty(sourceObj?.openingSmall || 0),
+      closingLarge: roundQty(sourceObj?.physicalOnHandLarge || 0),
+      closingSmall: roundQty(sourceObj?.physicalOnHandSmall || 0),
+      movements: dayMovs,
+    };
+  };
 
   const lines = [];
   skuList.forEach((sku) => {
@@ -2314,6 +2334,7 @@ export function buildDailyStocktakeTemplateLines({
           expectedCartons: expSplit.cartons,
           expectedLooseUnits: expSplit.looseUnits,
           avgCostPerSmall: Number(opt.avgCostPerSmall || sku.avgCostPerSmall || 0),
+          dayBreakdown: buildDayBreakdown(opt),
         });
       });
       if (anyBucket) {
@@ -2339,6 +2360,7 @@ export function buildDailyStocktakeTemplateLines({
           expectedCartons: expSplit.cartons,
           expectedLooseUnits: expSplit.looseUnits,
           avgCostPerSmall: Number(sku.avgCostPerSmall || 0),
+          dayBreakdown: buildDayBreakdown(anyBucket),
         });
       }
     } else {
@@ -2356,8 +2378,8 @@ export function buildDailyStocktakeTemplateLines({
         hasMultiOptions: false,
         optionSuffix: singleOpt?.suffix || 'A',
         optionCode: singleOpt?.optionCode || `${sku.code}-A`,
-        optionNameAr: singleOpt?.nameAr || sku.nameAr,
-        optionNameEn: singleOpt?.nameEn || sku.nameEn,
+        optionNameAr: '',
+        optionNameEn: '',
         largeUnitName: sku.largeUnitName,
         smallUnit: sku.smallUnit,
         packagingRatio: ratio,
@@ -2366,6 +2388,7 @@ export function buildDailyStocktakeTemplateLines({
         expectedCartons: expSplit.cartons,
         expectedLooseUnits: expSplit.looseUnits,
         avgCostPerSmall: Number(sku.avgCostPerSmall || 0),
+        dayBreakdown: buildDayBreakdown(sku),
       });
     }
   });

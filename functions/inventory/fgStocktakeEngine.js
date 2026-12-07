@@ -21,6 +21,10 @@ function roundQty(val) {
   return Math.round((Number(val) || 0) * 1000) / 1000;
 }
 
+function isBlankCountVal(v) {
+  return v === null || v === undefined || String(v).trim() === "";
+}
+
 function normalizeLine(raw = {}) {
   const ratio = Math.max(1, Number(raw.packagingRatio) || 1);
   const expectedSmall = roundQty(Number(raw.expectedSmallQty) || 0);
@@ -28,20 +32,28 @@ function normalizeLine(raw = {}) {
     raw.expectedLargeQty !== undefined ? Number(raw.expectedLargeQty) : expectedSmall / ratio
   );
 
-  const actualCartons = Number(raw.actualCartons ?? 0) || 0;
-  const actualLooseUnits = Number(raw.actualLooseUnits ?? 0) || 0;
-  const computedActualSmall = roundQty(actualCartons * ratio + actualLooseUnits);
-  const actualSmall =
-    raw.actualSmallQty !== undefined && Number.isFinite(Number(raw.actualSmallQty))
-      ? roundQty(Number(raw.actualSmallQty))
-      : computedActualSmall;
-  const actualLarge = roundQty(actualSmall / ratio);
+  const hasCartonsInput = !isBlankCountVal(raw.actualCartons);
+  const hasLooseInput = !isBlankCountVal(raw.actualLooseUnits);
+  const hasSmallInput = !isBlankCountVal(raw.actualSmallQty);
+  const isCounted =
+    raw.isCounted === false
+      ? false
+      : hasCartonsInput || hasLooseInput || hasSmallInput;
 
-  const varianceSmall = roundQty(actualSmall - expectedSmall);
-  const varianceLarge = roundQty(varianceSmall / ratio);
-  const isDiscrepant = Math.abs(varianceSmall) > 0.001;
+  const actualCartons = hasCartonsInput ? roundQty(Number(raw.actualCartons) || 0) : null;
+  const actualLooseUnits = hasLooseInput ? roundQty(Number(raw.actualLooseUnits) || 0) : isCounted ? 0 : null;
+  const actualSmall = isCounted
+    ? hasSmallInput
+      ? roundQty(Number(raw.actualSmallQty) || 0)
+      : roundQty((actualCartons || 0) * ratio + (actualLooseUnits || 0))
+    : null;
+  const actualLarge = isCounted ? roundQty((actualSmall || 0) / ratio) : null;
+
+  const varianceSmall = isCounted ? roundQty((actualSmall || 0) - expectedSmall) : null;
+  const varianceLarge = isCounted ? roundQty((varianceSmall || 0) / ratio) : null;
+  const isDiscrepant = isCounted && Math.abs(varianceSmall || 0) > 0.001;
   const avgCostPerSmall = Math.max(0, Number(raw.avgCostPerSmall) || 0);
-  const varianceValue = round2(varianceSmall * avgCostPerSmall);
+  const varianceValue = isCounted ? round2((varianceSmall || 0) * avgCostPerSmall) : 0;
 
   const skuCode = String(raw.skuCode || "").trim();
   const optionSuffix = String(raw.optionSuffix || "A").trim().toUpperCase();
@@ -64,8 +76,9 @@ function normalizeLine(raw = {}) {
     packagingRatio: ratio,
     expectedSmallQty: expectedSmall,
     expectedLargeQty: expectedLarge,
-    actualCartons: roundQty(actualCartons),
-    actualLooseUnits: roundQty(actualLooseUnits),
+    isCounted,
+    actualCartons,
+    actualLooseUnits,
     actualSmallQty: actualSmall,
     actualLargeQty: actualLarge,
     varianceSmall,
@@ -78,6 +91,8 @@ function normalizeLine(raw = {}) {
 }
 
 function summarizeLines(lines = []) {
+  let countedCount = 0;
+  let uncountedCount = 0;
   let discrepancyCount = 0;
   let surplusLinesCount = 0;
   let shortageLinesCount = 0;
@@ -90,23 +105,30 @@ function summarizeLines(lines = []) {
 
   lines.forEach((l) => {
     totalExpectedSmall = roundQty(totalExpectedSmall + l.expectedSmallQty);
-    totalActualSmall = roundQty(totalActualSmall + l.actualSmallQty);
-    totalVarianceSmall = roundQty(totalVarianceSmall + l.varianceSmall);
-    totalVarianceLarge = roundQty(totalVarianceLarge + l.varianceLarge);
-    if (l.isDiscrepant) {
-      discrepancyCount += 1;
-      if (l.varianceSmall > 0) {
-        surplusLinesCount += 1;
-        surplusValue = round2(surplusValue + Math.max(0, l.varianceValue));
-      } else {
-        shortageLinesCount += 1;
-        shortageValue = round2(shortageValue + Math.abs(Math.min(0, l.varianceValue)));
+    if (l.isCounted) {
+      countedCount += 1;
+      totalActualSmall = roundQty(totalActualSmall + (l.actualSmallQty || 0));
+      totalVarianceSmall = roundQty(totalVarianceSmall + (l.varianceSmall || 0));
+      totalVarianceLarge = roundQty(totalVarianceLarge + (l.varianceLarge || 0));
+      if (l.isDiscrepant) {
+        discrepancyCount += 1;
+        if ((l.varianceSmall || 0) > 0) {
+          surplusLinesCount += 1;
+          surplusValue = round2(surplusValue + Math.max(0, l.varianceValue));
+        } else {
+          shortageLinesCount += 1;
+          shortageValue = round2(shortageValue + Math.abs(Math.min(0, l.varianceValue)));
+        }
       }
+    } else {
+      uncountedCount += 1;
     }
   });
 
   return {
     totalLines: lines.length,
+    countedCount,
+    uncountedCount,
     discrepancyCount,
     surplusLinesCount,
     shortageLinesCount,
@@ -167,7 +189,12 @@ export const inventorySaveFgDailyStocktake = onCall(
         );
       }
 
-      const nextStatus = summary.discrepancyCount > 0 ? "discrepancy_pending" : "matched";
+      const nextStatus =
+        summary.discrepancyCount > 0
+          ? "discrepancy_pending"
+          : summary.uncountedCount > 0
+            ? "draft"
+            : "matched";
       const prevTrail = Array.isArray(existing?.auditTrail) ? existing.auditTrail : [];
       const auditEntry = {
         id: `AUD-${Date.now()}`,
@@ -337,6 +364,12 @@ export const inventoryApproveFgDailyStocktake = onCall(
 
       const lines = (adjustedLinesRaw || existing.lines || []).map(normalizeLine);
       const summary = summarizeLines(lines);
+      if (summary.uncountedCount > 0) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Cannot approve stocktake ${stocktakeId}: ${summary.uncountedCount} item(s) still have pending counts. Complete or autofill all rows first.`
+        );
+      }
 
       const postJe = summary.surplusValue >= 0.01 || summary.shortageValue >= 0.01;
       const fgInvNameAr = coaFgSnap.exists
@@ -565,7 +598,12 @@ export const inventoryReopenFgDailyStocktake = onCall(
         }
       }
 
-      const nextStatus = (existing.discrepancyCount || 0) > 0 ? "discrepancy_pending" : "matched";
+      const nextStatus =
+        (existing.discrepancyCount || 0) > 0
+          ? "discrepancy_pending"
+          : (existing.uncountedCount || 0) > 0
+            ? "draft"
+            : "matched";
       const auditEntry = {
         id: `AUD-${Date.now()}`,
         action: "reopened",

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
 import {
@@ -11,20 +12,24 @@ import {
   RotateCcw,
   Search,
   Check,
-  Sparkles,
-  History,
+  CopyCheck,
   X,
   Loader2,
   ClipboardCheck,
-  Ban,
-  ChevronRight,
-  ChevronLeft,
+  Clock,
+  Info,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Factory,
+  Truck,
+  Flame,
 } from 'lucide-react';
 import {
   buildDailyStocktakeTemplateLines,
   splitSmallQtyToCartonsAndLoose,
   roundQty,
 } from '../utils/fgStockEngine';
+import { resolveDisplayPackingOptionLabel } from '../utils/packingOptionUtils';
 import { getCairoTodayDateKey } from '../utils/cairoTime';
 import { useNotification } from '../context/NotificationContext';
 
@@ -69,18 +74,87 @@ function getRecentWorkingDays(anchorDateStr, count = 10) {
   return out;
 }
 
-function formatClosureConcise(smallQty, ratio, largeUnitName, smallUnit, isAr) {
+/**
+ * Formats closure ignoring small units completely whenever the carton count is an exact integer.
+ */
+function formatClosureSmart(smallQty, ratio, largeUnitName, smallUnit, isAr) {
   const r = Math.max(1, Number(ratio) || 1);
   const small = roundQty(smallQty);
   const { cartons, looseUnits } = splitSmallQtyToCartonsAndLoose(small, r);
-  if (r <= 1) {
-    return `${cartons.toLocaleString()} ${largeUnitName || (isAr ? 'وحدة' : 'Unit')}`;
+  const cleanUnit = largeUnitName || (isAr ? 'كرتونة' : 'Ctn');
+  if (r <= 1 || Math.abs(looseUnits) < 0.001) {
+    return {
+      text: `${cartons.toLocaleString()} ${cleanUnit}`,
+      hasRemainder: false,
+      cartons,
+      looseUnits: 0,
+      small,
+    };
   }
-  if (Math.abs(looseUnits) < 0.01) {
-    return `${cartons.toLocaleString()} ${largeUnitName}`;
-  }
-  return `${cartons.toLocaleString()} ${largeUnitName} + ${looseUnits.toLocaleString()} ${smallUnit}`;
+  return {
+    text: `${cartons.toLocaleString()} ${cleanUnit} + ${looseUnits.toLocaleString()} ${smallUnit}`,
+    hasRemainder: true,
+    cartons,
+    looseUnits,
+    small,
+  };
 }
+
+function isBlankVal(v) {
+  return v === null || v === undefined || String(v).trim() === '';
+}
+
+const MOVEMENT_BADGE_CONFIG = {
+  FG_INWARD: {
+    labelAr: 'إنتاج واستلام تام',
+    labelEn: 'Production Inward',
+    sign: '+',
+    pillClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    icon: Factory,
+  },
+  SALES_DISPATCH: {
+    labelAr: 'صرف مبيعات',
+    labelEn: 'Sales Dispatch',
+    sign: '-',
+    pillClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    icon: Truck,
+  },
+  TRIP_EXTRAS_OUT: {
+    labelAr: 'صرف زيادات رحلة',
+    labelEn: 'Trip Extras Out',
+    sign: '-',
+    pillClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    icon: ArrowUpRight,
+  },
+  SALES_RETURN: {
+    labelAr: 'مرتجع مبيعات',
+    labelEn: 'Sales Return',
+    sign: '+',
+    pillClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    icon: ArrowDownLeft,
+  },
+  TRIP_CLIENT_RETURN: {
+    labelAr: 'مرتجع عميل من رحلة',
+    labelEn: 'Client Trip Return',
+    sign: '+',
+    pillClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    icon: ArrowDownLeft,
+  },
+  TRIP_EXTRAS_RETURN: {
+    labelAr: 'مرتجع زيادات رحلة',
+    labelEn: 'Trip Extras Return',
+    sign: '+',
+    pillClass: 'bg-sky-50 text-sky-800 border-sky-200',
+    icon: ArrowDownLeft,
+  },
+  FAULTY_PULL: {
+    labelAr: 'مرتجع تالف لصالة الإنتاج',
+    labelEn: 'Faulty FG to Floor',
+    sign: '-',
+    pillClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    icon: Flame,
+  },
+};
 
 export default function FgDailyStocktakePanel({
   finishedProducts = [],
@@ -102,12 +176,13 @@ export default function FgDailyStocktakePanel({
   const todayCairo = getCairoTodayDateKey();
   const [selectedDate, setSelectedDate] = useState(() => getLatestWorkingDay(todayCairo));
 
-  // Editable draft counts keyed by lineKey -> { cartons, looseUnits, notes }
+  // Editable draft counts keyed by lineKey -> { cartons: '' | number, looseUnits: '' | number, notes: string }
+  // Always initialized empty for uncounted lines (never prefilled!) — expected shown via placeholders.
   const [draftInputs, setDraftInputs] = useState({});
   const [sessionNotes, setSessionNotes] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [lineFilter, setLineFilter] = useState('all');
-  const [onlyDiscrepant, setOnlyDiscrepant] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'discrepant' | 'uncounted'
 
   const [isSaving, setIsSaving] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
@@ -118,11 +193,42 @@ export default function FgDailyStocktakePanel({
   const [isReopening, setIsReopening] = useState(false);
   const [fallbackPrintOpen, setFallbackPrintOpen] = useState(false);
 
+  // Day Movements Popover state anchored on clicked Expected Closure
+  const [activePopover, setActivePopover] = useState(null); // { lineKey, anchorRect }
+  const popoverRef = useRef(null);
+
+  useEffect(() => {
+    if (!activePopover) return undefined;
+    const onDocDown = (e) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target)) {
+        setActivePopover(null);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setActivePopover(null);
+    };
+    document.addEventListener('mousedown', onDocDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [activePopover]);
+
   const stocktakeId = `FG-ST-${selectedDate.replace(/-/g, '')}`;
   const savedDoc = useMemo(
     () => (fgStocktakes || []).find((s) => s.id === stocktakeId || s.stocktakeDate === selectedDate) || null,
     [fgStocktakes, stocktakeId, selectedDate]
   );
+
+  const productsByCode = useMemo(() => {
+    const m = {};
+    (finishedProducts || []).forEach((p) => {
+      const code = String(p.code || p.id || '').trim();
+      if (code) m[code] = p;
+    });
+    return m;
+  }, [finishedProducts]);
 
   const stocktakesByDate = useMemo(() => {
     const m = {};
@@ -137,7 +243,7 @@ export default function FgDailyStocktakePanel({
   const isApproved = savedDoc?.status === 'approved';
   const canEditCounts = !isApproved && canPerformStocktake;
 
-  // Build baseline expected closure lines for selectedDate
+  // Build baseline expected closure lines + full day movements for selectedDate
   const templateLines = useMemo(() => {
     return buildDailyStocktakeTemplateLines({
       finishedProducts,
@@ -160,7 +266,15 @@ export default function FgDailyStocktakePanel({
     selectedDate,
   ]);
 
-  // Synchronize draftInputs whenever selectedDate or savedDoc changes
+  const templateByKey = useMemo(() => {
+    const m = {};
+    templateLines.forEach((l) => {
+      m[l.lineKey] = l;
+    });
+    return m;
+  }, [templateLines]);
+
+  // Synchronize draftInputs whenever selectedDate or savedDoc changes — NEVER prefill uncounted rows!
   useEffect(() => {
     const next = {};
     const savedByKey = {};
@@ -173,7 +287,7 @@ export default function FgDailyStocktakePanel({
     sourceList.forEach((line) => {
       const k = line.lineKey || `${line.skuCode}::${line.optionSuffix || 'A'}`;
       const existingLine = savedByKey[k];
-      if (existingLine) {
+      if (existingLine && existingLine.isCounted !== false && !isBlankVal(existingLine.actualSmallQty)) {
         next[k] = {
           cartons: existingLine.actualCartons ?? 0,
           looseUnits: existingLine.actualLooseUnits ?? 0,
@@ -181,9 +295,9 @@ export default function FgDailyStocktakePanel({
         };
       } else {
         next[k] = {
-          cartons: line.expectedCartons ?? 0,
-          looseUnits: line.expectedLooseUnits ?? 0,
-          notes: '',
+          cartons: '',
+          looseUnits: '',
+          notes: existingLine?.notes || '',
         };
       }
     });
@@ -194,43 +308,74 @@ export default function FgDailyStocktakePanel({
     setApprovalNotes('');
     setReopenConfirmOpen(false);
     setReopenReason('');
+    setActivePopover(null);
   }, [selectedDate, savedDoc?.id, savedDoc?.updatedAt, isApproved]);
 
-  // Merge baseline expected + current draft actuals + live variances
+  // Merge baseline expected + current draft actuals + live variances + artwork display name
   const computedRows = useMemo(() => {
     const baseList = isApproved && savedDoc?.lines?.length > 0 ? savedDoc.lines : templateLines;
     return baseList.map((base) => {
       const k = base.lineKey || `${base.skuCode}::${base.optionSuffix || 'A'}`;
       const ratio = Math.max(1, Number(base.packagingRatio) || 1);
+      const prodObj = productsByCode[base.skuCode] || null;
+      const liveBase = templateByKey[k] || base;
+      const expSplit = splitSmallQtyToCartonsAndLoose(base.expectedSmallQty, ratio);
+
+      // Resolve artwork option name strictly when product has > 1 option
+      const optionArtworkName = base.hasMultiOptions
+        ? resolveDisplayPackingOptionLabel({
+            product: prodObj,
+            suffix: base.optionSuffix,
+            code: base.optionCode,
+            rawNameAr: base.optionNameAr,
+            rawNameEn: base.optionNameEn,
+            isAr,
+            fallbackMultiCount: 2,
+          })
+        : '';
 
       if (isApproved) {
-        return { ...base, lineKey: k };
+        return {
+          ...base,
+          lineKey: k,
+          expectedCartons: base.expectedCartons ?? expSplit.cartons,
+          expectedLooseUnits: base.expectedLooseUnits ?? expSplit.looseUnits,
+          isCounted: base.isCounted !== false && !isBlankVal(base.actualSmallQty),
+          optionArtworkName,
+          dayBreakdown: base.dayBreakdown || liveBase.dayBreakdown || null,
+        };
       }
 
-      const draft = draftInputs[k] || {
-        cartons: base.expectedCartons ?? 0,
-        looseUnits: base.expectedLooseUnits ?? 0,
-        notes: '',
-      };
-      const cartons = Number(draft.cartons) || 0;
-      const looseUnits = ratio > 1 ? Number(draft.looseUnits) || 0 : 0;
-      const actualSmallQty = roundQty(cartons * ratio + looseUnits);
-      const actualLargeQty = roundQty(actualSmallQty / ratio);
+      const draft = draftInputs[k] || { cartons: '', looseUnits: '', notes: '' };
+      const hasCartons = !isBlankVal(draft.cartons);
+      const hasLoose = !isBlankVal(draft.looseUnits);
+      const isCounted = hasCartons || hasLoose;
+
+      const cartonsNum = hasCartons ? Math.max(0, Number(draft.cartons) || 0) : null;
+      const looseNum = hasLoose ? Math.max(0, Number(draft.looseUnits) || 0) : isCounted ? 0 : null;
+      const actualSmallQty = isCounted
+        ? roundQty((cartonsNum || 0) * ratio + (looseNum || 0))
+        : null;
+      const actualLargeQty = isCounted ? roundQty((actualSmallQty || 0) / ratio) : null;
+
       const expectedSmallQty = roundQty(base.expectedSmallQty || 0);
       const expectedLargeQty = roundQty(base.expectedLargeQty ?? expectedSmallQty / ratio);
-      const varianceSmall = roundQty(actualSmallQty - expectedSmallQty);
-      const varianceLarge = roundQty(varianceSmall / ratio);
-      const isDiscrepant = Math.abs(varianceSmall) > 0.001;
+      const varianceSmall = isCounted ? roundQty((actualSmallQty || 0) - expectedSmallQty) : null;
+      const varianceLarge = isCounted ? roundQty((varianceSmall || 0) / ratio) : null;
+      const isDiscrepant = isCounted && Math.abs(varianceSmall || 0) > 0.001;
       const avgCostPerSmall = Number(base.avgCostPerSmall || 0);
-      const varianceValue = Math.round(varianceSmall * avgCostPerSmall * 100) / 100;
+      const varianceValue = isCounted ? Math.round((varianceSmall || 0) * avgCostPerSmall * 100) / 100 : 0;
 
       return {
         ...base,
         lineKey: k,
         expectedSmallQty,
         expectedLargeQty,
-        actualCartons: roundQty(cartons),
-        actualLooseUnits: roundQty(looseUnits),
+        expectedCartons: expSplit.cartons,
+        expectedLooseUnits: expSplit.looseUnits,
+        isCounted,
+        actualCartons: cartonsNum !== null ? roundQty(cartonsNum) : null,
+        actualLooseUnits: looseNum !== null ? roundQty(looseNum) : null,
         actualSmallQty,
         actualLargeQty,
         varianceSmall,
@@ -238,33 +383,38 @@ export default function FgDailyStocktakePanel({
         isDiscrepant,
         varianceValue,
         notes: draft.notes || '',
+        optionArtworkName,
+        dayBreakdown: liveBase.dayBreakdown || null,
       };
     });
-  }, [isApproved, savedDoc, templateLines, draftInputs]);
+  }, [isApproved, savedDoc, templateLines, templateByKey, productsByCode, draftInputs, isAr]);
 
   const stats = useMemo(() => {
+    let countedCount = 0;
+    let uncountedCount = 0;
     let discrepancyCount = 0;
-    let surplusCount = 0;
-    let shortageCount = 0;
     let surplusValue = 0;
     let shortageValue = 0;
     computedRows.forEach((r) => {
+      if (!r.isCounted) {
+        uncountedCount += 1;
+        return;
+      }
+      countedCount += 1;
       if (r.isDiscrepant) {
         discrepancyCount += 1;
-        if (r.varianceSmall > 0) {
-          surplusCount += 1;
+        if ((r.varianceSmall || 0) > 0) {
           surplusValue += Math.max(0, Number(r.varianceValue) || 0);
         } else {
-          shortageCount += 1;
           shortageValue += Math.abs(Math.min(0, Number(r.varianceValue) || 0));
         }
       }
     });
     return {
       totalLines: computedRows.length,
+      countedCount,
+      uncountedCount,
       discrepancyCount,
-      surplusCount,
-      shortageCount,
       surplusValue: Math.round(surplusValue * 100) / 100,
       shortageValue: Math.round(shortageValue * 100) / 100,
     };
@@ -282,38 +432,57 @@ export default function FgDailyStocktakePanel({
     const q = searchTerm.trim().toLowerCase();
     return computedRows.filter((r) => {
       if (lineFilter !== 'all' && r.productionLine !== lineFilter) return false;
-      if (onlyDiscrepant && !r.isDiscrepant) return false;
+      if (statusFilter === 'discrepant' && !r.isDiscrepant) return false;
+      if (statusFilter === 'uncounted' && r.isCounted) return false;
       if (q) {
-        const hay = `${r.skuCode} ${r.skuNameAr} ${r.skuNameEn} ${r.optionCode} ${r.optionNameAr} ${r.optionNameEn}`.toLowerCase();
+        const hay = `${r.skuCode} ${r.skuNameAr} ${r.skuNameEn} ${r.optionArtworkName} ${r.optionCode}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [computedRows, lineFilter, onlyDiscrepant, searchTerm]);
+  }, [computedRows, lineFilter, statusFilter, searchTerm]);
 
   const updateLineDraft = (lineKey, field, val) => {
     if (!canEditCounts) return;
     setDraftInputs((prev) => ({
       ...prev,
       [lineKey]: {
-        ...(prev[lineKey] || { cartons: 0, looseUnits: 0, notes: '' }),
+        ...(prev[lineKey] || { cartons: '', looseUnits: '', notes: '' }),
         [field]: field === 'notes' ? val : val === '' ? '' : Math.max(0, Number(val) || 0),
       },
     }));
   };
 
-  const handleMatchAllExpected = () => {
+  // Single-row icon-only autofill: mirrors expected cartons + loose into actual
+  const handleAutofillRow = (row) => {
     if (!canEditCounts) return;
-    const next = {};
-    computedRows.forEach((r) => {
-      const expSplit = splitSmallQtyToCartonsAndLoose(r.expectedSmallQty, r.packagingRatio);
-      next[r.lineKey] = {
-        cartons: expSplit.cartons,
-        looseUnits: expSplit.looseUnits,
-        notes: draftInputs[r.lineKey]?.notes || '',
-      };
+    setDraftInputs((prev) => ({
+      ...prev,
+      [row.lineKey]: {
+        ...(prev[row.lineKey] || { notes: '' }),
+        cartons: row.expectedCartons ?? 0,
+        looseUnits: row.expectedLooseUnits ?? 0,
+      },
+    }));
+  };
+
+  // Fill ONLY blank/uncounted rows with Expected (preserves manually typed counts)
+  const handleFillRemainingExpected = () => {
+    if (!canEditCounts) return;
+    setDraftInputs((prev) => {
+      const next = { ...prev };
+      computedRows.forEach((r) => {
+        const cur = next[r.lineKey] || { cartons: '', looseUnits: '', notes: '' };
+        if (isBlankVal(cur.cartons) && isBlankVal(cur.looseUnits)) {
+          next[r.lineKey] = {
+            ...cur,
+            cartons: r.expectedCartons ?? 0,
+            looseUnits: r.expectedLooseUnits ?? 0,
+          };
+        }
+      });
+      return next;
     });
-    setDraftInputs(next);
   };
 
   const handleClearAllActuals = () => {
@@ -321,8 +490,8 @@ export default function FgDailyStocktakePanel({
     const next = {};
     computedRows.forEach((r) => {
       next[r.lineKey] = {
-        cartons: 0,
-        looseUnits: 0,
+        cartons: '',
+        looseUnits: '',
         notes: draftInputs[r.lineKey]?.notes || '',
       };
     });
@@ -337,17 +506,21 @@ export default function FgDailyStocktakePanel({
       const res = await fn({
         stocktakeDate: selectedDate,
         notes: sessionNotes,
-        lines: computedRows,
+        lines: computedRows.map(({ dayBreakdown, optionArtworkName, ...cleanLine }) => cleanLine),
         currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
       const st = res?.data?.stocktake;
       toast.success(
         st?.discrepancyCount > 0
           ? isAr
-            ? `تم حفظ الجرد (${st.id}) مع رصد ${st.discrepancyCount} بند به فروقات بانتظار اعتماد الأدمن.`
-            : `Saved ${st.id} with ${st.discrepancyCount} flagged discrepancies pending admin approval.`
+            ? `تم حفظ الجرد (${st.id}) — رُصد ${st.discrepancyCount} فرق بانتظار اعتماد الأدمن.`
+            : `Saved ${st.id} — ${st.discrepancyCount} discrepant items flagged pending admin.`
+          : st?.uncountedCount > 0
+          ? isAr
+            ? `تم حفظ مسودة الجرد (${st.id}) — متبقي ${st.uncountedCount} صنف بدون عد.`
+            : `Saved draft ${st.id} — ${st.uncountedCount} item(s) pending count.`
           : isAr
-          ? `تم حفظ جرد (${st?.id}) — جميع الأرصدة متطابقة تماماً ✓`
+          ? `تم حفظ الجرد (${st?.id}) — جميع الأرصدة متطابقة تماماً ✓`
           : `Saved ${st?.id} — all items matched expected closure ✓`
       );
     } catch (err) {
@@ -360,15 +533,24 @@ export default function FgDailyStocktakePanel({
 
   const handleApproveStocktake = async () => {
     if (!canApproveStocktake) return;
+    if (stats.uncountedCount > 0) {
+      showAlert(
+        isAr ? 'الجرد غير مكتمل' : 'Incomplete Count',
+        isAr
+          ? `يوجد (${stats.uncountedCount}) صنف لم يتم إدخال جرده الفعلي بعد. يرجى إدخال أو تعبئة كل الصفوف أولاً.`
+          : `${stats.uncountedCount} row(s) are still uncounted. Complete or autofill all rows before approving.`
+      );
+      return;
+    }
     setIsApproving(true);
     try {
-      // Save latest draft first if not yet created or adjusted locally
+      const cleanLines = computedRows.map(({ dayBreakdown, optionArtworkName, ...cleanLine }) => cleanLine);
       if (!savedDoc) {
         const saveFn = httpsCallable(functions, 'inventorySaveFgDailyStocktake');
         await saveFn({
           stocktakeDate: selectedDate,
           notes: sessionNotes,
-          lines: computedRows,
+          lines: cleanLines,
           currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
         });
       }
@@ -376,7 +558,7 @@ export default function FgDailyStocktakePanel({
       await approveFn({
         stocktakeId,
         approvalNotes,
-        lines: computedRows,
+        lines: cleanLines,
         currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
       setApproveConfirmOpen(false);
@@ -418,7 +600,7 @@ export default function FgDailyStocktakePanel({
     }
   };
 
-  // Export Simple Clean A4 PDF via Print Window (with inline fallback modal)
+  // Export Simple Clean A4 PDF (Names only, artwork option if > 1, Expected vs Actual side by side)
   const buildSimplePdfDocumentHtml = () => {
     const dir = isAr ? 'rtl' : 'ltr';
     const companyName = isAr
@@ -426,50 +608,66 @@ export default function FgDailyStocktakePanel({
       : companyProfile.tradeNameEn || companyProfile.legalName || 'Al-Tawoos ERP';
     const statusLabel = isApproved
       ? isAr ? 'معتمد من الإدارة' : 'Admin Approved'
-      : savedDoc?.status === 'discrepancy_pending' || stats.discrepancyCount > 0
-      ? isAr ? `بانتظار مراجعة الفروقات (${stats.discrepancyCount})` : `Discrepancies Flagged (${stats.discrepancyCount})`
-      : isAr ? 'متطابق' : 'Matched';
+      : stats.discrepancyCount > 0
+      ? isAr ? `مرصود ${stats.discrepancyCount} فرق` : `${stats.discrepancyCount} Discrepancy`
+      : stats.uncountedCount > 0
+      ? isAr ? `مسودة (${stats.uncountedCount} متبقي)` : `Draft (${stats.uncountedCount} Pending)`
+      : isAr ? 'متطابق ✓' : 'Matched ✓';
 
     const rowsHtml = computedRows
       .map((row, idx) => {
         const prodTitle = isAr ? row.skuNameAr : row.skuNameEn || row.skuNameAr;
-        const optTitle = row.hasMultiOptions
-          ? isAr
-            ? row.optionNameAr || row.optionCode
-            : row.optionNameEn || row.optionCode
-          : '';
-        const expText = formatClosureConcise(
+        const optTitle = row.hasMultiOptions ? row.optionArtworkName : '';
+        const expDisplay = formatClosureSmart(
           row.expectedSmallQty,
           row.packagingRatio,
           row.largeUnitName,
           row.smallUnit,
           isAr
         );
-        const actText = formatClosureConcise(
-          row.actualSmallQty,
-          row.packagingRatio,
-          row.largeUnitName,
-          row.smallUnit,
-          isAr
-        );
-        const diffMark = row.isDiscrepant
-          ? `<span class="diff-badge ${row.varianceSmall > 0 ? 'surplus' : 'shortage'}">${row.varianceSmall > 0 ? '+' : ''}${row.varianceLarge} ${escapeHtml(row.largeUnitName)}</span>`
-          : `<span class="diff-ok">✓</span>`;
+        const actDisplay = row.isCounted
+          ? formatClosureSmart(
+              row.actualSmallQty,
+              row.packagingRatio,
+              row.largeUnitName,
+              row.smallUnit,
+              isAr
+            )
+          : null;
+
+        let diffMark = '';
+        if (row.isCounted) {
+          if (row.isDiscrepant) {
+            const diffSmart = formatClosureSmart(
+              Math.abs(row.varianceSmall || 0),
+              row.packagingRatio,
+              row.largeUnitName,
+              row.smallUnit,
+              isAr
+            );
+            const sign = (row.varianceSmall || 0) > 0 ? '+' : '-';
+            diffMark = `<span class="diff-badge ${(row.varianceSmall || 0) > 0 ? 'surplus' : 'shortage'}">${sign}${escapeHtml(diffSmart.text)}</span>`;
+          } else {
+            diffMark = `<span class="diff-ok">✓</span>`;
+          }
+        }
 
         return `
           <tr class="${row.isDiscrepant ? 'row-discrepant' : ''}">
             <td class="num">${idx + 1}</td>
             <td>
-              <div class="item-title">${escapeHtml(prodTitle)}</div>
-              ${optTitle ? `<div class="item-opt">${escapeHtml(optTitle)} <span class="mono">(${escapeHtml(row.optionCode)})</span></div>` : `<div class="item-code mono">${escapeHtml(row.skuCode)}</div>`}
+              <span class="item-title">${escapeHtml(prodTitle)}</span>
+              ${optTitle ? `<div class="item-opt">${escapeHtml(optTitle)}</div>` : ''}
             </td>
-            <td class="closure expected">
-              <div class="qty-main">${escapeHtml(expText)}</div>
-              <div class="qty-sub mono">${Number(row.expectedSmallQty || 0).toLocaleString()} ${escapeHtml(row.smallUnit)}</div>
+            <td class="closure">
+              <div class="qty-main">${escapeHtml(expDisplay.text)}</div>
             </td>
-            <td class="closure actual">
-              <div class="qty-main">${escapeHtml(actText)}</div>
-              <div class="qty-sub mono">${Number(row.actualSmallQty || 0).toLocaleString()} ${escapeHtml(row.smallUnit)} ${diffMark}</div>
+            <td class="closure">
+              ${
+                actDisplay
+                  ? `<div class="qty-main">${escapeHtml(actDisplay.text)} ${diffMark}</div>`
+                  : `<div class="qty-empty">—</div>`
+              }
             </td>
           </tr>
         `;
@@ -499,9 +697,8 @@ export default function FgDailyStocktakePanel({
   th.closure, td.closure { width: 27%; text-align: center; }
   .item-title { font-weight: 800; font-size: 11.5px; }
   .item-opt { font-size: 10.5px; color: #334155; margin-top: 2px; font-weight: 600; }
-  .item-code { font-size: 9.5px; color: #64748b; margin-top: 1px; }
   .qty-main { font-weight: 800; font-size: 11.5px; }
-  .qty-sub { font-size: 9.5px; color: #475569; margin-top: 2px; }
+  .qty-empty { color: #94a3b8; font-weight: 700; }
   .row-discrepant { background: #fffbeb; }
   .diff-badge { display: inline-block; padding: 1px 5px; border-radius: 4px; font-weight: 800; margin-inline-start: 4px; font-size: 9.5px; }
   .diff-badge.shortage { background: #ffe4e6; color: #be123c; }
@@ -522,10 +719,9 @@ export default function FgDailyStocktakePanel({
     <div>
       <div class="company">${escapeHtml(companyName)}</div>
       <div class="doc-title">${isAr ? 'تقرير الجرد اليومي لمخزون المنتج التام' : 'Daily Finished Goods Stocktake Sheet'}</div>
-      <div class="mono" style="margin-top:3px;color:#475569;">${escapeHtml(stocktakeId)}</div>
     </div>
     <div class="meta">
-      <div><strong>${isAr ? 'التاريخ:' : 'Date:'}</strong> <span class="mono">${escapeHtml(selectedDate)}</span></div>
+      <div><strong>${isAr ? 'تاريخ الجرد:' : 'Date:'}</strong> <span class="mono">${escapeHtml(selectedDate)}</span></div>
       <div><strong>${isAr ? 'الحالة:' : 'Status:'}</strong> ${escapeHtml(statusLabel)}</div>
       <div><strong>${isAr ? 'القائم بالجرد:' : 'Prepared By:'}</strong> ${escapeHtml(savedDoc?.updatedBy || currentUser?.nameAr || currentUser?.name || '—')}</div>
       ${savedDoc?.approvedBy ? `<div><strong>${isAr ? 'اعتماد الإدارة:' : 'Approved By:'}</strong> ${escapeHtml(savedDoc.approvedBy)}</div>` : ''}
@@ -535,7 +731,7 @@ export default function FgDailyStocktakePanel({
     <thead>
       <tr>
         <th class="num">#</th>
-        <th>${isAr ? 'الصنف (أو خيار التعبئة)' : 'Product (or Packaging Option)'}</th>
+        <th>${isAr ? 'الصنف / التصميم' : 'Product / Packaging Artwork'}</th>
         <th class="closure">${isAr ? 'الإقفال المتوقع' : 'Expected Closure'}</th>
         <th class="closure">${isAr ? 'الإقفال الفعلي (الجرد)' : 'Actual (Stocktake) Closure'}</th>
       </tr>
@@ -570,6 +766,23 @@ export default function FgDailyStocktakePanel({
     }, 180);
   };
 
+  const activePopoverRow = useMemo(
+    () => (activePopover ? computedRows.find((r) => r.lineKey === activePopover.lineKey) || null : null),
+    [activePopover, computedRows]
+  );
+
+  const popoverCoords = useMemo(() => {
+    if (!activePopover?.anchorRect) return { top: 80, left: 24 };
+    const r = activePopover.anchorRect;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const width = Math.min(430, vw - 24);
+    const left = Math.max(12, Math.min(vw - width - 12, r.left + r.width / 2 - width / 2));
+    const spaceBelow = vh - r.bottom;
+    const top = spaceBelow >= 280 ? r.bottom + 6 : Math.max(12, r.top - 300);
+    return { top, left, width };
+  }, [activePopover]);
+
   return (
     <div className="space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
       {/* Working Days Calendar Strip & Status Banner */}
@@ -589,12 +802,11 @@ export default function FgDailyStocktakePanel({
             {!isSelectedWorkingDay && (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[11px] font-bold">
                 <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                <span>{isAr ? 'يوم عطلة أسبوعية (جمعة/سبت) — مسموح في حالات التشغيل الإضافي' : 'Weekend (Fri/Sat) — Overtime Count Allowed'}</span>
+                <span>
+                  {isAr ? 'يوم عطلة أسبوعية (جمعة/سبت) — مسموح في حالات التشغيل الإضافي' : 'Weekend (Fri/Sat) — Overtime Count Allowed'}
+                </span>
               </span>
             )}
-            <span className="font-mono text-[11px] font-bold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
-              {stocktakeId}
-            </span>
           </div>
 
           {/* Current Document Lifecycle Status */}
@@ -611,19 +823,29 @@ export default function FgDailyStocktakePanel({
                 <AlertTriangle className="h-4 w-4 text-rose-600" />
                 <span>
                   {isAr
-                    ? `مرصود ${stats.discrepancyCount} فرق بانتظار المراجعة والاعتماد`
-                    : `${stats.discrepancyCount} Discrepancy Flagged — Pending Admin`}
+                    ? `مرصود ${stats.discrepancyCount} فرق${stats.uncountedCount > 0 ? ` • ${stats.uncountedCount} بدون عد` : ' بانتظار اعتماد الأدمن'}`
+                    : `${stats.discrepancyCount} Discrepancy${stats.uncountedCount > 0 ? ` • ${stats.uncountedCount} pending` : ' — Pending Admin'}`}
                 </span>
               </span>
-            ) : savedDoc ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-black">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                <span>{isAr ? 'محفوظ ومتطابق بالكامل ✓' : 'Saved & Matched ✓'}</span>
+            ) : stats.uncountedCount > 0 ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold">
+                <Clock className="h-4 w-4 text-slate-500" />
+                <span>
+                  {savedDoc
+                    ? isAr
+                      ? `مسودة محفوظة • متبقي ${stats.uncountedCount} صنف بدون عد`
+                      : `Draft Saved • ${stats.uncountedCount} uncounted`
+                    : isAr
+                      ? `جرد جديد • ${stats.uncountedCount} صنف بانتظار العد`
+                      : `New Count • ${stats.uncountedCount} pending`}
+                </span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold">
-                <ClipboardCheck className="h-4 w-4 text-slate-500" />
-                <span>{isAr ? 'جرد جديد (غير محفوظ بعد)' : 'New Draft (Not Saved)'}</span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-black">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <span>
+                  {savedDoc ? (isAr ? 'محفوظ ومتطابق بالكامل ✓' : 'Saved & Matched ✓') : isAr ? 'جاهز للحفظ (متطابق بالكامل)' : 'Ready to Save (Matched)'}
+                </span>
               </span>
             )}
           </div>
@@ -652,6 +874,8 @@ export default function FgDailyStocktakePanel({
                     ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
                     : st === 'matched'
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                    : st === 'draft'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
                     : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                 }`}
               >
@@ -659,6 +883,7 @@ export default function FgDailyStocktakePanel({
                 {st === 'approved' && <ShieldCheck className="h-3 w-3" />}
                 {st === 'discrepancy_pending' && <AlertTriangle className="h-3 w-3" />}
                 {st === 'matched' && <Check className="h-3 w-3" />}
+                {st === 'draft' && <Clock className="h-3 w-3" />}
               </button>
             );
           })}
@@ -675,7 +900,7 @@ export default function FgDailyStocktakePanel({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث باسم المنتج، الكود، أو خيار التعبئة...' : 'Search product, SKU, or option...'}
+                placeholder={isAr ? 'بحث باسم المنتج أو التصميم...' : 'Search product or artwork name...'}
                 className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-teal-600 outline-none"
               />
             </div>
@@ -695,14 +920,26 @@ export default function FgDailyStocktakePanel({
 
             <button
               type="button"
-              onClick={() => setOnlyDiscrepant((v) => !v)}
+              onClick={() => setStatusFilter((s) => (s === 'discrepant' ? 'all' : 'discrepant'))}
               className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
-                onlyDiscrepant
+                statusFilter === 'discrepant'
                   ? 'bg-rose-600 text-white border-rose-600'
                   : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
               }`}
             >
-              {isAr ? `الفروقات فقط (${stats.discrepancyCount})` : `Discrepancies Only (${stats.discrepancyCount})`}
+              {isAr ? `الفروقات فقط (${stats.discrepancyCount})` : `Discrepancies (${stats.discrepancyCount})`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter((s) => (s === 'uncounted' ? 'all' : 'uncounted'))}
+              className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                statusFilter === 'uncounted'
+                  ? 'bg-slate-800 text-white border-slate-800'
+                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+              }`}
+            >
+              {isAr ? `بدون عد (${stats.uncountedCount})` : `Pending (${stats.uncountedCount})`}
             </button>
           </div>
 
@@ -711,18 +948,19 @@ export default function FgDailyStocktakePanel({
               <>
                 <button
                   type="button"
-                  onClick={handleMatchAllExpected}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
-                  title={isAr ? 'ضبط جميع الكميات الفعلية لتطابق المتوقع' : 'Reset all actual counts to expected'}
+                  onClick={handleFillRemainingExpected}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold transition cursor-pointer"
+                  title={isAr ? 'تعبئة الصفوف الفارغة فقط بالأرصدة المتوقعة' : 'Fill blank uncounted rows with Expected counts'}
                 >
-                  {isAr ? 'مطابقة الكل للمتوقع' : 'Reset to Expected'}
+                  <CopyCheck className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'تعبئة المتبقي بالمتوقع' : 'Fill Remaining'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleClearAllActuals}
                   className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
                 >
-                  {isAr ? 'تصفير الفعلي' : 'Zero Actuals'}
+                  {isAr ? 'تفريغ الكل' : 'Clear All'}
                 </button>
                 <button
                   type="button"
@@ -731,7 +969,7 @@ export default function FgDailyStocktakePanel({
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition cursor-pointer disabled:opacity-50"
                 >
                   {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                  <span>{savedDoc ? (isAr ? 'تعديل وحفظ الجرد' : 'Update Stocktake') : (isAr ? 'حفظ الجرد اليومي' : 'Save Stocktake')}</span>
+                  <span>{savedDoc ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'حفظ الجرد اليومي' : 'Save Stocktake')}</span>
                 </button>
               </>
             )}
@@ -739,8 +977,10 @@ export default function FgDailyStocktakePanel({
             {!isApproved && canApproveStocktake && (
               <button
                 type="button"
+                disabled={stats.uncountedCount > 0}
                 onClick={() => setApproveConfirmOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                title={stats.uncountedCount > 0 ? (isAr ? 'أكمل عد كل الأصناف أولاً' : 'Complete all counts first') : ''}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-xs transition cursor-pointer disabled:opacity-45"
               >
                 <ShieldCheck className="h-4 w-4" />
                 <span>{isAr ? 'اعتماد الأدمن وتسوية الفروقات' : 'Admin Approve & Adjust'}</span>
@@ -799,8 +1039,8 @@ export default function FgDailyStocktakePanel({
             <thead>
               <tr className="bg-slate-900 text-white text-[11px] font-extrabold">
                 <th className="py-3 px-3 text-center w-10">#</th>
-                <th className="py-3 px-3 text-start">{isAr ? 'الصنف / خيار التعبئة' : 'Product / Packaging Option'}</th>
-                <th className="py-3 px-3 text-center bg-slate-800">{isAr ? 'الإقفال المتوقع' : 'Expected Closure'}</th>
+                <th className="py-3 px-3 text-start">{isAr ? 'الصنف / التصميم' : 'Product / Packaging Artwork'}</th>
+                <th className="py-3 px-3 text-center bg-slate-800">{isAr ? 'الإقفال المتوقع (اضغط للتفاصيل)' : 'Expected Closure (Click Details)'}</th>
                 <th className="py-3 px-3 text-center bg-teal-950/70">{isAr ? 'الإقفال الفعلي (كراتين + فرط)' : 'Actual Stocktake Closure'}</th>
                 <th className="py-3 px-3 text-center">{isAr ? 'الفارق والحالة' : 'Variance & Flag'}</th>
                 <th className="py-3 px-3 text-start w-52">{isAr ? 'ملاحظات السطر' : 'Line Note'}</th>
@@ -816,59 +1056,88 @@ export default function FgDailyStocktakePanel({
               ) : (
                 filteredRows.map((row, idx) => {
                   const prodTitle = isAr ? row.skuNameAr : row.skuNameEn || row.skuNameAr;
-                  const optTitle = row.hasMultiOptions
-                    ? isAr
-                      ? row.optionNameAr || row.optionCode
-                      : row.optionNameEn || row.optionCode
-                    : '';
+                  const optTitle = row.hasMultiOptions ? row.optionArtworkName : '';
                   const cat = categoryMap[row.productionLine];
+                  const expSmart = formatClosureSmart(
+                    row.expectedSmallQty,
+                    row.packagingRatio,
+                    row.largeUnitName,
+                    row.smallUnit,
+                    isAr
+                  );
+                  const actSmart = row.isCounted
+                    ? formatClosureSmart(
+                        row.actualSmallQty,
+                        row.packagingRatio,
+                        row.largeUnitName,
+                        row.smallUnit,
+                        isAr
+                      )
+                    : null;
+                  const dayMovCount = row.dayBreakdown?.movements?.length || 0;
+                  const isPopoverOpen = activePopover?.lineKey === row.lineKey;
 
                   return (
                     <tr
                       key={row.lineKey}
                       className={
                         row.isDiscrepant
-                          ? row.varianceSmall < 0
+                          ? (row.varianceSmall || 0) < 0
                             ? 'bg-rose-50/45'
                             : 'bg-sky-50/45'
+                          : !row.isCounted
+                          ? 'bg-slate-50/30 hover:bg-slate-50/80'
                           : 'hover:bg-slate-50/70'
                       }
                     >
                       <td className="py-2.5 px-3 text-center font-mono text-slate-400 font-bold">{idx + 1}</td>
 
-                      {/* Product / Packaging Option */}
+                      {/* Product / Packaging Artwork Name ONLY (Zero SKU / Option Codes) */}
                       <td className="py-2.5 px-3">
                         <div className="font-extrabold text-slate-900">{prodTitle}</div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
-                          {optTitle ? (
-                            <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">
-                              {optTitle} ({row.optionCode})
+                          {optTitle && (
+                            <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">
+                              {optTitle}
                             </span>
-                          ) : (
-                            <span className="font-mono text-slate-500">{row.skuCode}</span>
                           )}
-                          <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-mono font-bold">
-                            1 × {row.packagingRatio} {row.smallUnit}
-                          </span>
                           {cat && (
-                            <span className="text-slate-400 font-semibold">
+                            <span className="text-slate-500 font-semibold">
                               {isAr ? cat.nameAr : cat.nameEn}
                             </span>
                           )}
                         </div>
                       </td>
 
-                      {/* Expected Closure */}
+                      {/* Expected Closure — Clickable to reveal Clean Day Movements Tooltip */}
                       <td className="py-2.5 px-3 text-center bg-slate-50/70">
-                        <div className="font-mono font-black text-slate-900">
-                          {formatClosureConcise(row.expectedSmallQty, row.packagingRatio, row.largeUnitName, row.smallUnit, isAr)}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-500">
-                          {Number(row.expectedSmallQty || 0).toLocaleString()} {row.smallUnit}
-                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setActivePopover((prev) =>
+                              prev?.lineKey === row.lineKey ? null : { lineKey: row.lineKey, anchorRect: rect }
+                            );
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
+                            isPopoverOpen
+                              ? 'bg-indigo-100 border-indigo-400 text-indigo-950 ring-2 ring-indigo-300/50'
+                              : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-slate-900'
+                          }`}
+                          title={isAr ? 'اضغط لعرض تفاصيل حركات اليوم' : 'Click to view day movement details'}
+                        >
+                          <span className="font-mono font-black">{expSmart.text}</span>
+                          {dayMovCount > 0 ? (
+                            <span className="px-1.5 py-0.2 rounded-full bg-indigo-100 text-indigo-800 text-[9px] font-mono font-black">
+                              {dayMovCount}
+                            </span>
+                          ) : (
+                            <Info className="h-3 w-3 text-slate-400" />
+                          )}
+                        </button>
                       </td>
 
-                      {/* Actual Closure Inputs (Cartons + Loose) */}
+                      {/* Actual Closure Inputs (Empty with Virtual Placeholders + Row Icon-Only Autofill) */}
                       <td className="py-2.5 px-3 text-center bg-teal-50/25">
                         <div className="flex items-center justify-center gap-1.5">
                           <div className="flex flex-col items-center">
@@ -877,9 +1146,10 @@ export default function FgDailyStocktakePanel({
                               min="0"
                               step="any"
                               disabled={!canEditCounts}
-                              value={isApproved ? row.actualCartons : draftInputs[row.lineKey]?.cartons ?? ''}
+                              placeholder={String(row.expectedCartons ?? 0)}
+                              value={isApproved ? row.actualCartons ?? '' : draftInputs[row.lineKey]?.cartons ?? ''}
                               onChange={(e) => updateLineDraft(row.lineKey, 'cartons', e.target.value)}
-                              className="w-20 px-2 py-1 border border-slate-300 rounded-lg text-center font-mono font-black text-slate-900 bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
+                              className="w-20 px-2 py-1 border border-slate-300 rounded-lg text-center font-mono font-black text-slate-900 placeholder:text-slate-300 placeholder:font-semibold bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
                             />
                             <span className="text-[9px] text-slate-500 font-bold mt-0.5">{row.largeUnitName}</span>
                           </div>
@@ -893,47 +1163,81 @@ export default function FgDailyStocktakePanel({
                                   min="0"
                                   step="any"
                                   disabled={!canEditCounts}
-                                  value={isApproved ? row.actualLooseUnits : draftInputs[row.lineKey]?.looseUnits ?? ''}
+                                  placeholder={String(row.expectedLooseUnits ?? 0)}
+                                  value={isApproved ? row.actualLooseUnits ?? '' : draftInputs[row.lineKey]?.looseUnits ?? ''}
                                   onChange={(e) => updateLineDraft(row.lineKey, 'looseUnits', e.target.value)}
-                                  className="w-16 px-2 py-1 border border-slate-300 rounded-lg text-center font-mono font-black text-slate-900 bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
+                                  className="w-16 px-2 py-1 border border-slate-300 rounded-lg text-center font-mono font-black text-slate-900 placeholder:text-slate-300 placeholder:font-semibold bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
                                 />
                                 <span className="text-[9px] text-slate-500 font-bold mt-0.5">{row.smallUnit}</span>
                               </div>
                             </>
                           )}
+
+                          {canEditCounts && (
+                            <button
+                              type="button"
+                              onClick={() => handleAutofillRow(row)}
+                              title={isAr ? 'نسخ المتوقع إلى الفعلي' : 'Mirror Expected into Actual'}
+                              aria-label={isAr ? 'نسخ المتوقع إلى الفعلي' : 'Mirror Expected into Actual'}
+                              className="p-1.5 mb-3 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 transition cursor-pointer shrink-0"
+                            >
+                              <CopyCheck className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
-                        <div className="text-[10px] font-mono text-teal-800 font-bold mt-0.5">
-                          = {Number(row.actualSmallQty || 0).toLocaleString()} {row.smallUnit}
-                        </div>
+                        {actSmart && actSmart.hasRemainder && (
+                          <div className="text-[10px] font-mono text-teal-800 font-bold mt-0.5">
+                            = {Number(row.actualSmallQty || 0).toLocaleString()} {row.smallUnit}
+                          </div>
+                        )}
                       </td>
 
                       {/* Variance & Flag */}
                       <td className="py-2.5 px-3 text-center">
-                        {!row.isDiscrepant ? (
+                        {!row.isCounted ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-bold">
+                            <Clock className="h-3 w-3" />
+                            <span>{isAr ? 'بانتظار الجرد' : 'Pending Count'}</span>
+                          </span>
+                        ) : !row.isDiscrepant ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black">
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             <span>{isAr ? 'متطابق' : 'Matched'}</span>
                           </span>
                         ) : (
-                          <div className="space-y-0.5">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black font-mono ${
-                                row.varianceSmall < 0
-                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
-                                  : 'bg-sky-100 text-sky-800 border-sky-300'
-                              }`}
-                            >
-                              <AlertTriangle className="h-3 w-3 shrink-0" />
-                              <span>
-                                {row.varianceLarge > 0 ? '+' : ''}
-                                {row.varianceLarge} {row.largeUnitName}
-                              </span>
-                            </span>
-                            <div className="text-[10px] font-mono font-bold text-slate-600">
-                              ({row.varianceSmall > 0 ? '+' : ''}
-                              {row.varianceSmall} {row.smallUnit})
-                            </div>
-                          </div>
+                          (() => {
+                            const varSmart = formatClosureSmart(
+                              Math.abs(row.varianceSmall || 0),
+                              row.packagingRatio,
+                              row.largeUnitName,
+                              row.smallUnit,
+                              isAr
+                            );
+                            const sign = (row.varianceSmall || 0) > 0 ? '+' : '-';
+                            return (
+                              <div className="space-y-0.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black font-mono ${
+                                    (row.varianceSmall || 0) < 0
+                                      ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                      : 'bg-sky-100 text-sky-800 border-sky-300'
+                                  }`}
+                                >
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                  <span>
+                                    {sign}
+                                    {varSmart.text}
+                                  </span>
+                                </span>
+                                {varSmart.hasRemainder && (
+                                  <div className="text-[10px] font-mono font-bold text-slate-600">
+                                    ({sign}
+                                    {Math.abs(row.varianceSmall || 0)} {row.smallUnit})
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()
                         )}
                       </td>
 
@@ -956,6 +1260,161 @@ export default function FgDailyStocktakePanel({
           </table>
         </div>
       </div>
+
+      {/* Portal Clean Day Movements Tooltip on Expected Closure Click */}
+      {activePopoverRow &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            dir={isAr ? 'rtl' : 'ltr'}
+            style={{
+              position: 'fixed',
+              top: `${popoverCoords.top}px`,
+              left: `${popoverCoords.left}px`,
+              width: `${popoverCoords.width}px`,
+              zIndex: 9998,
+            }}
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+          >
+            {(() => {
+              const bd = activePopoverRow.dayBreakdown || {
+                date: selectedDate,
+                openingSmall: 0,
+                openingLarge: 0,
+                closingSmall: activePopoverRow.expectedSmallQty,
+                closingLarge: activePopoverRow.expectedLargeQty,
+                movements: [],
+              };
+              const prodTitle = isAr
+                ? activePopoverRow.skuNameAr
+                : activePopoverRow.skuNameEn || activePopoverRow.skuNameAr;
+              const optTitle = activePopoverRow.hasMultiOptions ? activePopoverRow.optionArtworkName : '';
+              const openSmart = formatClosureSmart(
+                bd.openingSmall,
+                activePopoverRow.packagingRatio,
+                activePopoverRow.largeUnitName,
+                activePopoverRow.smallUnit,
+                isAr
+              );
+              const closeSmart = formatClosureSmart(
+                activePopoverRow.expectedSmallQty,
+                activePopoverRow.packagingRatio,
+                activePopoverRow.largeUnitName,
+                activePopoverRow.smallUnit,
+                isAr
+              );
+
+              return (
+                <>
+                  {/* Popover Header */}
+                  <div className="px-4 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-xs truncate">
+                        {prodTitle}
+                        {optTitle ? ` — ${optTitle}` : ''}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-300">
+                        {isAr ? 'تفاصيل حركات يوم:' : 'Day Movements:'} {selectedDate}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActivePopover(null)}
+                      className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer shrink-0"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {/* Body: Opening -> Movements -> Closing */}
+                  <div className="p-3 space-y-2 text-xs max-h-72 overflow-y-auto">
+                    {/* Opening Balance */}
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                      <span className="font-extrabold text-slate-700">
+                        {isAr ? 'رصيد أول اليوم (الافتتاحي)' : 'Day Opening Balance'}
+                      </span>
+                      <span className="font-mono font-black text-slate-900">{openSmart.text}</span>
+                    </div>
+
+                    {/* Chronological Day Movements */}
+                    {bd.movements.length === 0 ? (
+                      <div className="py-4 text-center text-[11px] text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
+                        {isAr
+                          ? 'لا توجد حركات مسجلة في هذا اليوم — الرصيد ثابت من أول اليوم.'
+                          : 'No movements recorded on this working day.'}
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                        {bd.movements.map((mov) => {
+                          const meta = MOVEMENT_BADGE_CONFIG[mov.type] || {
+                            labelAr: mov.type,
+                            labelEn: mov.type,
+                            sign: mov.direction === 'IN' ? '+' : '-',
+                            pillClass: 'bg-slate-100 text-slate-700 border-slate-200',
+                            icon: Info,
+                          };
+                          const MovIcon = meta.icon;
+                          const qtySmall = mov.direction === 'IN' ? mov.qtyInSmall : mov.qtyOutSmall;
+                          const qtySmart = formatClosureSmart(
+                            qtySmall,
+                            activePopoverRow.packagingRatio,
+                            activePopoverRow.largeUnitName,
+                            activePopoverRow.smallUnit,
+                            isAr
+                          );
+                          const clientLabel =
+                            mov.clientName ||
+                            (['SALES_DISPATCH', 'SALES_RETURN', 'TRIP_CLIENT_RETURN'].includes(mov.type)
+                              ? mov.batchOrLot
+                              : '');
+
+                          return (
+                            <div key={mov.id} className="px-3 py-2 bg-white flex items-start justify-between gap-2">
+                              <div className="space-y-0.5 min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-extrabold ${meta.pillClass}`}>
+                                    <MovIcon className="h-3 w-3 shrink-0" />
+                                    <span>{isAr ? meta.labelAr : meta.labelEn}</span>
+                                  </span>
+                                  {clientLabel && (
+                                    <span className="text-[11px] font-black text-slate-900 truncate max-w-[180px]">
+                                      {clientLabel}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-500 truncate">
+                                  {mov.refNumber ? <span className="font-mono font-bold me-1">{mov.refNumber}</span> : null}
+                                  {!clientLabel && (isAr ? mov.noteAr : mov.noteEn)}
+                                </div>
+                              </div>
+                              <span
+                                className={`font-mono font-black text-xs shrink-0 ${
+                                  meta.sign === '+' ? 'text-emerald-700' : 'text-rose-700'
+                                }`}
+                              >
+                                {meta.sign}
+                                {qtySmart.text}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Expected Closure Footer */}
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <span className="font-black text-emerald-900">
+                        {isAr ? '= الإقفال المتوقع لنهاية اليوم' : '= Expected Day Closure'}
+                      </span>
+                      <span className="font-mono font-black text-emerald-800">{closeSmart.text}</span>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
+          </div>,
+          document.body
+        )}
 
       {/* Admin Approve Inconsistencies Confirmation Modal */}
       {approveConfirmOpen && (
