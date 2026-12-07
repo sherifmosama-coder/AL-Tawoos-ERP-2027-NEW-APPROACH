@@ -1426,9 +1426,9 @@ export default function CashVoucherModal({
 
           {/* 4. Accounting Hierarchy & Entity Linking (Suppliers / Salaries / Clients / GL) */}
           <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
               {/* Main GL Account (SearchableSelect with Add New) */}
-              <div>
+              <div className="md:col-span-5">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   {isAr ? 'الحساب الرئيسي (الأستاذ العام):' : 'Main GL Account:'}
                 </label>
@@ -1448,11 +1448,12 @@ export default function CashVoucherModal({
                   placeholder={isAr ? '-- اختر حساب الأستاذ العام --' : '-- Select GL Account --'}
                   onCreateNew={(typedQuery) => handleOpenCreateMainAccount(typedQuery)}
                   createLabel={isAr ? '+ إضافة حساب أستاذ عام جديد' : '+ Add New GL Account'}
+                  allowWrap
                 />
               </div>
 
-              {/* Sub-Ledger / Beneficiary (SearchableSelect with Add New) */}
-              <div>
+              {/* Sub-Ledger / Beneficiary (SearchableSelect with Add New, full client name accommodation) */}
+              <div className="md:col-span-7">
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   {isAr ? 'الحساب المساعد / المستفيد:' : 'Sub-Ledger / Beneficiary:'}
                 </label>
@@ -1470,6 +1471,7 @@ export default function CashVoucherModal({
                     value={targetSafeId}
                     onChange={(val) => setTargetSafeId(val)}
                     isAr={isAr}
+                    allowWrap
                     placeholder={isAr ? '-- اختر الخزينة المستلمة --' : '-- Select Receiving Vault --'}
                   />
                 ) : (
@@ -1485,6 +1487,7 @@ export default function CashVoucherModal({
                       setSelectedClientInvoices({});
                     }}
                     isAr={isAr}
+                    allowWrap
                     placeholder={
                       accountRole === 'supplier'
                         ? (isAr ? '-- اختر المورد المعتمد --' : '-- Select Approved Supplier --')

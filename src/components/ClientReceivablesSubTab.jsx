@@ -421,28 +421,31 @@ export default function ClientReceivablesSubTab({
     setIsM2mModalOpen(true);
   };
 
+  // Cash-only safes for client collection initiation from Dues Tracking
+  // (Bank/cheque receipts must be recorded first in Finance -> Banks, then linked via Settle M2M)
   const allCollectionSafes = useMemo(() => {
-    const safes = (cashSafes || []).map((s) => ({ ...s, __kind: 'safe' }));
-    const banks = (bankAccounts || []).map((b) => ({
-      ...b,
-      id: b.id?.startsWith('BANK-') ? b.id : `BANK-${b.id}`,
-      nameAr: b.bankNameAr || b.accountNameAr || b.nameAr || b.bankName || b.id,
-      nameEn: b.bankNameEn || b.accountNameEn || b.nameEn || b.bankName || b.id,
-      __kind: 'bank'
-    }));
-    return [...safes, ...banks];
-  }, [cashSafes, bankAccounts]);
+    return (cashSafes || [])
+      .filter((s) => !s.isDeleted && !String(s.id || '').startsWith('BANK-'))
+      .map((s) => ({ ...s, __kind: 'safe' }));
+  }, [cashSafes]);
 
   const triggerCollectForClient = (clientId) => {
     if (!onOpenClientCollection) return;
     if (allCollectionSafes.length === 0) {
-      alert(isAr ? 'لا توجد خزائن أو حسابات بنكية نشطة.' : 'No active cash safes or bank accounts found.');
+      alert(
+        isAr
+          ? 'لا توجد خزائن نقدية نشطة. للتحصيلات البنكية يرجى تسجيلها أولاً في تبويب البنوك ثم تخصيصها من زر (تسوية).'
+          : 'No active cash safes found. Bank receipts must be recorded first in Finance → Banks, then allocated via Settle (M2M).'
+      );
       return;
     }
     if (allCollectionSafes.length === 1) {
       onOpenClientCollection(allCollectionSafes[0], clientId, clients);
     } else {
-      setSafePickerTarget({ clientId, clientName: clientsById[clientId]?.tradeNameAr || clientId });
+      setSafePickerTarget({
+        clientId,
+        clientName: clientsById[clientId]?.tradeNameAr || clientsById[clientId]?.nameAr || clientId,
+      });
     }
   };
 
@@ -714,10 +717,11 @@ export default function ClientReceivablesSubTab({
                             <button
                               type="button"
                               onClick={() => triggerCollectForClient(r.clientId)}
+                              title={isAr ? 'تحصيل نقدي في الخزينة (التحصيلات البنكية تُسجل من تبويب البنوك أولاً)' : 'Record Cash Safe Collection (Bank receipts are recorded in Banks first)'}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-black cursor-pointer"
                             >
                               <Receipt className="w-3.5 h-3.5" />
-                              <span>{isAr ? 'تحصيل' : 'Collect'}</span>
+                              <span>{isAr ? 'تحصيل نقدي' : 'Cash Collect'}</span>
                             </button>
                           </div>
                         </td>
@@ -798,10 +802,11 @@ export default function ClientReceivablesSubTab({
                           <button
                             type="button"
                             onClick={() => triggerCollectForClient(row.clientId)}
+                            title={isAr ? 'تحصيل نقدي في الخزينة (التحصيلات البنكية تُسجل من تبويب البنوك أولاً)' : 'Record Cash Safe Collection (Bank receipts are recorded in Banks first)'}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black cursor-pointer"
                           >
                             <Receipt className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'سند تحصيل' : 'Collect'}</span>
+                            <span>{isAr ? 'تحصيل نقدي' : 'Cash Collect'}</span>
                           </button>
                         </div>
                       </td>
@@ -814,16 +819,23 @@ export default function ClientReceivablesSubTab({
         )}
       </div>
 
-      {/* Safe/Bank Picker Modal when multiple safes exist */}
+      {/* Cash Safe Picker Modal when multiple physical cash safes exist */}
       {safePickerTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4" dir={isAr ? 'rtl' : 'ltr'}>
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Vault className="w-5 h-5 text-emerald-600" />
-                <h4 className="text-sm font-black text-slate-900">
-                  {isAr ? `اختر الخزينة / البنك لتحصيل: ${safePickerTarget.clientName}` : `Select Safe / Bank for ${safePickerTarget.clientName}`}
-                </h4>
+                <Vault className="w-5 h-5 text-emerald-600 shrink-0" />
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">
+                    {isAr ? `اختر الخزينة النقدية لتحصيل: ${safePickerTarget.clientName}` : `Select Cash Safe for ${safePickerTarget.clientName}`}
+                  </h4>
+                  <p className="text-[10px] text-slate-500 font-semibold mt-0.5">
+                    {isAr
+                      ? 'للتحصيلات البنكية أو الشيكات: تُسجل في تبويب (البنوك) أولاً ثم تُخصص عبر زر (تسوية).'
+                      : 'Bank & cheque receipts are recorded in Banks first, then allocated here via Settle.'}
+                  </p>
+                </div>
               </div>
             </div>
             <div className="max-h-64 overflow-y-auto space-y-1.5">
@@ -839,7 +851,7 @@ export default function ClientReceivablesSubTab({
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 flex items-center justify-between text-xs font-bold text-slate-800 cursor-pointer"
                 >
                   <span>{isAr ? (s.nameAr || s.name || s.id) : (s.nameEn || s.nameAr || s.id)}</span>
-                  <span className="text-[10px] font-mono text-slate-400">{s.__kind === 'bank' ? 'BANK' : 'SAFE'}</span>
+                  <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">SAFE</span>
                 </button>
               ))}
             </div>
