@@ -139,10 +139,10 @@ export default function BankSmartChipPopover({
                 <span className="text-slate-500 font-bold">{isAr ? '١. تاريخ التسجيل (Posting):' : '1. Posting Date:'}</span>
                 <span className="font-mono font-bold text-slate-800">{tx.postingDate || '—'}</span>
               </div>
-              {tx.chequeDueDate && (
+              {(tx.documentDate || tx.chequeDueDate) && (
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-500 font-bold">{isAr ? 'تاريخ استحقاق الشيك:' : 'Cheque Due Date:'}</span>
-                  <span className="font-mono font-bold text-indigo-700">{tx.chequeDueDate}</span>
+                  <span className="text-slate-500 font-bold">{isAr ? 'تاريخ المستند / الشيك:' : 'Document / Cheque Date:'}</span>
+                  <span className="font-mono font-bold text-indigo-700">{tx.documentDate || tx.chequeDueDate}</span>
                 </div>
               )}
               <div className="flex items-center justify-between text-[11px]">

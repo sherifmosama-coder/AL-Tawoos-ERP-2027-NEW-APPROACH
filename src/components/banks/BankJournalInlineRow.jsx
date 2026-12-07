@@ -1,9 +1,23 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Check, X, Maximize2, Sparkles, Loader2 } from 'lucide-react';
 import {
-  BANK_JOURNAL_TRANX_TYPES,
+  Check,
+  X,
+  Maximize2,
+  Sparkles,
+  Loader2,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Lock
+} from 'lucide-react';
+import {
+  BANK_BASE_TRANX_CATEGORIES,
+  BANK_BASE_CATEGORY_MAP,
   BANK_TRANX_TYPE_MAP,
   BANK_TX_STATUSES,
+  inferBankGroup,
+  resolveTranxTypeFromBaseAndDirection,
+  splitTranxTypeToBaseAndDirection,
+  sortBankAccountsCurrentNonCpsFirst,
   resolveTransactionRuleDefaults,
   getAccountDisplayName
 } from '../../utils/bankEngine';
@@ -11,26 +25,50 @@ import SearchableSelect from '../SearchableSelect';
 
 export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId = '') {
   const today = new Date().toISOString().slice(0, 10);
+  const sortedBanks = sortBankAccountsCurrentNonCpsFirst(
+    (banksList || []).filter((b) => b.isActive !== false)
+  );
+
   if (seedTx) {
-    const isIn = (Number(seedTx.debit) || 0) > 0;
-    const amt = isIn ? Number(seedTx.debit) : Number(seedTx.credit);
+    const resolvedType = seedTx.tranxType || 'cheque_in';
+    const { baseType, direction } =
+      seedTx.baseType && seedTx.direction
+        ? { baseType: seedTx.baseType, direction: seedTx.direction }
+        : splitTranxTypeToBaseAndDirection(resolvedType, seedTx.debit, seedTx.credit);
+    const isIn = direction === 'in';
+    const amt =
+      seedTx.amount !== undefined && seedTx.amount !== ''
+        ? Number(seedTx.amount)
+        : isIn
+        ? Number(seedTx.debit)
+        : Number(seedTx.credit);
+    const matchedBank = banksList.find((b) => b.id === (seedTx.bankAccountId || defaultBankId)) || sortedBanks[0] || {};
+    const ownTargetBank = seedTx.toOwnAccountId
+      ? banksList.find((b) => b.id === seedTx.toOwnAccountId)
+      : null;
+
     return {
       id: seedTx.id || '',
-      bankAccountId: seedTx.bankAccountId || defaultBankId || banksList[0]?.id || '',
-      tranxType: seedTx.tranxType || 'cheque_in',
-      direction: isIn ? 'in' : 'out',
+      selectedBankGroup: seedTx.selectedBankGroup || inferBankGroup(matchedBank),
+      bankAccountId: seedTx.bankAccountId || defaultBankId || sortedBanks[0]?.id || '',
+      baseType,
+      tranxType: resolveTranxTypeFromBaseAndDirection(baseType, direction),
+      direction,
       amount: amt > 0 ? String(amt) : '',
       postingDate: seedTx.postingDate || today,
+      documentDate: seedTx.documentDate || seedTx.chequeDueDate || '',
       chequeDueDate: seedTx.chequeDueDate || '',
       expectedValueDate: seedTx.expectedValueDate || seedTx.postingDate || today,
       valueDate: seedTx.valueDate || '',
       status: seedTx.status || 'not_yet',
       feeAmount: String(seedTx.feeAmount ?? 0),
       feeRuleSource: seedTx.feeRuleSource || 'manual',
-      feeManuallyEdited: true,
-      expectedManuallyEdited: true,
-      counterpartyBankCode: seedTx.counterpartyBankCode || '',
+      feeManuallyEdited: Boolean(seedTx.id || seedTx.feeManuallyEdited),
+      expectedManuallyEdited: Boolean(seedTx.id || seedTx.expectedManuallyEdited),
+      isOwnTransfer: Boolean(seedTx.isOwnTransfer || seedTx.toOwnAccountId),
+      toOwnBankGroup: seedTx.toOwnBankGroup || (ownTargetBank ? inferBankGroup(ownTargetBank) : ''),
       toOwnAccountId: seedTx.toOwnAccountId || '',
+      counterpartyBankCode: seedTx.counterpartyBankCode || '',
       linkedSafeId: seedTx.linkedSafeId || '',
       chequeBookId: seedTx.chequeBookId || '',
       chequeSerial: seedTx.chequeSerial || '',
@@ -48,14 +86,17 @@ export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId =
     };
   }
 
-  const firstBank = banksList.find((b) => b.id === defaultBankId) || banksList[0] || {};
+  const firstBank = sortedBanks.find((b) => b.id === defaultBankId) || sortedBanks[0] || {};
   return {
     id: '',
+    selectedBankGroup: firstBank.id ? inferBankGroup(firstBank) : '',
     bankAccountId: firstBank.id || '',
+    baseType: 'cheque',
     tranxType: 'cheque_in',
     direction: 'in',
     amount: '',
     postingDate: today,
+    documentDate: '',
     chequeDueDate: '',
     expectedValueDate: today,
     valueDate: '',
@@ -64,8 +105,10 @@ export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId =
     feeRuleSource: 'bank_default',
     feeManuallyEdited: false,
     expectedManuallyEdited: false,
-    counterpartyBankCode: '',
+    isOwnTransfer: false,
+    toOwnBankGroup: '',
     toOwnAccountId: '',
+    counterpartyBankCode: '',
     linkedSafeId: '',
     chequeBookId: '',
     chequeSerial: '',
@@ -102,12 +145,21 @@ export default function BankJournalInlineRow({
     setDraft(buildInitialDraft(initialSeed, banksList, defaultBankId));
   }, [initialSeed?.id, defaultBankId]);
 
+  const sortedActiveBanks = useMemo(() => {
+    return sortBankAccountsCurrentNonCpsFirst(
+      (banksList || []).filter((b) => b.isActive !== false)
+    );
+  }, [banksList]);
+
   const activeBank = useMemo(
-    () => banksList.find((b) => b.id === draft.bankAccountId) || {},
-    [banksList, draft.bankAccountId]
+    () => sortedActiveBanks.find((b) => b.id === draft.bankAccountId) || {},
+    [sortedActiveBanks, draft.bankAccountId]
   );
 
-  const typeMeta = BANK_TRANX_TYPE_MAP[draft.tranxType] || BANK_TRANX_TYPE_MAP.cheque_in;
+  const baseCat = BANK_BASE_CATEGORY_MAP[draft.baseType] || BANK_BASE_CATEGORY_MAP.cheque;
+  const resolvedTranxType = resolveTranxTypeFromBaseAndDirection(draft.baseType, draft.direction);
+  const typeMeta = BANK_TRANX_TYPE_MAP[resolvedTranxType] || BANK_TRANX_TYPE_MAP.cheque_in;
+
   const counterpartyOptions = useMemo(() => {
     const raw = Array.isArray(bankConfig?.counterpartyBanks) ? bankConfig.counterpartyBanks : [];
     return raw.filter((c) => c.isActive !== false);
@@ -126,19 +178,29 @@ export default function BankJournalInlineRow({
 
   const rulePreview = useMemo(() => {
     if (!activeBank?.id) return null;
-    if (!['cheque_in', 'cheque_out', 'transfer_in', 'transfer_out', 'cash_deposit', 'cash_withdrawal'].includes(draft.tranxType)) {
+    if (!['cheque_in', 'cheque_out', 'transfer_in', 'transfer_out', 'cash_deposit', 'cash_withdrawal'].includes(resolvedTranxType)) {
       return null;
     }
     return resolveTransactionRuleDefaults({
       account: activeBank,
       bankConfig,
-      tranxType: draft.tranxType,
+      tranxType: resolvedTranxType,
       amount: Number(draft.amount) || 0,
       counterpartyBankCode: draft.counterpartyBankCode,
       postingDate: draft.postingDate,
-      chequeDueDate: draft.chequeDueDate,
+      chequeDueDate: draft.baseType === 'cheque' ? (draft.documentDate || draft.chequeDueDate) : '',
     });
-  }, [activeBank, bankConfig, draft.tranxType, draft.amount, draft.counterpartyBankCode, draft.postingDate, draft.chequeDueDate]);
+  }, [
+    activeBank,
+    bankConfig,
+    resolvedTranxType,
+    draft.baseType,
+    draft.amount,
+    draft.counterpartyBankCode,
+    draft.postingDate,
+    draft.documentDate,
+    draft.chequeDueDate,
+  ]);
 
   useEffect(() => {
     if (!rulePreview) return;
@@ -158,16 +220,31 @@ export default function BankJournalInlineRow({
     });
   }, [rulePreview]);
 
-  const handleTypeChange = (nextType) => {
-    const meta = BANK_TRANX_TYPE_MAP[nextType];
-    const nextDir = meta?.direction === 'out' ? 'out' : meta?.direction === 'in' ? 'in' : draft.direction;
+  const handleBaseTypeChange = (nextBase) => {
+    const cat = BANK_BASE_CATEGORY_MAP[nextBase] || BANK_BASE_CATEGORY_MAP.cheque;
+    const nextDir = cat.allowDirectionToggle ? draft.direction : cat.defaultDirection;
+    const nextType = resolveTranxTypeFromBaseAndDirection(nextBase, nextDir);
+    const nextMeta = BANK_TRANX_TYPE_MAP[nextType];
     setDraft((prev) => ({
       ...prev,
-      tranxType: nextType,
+      baseType: nextBase,
       direction: nextDir,
+      tranxType: nextType,
       feeManuallyEdited: false,
       expectedManuallyEdited: false,
-      counterAccountCode: meta?.defaultCounterGl || prev.counterAccountCode,
+      counterAccountCode: nextMeta?.defaultCounterGl || prev.counterAccountCode,
+    }));
+  };
+
+  const handleDirectionChange = (nextDir) => {
+    if (!baseCat.allowDirectionToggle) return;
+    const nextType = resolveTranxTypeFromBaseAndDirection(draft.baseType, nextDir);
+    setDraft((prev) => ({
+      ...prev,
+      direction: nextDir,
+      tranxType: nextType,
+      feeManuallyEdited: false,
+      expectedManuallyEdited: false,
     }));
   };
 
@@ -191,8 +268,10 @@ export default function BankJournalInlineRow({
     const selectedGl = accountsList.find((a) => String(a.code || a.id) === String(draft.counterAccountCode));
     onSave({
       ...draft,
+      tranxType: resolvedTranxType,
       tranxTypeLabelAr: typeMeta?.labelAr || '',
       tranxTypeLabelEn: typeMeta?.labelEn || '',
+      chequeDueDate: draft.baseType === 'cheque' ? (draft.documentDate || draft.chequeDueDate) : '',
       debit: isInflow ? numAmount : 0,
       credit: isInflow ? 0 : numAmount,
       feeAmount: Math.max(0, Number(draft.feeAmount) || 0),
@@ -201,68 +280,139 @@ export default function BankJournalInlineRow({
   };
 
   return (
-    <tr className="bg-blue-50/75 border-y-2 border-blue-400 shadow-xs">
-      {/* Col 1: Mode & Ref */}
+    <tr className="bg-slate-50/95 border-y-2 border-blue-500 shadow-xs">
+      {/* Col 1: Mode & Reference */}
       <td className="px-2.5 py-2.5 align-top">
-        <div className="space-y-1.5 min-w-[90px]">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-extrabold">
-            <Sparkles className="h-2.5 w-2.5" />
-            <span>{mode === 'create' ? (isAr ? 'سطر سريع' : 'Quick Row') : (draft.id || 'Edit')}</span>
+        <div className="space-y-1.5 min-w-[98px]">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-extrabold">
+            <Sparkles className="h-2.5 w-2.5 text-emerald-400" />
+            <span>{mode === 'create' ? (isAr ? 'إدخال سريع' : 'Quick Entry') : draft.id}</span>
           </span>
           <input
             type="text"
             value={draft.refNumber}
-            onChange={(e) => setDraft((p) => ({ ...p, refNumber: e.target.value }))}
+            onChange={(e) => setDraft((p) => ({ ...p, refNumber: e.target.value, chequeSerial: e.target.value }))}
             placeholder={isAr ? 'مرجع / شيك #' : 'Ref / Cheque #'}
-            className="w-full px-2 py-1 bg-white border border-blue-200 rounded-lg text-[11px] font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            className="w-full px-2 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-mono font-bold focus:ring-2 focus:ring-blue-500 focus:outline-none"
           />
         </div>
       </td>
 
-      {/* Col 2: Account & Type */}
+      {/* Col 2: Account (Current non-CPS first) + Type + Smart Direction Toggle */}
       <td className="px-2.5 py-2.5 align-top">
-        <div className="space-y-1.5 min-w-[165px]">
+        <div className="space-y-1.5 min-w-[185px]">
           <select
             value={draft.bankAccountId}
-            onChange={(e) => setDraft((p) => ({ ...p, bankAccountId: e.target.value, feeManuallyEdited: false, expectedManuallyEdited: false }))}
-            className="w-full px-2 py-1 bg-white border border-blue-200 rounded-lg text-[11px] font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            onChange={(e) => {
+              const b = sortedActiveBanks.find((item) => item.id === e.target.value);
+              setDraft((p) => ({
+                ...p,
+                bankAccountId: e.target.value,
+                selectedBankGroup: b ? inferBankGroup(b) : p.selectedBankGroup,
+                feeManuallyEdited: false,
+                expectedManuallyEdited: false,
+              }));
+            }}
+            className="w-full px-2 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
           >
             <option value="">{isAr ? 'اختر الحساب البنكي...' : 'Select Account...'}</option>
-            {banksList.filter((b) => b.isActive !== false).map((b) => (
+            {sortedActiveBanks.map((b) => (
               <option key={b.id} value={b.id}>
-                {getAccountDisplayName(b, isAr)} ({b.currency || 'EGP'})
+                {inferBankGroup(b)} • {getAccountDisplayName(b, isAr)} {b.isCps ? '[CPS]' : ''} ({b.currency || 'EGP'})
               </option>
             ))}
           </select>
-          <select
-            value={draft.tranxType}
-            onChange={(e) => handleTypeChange(e.target.value)}
-            className="w-full px-2 py-1 bg-white border border-blue-200 rounded-lg text-[11px] font-bold text-slate-700 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-          >
-            {BANK_JOURNAL_TRANX_TYPES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {isAr ? t.labelAr : t.labelEn}
-              </option>
-            ))}
-          </select>
+
+          <div className="flex items-center gap-1">
+            <select
+              value={draft.baseType}
+              onChange={(e) => handleBaseTypeChange(e.target.value)}
+              className="flex-1 px-2 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            >
+              {BANK_BASE_TRANX_CATEGORIES.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {isAr ? cat.labelAr : cat.labelEn}
+                </option>
+              ))}
+            </select>
+
+            {baseCat.allowDirectionToggle ? (
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white overflow-hidden shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleDirectionChange('in')}
+                  title={isAr ? 'وارد / إيداع (+)' : 'Incoming (+)'}
+                  className={`px-2 py-1 text-[10px] font-black inline-flex items-center gap-0.5 cursor-pointer transition ${
+                    draft.direction === 'in'
+                      ? 'bg-emerald-600 text-white'
+                      : 'text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  <ArrowDownLeft className="h-3 w-3" />
+                  <span>{isAr ? 'وارد' : 'IN'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDirectionChange('out')}
+                  title={isAr ? 'صادر / خصم (-)' : 'Outgoing (-)'}
+                  className={`px-2 py-1 text-[10px] font-black inline-flex items-center gap-0.5 cursor-pointer transition ${
+                    draft.direction === 'out'
+                      ? 'bg-rose-600 text-white'
+                      : 'text-slate-500 hover:bg-slate-50'
+                  }`}
+                >
+                  <ArrowUpRight className="h-3 w-3" />
+                  <span>{isAr ? 'صادر' : 'OUT'}</span>
+                </button>
+              </div>
+            ) : (
+              <span className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-black shrink-0">
+                <Lock className="h-2.5 w-2.5" />
+                <span>{isAr ? 'صادر' : 'OUT'}</span>
+              </span>
+            )}
+          </div>
         </div>
       </td>
 
-      {/* Col 3: 3-Date, Status & Counterparty / GL */}
+      {/* Col 3: 3-Date + Document Date + Status + Counterparty / GL */}
       <td className="px-2.5 py-2.5 align-top">
-        <div className="space-y-1.5 min-w-[240px]">
+        <div className="space-y-1.5 min-w-[270px]">
+          <div className="grid grid-cols-3 gap-1">
+            <div title={isAr ? 'تاريخ التسجيل والإدخال بالبنك (Posting Date)' : 'Initiation / Posting Date'}>
+              <span className="text-[9px] font-bold text-slate-400 block">{isAr ? 'التسجيل' : 'Post'}</span>
+              <input
+                type="date"
+                value={draft.postingDate}
+                onChange={(e) => setDraft((p) => ({ ...p, postingDate: e.target.value, expectedManuallyEdited: false }))}
+                className="w-full px-1 py-0.5 bg-white border border-slate-200 rounded text-[10px] font-mono"
+              />
+            </div>
+            <div title={isAr ? 'تاريخ القيمة المتوقع حسب قواعد البنك' : 'Expected Value Date (from bank rules)'}>
+              <span className="text-[9px] font-bold text-amber-700 block">{isAr ? 'المتوقع' : 'Expected'}</span>
+              <input
+                type="date"
+                value={draft.expectedValueDate}
+                onChange={(e) => setDraft((p) => ({ ...p, expectedValueDate: e.target.value, expectedManuallyEdited: true }))}
+                className="w-full px-1 py-0.5 bg-amber-50/80 border border-amber-200 rounded text-[10px] font-mono text-amber-900"
+              />
+            </div>
+            <div title={isAr ? 'التاريخ المدون على المستند / الشيك' : 'Date written on the document / cheque'}>
+              <span className="text-[9px] font-bold text-indigo-700 block">{isAr ? 'المستند' : 'Doc Date'}</span>
+              <input
+                type="date"
+                value={draft.documentDate}
+                onChange={(e) => setDraft((p) => ({ ...p, documentDate: e.target.value, expectedManuallyEdited: false }))}
+                className="w-full px-1 py-0.5 bg-white border border-indigo-200 rounded text-[10px] font-mono"
+              />
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-1.5">
-            <input
-              type="date"
-              value={draft.postingDate}
-              onChange={(e) => setDraft((p) => ({ ...p, postingDate: e.target.value, expectedManuallyEdited: false }))}
-              title={isAr ? 'تاريخ التسجيل (Posting Date)' : 'Posting Date'}
-              className="px-1.5 py-1 bg-white border border-blue-200 rounded-lg text-[10px] font-mono"
-            />
             <select
               value={draft.status}
               onChange={(e) => handleStatusChange(e.target.value)}
-              className="px-1.5 py-1 bg-white border border-blue-200 rounded-lg text-[11px] font-bold text-slate-800"
+              className="px-1.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-800"
             >
               {BANK_TX_STATUSES.map((st) => (
                 <option key={st.id} value={st.id}>
@@ -270,30 +420,22 @@ export default function BankJournalInlineRow({
                 </option>
               ))}
             </select>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <input
-              type="date"
-              value={draft.expectedValueDate}
-              onChange={(e) => setDraft((p) => ({ ...p, expectedValueDate: e.target.value, expectedManuallyEdited: true }))}
-              title={isAr ? 'تاريخ القيمة المتوقع' : 'Expected Value Date'}
-              className="px-1.5 py-1 bg-amber-50/70 border border-amber-200 rounded-lg text-[10px] font-mono text-amber-900"
-            />
+
             {draft.status === 'done' ? (
               <input
                 type="date"
                 value={draft.valueDate}
                 onChange={(e) => setDraft((p) => ({ ...p, valueDate: e.target.value }))}
-                title={isAr ? 'تاريخ القيمة الفعلي' : 'Actual Value Date'}
+                title={isAr ? 'تاريخ القيمة الفعلي (Value Date)' : 'Actual Value Date'}
                 className="px-1.5 py-1 bg-emerald-50 border border-emerald-300 rounded-lg text-[10px] font-mono font-bold text-emerald-900"
               />
             ) : (
               <select
                 value={draft.counterpartyBankCode}
                 onChange={(e) => setDraft((p) => ({ ...p, counterpartyBankCode: e.target.value, feeManuallyEdited: false, expectedManuallyEdited: false }))}
-                className="px-1.5 py-1 bg-white border border-blue-200 rounded-lg text-[10px] font-bold text-slate-700"
+                className="px-1.5 py-1 bg-white border border-slate-200 rounded-lg text-[10px] font-bold text-slate-700"
               >
-                <option value="">{isAr ? 'نفس البنك / بدون مقابل' : 'Same / No Counterparty'}</option>
+                <option value="">{isAr ? 'البنك المقابل (اختياري)' : 'Counterparty Bank'}</option>
                 {counterpartyOptions.map((c) => (
                   <option key={c.code} value={c.code}>
                     {c.code} — {isAr ? (c.nameAr || c.nameEn) : (c.nameEn || c.nameAr)}
@@ -302,21 +444,12 @@ export default function BankJournalInlineRow({
               </select>
             )}
           </div>
-          <div className="text-[10px]">
-            <SearchableSelect
-              options={glOptions}
-              value={draft.counterAccountCode}
-              onChange={(val) => setDraft((p) => ({ ...p, counterAccountCode: val || '' }))}
-              placeholder={isAr ? 'حساب الأستاذ المقابل (اختياري)...' : 'Counter GL Account...'}
-              isAr={isAr}
-            />
-          </div>
         </div>
       </td>
 
-      {/* Col 4: Memo */}
+      {/* Col 4: Memo & GL */}
       <td className="px-2.5 py-2.5 align-top">
-        <div className="space-y-1.5 min-w-[155px]">
+        <div className="space-y-1.5 min-w-[165px]">
           <input
             type="text"
             value={draft.description}
@@ -325,64 +458,37 @@ export default function BankJournalInlineRow({
               if (e.key === 'Enter' && canSave) submitInline();
             }}
             placeholder={isAr ? 'البيان / الوصف...' : 'Description / memo...'}
-            className="w-full px-2 py-1.5 bg-white border border-blue-200 rounded-lg text-[11px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            className="w-full px-2 py-1 bg-white border border-slate-200 rounded-lg text-[11px] focus:ring-2 focus:ring-blue-500 focus:outline-none"
           />
-          {(draft.tranxType === 'cheque_in' || draft.tranxType === 'cheque_out') && (
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-bold text-slate-500 shrink-0">
-                {isAr ? 'استحقاق:' : 'Due:'}
-              </span>
-              <input
-                type="date"
-                value={draft.chequeDueDate}
-                onChange={(e) => setDraft((p) => ({ ...p, chequeDueDate: e.target.value, expectedManuallyEdited: false }))}
-                className="flex-1 px-1.5 py-0.5 bg-white border border-blue-200 rounded text-[10px] font-mono"
-              />
-            </div>
-          )}
+          <div className="text-[10px]">
+            <SearchableSelect
+              options={glOptions}
+              value={draft.counterAccountCode}
+              onChange={(val) => setDraft((p) => ({ ...p, counterAccountCode: val || '' }))}
+              placeholder={isAr ? 'الحساب المقابل (AUTO)' : 'Counter GL (AUTO)'}
+              isAr={isAr}
+            />
+          </div>
         </div>
       </td>
 
       {/* Col 5: Amount & Fee */}
       <td className="px-2.5 py-2.5 align-top">
-        <div className="space-y-1.5 min-w-[125px]">
-          <div className="flex items-center gap-1">
-            {typeMeta?.direction === 'variable' ? (
-              <button
-                type="button"
-                onClick={() => setDraft((p) => ({ ...p, direction: p.direction === 'in' ? 'out' : 'in' }))}
-                className={`px-1.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${
-                  draft.direction === 'in'
-                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                    : 'bg-rose-100 text-rose-800 border-rose-300'
-                }`}
-              >
-                {draft.direction === 'in' ? '+' : '-'}
-              </button>
-            ) : (
-              <span
-                className={`px-1.5 py-1 rounded-lg text-[10px] font-black border ${
-                  draft.direction === 'in'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-rose-50 text-rose-700 border-rose-200'
-                }`}
-              >
-                {draft.direction === 'in' ? (isAr ? 'وارد' : 'IN') : (isAr ? 'صادر' : 'OUT')}
-              </span>
-            )}
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={draft.amount}
-              onChange={(e) => setDraft((p) => ({ ...p, amount: e.target.value, feeManuallyEdited: false }))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && canSave) submitInline();
-              }}
-              placeholder="0.00"
-              className="w-full px-2 py-1 bg-white border border-blue-200 rounded-lg text-xs font-mono font-black text-slate-900 text-end focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            />
-          </div>
+        <div className="space-y-1.5 min-w-[115px]">
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={draft.amount}
+            onChange={(e) => setDraft((p) => ({ ...p, amount: e.target.value, feeManuallyEdited: false }))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && canSave) submitInline();
+            }}
+            placeholder="0.00"
+            className={`w-full px-2 py-1 bg-white border rounded-lg text-xs font-mono font-black text-end focus:ring-2 focus:ring-blue-500 focus:outline-none ${
+              draft.direction === 'in' ? 'border-emerald-300 text-emerald-800' : 'border-rose-300 text-rose-800'
+            }`}
+          />
 
           <div className="flex items-center gap-1">
             <span className="text-[10px] font-bold text-purple-700 shrink-0">
@@ -400,7 +506,7 @@ export default function BankJournalInlineRow({
         </div>
       </td>
 
-      {/* Col 6: Save / Expand / Cancel */}
+      {/* Col 6: Save / Full Modal / Cancel */}
       <td className="px-2.5 py-2.5 align-top">
         <div className="flex flex-col gap-1 min-w-[92px]">
           <button
@@ -415,12 +521,12 @@ export default function BankJournalInlineRow({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => onExpandFullModal(draft)}
-              title={isAr ? 'فتح النموذج الكامل (المرفقات، الأطراف، الخزينة)' : 'Expand Full Modal'}
-              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold cursor-pointer"
+              onClick={() => onExpandFullModal({ ...draft, tranxType: resolvedTranxType })}
+              title={isAr ? 'فتح النموذج الكامل (المرفقات، التحويل الداخلي، الأطراف)' : 'Expand Full Modal'}
+              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold cursor-pointer"
             >
               <Maximize2 className="h-3 w-3" />
-              <span>{isAr ? 'تفصيل' : 'Full'}</span>
+              <span>{isAr ? 'كامل' : 'Full'}</span>
             </button>
             <button
               type="button"

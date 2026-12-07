@@ -11,20 +11,47 @@ import {
   RotateCcw,
   ShieldCheck,
   ArrowLeftRight,
+  ArrowDownLeft,
+  ArrowUpRight,
   Coins,
   Calendar,
-  BookOpen
+  BookOpen,
+  Info,
+  Lock,
+  FileText
 } from 'lucide-react';
 import {
-  BANK_JOURNAL_TRANX_TYPES,
+  BANK_BASE_TRANX_CATEGORIES,
+  BANK_BASE_CATEGORY_MAP,
   BANK_TRANX_TYPE_MAP,
+  BANK_NATURE_MAP,
   BANK_TX_STATUSES,
+  inferBankGroup,
+  resolveBankGroupBrand,
+  resolveTranxTypeFromBaseAndDirection,
+  sortBankAccountsCurrentNonCpsFirst,
   resolveTransactionRuleDefaults,
-  getAccountDisplayName
+  getAccountDisplayName,
+  getAccountBookBalance
 } from '../../utils/bankEngine';
 import { buildInitialDraft } from './BankJournalInlineRow';
 import { fileToDataUrl } from '../../firebase';
+import BankGroupAvatar from './BankGroupAvatar';
 import SearchableSelect from '../SearchableSelect';
+
+function DateInfoLabel({ label, tooltip }) {
+  return (
+    <div className="flex items-center justify-between gap-1 mb-1">
+      <span className="text-[10px] font-extrabold text-slate-700">{label}</span>
+      <span className="group relative inline-flex items-center cursor-help">
+        <Info className="h-3.5 w-3.5 text-slate-400 group-hover:text-blue-600 transition" />
+        <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-full mb-1.5 start-1/2 -translate-x-1/2 w-56 p-2 rounded-xl bg-slate-900 text-white text-[10px] font-medium leading-relaxed shadow-xl z-50">
+          {tooltip}
+        </span>
+      </span>
+    </div>
+  );
+}
 
 export default function BankTransactionModal({
   isOpen = false,
@@ -65,12 +92,40 @@ export default function BankTransactionModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
+  const activeSortedBanks = useMemo(() => {
+    return sortBankAccountsCurrentNonCpsFirst(
+      (banksList || []).filter((b) => b.isActive !== false)
+    );
+  }, [banksList]);
+
+  const bankGroups = useMemo(() => {
+    return Array.from(new Set(activeSortedBanks.map((b) => inferBankGroup(b)))).sort();
+  }, [activeSortedBanks]);
+
+  const groupFilteredAccounts = useMemo(() => {
+    if (!form.selectedBankGroup || form.selectedBankGroup === 'ALL') {
+      return activeSortedBanks;
+    }
+    const list = activeSortedBanks.filter((b) => inferBankGroup(b) === form.selectedBankGroup);
+    return sortBankAccountsCurrentNonCpsFirst(list);
+  }, [activeSortedBanks, form.selectedBankGroup]);
+
   const activeBank = useMemo(
-    () => banksList.find((b) => b.id === form.bankAccountId) || {},
-    [banksList, form.bankAccountId]
+    () => activeSortedBanks.find((b) => b.id === form.bankAccountId) || {},
+    [activeSortedBanks, form.bankAccountId]
   );
 
-  const typeMeta = BANK_TRANX_TYPE_MAP[form.tranxType] || BANK_TRANX_TYPE_MAP.cheque_in;
+  const baseCat = BANK_BASE_CATEGORY_MAP[form.baseType] || BANK_BASE_CATEGORY_MAP.cheque;
+  const resolvedTranxType = resolveTranxTypeFromBaseAndDirection(form.baseType, form.direction);
+  const typeMeta = BANK_TRANX_TYPE_MAP[resolvedTranxType] || BANK_TRANX_TYPE_MAP.cheque_in;
+
+  const ownTargetAccounts = useMemo(() => {
+    const others = activeSortedBanks.filter((b) => b.id !== form.bankAccountId);
+    if (!form.toOwnBankGroup) return others;
+    return sortBankAccountsCurrentNonCpsFirst(
+      others.filter((b) => inferBankGroup(b) === form.toOwnBankGroup)
+    );
+  }, [activeSortedBanks, form.bankAccountId, form.toOwnBankGroup]);
 
   const counterpartyOptions = useMemo(() => {
     const raw = Array.isArray(bankConfig?.counterpartyBanks) ? bankConfig.counterpartyBanks : [];
@@ -105,19 +160,31 @@ export default function BankTransactionModal({
 
   const rulePreview = useMemo(() => {
     if (!activeBank?.id) return null;
-    if (!['cheque_in', 'cheque_out', 'transfer_in', 'transfer_out', 'cash_deposit', 'cash_withdrawal'].includes(form.tranxType)) {
+    if (!['cheque_in', 'cheque_out', 'transfer_in', 'transfer_out', 'cash_deposit', 'cash_withdrawal'].includes(resolvedTranxType)) {
       return null;
     }
     return resolveTransactionRuleDefaults({
       account: activeBank,
       bankConfig,
-      tranxType: form.tranxType,
+      tranxType: resolvedTranxType,
       amount: Number(form.amount) || 0,
-      counterpartyBankCode: form.counterpartyBankCode,
+      counterpartyBankCode: form.isOwnTransfer ? form.toOwnBankGroup : form.counterpartyBankCode,
       postingDate: form.postingDate,
-      chequeDueDate: form.chequeDueDate,
+      chequeDueDate: form.baseType === 'cheque' ? (form.documentDate || form.chequeDueDate) : '',
     });
-  }, [activeBank, bankConfig, form.tranxType, form.amount, form.counterpartyBankCode, form.postingDate, form.chequeDueDate]);
+  }, [
+    activeBank,
+    bankConfig,
+    resolvedTranxType,
+    form.baseType,
+    form.amount,
+    form.isOwnTransfer,
+    form.toOwnBankGroup,
+    form.counterpartyBankCode,
+    form.postingDate,
+    form.documentDate,
+    form.chequeDueDate,
+  ]);
 
   useEffect(() => {
     if (!rulePreview) return;
@@ -183,6 +250,55 @@ export default function BankTransactionModal({
 
   if (!isOpen) return null;
 
+  const handleSelectBankGroup = (nextGroup) => {
+    const matching =
+      nextGroup === 'ALL'
+        ? activeSortedBanks
+        : sortBankAccountsCurrentNonCpsFirst(
+            activeSortedBanks.filter((b) => inferBankGroup(b) === nextGroup)
+          );
+    const currentStillValid = matching.some((b) => b.id === form.bankAccountId);
+    setForm((p) => ({
+      ...p,
+      selectedBankGroup: nextGroup,
+      bankAccountId: currentStillValid ? p.bankAccountId : (matching[0]?.id || ''),
+      chequeBookId: currentStillValid ? p.chequeBookId : '',
+      feeManuallyEdited: false,
+      expectedManuallyEdited: false,
+    }));
+  };
+
+  const handleBaseTypeChange = (nextBase) => {
+    const cat = BANK_BASE_CATEGORY_MAP[nextBase] || BANK_BASE_CATEGORY_MAP.cheque;
+    const nextDir = cat.allowDirectionToggle ? form.direction : cat.defaultDirection;
+    const nextType = resolveTranxTypeFromBaseAndDirection(nextBase, nextDir);
+    const nextMeta = BANK_TRANX_TYPE_MAP[nextType];
+    setForm((p) => ({
+      ...p,
+      baseType: nextBase,
+      direction: nextDir,
+      tranxType: nextType,
+      feeManuallyEdited: false,
+      expectedManuallyEdited: false,
+      linkedSafeId: nextBase === 'cash' ? p.linkedSafeId : '',
+      isOwnTransfer: ['fees', 'installment', 'hold'].includes(nextBase) ? false : p.isOwnTransfer,
+      toOwnAccountId: ['fees', 'installment', 'hold'].includes(nextBase) ? '' : p.toOwnAccountId,
+      counterAccountCode: nextMeta?.defaultCounterGl || p.counterAccountCode,
+    }));
+  };
+
+  const handleDirectionChange = (nextDir) => {
+    if (!baseCat.allowDirectionToggle) return;
+    const nextType = resolveTranxTypeFromBaseAndDirection(form.baseType, nextDir);
+    setForm((p) => ({
+      ...p,
+      direction: nextDir,
+      tranxType: nextType,
+      feeManuallyEdited: false,
+      expectedManuallyEdited: false,
+    }));
+  };
+
   const handleUploadFiles = async (e) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
@@ -210,6 +326,7 @@ export default function BankTransactionModal({
     e.preventDefault();
     const numAmount = Math.max(0, Number(form.amount) || 0);
     if (!form.bankAccountId || numAmount <= 0 || isSaving) return;
+    if (form.isOwnTransfer && !form.toOwnAccountId) return;
 
     const isInflow = form.direction === 'in';
     const selectedGl = accountsList.find((a) => String(a.code || a.id) === String(form.counterAccountCode));
@@ -217,8 +334,12 @@ export default function BankTransactionModal({
 
     onSave({
       ...form,
+      tranxType: resolvedTranxType,
       tranxTypeLabelAr: typeMeta?.labelAr || '',
       tranxTypeLabelEn: typeMeta?.labelEn || '',
+      chequeDueDate: form.baseType === 'cheque' ? (form.documentDate || form.chequeDueDate) : '',
+      toOwnAccountId: form.isOwnTransfer ? form.toOwnAccountId : '',
+      counterpartyBankCode: form.isOwnTransfer ? '' : form.counterpartyBankCode,
       debit: isInflow ? numAmount : 0,
       credit: isInflow ? 0 : numAmount,
       feeAmount: Math.max(0, Number(form.feeAmount) || 0),
@@ -227,8 +348,10 @@ export default function BankTransactionModal({
     });
   };
 
-  const isCheque = form.tranxType === 'cheque_in' || form.tranxType === 'cheque_out';
-  const isCashType = form.tranxType === 'cash_deposit' || form.tranxType === 'cash_withdrawal';
+  const isCheque = form.baseType === 'cheque';
+  const isCashType = form.baseType === 'cash';
+  const supportsOwnTransfer = ['cheque', 'transfer', 'cash'].includes(form.baseType);
+  const formatMoney = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return createPortal(
     <div
@@ -239,24 +362,24 @@ export default function BankTransactionModal({
     >
       <div
         dir={isAr ? 'rtl' : 'ltr'}
-        className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[93vh] flex flex-col overflow-hidden"
       >
-        {/* Header */}
-        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+        {/* Modal Header */}
+        <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-blue-600 text-white">
+            <div className="p-2.5 rounded-2xl bg-blue-500/20 border border-blue-400/30 text-blue-300">
               <Landmark className="h-5 w-5" />
             </div>
             <div>
               <h3 className="font-black text-sm sm:text-base">
                 {mode === 'edit'
                   ? (isAr ? `تعديل الحركة البنكية (${form.id})` : `Edit Bank Transaction (${form.id})`)
-                  : (isAr ? 'تسجيل حركة بنكية جديدة' : 'New Bank Transaction')}
+                  : (isAr ? 'تسجيل قيد وحركة بنكية' : 'Record Corporate Bank Transaction')}
               </h3>
               <p className="text-[11px] text-slate-300">
                 {isAr
-                  ? 'يدعم دورة التواريخ الثلاثة، توليد العمولات (.2)، التحويلات بين حساباتنا (.3)، والربط مع الخزائن والأستاذ العام.'
-                  : '3-date lifecycle, auto .2 fees, .3 own-account mirror, Cash Safe sync & General Ledger posting.'}
+                  ? '١) البنك والحساب والنوع والاتجاه  •  ٢) بيانات المستند والتواريخ والمبلغ  •  ٣) المرفقات والملاحظات والتوجيه'
+                  : '1) Bank, Account, Type & Direction  •  2) Document, Dates & Amount  •  3) Attachments, Notes & Accounting'}
               </p>
             </div>
           </div>
@@ -270,95 +393,236 @@ export default function BankTransactionModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden text-xs">
-          <div className="flex-1 overflow-y-auto p-5 space-y-4">
-            {/* Section 1: Core Account, Type, Amount & Direction */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'الحساب البنكي:' : 'Bank Account:'} *
-                </label>
-                <select
-                  required
-                  value={form.bankAccountId}
-                  onChange={(e) => setForm((p) => ({ ...p, bankAccountId: e.target.value, chequeBookId: '', feeManuallyEdited: false, expectedManuallyEdited: false }))}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
-                >
-                  <option value="">{isAr ? 'اختر الحساب...' : 'Select account...'}</option>
-                  {banksList.filter((b) => b.isActive !== false).map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {getAccountDisplayName(b, isAr)} ({b.currency || 'EGP'})
-                    </option>
-                  ))}
-                </select>
+          <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-slate-50/50">
+            {/* ═══════════════════════════════════════════════════════════════ */}
+            {/* SECTION 1: BANK GROUP -> ACCOUNT -> TYPE -> SMART DIRECTION     */}
+            {/* ═══════════════════════════════════════════════════════════════ */}
+            <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-6 w-6 rounded-full bg-slate-900 text-white text-[11px] font-black flex items-center justify-center">
+                    1
+                  </span>
+                  <h4 className="font-black text-xs sm:text-sm text-slate-900">
+                    {isAr ? 'البنك والحساب ونوع واتجاه الحركة' : 'Bank, Account, Transaction Type & Direction'}
+                  </h4>
+                </div>
+                {activeBank?.id && (
+                  <span className="text-[11px] font-mono font-bold text-slate-500">
+                    {isAr ? 'الرصيد:' : 'Bal:'}{' '}
+                    <span className="text-slate-900 font-black">
+                      {formatMoney(getAccountBookBalance(activeBank))} {activeBank.currency || 'EGP'}
+                    </span>
+                  </span>
+                )}
               </div>
 
+              {/* 1A: Branded Bank Name / Group Selector */}
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'نوع الحركة:' : 'Transaction Type:'} *
+                <label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">
+                  {isAr ? 'المؤسسة المصرفية (البنك):' : '1. Bank Institution (Group):'} *
                 </label>
-                <select
-                  value={form.tranxType}
-                  onChange={(e) => {
-                    const nextType = e.target.value;
-                    const meta = BANK_TRANX_TYPE_MAP[nextType];
-                    setForm((p) => ({
-                      ...p,
-                      tranxType: nextType,
-                      direction: meta?.direction === 'out' ? 'out' : meta?.direction === 'in' ? 'in' : p.direction,
-                      feeManuallyEdited: false,
-                      expectedManuallyEdited: false,
-                      linkedSafeId: nextType === 'cash_deposit' || nextType === 'cash_withdrawal' ? p.linkedSafeId : '',
-                      counterAccountCode: meta?.defaultCounterGl || p.counterAccountCode,
-                    }));
-                  }}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
-                >
-                  {BANK_JOURNAL_TRANX_TYPES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {isAr ? t.labelAr : t.labelEn}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'المبلغ والاتجاه:' : 'Amount & Direction:'} *
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={typeMeta?.direction !== 'variable'}
-                    onClick={() => setForm((p) => ({ ...p, direction: p.direction === 'in' ? 'out' : 'in' }))}
-                    className={`px-2.5 py-2 rounded-xl font-black border shrink-0 ${
-                      form.direction === 'in'
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : 'bg-rose-50 text-rose-800 border-rose-200'
-                    }`}
+                {bankGroups.length <= 8 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {bankGroups.map((g) => {
+                      const brand = resolveBankGroupBrand(g, bankConfig);
+                      const isSelected = form.selectedBankGroup === g;
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => handleSelectBankGroup(g)}
+                          style={
+                            isSelected
+                              ? {
+                                  backgroundColor: brand.secondaryColor,
+                                  borderColor: brand.primaryColor,
+                                  color: brand.textColor,
+                                }
+                              : undefined
+                          }
+                          className={`inline-flex items-center gap-2 ps-1.5 pe-3 py-1.5 rounded-2xl border text-xs font-extrabold transition cursor-pointer ${
+                            isSelected
+                              ? 'shadow-xs ring-2 ring-offset-1 ring-slate-900/15'
+                              : 'bg-slate-50 hover:bg-white border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <BankGroupAvatar bankGroup={g} brandOverride={brand} size="xs" />
+                          <span className="font-mono">{g}</span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => handleSelectBankGroup('ALL')}
+                      className={`px-3 py-1.5 rounded-2xl border text-[11px] font-bold transition cursor-pointer ${
+                        form.selectedBankGroup === 'ALL'
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {isAr ? 'الكل' : 'All'}
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    value={form.selectedBankGroup}
+                    onChange={(e) => handleSelectBankGroup(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
                   >
-                    {form.direction === 'in' ? (isAr ? 'وارد +' : 'IN +') : (isAr ? 'صادر -' : 'OUT -')}
-                  </button>
-                  <input
-                    type="number"
-                    required
-                    min="0.01"
-                    step="0.01"
-                    value={form.amount}
-                    onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value, feeManuallyEdited: false }))}
-                    placeholder="0.00"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-black text-sm text-slate-900 text-end"
-                  />
+                    <option value="ALL">{isAr ? 'كل البنوك' : 'All Banks'}</option>
+                    {bankGroups.map((g) => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {/* 1B: Account Selector (Current non-CPS on top) */}
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">
+                  {isAr ? 'الحساب البنكي (الحسابات الجارية العادية أولاً):' : '2. Bank Account (Current non-CPS prioritized on top):'} *
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-40 overflow-y-auto pe-1">
+                  {groupFilteredAccounts.map((acc) => {
+                    const isPicked = form.bankAccountId === acc.id;
+                    const natMeta = BANK_NATURE_MAP[acc.accountType || 'current'] || BANK_NATURE_MAP.current;
+                    const grp = inferBankGroup(acc);
+                    const brand = resolveBankGroupBrand(grp, bankConfig);
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() =>
+                          setForm((p) => ({
+                            ...p,
+                            bankAccountId: acc.id,
+                            selectedBankGroup: p.selectedBankGroup === 'ALL' ? 'ALL' : grp,
+                            chequeBookId: '',
+                            feeManuallyEdited: false,
+                            expectedManuallyEdited: false,
+                          }))
+                        }
+                        className={`text-start p-2.5 rounded-2xl border transition cursor-pointer flex items-center justify-between gap-2 ${
+                          isPicked
+                            ? 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-500/20 shadow-2xs'
+                            : 'bg-slate-50/70 hover:bg-white border-slate-200'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              style={{ backgroundColor: brand.primaryColor }}
+                              className="h-2 w-2 rounded-full shrink-0"
+                            />
+                            <span className="font-extrabold text-[11px] text-slate-900 truncate">
+                              {getAccountDisplayName(acc, isAr)}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${natMeta.badgeClass}`}>
+                              {isAr ? natMeta.labelAr : natMeta.labelEn}
+                            </span>
+                            {acc.isCps && (
+                              <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                CPS
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="font-mono text-[10px] font-bold text-slate-600 shrink-0">
+                          {acc.currency || 'EGP'}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-            </div>
 
-            {/* Section 2: 3-Date Lifecycle & Bank Fee */}
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-800">
-                  <Calendar className="h-4 w-4 text-blue-600" />
-                  <span>{isAr ? 'دورة التواريخ الثلاثة والحالة والعمولة' : '3-Date Clearing Lifecycle, Status & Bank Fee'}</span>
-                </span>
+              {/* 1C: Type of Transaction Alone + Smart Direction Toggle */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1">
+                <div className="md:col-span-7">
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">
+                    {isAr ? 'نوع الحركة البنكية:' : '3. Transaction Type:'} *
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {BANK_BASE_TRANX_CATEGORIES.map((cat) => {
+                      const active = form.baseType === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => handleBaseTypeChange(cat.id)}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                            active
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                              : 'bg-slate-50 hover:bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {isAr ? cat.labelAr : cat.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="md:col-span-5">
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">
+                    {isAr ? 'اتجاه التدفق النقدي:' : '4. Direction:'}
+                  </label>
+                  {baseCat.allowDirectionToggle ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleDirectionChange('in')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-black transition cursor-pointer ${
+                          form.direction === 'in'
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50'
+                        }`}
+                      >
+                        <ArrowDownLeft className="h-4 w-4" />
+                        <span>{isAr ? 'وارد (+)' : 'Incoming (+)'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDirectionChange('out')}
+                        className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-black transition cursor-pointer ${
+                          form.direction === 'out'
+                            ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50'
+                        }`}
+                      >
+                        <ArrowUpRight className="h-4 w-4" />
+                        <span>{isAr ? 'صادر (-)' : 'Outgoing (-)'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-black">
+                      <Lock className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'صادر تلقائياً (-)' : 'Fixed Outflow (-)'}</span>
+                    </div>
+                  )}
+                  <span className="text-[10px] font-bold text-slate-500 block mt-1">
+                    {isAr ? typeMeta.labelAr : typeMeta.labelEn}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* ═══════════════════════════════════════════════════════════════ */}
+            {/* SECTION 2: DOCUMENT DATA, AMOUNT, 3 DATES + DOC DATE & OWN ACCT */}
+            {/* ═══════════════════════════════════════════════════════════════ */}
+            <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-6 w-6 rounded-full bg-blue-600 text-white text-[11px] font-black flex items-center justify-center">
+                    2
+                  </span>
+                  <h4 className="font-black text-xs sm:text-sm text-slate-900">
+                    {isAr ? 'بيانات المستند والمبلغ والتواريخ' : 'Document Details, Amount & Date Schedule'}
+                  </h4>
+                </div>
                 {rulePreview && (
                   <button
                     type="button"
@@ -384,49 +648,59 @@ export default function BankTransactionModal({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              {/* 2A: Amount, Fee, Ref # & Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                    {isAr ? '١. تاريخ التسجيل:' : '1. Posting Date:'}
+                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                    {isAr ? `المبلغ (${activeBank?.currency || 'EGP'}):` : `Amount (${activeBank?.currency || 'EGP'}):`} *
                   </label>
                   <input
-                    type="date"
+                    type="number"
                     required
-                    value={form.postingDate}
-                    onChange={(e) => setForm((p) => ({ ...p, postingDate: e.target.value, expectedManuallyEdited: false }))}
-                    className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-xl font-mono text-[11px]"
+                    min="0.01"
+                    step="0.01"
+                    value={form.amount}
+                    onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value, feeManuallyEdited: false }))}
+                    placeholder="0.00"
+                    className={`w-full px-3 py-2 bg-slate-50 border rounded-xl font-mono font-black text-sm text-end focus:bg-white focus:ring-2 focus:ring-blue-500 ${
+                      form.direction === 'in' ? 'border-emerald-300 text-emerald-800' : 'border-rose-300 text-rose-800'
+                    }`}
                   />
                 </div>
 
-                {isCheque && (
-                  <div>
-                    <label className="block text-[10px] font-bold text-indigo-700 mb-1">
-                      {isAr ? 'استحقاق الشيك:' : 'Cheque Due:'}
-                    </label>
-                    <input
-                      type="date"
-                      value={form.chequeDueDate}
-                      onChange={(e) => setForm((p) => ({ ...p, chequeDueDate: e.target.value, expectedManuallyEdited: false }))}
-                      className="w-full px-2 py-1.5 bg-white border border-indigo-200 rounded-xl font-mono text-[11px]"
-                    />
-                  </div>
-                )}
-
                 <div>
-                  <label className="block text-[10px] font-bold text-amber-700 mb-1">
-                    {isAr ? '٢. المتوقع (Expected):' : '2. Expected Date:'}
+                  <label className="flex items-center gap-1 text-[11px] font-extrabold text-purple-800 mb-1">
+                    <Coins className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'العمولة البنكية (.2):' : 'Bank Fee (.2):'}</span>
                   </label>
                   <input
-                    type="date"
-                    value={form.expectedValueDate}
-                    onChange={(e) => setForm((p) => ({ ...p, expectedValueDate: e.target.value, expectedManuallyEdited: true }))}
-                    className="w-full px-2 py-1.5 bg-amber-50/70 border border-amber-200 rounded-xl font-mono text-[11px] font-bold text-amber-900"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.feeAmount}
+                    onChange={(e) => setForm((p) => ({ ...p, feeAmount: e.target.value, feeManuallyEdited: true, feeRuleSource: 'manual' }))}
+                    className="w-full px-3 py-2 bg-purple-50/60 border border-purple-200 rounded-xl font-mono font-black text-sm text-purple-900 text-end focus:bg-white focus:ring-2 focus:ring-purple-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                    {isAr ? 'الحالة:' : 'Status:'}
+                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                    {isCheque
+                      ? (isAr ? 'رقم الشيك:' : 'Cheque Number:')
+                      : (isAr ? 'رقم المرجع / الإشعار:' : 'Document / Transfer Ref #:')}
+                  </label>
+                  <input
+                    type="text"
+                    value={form.refNumber}
+                    onChange={(e) => setForm((p) => ({ ...p, refNumber: e.target.value, chequeSerial: e.target.value }))}
+                    placeholder={isCheque ? 'e.g., 68096944' : 'Ref #'}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
+                    {isAr ? 'حالة التنفيذ:' : 'Clearing Status:'}
                   </label>
                   <select
                     value={form.status}
@@ -441,7 +715,7 @@ export default function BankTransactionModal({
                             : '',
                       }));
                     }}
-                    className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-xl font-bold text-[11px]"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
                   >
                     {BANK_TX_STATUSES.map((st) => (
                       <option key={st.id} value={st.id}>
@@ -450,183 +724,362 @@ export default function BankTransactionModal({
                     ))}
                   </select>
                 </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-emerald-700 mb-1">
-                    {isAr ? '٣. الفعلي (Value Date):' : '3. Value Date:'}
-                  </label>
-                  <input
-                    type="date"
-                    disabled={form.status !== 'done'}
-                    value={form.valueDate}
-                    onChange={(e) => setForm((p) => ({ ...p, valueDate: e.target.value }))}
-                    className="w-full px-2 py-1.5 bg-emerald-50 border border-emerald-200 rounded-xl font-mono text-[11px] font-bold text-emerald-900 disabled:opacity-40"
-                  />
-                </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div className="flex items-center gap-2 bg-white border border-purple-200 rounded-xl px-3 py-2">
-                  <Coins className="h-4 w-4 text-purple-600 shrink-0" />
-                  <div className="flex-1">
-                    <label className="block text-[10px] font-bold text-purple-800">
-                      {isAr ? 'العمولة البنكية (تولد سطر .2 تلقائياً):' : 'Bank Fee (auto-spawns .2 Bank Charges row):'}
-                    </label>
+              {/* 2B: Dates with Hover Tooltips */}
+              <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-2xl">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <DateInfoLabel
+                      label={isAr ? '١. تاريخ التسجيل (Posting)' : '1. Initiation / Posting Date'}
+                      tooltip={
+                        isAr
+                          ? 'تاريخ تسجيل وإدخال الحركة أو تقديمها للبنك.'
+                          : 'Date the transaction was initiated or submitted to the bank.'
+                      }
+                    />
                     <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={form.feeAmount}
-                      onChange={(e) => setForm((p) => ({ ...p, feeAmount: e.target.value, feeManuallyEdited: true, feeRuleSource: 'manual' }))}
-                      className="w-full mt-0.5 font-mono font-black text-xs text-purple-900 focus:outline-none"
+                      type="date"
+                      required
+                      value={form.postingDate}
+                      onChange={(e) => setForm((p) => ({ ...p, postingDate: e.target.value, expectedManuallyEdited: false }))}
+                      className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl font-mono text-[11px]"
+                    />
+                  </div>
+
+                  <div>
+                    <DateInfoLabel
+                      label={isAr ? '٢. المتوقع (Expected Value)' : '2. Expected Value Date'}
+                      tooltip={
+                        isAr
+                          ? 'تاريخ القيمة المتوقع محسوباً تلقائياً وفق قواعد البنك وأيام العمل (الأحد–الخميس).'
+                          : 'Estimated clearing date calculated from bank fee/clearing rules and Egypt Sun–Thu working days.'
+                      }
+                    />
+                    <input
+                      type="date"
+                      value={form.expectedValueDate}
+                      onChange={(e) => setForm((p) => ({ ...p, expectedValueDate: e.target.value, expectedManuallyEdited: true }))}
+                      className="w-full px-2.5 py-1.5 bg-amber-50/70 border border-amber-200 rounded-xl font-mono text-[11px] font-bold text-amber-900"
+                    />
+                  </div>
+
+                  <div>
+                    <DateInfoLabel
+                      label={isAr ? '٣. التاريخ على المستند (Doc Date)' : '3. Date on Document'}
+                      tooltip={
+                        isAr
+                          ? 'التاريخ المدون على الشيك أو إيصال التحويل أو الإيداع (ويُستخدم كأساس لحساب الاستحقاق للشيكات المؤجلة).'
+                          : 'Date printed on the cheque, transfer slip, or deposit receipt (anchors clearing calculation for post-dated cheques).'
+                      }
+                    />
+                    <input
+                      type="date"
+                      value={form.documentDate}
+                      onChange={(e) => setForm((p) => ({ ...p, documentDate: e.target.value, expectedManuallyEdited: false }))}
+                      className="w-full px-2.5 py-1.5 bg-white border border-indigo-200 rounded-xl font-mono text-[11px] font-bold text-indigo-900"
+                    />
+                  </div>
+
+                  <div>
+                    <DateInfoLabel
+                      label={isAr ? '٤. تاريخ القيمة الفعلي (Value)' : '4. Actual Value Date'}
+                      tooltip={
+                        isAr
+                          ? 'التاريخ الفعلي لتأكيد وتنفيذ الحركة على كشف حساب البنك (يُفعل عند اختيار Done).'
+                          : 'Actual date funds settled on the bank statement (active when Status is Done).'
+                      }
+                    />
+                    <input
+                      type="date"
+                      disabled={form.status !== 'done'}
+                      value={form.valueDate}
+                      onChange={(e) => setForm((p) => ({ ...p, valueDate: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 bg-emerald-50 border border-emerald-200 rounded-xl font-mono text-[11px] font-bold text-emerald-900 disabled:opacity-45"
                     />
                   </div>
                 </div>
-
-                {isCheque && (
-                  <label className="flex items-center gap-2.5 bg-white border border-indigo-200 rounded-xl px-3 py-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.useNotesTransit}
-                      onChange={(e) => setForm((p) => ({ ...p, useNotesTransit: e.target.checked }))}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                    />
-                    <div className="text-[11px]">
-                      <span className="font-extrabold text-indigo-900 block">
-                        {isAr ? 'توسيط أوراق القبض / الدفع قبل التحصيل' : 'Post Notes Receivable/Payable Transit'}
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        {form.tranxType === 'cheque_in' ? '1020302' : '2020103'} → 1020102
-                      </span>
-                    </div>
-                  </label>
-                )}
-              </div>
-            </div>
-
-            {/* Section 3: Counterparty, Cheque Book Serial, Own-Account Mirror & Cash Safe Link */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'البنك المقابل (Counterparty):' : 'Counterparty Bank:'}
-                </label>
-                <select
-                  value={form.counterpartyBankCode}
-                  onChange={(e) => setForm((p) => ({ ...p, counterpartyBankCode: e.target.value, feeManuallyEdited: false, expectedManuallyEdited: false }))}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
-                >
-                  <option value="">{isAr ? 'نفس البنك / غير محدد' : 'Same Bank / None'}</option>
-                  {counterpartyOptions.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.code} — {isAr ? (c.nameAr || c.nameEn) : (c.nameEn || c.nameAr)}
-                    </option>
-                  ))}
-                </select>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  {isAr ? 'رقم المرجع / الشيك:' : 'Reference / Cheque Number:'}
-                </label>
-                <input
-                  type="text"
-                  value={form.refNumber}
-                  onChange={(e) => setForm((p) => ({ ...p, refNumber: e.target.value, chequeSerial: e.target.value }))}
-                  placeholder={isAr ? 'رقم الشيك أو مرجع التحويل' : 'Cheque serial or transfer reference'}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900"
-                />
-              </div>
-            </div>
-
-            {isCheque && accountChequeBooks.length > 0 && (
-              <div className="p-3 bg-blue-50/60 border border-blue-200 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="flex items-center gap-1 text-[11px] font-bold text-blue-900 mb-1">
-                    <BookOpen className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'دفتر الشيكات (اختياري):' : 'Cheque Book (Optional):'}</span>
-                  </label>
-                  <select
-                    value={form.chequeBookId}
-                    onChange={(e) => setForm((p) => ({ ...p, chequeBookId: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-bold"
-                  >
-                    <option value="">{isAr ? 'إدخال يدوي بدون ربط دفتر' : 'Manual serial'}</option>
-                    {accountChequeBooks.map((bk) => (
-                      <option key={bk.id} value={bk.id}>
-                        {bk.fromSerial} → {bk.toSerial}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {availableChequeSerials.length > 0 && (
+              {/* 2C: Cheque Book Picker / Own-Account Transfer vs External Counterparty / Cash Safe */}
+              {isCheque && accountChequeBooks.length > 0 && (
+                <div className="p-3 bg-blue-50/60 border border-blue-200 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-blue-900 mb-1">
-                      {isAr ? 'اختر رقم ورقة الشيك المتاحة:' : 'Pick Available Leaf Serial:'}
+                    <label className="flex items-center gap-1 text-[11px] font-bold text-blue-900 mb-1">
+                      <BookOpen className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'دفتر الشيكات (اختياري):' : 'Cheque Book (Optional):'}</span>
                     </label>
                     <select
-                      value={form.chequeSerial}
-                      onChange={(e) => setForm((p) => ({ ...p, chequeSerial: e.target.value, refNumber: e.target.value }))}
-                      className="w-full px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-mono font-bold"
+                      value={form.chequeBookId}
+                      onChange={(e) => setForm((p) => ({ ...p, chequeBookId: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-bold"
                     >
-                      <option value="">{isAr ? 'اختر السيريال...' : 'Select serial...'}</option>
-                      {availableChequeSerials.map((item) => (
-                        <option key={item.serial} value={item.serial} disabled={item.used}>
-                          {item.serial} {item.used ? (isAr ? '(مستخدم)' : '(Used)') : ''}
+                      <option value="">{isAr ? 'إدخال يدوي بدون ربط دفتر' : 'Manual serial'}</option>
+                      {accountChequeBooks.map((bk) => (
+                        <option key={bk.id} value={bk.id}>
+                          {bk.fromSerial} → {bk.toSerial}
                         </option>
                       ))}
                     </select>
                   </div>
-                )}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="flex items-center gap-1 text-[11px] font-bold text-cyan-800 mb-1">
-                  <ArrowLeftRight className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'تحويل إلى / من حسابنا الخاص (يولد سطر .3):' : 'To / From Own Account (auto-spawns .3 mirror):'}</span>
-                </label>
-                <select
-                  value={form.toOwnAccountId}
-                  onChange={(e) => setForm((p) => ({ ...p, toOwnAccountId: e.target.value, linkedSafeId: e.target.value ? '' : p.linkedSafeId }))}
-                  className="w-full px-3 py-2 bg-cyan-50/50 border border-cyan-200 rounded-xl font-bold text-slate-800"
-                >
-                  <option value="">{isAr ? 'حركة خارجية (ليست بين حساباتنا)' : 'External (Not Own-Account Transfer)'}</option>
-                  {banksList
-                    .filter((b) => b.isActive !== false && b.id !== form.bankAccountId)
-                    .map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {getAccountDisplayName(b, isAr)} ({b.currency || 'EGP'})
-                      </option>
-                    ))}
-                </select>
-              </div>
-
-              {isCashType && !form.toOwnAccountId && (
-                <div>
-                  <label className="block text-[11px] font-bold text-emerald-800 mb-1">
-                    {isAr ? 'ربط بخزينة نقدية (اختياري بدون تكرار قيد):' : 'Link Cash Safe (Optional, No GL Double-Post):'}
-                  </label>
-                  <select
-                    value={form.linkedSafeId}
-                    onChange={(e) => setForm((p) => ({ ...p, linkedSafeId: e.target.value }))}
-                    className="w-full px-3 py-2 bg-emerald-50/50 border border-emerald-200 rounded-xl font-bold text-slate-800"
-                  >
-                    <option value="">{isAr ? 'بدون ربط خزينة (حركة بنكية مستقلة)' : 'No Safe Link (Standalone Bank Entry)'}</option>
-                    {cashSafesList.filter((s) => !s.isDeleted).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {isAr ? (s.nameAr || s.id) : (s.nameEn || s.nameAr || s.id)}
-                      </option>
-                    ))}
-                  </select>
+                  {availableChequeSerials.length > 0 && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-blue-900 mb-1">
+                        {isAr ? 'رقم ورقة الشيك المتاحة:' : 'Available Leaf Serial:'}
+                      </label>
+                      <select
+                        value={form.chequeSerial}
+                        onChange={(e) => setForm((p) => ({ ...p, chequeSerial: e.target.value, refNumber: e.target.value }))}
+                        className="w-full px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-mono font-bold"
+                      >
+                        <option value="">{isAr ? 'اختر السيريال...' : 'Select serial...'}</option>
+                        {availableChequeSerials.map((item) => (
+                          <option key={item.serial} value={item.serial} disabled={item.used}>
+                            {item.serial} {item.used ? (isAr ? '(مستخدم)' : '(Used)') : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
 
-            {/* Section 4: GL Counter-Account, Cost Center & Partner */}
-            {!form.toOwnAccountId && !form.linkedSafeId && (
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {supportsOwnTransfer && (
+                <div className="p-3 bg-cyan-50/40 border border-cyan-200/80 rounded-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-cyan-950">
+                      <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-700" />
+                      <span>{isAr ? 'طرف الحركة المقابل:' : 'Transaction Counterparty / Destination:'}</span>
+                    </span>
+                    <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setForm((p) => ({ ...p, isOwnTransfer: false, toOwnAccountId: '', toOwnBankGroup: '' }))}
+                        className={`px-3 py-1 rounded-lg transition cursor-pointer ${
+                          !form.isOwnTransfer ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {isAr ? 'طرف خارجي / بنك آخر' : 'External Party / Bank'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const firstOther = activeSortedBanks.find((b) => b.id !== form.bankAccountId);
+                          setForm((p) => ({
+                            ...p,
+                            isOwnTransfer: true,
+                            linkedSafeId: '',
+                            toOwnBankGroup: p.toOwnBankGroup || (firstOther ? inferBankGroup(firstOther) : ''),
+                            toOwnAccountId: p.toOwnAccountId || firstOther?.id || '',
+                          }));
+                        }}
+                        className={`px-3 py-1 rounded-lg transition cursor-pointer ${
+                          form.isOwnTransfer ? 'bg-cyan-700 text-white' : 'text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        {isAr ? 'تحويل بين حساباتنا (.3)' : 'Internal Own-Account (.3)'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {form.isOwnTransfer ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-bold text-cyan-900 mb-1">
+                          {isAr ? 'بنك حسابنا المقابل:' : 'Target / Source Own Bank:'} *
+                        </label>
+                        <select
+                          required
+                          value={form.toOwnBankGroup}
+                          onChange={(e) => {
+                            const nextGrp = e.target.value;
+                            const candidates = sortBankAccountsCurrentNonCpsFirst(
+                              activeSortedBanks.filter((b) => b.id !== form.bankAccountId && (!nextGrp || inferBankGroup(b) === nextGrp))
+                            );
+                            setForm((p) => ({
+                              ...p,
+                              toOwnBankGroup: nextGrp,
+                              toOwnAccountId: candidates[0]?.id || '',
+                            }));
+                          }}
+                          className="w-full px-3 py-2 bg-white border border-cyan-300 rounded-xl font-bold text-slate-900"
+                        >
+                          <option value="">{isAr ? 'كل بنوك الشركة' : 'All Company Banks'}</option>
+                          {bankGroups.map((g) => (
+                            <option key={g} value={g}>{g}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-cyan-900 mb-1">
+                          {isAr ? 'حسابنا المقابل (يولد سطر .3 تلقائياً):' : 'Own Account (auto-spawns .3 mirror):'} *
+                        </label>
+                        <select
+                          required
+                          value={form.toOwnAccountId}
+                          onChange={(e) => setForm((p) => ({ ...p, toOwnAccountId: e.target.value }))}
+                          className="w-full px-3 py-2 bg-white border border-cyan-300 rounded-xl font-bold text-slate-900"
+                        >
+                          <option value="">{isAr ? 'اختر الحساب...' : 'Select own account...'}</option>
+                          {ownTargetAccounts.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {getAccountDisplayName(b, isAr)} {b.isCps ? '[CPS]' : ''} ({b.currency || 'EGP'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'البنك المقابل (لتطبيق قواعد العمولات والمقاصة):' : 'Counterparty Bank (for Fee & Clearing Rules):'}
+                        </label>
+                        <select
+                          value={form.counterpartyBankCode}
+                          onChange={(e) => setForm((p) => ({ ...p, counterpartyBankCode: e.target.value, feeManuallyEdited: false, expectedManuallyEdited: false }))}
+                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-800"
+                        >
+                          <option value="">{isAr ? 'نفس البنك / غير محدد' : 'Same Bank / None'}</option>
+                          {counterpartyOptions.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.code} — {isAr ? (c.nameAr || c.nameEn) : (c.nameEn || c.nameAr)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {isCashType && (
+                        <div>
+                          <label className="block text-[10px] font-bold text-emerald-800 mb-1">
+                            {isAr ? 'ربط بخزينة نقدية (اختياري):' : 'Link Cash Safe (Optional):'}
+                          </label>
+                          <select
+                            value={form.linkedSafeId}
+                            onChange={(e) => setForm((p) => ({ ...p, linkedSafeId: e.target.value }))}
+                            className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl font-bold text-slate-800"
+                          >
+                            <option value="">{isAr ? 'بدون ربط خزينة' : 'No Safe Link'}</option>
+                            {cashSafesList.filter((s) => !s.isDeleted).map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {isAr ? (s.nameAr || s.id) : (s.nameEn || s.nameAr || s.id)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {isCheque && (
+                        <label className="flex items-center gap-2.5 bg-white border border-indigo-200 rounded-xl px-3 py-2 cursor-pointer self-end">
+                          <input
+                            type="checkbox"
+                            checked={form.useNotesTransit}
+                            onChange={(e) => setForm((p) => ({ ...p, useNotesTransit: e.target.checked }))}
+                            className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                          />
+                          <div className="text-[11px]">
+                            <span className="font-extrabold text-indigo-900 block">
+                              {isAr ? 'توسيط أوراق القبض / الدفع قبل التحصيل' : 'Notes Receivable/Payable Transit'}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              {form.direction === 'in' ? '1020302' : '2020103'} → 1020102
+                            </span>
+                          </div>
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* ═══════════════════════════════════════════════════════════════ */}
+            {/* SECTION 3: ATTACHMENTS, NOTES & OTHER ACCOUNTING FIELDS         */}
+            {/* ═══════════════════════════════════════════════════════════════ */}
+            <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-4">
+              <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+                <span className="h-6 w-6 rounded-full bg-indigo-600 text-white text-[11px] font-black flex items-center justify-center">
+                  3
+                </span>
+                <h4 className="font-black text-xs sm:text-sm text-slate-900">
+                  {isAr ? 'المرفقات والملاحظات والحقول المحاسبية' : 'Attachments, Notes & Accounting Details'}
+                </h4>
+              </div>
+
+              {/* Notes + Attachments */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <div className="md:col-span-7">
+                  <label className="flex items-center gap-1 text-[11px] font-extrabold text-slate-700 mb-1">
+                    <FileText className="h-3.5 w-3.5 text-slate-400" />
+                    <span>{isAr ? 'الملاحظات والبيان التفصيلي:' : 'Notes & Description:'}</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={form.description}
+                    onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+                    placeholder={isAr ? 'اكتب تفاصيل الحركة، المستفيد، أو أرقام الفواتير...' : 'Enter transaction memo, payee details, or invoice references...'}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div className="md:col-span-5 flex flex-col justify-between space-y-2">
+                  <div>
+                    <label className="flex items-center gap-1 text-[11px] font-extrabold text-slate-700 mb-1">
+                      <Paperclip className="h-3.5 w-3.5 text-blue-600" />
+                      <span>{isAr ? 'المستندات والمرفقات (صور / PDF):' : 'Supporting Attachments (Image / PDF):'}</span>
+                    </label>
+                    <label className="flex flex-col items-center justify-center px-3 py-3 rounded-xl border-2 border-dashed border-blue-200 bg-blue-50/40 hover:bg-blue-50 text-blue-800 font-bold text-xs cursor-pointer transition text-center">
+                      <Paperclip className="h-4 w-4 mb-1 text-blue-600" />
+                      <span>{isUploading ? (isAr ? 'جاري التحميل...' : 'Uploading...') : (isAr ? 'اضغط لإرفاق صورة الشيك أو الإشعار' : 'Click to attach cheque / bank slip')}</span>
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*,.pdf"
+                        onChange={handleUploadFiles}
+                        disabled={isUploading}
+                        className="hidden"
+                      />
+                    </label>
+                    {uploadError && <p className="text-[11px] font-bold text-rose-600 mt-1">{uploadError}</p>}
+                  </div>
+
+                  {form.attachments?.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {form.attachments.map((att, idx) => (
+                        <div
+                          key={idx}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 border border-slate-200 text-[11px]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onPreviewAttachment(att)}
+                            className="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline cursor-pointer"
+                          >
+                            <Eye className="h-3 w-3" />
+                            <span className="max-w-[120px] truncate">{att.name || `File ${idx + 1}`}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((p) => ({
+                                ...p,
+                                attachments: p.attachments.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="text-rose-500 hover:text-rose-700 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Other Fields: GL, Cost Center, Partner, Tax Official */}
+              {!form.isOwnTransfer && !form.linkedSafeId && (
+                <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       {isAr ? 'حساب الأستاذ العام المقابل:' : 'Counter GL Account:'}
@@ -651,9 +1104,6 @@ export default function BankTransactionModal({
                       isAr={isAr}
                     />
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       {isAr ? 'نوع الطرف (العميل / المورد):' : 'Partner Type:'}
@@ -661,14 +1111,13 @@ export default function BankTransactionModal({
                     <select
                       value={form.partnerType}
                       onChange={(e) => setForm((p) => ({ ...p, partnerType: e.target.value, partnerId: '', partnerName: '' }))}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-bold"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
                     >
                       <option value="">{isAr ? 'بدون طرف' : 'None'}</option>
                       <option value="client">{isAr ? 'عميل (Client)' : 'Client'}</option>
                       <option value="supplier">{isAr ? 'مورد (Supplier)' : 'Supplier'}</option>
                     </select>
                   </div>
-
                   {form.partnerType && (
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -687,105 +1136,53 @@ export default function BankTransactionModal({
                     </div>
                   )}
                 </div>
+              )}
+
+              <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 cursor-pointer bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
+                  <input
+                    type="checkbox"
+                    checked={form.isTaxOfficial}
+                    onChange={(e) => setForm((p) => ({ ...p, isTaxOfficial: e.target.checked }))}
+                    className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                  />
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                  <span className="text-[11px] font-bold text-slate-800">
+                    {isAr ? 'مدرج بالدفاتر الضريبية الرسمية (Official)' : 'Official Tax Ledger (Default)'}
+                  </span>
+                </label>
               </div>
-            )}
-
-            {/* Section 5: Description, Tax Official & Attachments */}
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                {isAr ? 'البيان والوصف:' : 'Description / Memo:'}
-              </label>
-              <textarea
-                rows={2}
-                value={form.description}
-                onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                placeholder={isAr ? 'اكتب تفاصيل الحركة، اسم المستفيد، رقم الفاتورة...' : 'Transaction description, payee, invoice reference...'}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="inline-flex items-center gap-2 cursor-pointer bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
-                <input
-                  type="checkbox"
-                  checked={form.isTaxOfficial}
-                  onChange={(e) => setForm((p) => ({ ...p, isTaxOfficial: e.target.checked }))}
-                  className="h-4 w-4 rounded border-slate-300 text-emerald-600"
-                />
-                <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                <span className="text-[11px] font-bold text-slate-800">
-                  {isAr ? 'مدرج بالدفاتر الضريبية الرسمية (Official)' : 'Official Tax Ledger (Default)'}
-                </span>
-              </label>
-
-              <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-xs cursor-pointer">
-                <Paperclip className="h-3.5 w-3.5" />
-                <span>{isUploading ? (isAr ? 'جاري الرفع...' : 'Uploading...') : (isAr ? 'إرفاق صورة / PDF' : 'Attach File / PDF')}</span>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,.pdf"
-                  onChange={handleUploadFiles}
-                  disabled={isUploading}
-                  className="hidden"
-                />
-              </label>
-            </div>
-
-            {uploadError && (
-              <p className="text-[11px] font-bold text-rose-600">{uploadError}</p>
-            )}
-
-            {form.attachments?.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {form.attachments.map((att, idx) => (
-                  <div
-                    key={idx}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 border border-slate-200 text-[11px]"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onPreviewAttachment(att)}
-                      className="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline cursor-pointer"
-                    >
-                      <Eye className="h-3 w-3" />
-                      <span>{att.name || `File ${idx + 1}`}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((p) => ({
-                          ...p,
-                          attachments: p.attachments.filter((_, i) => i !== idx),
-                        }))
-                      }
-                      className="text-rose-500 hover:text-rose-700 cursor-pointer"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+            </section>
           </div>
 
-          {/* Footer */}
-          <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs cursor-pointer"
-            >
-              {isAr ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              disabled={isSaving || isUploading || !form.bankAccountId || !(Number(form.amount) > 0)}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-50"
-            >
-              {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              <span>{mode === 'edit' ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'ترحيل الحركة' : 'Post Transaction')}</span>
-            </button>
+          {/* Modal Footer */}
+          <div className="px-6 py-3.5 bg-white border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+            <span className="text-[11px] font-bold text-slate-500 hidden sm:inline">
+              {activeBank?.id ? `${inferBankGroup(activeBank)} • ${getAccountDisplayName(activeBank, isAr)}` : ''}
+            </span>
+            <div className="flex items-center gap-2 ms-auto">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  isSaving ||
+                  isUploading ||
+                  !form.bankAccountId ||
+                  !(Number(form.amount) > 0) ||
+                  (form.isOwnTransfer && !form.toOwnAccountId)
+                }
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                <span>{mode === 'edit' ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'ترحيل الحركة' : 'Post Transaction')}</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

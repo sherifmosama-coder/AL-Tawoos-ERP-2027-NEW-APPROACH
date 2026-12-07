@@ -161,6 +161,130 @@ export const BANK_TRANX_TYPE_MAP = Object.fromEntries(
   BANK_JOURNAL_TRANX_TYPES.map((t) => [t.id, t])
 );
 
+export const BANK_BASE_TRANX_CATEGORIES = [
+  {
+    id: 'cheque',
+    labelAr: 'شيك',
+    labelEn: 'Cheque',
+    allowDirectionToggle: true,
+    inType: 'cheque_in',
+    outType: 'cheque_out',
+    defaultDirection: 'in',
+  },
+  {
+    id: 'transfer',
+    labelAr: 'تحويل بنكي',
+    labelEn: 'Bank Transfer',
+    allowDirectionToggle: true,
+    inType: 'transfer_in',
+    outType: 'transfer_out',
+    defaultDirection: 'out',
+  },
+  {
+    id: 'cash',
+    labelAr: 'نقدية (إيداع / سحب)',
+    labelEn: 'Cash (Deposit / Withdrawal)',
+    allowDirectionToggle: true,
+    inType: 'cash_deposit',
+    outType: 'cash_withdrawal',
+    defaultDirection: 'in',
+  },
+  {
+    id: 'fees',
+    labelAr: 'مصاريف وعمولات بنكية',
+    labelEn: 'Bank Fees & Charges',
+    allowDirectionToggle: false,
+    inType: 'fees',
+    outType: 'fees',
+    defaultDirection: 'out',
+  },
+  {
+    id: 'installment',
+    labelAr: 'قسط قرض / تمويل',
+    labelEn: 'Loan Installment',
+    allowDirectionToggle: false,
+    inType: 'installment',
+    outType: 'installment',
+    defaultDirection: 'out',
+  },
+  {
+    id: 'interest',
+    labelAr: 'فائدة / عائد بنكي',
+    labelEn: 'Interest / Yield',
+    allowDirectionToggle: true,
+    inType: 'interest',
+    outType: 'interest',
+    defaultDirection: 'in',
+  },
+  {
+    id: 'hold',
+    labelAr: 'حجز / تعليق رصيد',
+    labelEn: 'Hold / Block',
+    allowDirectionToggle: false,
+    inType: 'hold',
+    outType: 'hold',
+    defaultDirection: 'out',
+  },
+];
+
+export const BANK_BASE_CATEGORY_MAP = Object.fromEntries(
+  BANK_BASE_TRANX_CATEGORIES.map((c) => [c.id, c])
+);
+
+export function resolveTranxTypeFromBaseAndDirection(baseType = 'cheque', direction = 'in') {
+  const cat = BANK_BASE_CATEGORY_MAP[baseType];
+  if (!cat) return 'cheque_in';
+  if (!cat.allowDirectionToggle) return cat.defaultDirection === 'in' ? cat.inType : cat.outType;
+  return direction === 'in' ? cat.inType : cat.outType;
+}
+
+export function splitTranxTypeToBaseAndDirection(tranxType = 'cheque_in', debit = 0, credit = 0) {
+  switch (tranxType) {
+    case 'cheque_in':
+      return { baseType: 'cheque', direction: 'in' };
+    case 'cheque_out':
+      return { baseType: 'cheque', direction: 'out' };
+    case 'transfer_in':
+      return { baseType: 'transfer', direction: 'in' };
+    case 'transfer_out':
+      return { baseType: 'transfer', direction: 'out' };
+    case 'cash_deposit':
+      return { baseType: 'cash', direction: 'in' };
+    case 'cash_withdrawal':
+      return { baseType: 'cash', direction: 'out' };
+    case 'fees':
+      return { baseType: 'fees', direction: 'out' };
+    case 'installment':
+      return { baseType: 'installment', direction: 'out' };
+    case 'hold':
+      return { baseType: 'hold', direction: 'out' };
+    case 'interest':
+      return { baseType: 'interest', direction: Number(credit) > 0 && !(Number(debit) > 0) ? 'out' : 'in' };
+    default:
+      return { baseType: 'cheque', direction: Number(credit) > 0 && !(Number(debit) > 0) ? 'out' : 'in' };
+  }
+}
+
+export function sortBankAccountsCurrentNonCpsFirst(accounts = []) {
+  const rank = (acc) => {
+    const nature = acc.accountType || 'current';
+    if (nature === 'current' && !acc.isCps) return 0;
+    if (nature === 'current' && acc.isCps) return 1;
+    if (nature === 'saving') return 2;
+    if (nature === 'overdraft') return 3;
+    if (nature === 'investment') return 4;
+    if (nature === 'loan') return 5;
+    return 6;
+  };
+  return [...(accounts || [])].sort((a, b) => {
+    const diff = rank(a) - rank(b);
+    if (diff !== 0) return diff;
+    return String(a.accountLabel || a.bankNameEn || a.id || '').localeCompare(
+      String(b.accountLabel || b.bankNameEn || b.id || '')
+    );
+  });
+}
+
 export const BANK_TX_STATUSES = [
   {
     id: 'not_yet',

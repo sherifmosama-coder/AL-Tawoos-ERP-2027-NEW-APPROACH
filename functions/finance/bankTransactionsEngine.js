@@ -179,7 +179,8 @@ export const financePostBankTransaction = onCall(
     const credit = round2(Math.max(0, Number(payload.credit) || 0));
     const feeAmount = round2(Math.max(0, Number(payload.feeAmount) || 0));
     const postingDate = String(payload.postingDate || new Date().toISOString().slice(0, 10)).trim();
-    const chequeDueDate = String(payload.chequeDueDate || "").trim();
+    const documentDate = String(payload.documentDate || payload.chequeDueDate || "").trim();
+    const chequeDueDate = String(payload.chequeDueDate || (tranxType.startsWith("cheque") ? documentDate : "")).trim();
     const expectedValueDate = String(payload.expectedValueDate || postingDate).trim();
     const valueDate = status === "done" ? String(payload.valueDate || expectedValueDate || postingDate).trim() : "";
     const toOwnAccountId = String(payload.toOwnAccountId || "").trim();
@@ -271,6 +272,7 @@ export const financePostBankTransaction = onCall(
         tranxTypeLabelAr: String(payload.tranxTypeLabelAr || ""),
         tranxTypeLabelEn: String(payload.tranxTypeLabelEn || ""),
         postingDate,
+        documentDate,
         chequeDueDate,
         expectedValueDate,
         valueDate,
@@ -627,6 +629,7 @@ export const financeUpdateBankTransaction = onCall(
         tranxTypeLabelAr: String(patch.tranxTypeLabelAr ?? existing.tranxTypeLabelAr ?? ""),
         tranxTypeLabelEn: String(patch.tranxTypeLabelEn ?? existing.tranxTypeLabelEn ?? ""),
         postingDate: nextPostingDate,
+        documentDate: String(patch.documentDate ?? existing.documentDate ?? existing.chequeDueDate ?? "").trim(),
         chequeDueDate: String(patch.chequeDueDate ?? existing.chequeDueDate ?? "").trim(),
         expectedValueDate: nextExpectedDate,
         valueDate: nextValueDate,

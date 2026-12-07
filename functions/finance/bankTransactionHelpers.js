@@ -95,6 +95,7 @@ const TRACKED_AUDIT_FIELDS = [
   { key: "tranxType", labelAr: "نوع الحركة", labelEn: "Type" },
   { key: "status", labelAr: "الحالة", labelEn: "Status" },
   { key: "postingDate", labelAr: "تاريخ التسجيل", labelEn: "Posting Date" },
+  { key: "documentDate", labelAr: "تاريخ المستند", labelEn: "Document Date" },
   { key: "chequeDueDate", labelAr: "تاريخ استحقاق الشيك", labelEn: "Cheque Due Date" },
   { key: "expectedValueDate", labelAr: "تاريخ القيمة المتوقع", labelEn: "Expected Value Date" },
   { key: "valueDate", labelAr: "تاريخ القيمة الفعلي", labelEn: "Value Date" },
