@@ -179,22 +179,35 @@ export const inventorySaveFgDailyStocktake = onCall(
       // ─── READ PHASE ───
       const docRef = db.collection("fg_daily_stocktakes").doc(stocktakeId);
       const queueRef = db.collection("user_actions_queue").doc(queueId);
-      const [docSnap, queueSnap] = await Promise.all([tx.get(docRef), tx.get(queueRef)]);
+      const newerQuery = db
+        .collection("fg_daily_stocktakes")
+        .where("stocktakeDate", ">", stocktakeDate)
+        .limit(1);
+      const [docSnap, queueSnap, newerSnap] = await Promise.all([
+        tx.get(docRef),
+        tx.get(queueRef),
+        tx.get(newerQuery),
+      ]);
 
       const existing = docSnap.exists ? docSnap.data() : null;
       if (existing?.status === "approved") {
         throw new HttpsError(
           "failed-precondition",
-          `Stocktake ${stocktakeId} is already approved by admin. Reopen it before editing.`
+          `Stocktake ${stocktakeId} is already approved by General Admin. Reopen it before editing.`
+        );
+      }
+      if (!newerSnap.empty && !existing?.adminUnlockedForEdit && !caller.isGeneralAdmin) {
+        const newerDate = newerSnap.docs[0]?.data()?.stocktakeDate || "later date";
+        throw new HttpsError(
+          "failed-precondition",
+          `Previous date ${stocktakeDate} is locked because a stocktake for ${newerDate} is already saved. General Admin approval/unlock is required.`
         );
       }
 
+      // Discrepancies or incomplete counts ALWAYS save as 'draft' until a General Admin approves them
+      const hasDiscrepancy = summary.discrepancyCount > 0;
       const nextStatus =
-        summary.discrepancyCount > 0
-          ? "discrepancy_pending"
-          : summary.uncountedCount > 0
-            ? "draft"
-            : "matched";
+        hasDiscrepancy || summary.uncountedCount > 0 ? "draft" : "matched";
       const prevTrail = Array.isArray(existing?.auditTrail) ? existing.auditTrail : [];
       const auditEntry = {
         id: `AUD-${Date.now()}`,
@@ -206,8 +219,10 @@ export const inventorySaveFgDailyStocktake = onCall(
         note:
           notes ||
           (summary.discrepancyCount > 0
-            ? `Recorded with ${summary.discrepancyCount} discrepant item(s)`
-            : "All items matched expected closure"),
+            ? `Saved as draft with ${summary.discrepancyCount} discrepant item(s)`
+            : summary.uncountedCount > 0
+              ? `Saved partial draft (${summary.uncountedCount} pending)`
+              : "All items matched expected closure"),
       };
 
       const docPayload = {
@@ -215,9 +230,11 @@ export const inventorySaveFgDailyStocktake = onCall(
         stocktakeDate,
         isWorkingDay: checkIsWorkingDay(stocktakeDate),
         status: nextStatus,
+        hasDiscrepancy,
         notes,
         lines,
         ...summary,
+        savedAt: nowIso,
         createdBy: existing?.createdBy || actor.effectiveUserName,
         createdById: existing?.createdById || actor.effectiveUserId,
         createdAt: existing?.createdAt || nowIso,
@@ -315,14 +332,10 @@ export const inventoryApproveFgDailyStocktake = onCall(
         tx.get(overrideRef),
       ]);
 
-      const explicitApprovePerm = Boolean(
-        overrideSnap.exists &&
-          overrideSnap.data()?.permissions?.production?.tabs?.fg_balances?.actions?.canApproveDailyStocktake
-      );
-      if (!caller.isGeneralAdmin && !explicitApprovePerm) {
+      if (!caller.isGeneralAdmin) {
         throw new HttpsError(
           "permission-denied",
-          "Approving FG daily stocktake inconsistencies requires General Admin or explicit stocktake approval rights."
+          "Approving FG daily stocktake inconsistencies requires General Admin privileges."
         );
       }
 
@@ -395,8 +408,11 @@ export const inventoryApproveFgDailyStocktake = onCall(
       const nextDoc = {
         ...existing,
         status: "approved",
+        hasDiscrepancy: summary.discrepancyCount > 0,
+        adminUnlockedForEdit: false,
         lines,
         ...summary,
+        savedAt: existing.savedAt || existing.updatedAt || nowIso,
         approvalNotes,
         approvedBy: actor.effectiveUserName,
         approvedById: actor.effectiveUserId,
@@ -598,12 +614,9 @@ export const inventoryReopenFgDailyStocktake = onCall(
         }
       }
 
+      const hasDiscrepancy = (existing.discrepancyCount || 0) > 0;
       const nextStatus =
-        (existing.discrepancyCount || 0) > 0
-          ? "discrepancy_pending"
-          : (existing.uncountedCount || 0) > 0
-            ? "draft"
-            : "matched";
+        hasDiscrepancy || (existing.uncountedCount || 0) > 0 ? "draft" : "matched";
       const auditEntry = {
         id: `AUD-${Date.now()}`,
         action: "reopened",
@@ -615,6 +628,8 @@ export const inventoryReopenFgDailyStocktake = onCall(
 
       tx.update(docRef, {
         status: nextStatus,
+        hasDiscrepancy,
+        adminUnlockedForEdit: true,
         reopenedBy: actor.effectiveUserName,
         reopenedAt: nowIso,
         reopenReason: reason,
@@ -649,5 +664,96 @@ export const inventoryReopenFgDailyStocktake = onCall(
     });
 
     return { success: true, stocktakeId };
+  }
+);
+
+export const inventoryToggleFgStocktakeUnlock = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError("permission-denied", "Only General Admin can unlock/lock previous stocktake dates.");
+    }
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const stocktakeDate = String(data.stocktakeDate || "").trim().slice(0, 10);
+    const unlock = data.unlock !== false;
+    const reason = String(data.reason || "").trim() || (unlock ? "General Admin unlocked prior date for edit" : "General Admin re-locked prior date");
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(stocktakeDate)) {
+      throw new HttpsError("invalid-argument", "Valid stocktakeDate (YYYY-MM-DD) is required.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const dateCompact = stocktakeDate.replace(/-/g, "");
+    const stocktakeId = `FG-ST-${dateCompact}`;
+
+    await db.runTransaction(async (tx) => {
+      const docRef = db.collection("fg_daily_stocktakes").doc(stocktakeId);
+      const docSnap = await tx.get(docRef);
+      const existing = docSnap.exists ? docSnap.data() : null;
+      if (existing?.status === "approved") {
+        throw new HttpsError("failed-precondition", `Stocktake ${stocktakeId} is approved. Reopen it first.`);
+      }
+
+      const prevTrail = Array.isArray(existing?.auditTrail) ? existing.auditTrail : [];
+      const auditEntry = {
+        id: `AUD-${Date.now()}`,
+        action: unlock ? "admin_unlocked" : "admin_relocked",
+        actorId: actor.effectiveUserId,
+        actorName: actor.effectiveUserName,
+        timestamp: nowIso,
+        note: reason,
+      };
+
+      if (existing) {
+        tx.update(docRef, {
+          adminUnlockedForEdit: unlock,
+          unlockedBy: unlock ? actor.effectiveUserName : "",
+          unlockedAt: unlock ? nowIso : "",
+          unlockReason: reason,
+          updatedAt: nowIso,
+          auditTrail: [...prevTrail, auditEntry],
+        });
+      } else {
+        tx.set(docRef, {
+          id: stocktakeId,
+          stocktakeDate,
+          isWorkingDay: checkIsWorkingDay(stocktakeDate),
+          status: "draft",
+          hasDiscrepancy: false,
+          adminUnlockedForEdit: unlock,
+          unlockedBy: unlock ? actor.effectiveUserName : "",
+          unlockedAt: unlock ? nowIso : "",
+          unlockReason: reason,
+          lines: [],
+          totalLines: 0,
+          countedCount: 0,
+          uncountedCount: 0,
+          discrepancyCount: 0,
+          createdBy: actor.effectiveUserName,
+          createdById: actor.effectiveUserId,
+          createdAt: nowIso,
+          updatedBy: actor.effectiveUserName,
+          updatedById: actor.effectiveUserId,
+          updatedAt: nowIso,
+          auditTrail: [auditEntry],
+        });
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: unlock ? "fg_daily_stocktake_unlocked" : "fg_daily_stocktake_relocked",
+        module: "production",
+        collectionName: "fg_daily_stocktakes",
+        docId: stocktakeId,
+        actor,
+        summary: `${unlock ? "Unlocked" : "Re-locked"} FG stocktake date ${stocktakeDate}: ${reason}`,
+        before: { adminUnlockedForEdit: Boolean(existing?.adminUnlockedForEdit) },
+        after: { adminUnlockedForEdit: unlock },
+      });
+    });
+
+    return { success: true, stocktakeId, adminUnlockedForEdit: unlock };
   }
 );

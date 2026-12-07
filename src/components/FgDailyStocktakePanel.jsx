@@ -15,7 +15,6 @@ import {
   CopyCheck,
   X,
   Loader2,
-  ClipboardCheck,
   Clock,
   Info,
   ArrowUpRight,
@@ -23,6 +22,10 @@ import {
   Factory,
   Truck,
   Flame,
+  ArrowLeftRight,
+  Lock,
+  Unlock,
+  FileWarning,
 } from 'lucide-react';
 import {
   buildDailyStocktakeTemplateLines,
@@ -45,7 +48,7 @@ function isEgyptWorkingDay(dateStr) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return true;
   const [y, m, d] = dateStr.split('-').map(Number);
   const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  return dow !== 5 && dow !== 6; // Sun(0)..Thu(4)
+  return dow !== 5 && dow !== 6;
 }
 
 function getLatestWorkingDay(baseDateStr) {
@@ -72,6 +75,23 @@ function getRecentWorkingDays(anchorDateStr, count = 10) {
     guard += 1;
   }
   return out;
+}
+
+function formatDateTimeStamp(isoVal, isAr) {
+  if (!isoVal) return '';
+  try {
+    const dt = new Date(isoVal);
+    if (Number.isNaN(dt.getTime())) return String(isoVal);
+    return dt.toLocaleString(isAr ? 'ar-EG' : 'en-GB', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch (_) {
+    return String(isoVal);
+  }
 }
 
 /**
@@ -173,11 +193,11 @@ export default function FgDailyStocktakePanel({
   isAr = true,
 }) {
   const { toast, showAlert } = useNotification();
+  const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
   const todayCairo = getCairoTodayDateKey();
   const [selectedDate, setSelectedDate] = useState(() => getLatestWorkingDay(todayCairo));
 
-  // Editable draft counts keyed by lineKey -> { cartons: '' | number, looseUnits: '' | number, notes: string }
-  // Always initialized empty for uncounted lines (never prefilled!) — expected shown via placeholders.
+  // Uncounted lines stay strictly '' — virtual placeholders display Expected
   const [draftInputs, setDraftInputs] = useState({});
   const [sessionNotes, setSessionNotes] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -191,10 +211,10 @@ export default function FgDailyStocktakePanel({
   const [reopenConfirmOpen, setReopenConfirmOpen] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
   const [isReopening, setIsReopening] = useState(false);
+  const [isTogglingLock, setIsTogglingLock] = useState(false);
   const [fallbackPrintOpen, setFallbackPrintOpen] = useState(false);
 
-  // Day Movements Popover state anchored on clicked Expected Closure
-  const [activePopover, setActivePopover] = useState(null); // { lineKey, anchorRect }
+  const [activePopover, setActivePopover] = useState(null);
   const popoverRef = useRef(null);
 
   useEffect(() => {
@@ -221,6 +241,18 @@ export default function FgDailyStocktakePanel({
     [fgStocktakes, stocktakeId, selectedDate]
   );
 
+  // Previous-date lock detection: locked if ANY later working date has a saved stocktake
+  const laterSavedDoc = useMemo(() => {
+    const later = (fgStocktakes || [])
+      .filter((s) => s && String(s.stocktakeDate || '') > selectedDate)
+      .sort((a, b) => String(a.stocktakeDate).localeCompare(String(b.stocktakeDate)));
+    return later[0] || null;
+  }, [fgStocktakes, selectedDate]);
+
+  const isLockedByLaterDate = Boolean(laterSavedDoc) && !savedDoc?.adminUnlockedForEdit;
+  const isApproved = savedDoc?.status === 'approved';
+  const canEditCounts = !isApproved && canPerformStocktake && (!isLockedByLaterDate || isGeneralAdmin);
+
   const productsByCode = useMemo(() => {
     const m = {};
     (finishedProducts || []).forEach((p) => {
@@ -240,10 +272,7 @@ export default function FgDailyStocktakePanel({
 
   const recentWorkingDays = useMemo(() => getRecentWorkingDays(todayCairo, 10), [todayCairo]);
   const isSelectedWorkingDay = isEgyptWorkingDay(selectedDate);
-  const isApproved = savedDoc?.status === 'approved';
-  const canEditCounts = !isApproved && canPerformStocktake;
 
-  // Build baseline expected closure lines + full day movements for selectedDate
   const templateLines = useMemo(() => {
     return buildDailyStocktakeTemplateLines({
       finishedProducts,
@@ -274,7 +303,6 @@ export default function FgDailyStocktakePanel({
     return m;
   }, [templateLines]);
 
-  // Synchronize draftInputs whenever selectedDate or savedDoc changes — NEVER prefill uncounted rows!
   useEffect(() => {
     const next = {};
     const savedByKey = {};
@@ -311,7 +339,6 @@ export default function FgDailyStocktakePanel({
     setActivePopover(null);
   }, [selectedDate, savedDoc?.id, savedDoc?.updatedAt, isApproved]);
 
-  // Merge baseline expected + current draft actuals + live variances + artwork display name
   const computedRows = useMemo(() => {
     const baseList = isApproved && savedDoc?.lines?.length > 0 ? savedDoc.lines : templateLines;
     return baseList.map((base) => {
@@ -321,7 +348,6 @@ export default function FgDailyStocktakePanel({
       const liveBase = templateByKey[k] || base;
       const expSplit = splitSmallQtyToCartonsAndLoose(base.expectedSmallQty, ratio);
 
-      // Resolve artwork option name strictly when product has > 1 option
       const optionArtworkName = base.hasMultiOptions
         ? resolveDisplayPackingOptionLabel({
             product: prodObj,
@@ -453,7 +479,6 @@ export default function FgDailyStocktakePanel({
     }));
   };
 
-  // Single-row icon-only autofill: mirrors expected cartons + loose into actual
   const handleAutofillRow = (row) => {
     if (!canEditCounts) return;
     setDraftInputs((prev) => ({
@@ -466,7 +491,6 @@ export default function FgDailyStocktakePanel({
     }));
   };
 
-  // Fill ONLY blank/uncounted rows with Expected (preserves manually typed counts)
   const handleFillRemainingExpected = () => {
     if (!canEditCounts) return;
     setDraftInputs((prev) => {
@@ -513,8 +537,8 @@ export default function FgDailyStocktakePanel({
       toast.success(
         st?.discrepancyCount > 0
           ? isAr
-            ? `تم حفظ الجرد (${st.id}) — رُصد ${st.discrepancyCount} فرق بانتظار اعتماد الأدمن.`
-            : `Saved ${st.id} — ${st.discrepancyCount} discrepant items flagged pending admin.`
+            ? `تم حفظ الجرد كمسودة (${st.id}) لوجود ${st.discrepancyCount} فرق بانتظار اعتماد الإدارة العامة.`
+            : `Saved as Draft (${st.id}) with ${st.discrepancyCount} flagged discrepancies pending General Admin approval.`
           : st?.uncountedCount > 0
           ? isAr
             ? `تم حفظ مسودة الجرد (${st.id}) — متبقي ${st.uncountedCount} صنف بدون عد.`
@@ -532,13 +556,13 @@ export default function FgDailyStocktakePanel({
   };
 
   const handleApproveStocktake = async () => {
-    if (!canApproveStocktake) return;
+    if (!isGeneralAdmin && !canApproveStocktake) return;
     if (stats.uncountedCount > 0) {
       showAlert(
         isAr ? 'الجرد غير مكتمل' : 'Incomplete Count',
         isAr
-          ? `يوجد (${stats.uncountedCount}) صنف لم يتم إدخال جرده الفعلي بعد. يرجى إدخال أو تعبئة كل الصفوف أولاً.`
-          : `${stats.uncountedCount} row(s) are still uncounted. Complete or autofill all rows before approving.`
+          ? `يوجد (${stats.uncountedCount}) صنف لم يتم إدخال جرده الفعلي بعد.`
+          : `${stats.uncountedCount} row(s) are still uncounted.`
       );
       return;
     }
@@ -564,8 +588,8 @@ export default function FgDailyStocktakePanel({
       setApproveConfirmOpen(false);
       toast.success(
         isAr
-          ? `تم اعتماد الجرد (${stocktakeId}) وتسوية الفروقات محاسبياً ومخزنياً بنجاح ✓`
-          : `Stocktake ${stocktakeId} approved and FG balance/GL variance posted ✓`
+          ? `تم اعتماد الإدارة العامة للجرد (${stocktakeId}) وتسوية الفروقات بنجاح ✓`
+          : `Stocktake ${stocktakeId} approved by General Admin ✓`
       );
     } catch (err) {
       console.error('Approve FG stocktake failed:', err);
@@ -579,7 +603,7 @@ export default function FgDailyStocktakePanel({
     if (!reopenReason.trim()) {
       showAlert(
         isAr ? 'السبب مطلوب' : 'Reason Required',
-        isAr ? 'يرجى إدخال سبب إعادة فتح الجرد المعتمد.' : 'Please enter a reason to reopen this approved stocktake.'
+        isAr ? 'يرجى إدخال سبب إعادة فتح الجرد المعتمد.' : 'Please enter a reason.'
       );
       return;
     }
@@ -594,25 +618,60 @@ export default function FgDailyStocktakePanel({
       setReopenConfirmOpen(false);
       toast.success(isAr ? `تمت إعادة فتح الجرد ${stocktakeId}.` : `Reopened ${stocktakeId}.`);
     } catch (err) {
-      showAlert(isAr ? 'فشل إعادة الفتح' : 'Reopen Failed', err.message || 'Failed to reopen stocktake.');
+      showAlert(isAr ? 'فشل إعادة الفتح' : 'Reopen Failed', err.message || 'Failed to reopen.');
     } finally {
       setIsReopening(false);
     }
   };
 
-  // Export Simple Clean A4 PDF (Names only, artwork option if > 1, Expected vs Actual side by side)
+  const handleToggleDateLock = async (unlockVal) => {
+    if (!isGeneralAdmin) return;
+    setIsTogglingLock(true);
+    try {
+      const fn = httpsCallable(functions, 'inventoryToggleFgStocktakeUnlock');
+      await fn({
+        stocktakeDate: selectedDate,
+        unlock: unlockVal,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
+      toast.success(
+        unlockVal
+          ? isAr ? `تم فتح تاريخ ${selectedDate} للتعديل بواسطة الموظفين.` : `Unlocked ${selectedDate} for staff edits.`
+          : isAr ? `تم إعادة قفل تاريخ ${selectedDate}.` : `Re-locked ${selectedDate}.`
+      );
+    } catch (err) {
+      showAlert(isAr ? 'تعذر تحديث القفل' : 'Lock Error', err.message || 'Failed to update date lock.');
+    } finally {
+      setIsTogglingLock(false);
+    }
+  };
+
+  // Distinctive Draft vs Saved/Approved Simple PDF Export
   const buildSimplePdfDocumentHtml = () => {
     const dir = isAr ? 'rtl' : 'ltr';
     const companyName = isAr
       ? companyProfile.tradeNameAr || companyProfile.legalName || 'مصنع الطاووس'
       : companyProfile.tradeNameEn || companyProfile.legalName || 'Al-Tawoos ERP';
+
+    const hasPendingIssues =
+      !savedDoc ||
+      savedDoc.status === 'draft' ||
+      savedDoc.status === 'discrepancy_pending' ||
+      stats.uncountedCount > 0 ||
+      (stats.discrepancyCount > 0 && !isApproved);
+
     const statusLabel = isApproved
-      ? isAr ? 'معتمد من الإدارة' : 'Admin Approved'
-      : stats.discrepancyCount > 0
-      ? isAr ? `مرصود ${stats.discrepancyCount} فرق` : `${stats.discrepancyCount} Discrepancy`
-      : stats.uncountedCount > 0
-      ? isAr ? `مسودة (${stats.uncountedCount} متبقي)` : `Draft (${stats.uncountedCount} Pending)`
-      : isAr ? 'متطابق ✓' : 'Matched ✓';
+      ? isAr ? 'معتمد من الإدارة العامة ✓' : 'General Admin Approved ✓'
+      : hasPendingIssues
+      ? isAr
+        ? `مسودة جرد (${stats.discrepancyCount > 0 ? `${stats.discrepancyCount} فرق` : `${stats.uncountedCount} بدون عد`})`
+        : `DRAFT STOCKTAKE (${stats.discrepancyCount > 0 ? `${stats.discrepancyCount} Discrepancies` : `${stats.uncountedCount} Pending`})`
+      : isAr ? 'محضر جرد محفوظ ومتطابق ✓' : 'Saved & Matched Stocktake ✓';
+
+    const savedAtStr = savedDoc?.savedAt || savedDoc?.updatedAt
+      ? formatDateTimeStamp(savedDoc.savedAt || savedDoc.updatedAt, isAr)
+      : isAr ? 'غير محفوظ بعد' : 'Not Saved';
+    const approvedAtStr = savedDoc?.approvedAt ? formatDateTimeStamp(savedDoc.approvedAt, isAr) : '';
 
     const rowsHtml = computedRows
       .map((row, idx) => {
@@ -678,19 +737,57 @@ export default function FgDailyStocktakePanel({
 <html lang="${isAr ? 'ar' : 'en'}" dir="${dir}">
 <head>
 <meta charset="utf-8" />
-<title>FG-Stocktake-${escapeHtml(selectedDate)}</title>
+<title>FG-Stocktake-${escapeHtml(selectedDate)}${hasPendingIssues ? '-DRAFT' : ''}</title>
 <style>
   @page { size: A4 portrait; margin: 12mm; }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, Arial, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; font-size: 11px; }
-  .toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+  body { position: relative; font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, Arial, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; font-size: 11px; }
+  .watermark {
+    position: fixed;
+    top: 42%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(-32deg);
+    font-size: 72px;
+    font-weight: 900;
+    color: rgba(217, 119, 6, 0.12);
+    border: 6px dashed rgba(217, 119, 6, 0.16);
+    padding: 14px 36px;
+    border-radius: 18px;
+    pointer-events: none;
+    z-index: 100;
+    letter-spacing: 3px;
+    white-space: nowrap;
+  }
+  .toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; position: relative; z-index: 200; }
   .btn-print { background: #047857; color: #fff; border: 0; border-radius: 8px; padding: 8px 16px; font-weight: 700; cursor: pointer; font-size: 12px; }
+  .draft-banner {
+    background: #fef3c7;
+    border: 2px dashed #d97706;
+    color: #92400e;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-weight: 800;
+    text-align: center;
+    margin-bottom: 10px;
+    font-size: 11.5px;
+  }
+  .official-banner {
+    background: #ecfdf5;
+    border: 2px solid #059669;
+    color: #065f46;
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-weight: 800;
+    text-align: center;
+    margin-bottom: 10px;
+    font-size: 11.5px;
+  }
   .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 12px; }
   .company { font-size: 16px; font-weight: 800; }
   .doc-title { font-size: 13px; font-weight: 700; color: #065f46; margin-top: 2px; }
-  .meta { text-align: end; font-size: 10.5px; line-height: 1.5; }
+  .meta { text-align: end; font-size: 10px; line-height: 1.55; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; position: relative; z-index: 10; }
   th, td { border: 1px solid #cbd5e1; padding: 6px 8px; vertical-align: middle; }
   th { background: #f1f5f9; font-weight: 800; text-align: start; font-size: 11px; }
   th.num, td.num { width: 32px; text-align: center; }
@@ -712,9 +809,15 @@ export default function FgDailyStocktakePanel({
 </style>
 </head>
 <body>
+  ${hasPendingIssues ? `<div class="watermark">${isAr ? 'مسودة • DRAFT' : 'DRAFT'}</div>` : ''}
   <div class="toolbar">
     <button class="btn-print" onclick="window.print()">${isAr ? 'حفظ كـ PDF / طباعة' : 'Save as PDF / Print'}</button>
   </div>
+  ${
+    hasPendingIssues
+      ? `<div class="draft-banner">${isAr ? 'مسودة جرد يومي — غير معتمدة نهائياً (تحتوي على أصناف بدون عد أو فروقات بانتظار اعتماد الإدارة العامة)' : 'DRAFT STOCKTAKE PRINTOUT — NOT FINALIZED / PENDING COUNT OR GENERAL ADMIN APPROVAL'}</div>`
+      : `<div class="official-banner">${isAr ? 'محضر جرد يومي رسمي ومعتمد' : 'OFFICIAL FINALIZED DAILY STOCKTAKE RECORD'}</div>`
+  }
   <div class="header">
     <div>
       <div class="company">${escapeHtml(companyName)}</div>
@@ -723,8 +826,8 @@ export default function FgDailyStocktakePanel({
     <div class="meta">
       <div><strong>${isAr ? 'تاريخ الجرد:' : 'Date:'}</strong> <span class="mono">${escapeHtml(selectedDate)}</span></div>
       <div><strong>${isAr ? 'الحالة:' : 'Status:'}</strong> ${escapeHtml(statusLabel)}</div>
-      <div><strong>${isAr ? 'القائم بالجرد:' : 'Prepared By:'}</strong> ${escapeHtml(savedDoc?.updatedBy || currentUser?.nameAr || currentUser?.name || '—')}</div>
-      ${savedDoc?.approvedBy ? `<div><strong>${isAr ? 'اعتماد الإدارة:' : 'Approved By:'}</strong> ${escapeHtml(savedDoc.approvedBy)}</div>` : ''}
+      <div><strong>${isAr ? 'توقيت الحفظ:' : 'Saved At:'}</strong> <span class="mono">${escapeHtml(savedAtStr)}</span> (${escapeHtml(savedDoc?.updatedBy || currentUser?.nameAr || currentUser?.name || '—')})</div>
+      ${approvedAtStr ? `<div><strong>${isAr ? 'توقيت الاعتماد:' : 'Approved At:'}</strong> <span class="mono">${escapeHtml(approvedAtStr)}</span> (${escapeHtml(savedDoc.approvedBy)})</div>` : ''}
     </div>
   </div>
   <table>
@@ -741,7 +844,7 @@ export default function FgDailyStocktakePanel({
   <div class="signatures">
     <div class="sig-box"><span class="sig-label">${isAr ? 'أمين مخزن المنتج التام' : 'FG Warehouse Custodian'}</span><span class="sig-line">............................</span></div>
     <div class="sig-box"><span class="sig-label">${isAr ? 'المراجعة المحاسبية' : 'Accounting Review'}</span><span class="sig-line">............................</span></div>
-    <div class="sig-box"><span class="sig-label">${isAr ? 'اعتماد الإدارة' : 'Admin Approval'}</span><span class="sig-line">............................</span></div>
+    <div class="sig-box"><span class="sig-label">${isAr ? 'اعتماد الإدارة العامة' : 'General Admin Approval'}</span><span class="sig-line">............................</span></div>
   </div>
 </body>
 </html>`;
@@ -783,76 +886,150 @@ export default function FgDailyStocktakePanel({
     return { top, left, width };
   }, [activePopover]);
 
+  const isDiscrepancyDraft = Boolean(
+    savedDoc &&
+      (savedDoc.status === 'draft' || savedDoc.status === 'discrepancy_pending') &&
+      (savedDoc.hasDiscrepancy || Number(savedDoc.discrepancyCount) > 0)
+  );
+
   return (
     <div className="space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Working Days Calendar Strip & Status Banner */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* SECTION 1: Working-Day Date Selector & Audit Status Card */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 border-b border-slate-200">
+          {/* Date Picker + Working-Day Indicator */}
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 text-xs font-black text-slate-800">
               <Calendar className="h-4 w-4 text-teal-700" />
-              <span>{isAr ? 'يوم العمل (تاريخ الجرد):' : 'Working Day Date:'}</span>
+              <span>{isAr ? 'يوم العمل (تاريخ الجرد):' : 'Working Day:'}</span>
             </span>
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-              className="px-3 py-1.5 border border-slate-300 rounded-xl font-mono text-xs font-black text-slate-900 bg-slate-50 focus:bg-white focus:border-teal-600 outline-none"
+              className="px-3 py-1.5 border border-slate-300 rounded-xl font-mono text-xs font-black text-slate-900 bg-white focus:border-teal-600 outline-none shadow-2xs"
             />
             {!isSelectedWorkingDay && (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[11px] font-bold">
                 <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                <span>
-                  {isAr ? 'يوم عطلة أسبوعية (جمعة/سبت) — مسموح في حالات التشغيل الإضافي' : 'Weekend (Fri/Sat) — Overtime Count Allowed'}
-                </span>
+                <span>{isAr ? 'عطلة أسبوعية — تشغيل إضافي' : 'Weekend Overtime'}</span>
               </span>
             )}
           </div>
 
-          {/* Current Document Lifecycle Status */}
+          {/* Status Badge & Save / Approval Timestamps */}
           <div className="flex flex-wrap items-center gap-2">
             {isApproved ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-200 text-xs font-black">
                 <ShieldCheck className="h-4 w-4 text-indigo-600" />
-                <span>
-                  {isAr ? 'معتمد من الأدمن' : 'Admin Approved'} ({savedDoc?.approvedBy})
-                </span>
+                <span>{isAr ? 'معتمد من الإدارة العامة' : 'General Admin Approved'}</span>
               </span>
             ) : stats.discrepancyCount > 0 ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-800 border border-rose-200 text-xs font-black">
-                <AlertTriangle className="h-4 w-4 text-rose-600" />
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-900 border border-amber-300 text-xs font-black">
+                <FileWarning className="h-4 w-4 text-amber-600" />
                 <span>
                   {isAr
-                    ? `مرصود ${stats.discrepancyCount} فرق${stats.uncountedCount > 0 ? ` • ${stats.uncountedCount} بدون عد` : ' بانتظار اعتماد الأدمن'}`
-                    : `${stats.discrepancyCount} Discrepancy${stats.uncountedCount > 0 ? ` • ${stats.uncountedCount} pending` : ' — Pending Admin'}`}
+                    ? `مسودة بها (${stats.discrepancyCount}) فرق — بانتظار اعتماد الإدارة العامة`
+                    : `Draft (${stats.discrepancyCount} Discrepancy) — Needs General Admin`}
                 </span>
               </span>
             ) : stats.uncountedCount > 0 ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold">
                 <Clock className="h-4 w-4 text-slate-500" />
                 <span>
                   {savedDoc
                     ? isAr
-                      ? `مسودة محفوظة • متبقي ${stats.uncountedCount} صنف بدون عد`
-                      : `Draft Saved • ${stats.uncountedCount} uncounted`
+                      ? `مسودة محفوظة • متبقي ${stats.uncountedCount}`
+                      : `Draft Saved • ${stats.uncountedCount} Pending`
                     : isAr
-                      ? `جرد جديد • ${stats.uncountedCount} صنف بانتظار العد`
-                      : `New Count • ${stats.uncountedCount} pending`}
+                      ? `جرد جديد • ${stats.uncountedCount} بانتظار العد`
+                      : `New Count • ${stats.uncountedCount} Pending`}
                 </span>
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-black">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 <span>
-                  {savedDoc ? (isAr ? 'محفوظ ومتطابق بالكامل ✓' : 'Saved & Matched ✓') : isAr ? 'جاهز للحفظ (متطابق بالكامل)' : 'Ready to Save (Matched)'}
+                  {savedDoc ? (isAr ? 'محفوظ ومتطابق بالكامل ✓' : 'Saved & Matched ✓') : isAr ? 'جاهز للحفظ (متطابق)' : 'Ready to Save (Matched)'}
                 </span>
+              </span>
+            )}
+
+            {(savedDoc?.savedAt || savedDoc?.updatedAt) && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-slate-600">
+                <Clock className="h-3 w-3 text-slate-400" />
+                <span>{isAr ? 'حفظ:' : 'Saved:'}</span>
+                <span className="font-mono text-slate-800">
+                  {formatDateTimeStamp(savedDoc.savedAt || savedDoc.updatedAt, isAr)}
+                </span>
+              </span>
+            )}
+
+            {savedDoc?.approvedAt && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-800">
+                <ShieldCheck className="h-3 w-3 text-indigo-600" />
+                <span>{isAr ? 'اعتماد:' : 'Approved:'}</span>
+                <span className="font-mono">{formatDateTimeStamp(savedDoc.approvedAt, isAr)}</span>
               </span>
             )}
           </div>
         </div>
 
-        {/* Recent 10 Working Days Quick Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+        {/* Sequential Lock Alert Banner when a Later Date Is Saved */}
+        {isLockedByLaterDate && !isApproved && (
+          <div className="px-4 py-2.5 bg-amber-50/90 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+            <div className="flex items-center gap-2 font-bold">
+              <Lock className="h-4 w-4 text-amber-700 shrink-0" />
+              <span>
+                {isGeneralAdmin
+                  ? isAr
+                    ? `هذا التاريخ مقفل للموظفين لوجود جرد لاحق (${laterSavedDoc.stocktakeDate}). بصفتك الإدارة العامة يمكنك التعديل مباشرة أو فتحه للموظفين.`
+                    : `Locked for staff because ${laterSavedDoc.stocktakeDate} is saved. As General Admin you can edit directly or unlock it.`
+                  : isAr
+                    ? `لا يمكن تعديل هذا التاريخ لوجود جرد لاحق محفوظ (${laterSavedDoc.stocktakeDate}) — يلزم موافقة الإدارة العامة لفتح التعديل.`
+                    : `Editing locked because stocktake for ${laterSavedDoc.stocktakeDate} is already saved. General Admin approval required to unlock.`}
+              </span>
+            </div>
+            {isGeneralAdmin && (
+              <button
+                type="button"
+                disabled={isTogglingLock}
+                onClick={() => handleToggleDateLock(true)}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black transition cursor-pointer"
+              >
+                <Unlock className="h-3.5 w-3.5" />
+                <span>{isAr ? 'فتح التعديل للموظفين' : 'Unlock for Staff'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {savedDoc?.adminUnlockedForEdit && Boolean(laterSavedDoc) && !isApproved && (
+          <div className="px-4 py-2 bg-sky-50 border-b border-sky-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-sky-900">
+            <span className="inline-flex items-center gap-1.5">
+              <Unlock className="h-3.5 w-3.5 text-sky-600" />
+              <span>
+                {isAr
+                  ? `تم فتح تعديل هذا التاريخ استثنائياً بواسطة الإدارة العامة (${savedDoc.unlockedBy || 'Admin'})`
+                  : `Unlocked exceptionally by General Admin (${savedDoc.unlockedBy || 'Admin'})`}
+              </span>
+            </span>
+            {isGeneralAdmin && (
+              <button
+                type="button"
+                disabled={isTogglingLock}
+                onClick={() => handleToggleDateLock(false)}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white border border-sky-300 text-sky-800 hover:bg-sky-100 cursor-pointer"
+              >
+                <Lock className="h-3 w-3" />
+                <span>{isAr ? 'إعادة القفل' : 'Re-lock'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Recent 10 Working Days Selector */}
+        <div className="px-4 py-2.5 flex flex-wrap items-center gap-1.5 bg-white">
           <span className="text-[11px] font-bold text-slate-500 me-1">
             {isAr ? 'آخر 10 أيام عمل:' : 'Recent Working Days:'}
           </span>
@@ -860,6 +1037,7 @@ export default function FgDailyStocktakePanel({
             const docForDay = stocktakesByDate[d];
             const isActiveDay = d === selectedDate;
             const st = docForDay?.status;
+            const hasDisc = docForDay?.hasDiscrepancy || Number(docForDay?.discrepancyCount) > 0;
             return (
               <button
                 key={d}
@@ -870,10 +1048,10 @@ export default function FgDailyStocktakePanel({
                     ? 'bg-teal-700 text-white border-teal-700 shadow-xs'
                     : st === 'approved'
                     ? 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
-                    : st === 'discrepancy_pending'
-                    ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
                     : st === 'matched'
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                    : st && hasDisc
+                    ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
                     : st === 'draft'
                     ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
                     : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
@@ -881,138 +1059,172 @@ export default function FgDailyStocktakePanel({
               >
                 <span>{d.slice(5)}</span>
                 {st === 'approved' && <ShieldCheck className="h-3 w-3" />}
-                {st === 'discrepancy_pending' && <AlertTriangle className="h-3 w-3" />}
                 {st === 'matched' && <Check className="h-3 w-3" />}
-                {st === 'draft' && <Clock className="h-3 w-3" />}
+                {st && hasDisc && st !== 'approved' && <AlertTriangle className="h-3 w-3" />}
+                {st === 'draft' && !hasDisc && <Clock className="h-3 w-3" />}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Action & Filter Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-            <div className="relative flex-1 min-w-[180px]">
-              <Search className="h-4 w-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث باسم المنتج أو التصميم...' : 'Search product or artwork name...'}
-                className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-teal-600 outline-none"
-              />
-            </div>
+      {/* SECTION 2: Separated Filters Strip & Categorized Actions Toolbar */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs divide-y divide-slate-100">
+        {/* Zone 2A: Filters Only */}
+        <div className="p-3.5 flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="h-4 w-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={isAr ? 'بحث باسم المنتج أو التصميم...' : 'Search product or artwork name...'}
+              className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-teal-600 outline-none"
+            />
+          </div>
 
-            <select
-              value={lineFilter}
-              onChange={(e) => setLineFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white"
+          <select
+            value={lineFilter}
+            onChange={(e) => setLineFilter(e.target.value)}
+            className="min-w-[180px] px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
+          >
+            <option value="all">{isAr ? 'كل خطوط الإنتاج' : 'All Production Lines'}</option>
+            {categories.map((cat) => (
+              <option key={cat.key || cat.id} value={cat.key || cat.id}>
+                {isAr ? cat.nameAr : cat.nameEn || cat.nameAr}
+              </option>
+            ))}
+          </select>
+
+          <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1 text-xs font-extrabold">
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                statusFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <option value="all">{isAr ? 'كل خطوط الإنتاج' : 'All Production Lines'}</option>
-              {categories.map((cat) => (
-                <option key={cat.key || cat.id} value={cat.key || cat.id}>
-                  {isAr ? cat.nameAr : cat.nameEn || cat.nameAr}
-                </option>
-              ))}
-            </select>
-
+              {isAr ? `الكل (${stats.totalLines})` : `All (${stats.totalLines})`}
+            </button>
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'discrepant' ? 'all' : 'discrepant'))}
-              className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                 statusFilter === 'discrepant'
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                  ? 'bg-rose-600 text-white shadow-2xs'
+                  : 'text-rose-700 hover:bg-rose-50'
               }`}
             >
-              {isAr ? `الفروقات فقط (${stats.discrepancyCount})` : `Discrepancies (${stats.discrepancyCount})`}
+              {isAr ? `الفروقات (${stats.discrepancyCount})` : `Discrepancies (${stats.discrepancyCount})`}
             </button>
-
             <button
               type="button"
               onClick={() => setStatusFilter((s) => (s === 'uncounted' ? 'all' : 'uncounted'))}
-              className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
                 statusFilter === 'uncounted'
-                  ? 'bg-slate-800 text-white border-slate-800'
-                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                  ? 'bg-slate-800 text-white shadow-2xs'
+                  : 'text-slate-600 hover:bg-slate-200/70'
               }`}
             >
               {isAr ? `بدون عد (${stats.uncountedCount})` : `Pending (${stats.uncountedCount})`}
             </button>
           </div>
+        </div>
 
+        {/* Zone 2B: Secondary Utility Helpers vs Primary Commitment Buttons */}
+        <div className="px-3.5 py-3 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
+          {/* Secondary Tools Group */}
           <div className="flex flex-wrap items-center gap-2">
             {canEditCounts && (
               <>
                 <button
                   type="button"
                   onClick={handleFillRemainingExpected}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold transition cursor-pointer"
-                  title={isAr ? 'تعبئة الصفوف الفارغة فقط بالأرصدة المتوقعة' : 'Fill blank uncounted rows with Expected counts'}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-teal-50 text-teal-800 border border-teal-200 text-xs font-bold transition cursor-pointer"
+                  title={isAr ? 'تعبئة الصفوف الفارغة فقط بالأرصدة المتوقعة' : 'Fill blank rows with Expected counts'}
                 >
-                  <CopyCheck className="h-3.5 w-3.5" />
+                  <CopyCheck className="h-3.5 w-3.5 text-teal-600" />
                   <span>{isAr ? 'تعبئة المتبقي بالمتوقع' : 'Fill Remaining'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleClearAllActuals}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold transition cursor-pointer"
                 >
-                  {isAr ? 'تفريغ الكل' : 'Clear All'}
-                </button>
-                <button
-                  type="button"
-                  disabled={isSaving}
-                  onClick={handleSaveStocktake}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition cursor-pointer disabled:opacity-50"
-                >
-                  {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                  <span>{savedDoc ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'حفظ الجرد اليومي' : 'Save Stocktake')}</span>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'تفريغ الكل' : 'Clear All'}</span>
                 </button>
               </>
-            )}
-
-            {!isApproved && canApproveStocktake && (
-              <button
-                type="button"
-                disabled={stats.uncountedCount > 0}
-                onClick={() => setApproveConfirmOpen(true)}
-                title={stats.uncountedCount > 0 ? (isAr ? 'أكمل عد كل الأصناف أولاً' : 'Complete all counts first') : ''}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-xs transition cursor-pointer disabled:opacity-45"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                <span>{isAr ? 'اعتماد الأدمن وتسوية الفروقات' : 'Admin Approve & Adjust'}</span>
-              </button>
-            )}
-
-            {isApproved && currentUser?.isGeneralAdmin && (
-              <button
-                type="button"
-                onClick={() => setReopenConfirmOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-black transition cursor-pointer"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>{isAr ? 'إعادة فتح الجرد' : 'Reopen'}</span>
-              </button>
             )}
 
             {canExport && (
               <button
                 type="button"
                 onClick={handleExportSimplePdf}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-extrabold transition cursor-pointer"
               >
-                <Printer className="h-3.5 w-3.5" />
-                <span>{isAr ? 'تصدير PDF مبسط' : 'Export Simple PDF'}</span>
+                <Printer className="h-3.5 w-3.5 text-slate-600" />
+                <span>
+                  {!savedDoc || isDiscrepancyDraft || stats.discrepancyCount > 0 || stats.uncountedCount > 0
+                    ? isAr ? 'تصدير PDF (مسودة)' : 'Export PDF (Draft)'
+                    : isAr ? 'تصدير PDF مبسط' : 'Export Simple PDF'}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {/* Primary Actions Group */}
+          <div className="flex flex-wrap items-center gap-2">
+            {canEditCounts && (
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleSaveStocktake}
+                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs font-black shadow-sm transition cursor-pointer disabled:opacity-50 ${
+                  stats.discrepancyCount > 0 || stats.uncountedCount > 0
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                <span>
+                  {stats.discrepancyCount > 0 || stats.uncountedCount > 0
+                    ? isAr ? 'حفظ كمسودة (بها فروقات/متبقي)' : 'Save as Draft'
+                    : savedDoc
+                    ? isAr ? 'حفظ التعديلات' : 'Save Changes'
+                    : isAr ? 'حفظ الجرد المتطابق' : 'Save Stocktake'}
+                </span>
+              </button>
+            )}
+
+            {!isApproved && isGeneralAdmin && (
+              <button
+                type="button"
+                disabled={stats.uncountedCount > 0}
+                onClick={() => setApproveConfirmOpen(true)}
+                title={stats.uncountedCount > 0 ? (isAr ? 'أكمل عد كل الأصناف أولاً' : 'Complete all counts first') : ''}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-sm transition cursor-pointer disabled:opacity-45"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                <span>{isAr ? 'اعتماد الإدارة العامة وتسوية الفروقات' : 'General Admin Approve & Adjust'}</span>
+              </button>
+            )}
+
+            {isApproved && isGeneralAdmin && (
+              <button
+                type="button"
+                onClick={() => setReopenConfirmOpen(true)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-black transition cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>{isAr ? 'إعادة فتح الجرد' : 'Reopen'}</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Session Notes Input */}
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 text-xs">
+        {/* Zone 2C: Session Notes */}
+        <div className="px-3.5 py-2.5 flex flex-wrap items-center gap-3 text-xs bg-white">
           <span className="font-bold text-slate-600 shrink-0">
             {isAr ? 'ملاحظات عامة لمحضر الجرد:' : 'Session Remarks:'}
           </span>
@@ -1092,9 +1304,19 @@ export default function FgDailyStocktakePanel({
                     >
                       <td className="py-2.5 px-3 text-center font-mono text-slate-400 font-bold">{idx + 1}</td>
 
-                      {/* Product / Packaging Artwork Name ONLY (Zero SKU / Option Codes) */}
+                      {/* Product / Artwork Name + Day Movement Icon Indicator */}
                       <td className="py-2.5 px-3">
-                        <div className="font-extrabold text-slate-900">{prodTitle}</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-extrabold text-slate-900">{prodTitle}</span>
+                          {dayMovCount > 0 && (
+                            <span
+                              className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 border border-indigo-200 shrink-0"
+                              title={isAr ? `شهد ${dayMovCount} حركة خلال هذا اليوم` : `${dayMovCount} movement(s) on this day`}
+                            >
+                              <ArrowLeftRight className="h-3 w-3" />
+                            </span>
+                          )}
+                        </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
                           {optTitle && (
                             <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">
@@ -1109,7 +1331,7 @@ export default function FgDailyStocktakePanel({
                         </div>
                       </td>
 
-                      {/* Expected Closure — Clickable to reveal Clean Day Movements Tooltip */}
+                      {/* Expected Closure — Clickable to reveal Day Movements Tooltip */}
                       <td className="py-2.5 px-3 text-center bg-slate-50/70">
                         <button
                           type="button"
@@ -1122,13 +1344,16 @@ export default function FgDailyStocktakePanel({
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
                             isPopoverOpen
                               ? 'bg-indigo-100 border-indigo-400 text-indigo-950 ring-2 ring-indigo-300/50'
+                              : dayMovCount > 0
+                              ? 'bg-indigo-50/50 border-indigo-200 hover:border-indigo-400 hover:bg-indigo-50 text-slate-900'
                               : 'bg-white border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/40 text-slate-900'
                           }`}
                           title={isAr ? 'اضغط لعرض تفاصيل حركات اليوم' : 'Click to view day movement details'}
                         >
                           <span className="font-mono font-black">{expSmart.text}</span>
                           {dayMovCount > 0 ? (
-                            <span className="px-1.5 py-0.2 rounded-full bg-indigo-100 text-indigo-800 text-[9px] font-mono font-black">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[9px] font-mono font-black">
+                              <ArrowLeftRight className="h-2.5 w-2.5" />
                               {dayMovCount}
                             </span>
                           ) : (
@@ -1137,19 +1362,21 @@ export default function FgDailyStocktakePanel({
                         </button>
                       </td>
 
-                      {/* Actual Closure Inputs (Empty with Virtual Placeholders + Row Icon-Only Autofill) */}
+                      {/* Actual Closure Inputs — Mobile Numeric Keypad & Compact Small Unit Input */}
                       <td className="py-2.5 px-3 text-center bg-teal-50/25">
                         <div className="flex items-center justify-center gap-1.5">
                           <div className="flex flex-col items-center">
                             <input
                               type="number"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
                               min="0"
-                              step="any"
+                              step="1"
                               disabled={!canEditCounts}
                               placeholder={String(row.expectedCartons ?? 0)}
                               value={isApproved ? row.actualCartons ?? '' : draftInputs[row.lineKey]?.cartons ?? ''}
                               onChange={(e) => updateLineDraft(row.lineKey, 'cartons', e.target.value)}
-                              className="w-20 px-2 py-1 border border-slate-300 rounded-lg text-center font-mono font-black text-slate-900 placeholder:text-slate-300 placeholder:font-semibold bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
+                              className="w-22 px-2 py-1 border border-slate-300 rounded-lg text-center font-mono font-black text-slate-900 placeholder:text-slate-300 placeholder:font-semibold bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
                             />
                             <span className="text-[9px] text-slate-500 font-bold mt-0.5">{row.largeUnitName}</span>
                           </div>
@@ -1160,15 +1387,17 @@ export default function FgDailyStocktakePanel({
                               <div className="flex flex-col items-center">
                                 <input
                                   type="number"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
                                   min="0"
-                                  step="any"
+                                  step="1"
                                   disabled={!canEditCounts}
                                   placeholder={String(row.expectedLooseUnits ?? 0)}
                                   value={isApproved ? row.actualLooseUnits ?? '' : draftInputs[row.lineKey]?.looseUnits ?? ''}
                                   onChange={(e) => updateLineDraft(row.lineKey, 'looseUnits', e.target.value)}
-                                  className="w-16 px-2 py-1 border border-slate-300 rounded-lg text-center font-mono font-black text-slate-900 placeholder:text-slate-300 placeholder:font-semibold bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
+                                  className="w-14 px-1.5 py-1 border border-slate-300 rounded-lg text-center font-mono text-[11px] font-bold text-slate-900 placeholder:text-slate-300 placeholder:font-semibold bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
                                 />
-                                <span className="text-[9px] text-slate-500 font-bold mt-0.5">{row.smallUnit}</span>
+                                <span className="text-[9px] text-slate-400 font-bold mt-0.5">{row.smallUnit}</span>
                               </div>
                             </>
                           )}
@@ -1261,7 +1490,7 @@ export default function FgDailyStocktakePanel({
         </div>
       </div>
 
-      {/* Portal Clean Day Movements Tooltip on Expected Closure Click */}
+      {/* Portal Day Movements Tooltip */}
       {activePopoverRow &&
         createPortal(
           <div
@@ -1306,7 +1535,6 @@ export default function FgDailyStocktakePanel({
 
               return (
                 <>
-                  {/* Popover Header */}
                   <div className="px-4 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-extrabold text-xs truncate">
@@ -1326,9 +1554,7 @@ export default function FgDailyStocktakePanel({
                     </button>
                   </div>
 
-                  {/* Body: Opening -> Movements -> Closing */}
                   <div className="p-3 space-y-2 text-xs max-h-72 overflow-y-auto">
-                    {/* Opening Balance */}
                     <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
                       <span className="font-extrabold text-slate-700">
                         {isAr ? 'رصيد أول اليوم (الافتتاحي)' : 'Day Opening Balance'}
@@ -1336,7 +1562,6 @@ export default function FgDailyStocktakePanel({
                       <span className="font-mono font-black text-slate-900">{openSmart.text}</span>
                     </div>
 
-                    {/* Chronological Day Movements */}
                     {bd.movements.length === 0 ? (
                       <div className="py-4 text-center text-[11px] text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
                         {isAr
@@ -1401,7 +1626,6 @@ export default function FgDailyStocktakePanel({
                       </div>
                     )}
 
-                    {/* Expected Closure Footer */}
                     <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200">
                       <span className="font-black text-emerald-900">
                         {isAr ? '= الإقفال المتوقع لنهاية اليوم' : '= Expected Day Closure'}
@@ -1424,7 +1648,7 @@ export default function FgDailyStocktakePanel({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-emerald-300" />
                 <h4 className="font-black text-sm">
-                  {isAr ? `اعتماد وتسوية جرد ${selectedDate}` : `Approve & Adjust FG Stocktake (${selectedDate})`}
+                  {isAr ? `اعتماد الإدارة العامة وتسوية جرد ${selectedDate}` : `General Admin Approve (${selectedDate})`}
                 </h4>
               </div>
               <button type="button" onClick={() => setApproveConfirmOpen(false)} className="text-white/70 hover:text-white cursor-pointer">
@@ -1448,8 +1672,8 @@ export default function FgDailyStocktakePanel({
               </div>
               <p className="text-slate-600 leading-relaxed font-semibold">
                 {isAr
-                  ? 'سيتم اعتماد الأرصدة الفعلية المدخلة وتعديل رصيد المنتج التام (FG SSOT) بدءاً من نهاية هذا اليوم، مع إنشاء قيد تسوية تلقائي على حساب مخزون الإنتاج التام (1020203) عند وجود أثر مالي.'
-                  : 'Approving updates the FG SSOT ledger balance from end-of-day onward and posts a balanced variance journal entry on 1020203 Finished Goods Inventory when valuation impact is non-zero.'}
+                  ? 'سيتم اعتماد الأرصدة الفعلية وتعديل رصيد المنتج التام (FG SSOT) بدءاً من نهاية هذا اليوم، مع تسجيل وقت الاعتماد وقيد تسوية تلقائي على حساب (1020203).'
+                  : 'Approving updates the FG SSOT ledger balance from end-of-day onward, logs approval timestamp, and posts a variance journal entry on 1020203.'}
               </p>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
@@ -1459,7 +1683,7 @@ export default function FgDailyStocktakePanel({
                   type="text"
                   value={approvalNotes}
                   onChange={(e) => setApprovalNotes(e.target.value)}
-                  placeholder={isAr ? 'ملاحظة الإدارة على اعتماد التسوية...' : 'Optional approval memo...'}
+                  placeholder={isAr ? 'ملاحظة الإدارة العامة على اعتماد التسوية...' : 'Optional approval memo...'}
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs"
                 />
               </div>

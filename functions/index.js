@@ -62,6 +62,7 @@ import {
   inventorySaveFgDailyStocktake,
   inventoryApproveFgDailyStocktake,
   inventoryReopenFgDailyStocktake,
+  inventoryToggleFgStocktakeUnlock,
 } from "./inventory/fgStocktakeEngine.js";
 import {
   salesConfirmTruckDispatch,
@@ -155,6 +156,7 @@ export {
   inventorySaveFgDailyStocktake,
   inventoryApproveFgDailyStocktake,
   inventoryReopenFgDailyStocktake,
+  inventoryToggleFgStocktakeUnlock,
   salesConfirmTruckDispatch,
   salesRequestDispatchExceptionApproval,
   salesResolveDispatchExceptionApproval,

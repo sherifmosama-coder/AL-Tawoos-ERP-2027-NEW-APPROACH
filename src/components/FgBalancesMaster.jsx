@@ -130,8 +130,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const canViewKardex = canAccessAction(permissions, 'fg_balances', 'canViewKardex', currentUser);
   const canPrintKardex = canAccessAction(permissions, 'fg_balances', 'canPrint', currentUser);
   const canPerformDailyStocktake = canAccessAction(permissions, 'fg_balances', 'canPerformDailyStocktake', currentUser);
-  const canApproveDailyStocktake =
-    isGeneralAdmin || permissions?.actions?.canApproveDailyStocktake === true;
+  const canApproveDailyStocktake = Boolean(isGeneralAdmin);
   const canViewPrices = canAccessField(permissions, 'fg_balances', 'unitCost', currentUser);
   const canViewTotals = canAccessField(permissions, 'fg_balances', 'totalValue', currentUser);
 
@@ -239,7 +238,12 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   }, []);
 
   const pendingStocktakeDiscrepancies = useMemo(
-    () => fgStocktakes.filter((s) => s.status === 'discrepancy_pending').length,
+    () =>
+      fgStocktakes.filter(
+        (s) =>
+          s.status === 'discrepancy_pending' ||
+          (s.status === 'draft' && (s.hasDiscrepancy || Number(s.discrepancyCount) > 0))
+      ).length,
     [fgStocktakes]
   );
 
