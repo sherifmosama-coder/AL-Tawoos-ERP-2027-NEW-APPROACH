@@ -117,6 +117,159 @@ export const BANK_TRANX_TYPES = [
   },
 ];
 
+export const BANK_JOURNAL_TRANX_TYPES = [
+  ...BANK_TRANX_TYPES,
+  {
+    id: 'fees',
+    labelAr: 'مصاريف وعمولات بنكية',
+    labelEn: 'Bank Charges & Fees',
+    sheetType: 'مصاريف بنكية',
+    direction: 'out',
+    supportsCounterparty: false,
+    defaultCounterGl: '3020301',
+  },
+  {
+    id: 'installment',
+    labelAr: 'سداد قسط قرض / تمويل',
+    labelEn: 'Loan Installment',
+    sheetType: 'قسط',
+    direction: 'out',
+    supportsCounterparty: false,
+    defaultCounterGl: '20204',
+  },
+  {
+    id: 'interest',
+    labelAr: 'فائدة / عائد بنكي',
+    labelEn: 'Bank Interest / Yield',
+    sheetType: 'فايدة',
+    direction: 'variable',
+    supportsCounterparty: false,
+    defaultCounterGl: '4010202',
+  },
+  {
+    id: 'hold',
+    labelAr: 'حجز / تعليق رصيد (Hold)',
+    labelEn: 'Balance Hold / Block',
+    sheetType: 'HOLD',
+    direction: 'out',
+    supportsCounterparty: false,
+    defaultCounterGl: '1020102',
+  },
+];
+
+export const BANK_TRANX_TYPE_MAP = Object.fromEntries(
+  BANK_JOURNAL_TRANX_TYPES.map((t) => [t.id, t])
+);
+
+export const BANK_TX_STATUSES = [
+  {
+    id: 'not_yet',
+    labelAr: 'لم يتم التحصيل/الصرف',
+    labelEn: 'Not Yet',
+    shortAr: 'معلق',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+    dotClass: 'bg-slate-400',
+    isPending: true,
+    isCleared: false,
+  },
+  {
+    id: 'expected',
+    labelAr: 'متوقع التنفيذ',
+    labelEn: 'Expected',
+    shortAr: 'متوقع',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-300',
+    dotClass: 'bg-amber-500',
+    isPending: true,
+    isCleared: false,
+  },
+  {
+    id: 'done',
+    labelAr: 'تم التنفيذ (Done)',
+    labelEn: 'Done (Cleared)',
+    shortAr: 'منفذ',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+    dotClass: 'bg-emerald-500',
+    isPending: false,
+    isCleared: true,
+  },
+  {
+    id: 'cancelled',
+    labelAr: 'ملغي',
+    labelEn: 'Cancelled',
+    shortAr: 'ملغي',
+    badgeClass: 'bg-zinc-100 text-zinc-600 border-zinc-300 line-through',
+    dotClass: 'bg-zinc-400',
+    isPending: false,
+    isCleared: false,
+  },
+  {
+    id: 'rejected',
+    labelAr: 'مرفوض / مرتد',
+    labelEn: 'Rejected / Bounced',
+    shortAr: 'مرتد',
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-300',
+    dotClass: 'bg-rose-500',
+    isPending: false,
+    isCleared: false,
+  },
+];
+
+export const BANK_TX_STATUS_MAP = Object.fromEntries(
+  BANK_TX_STATUSES.map((s) => [s.id, s])
+);
+
+export function resolveBankAccountGlCode(account = {}, accountingLinks = {}, accountsList = []) {
+  const explicit = String(account?.glAccountCode || '').trim();
+  if (explicit) return explicit;
+  const nature = String(account?.accountType || 'current');
+  if (nature === 'overdraft' || nature === 'loan') {
+    const labelHay = `${account.accountLabel || ''} ${account.bankNameEn || ''}`.toLowerCase();
+    const matchedLoan = (accountsList || []).find((a) => {
+      const code = String(a.code || a.id || '').trim();
+      if (!code.startsWith('20204')) return false;
+      const nm = `${a.nameEn || ''} ${a.nameAr || ''}`.toLowerCase();
+      return labelHay && (nm.includes(labelHay) || labelHay.includes(nm));
+    });
+    if (matchedLoan) return String(matchedLoan.code || matchedLoan.id).trim();
+    const has20204 = (accountsList || []).some((a) => String(a.code || a.id || '').trim() === '20204');
+    return has20204 ? '20204' : (accountingLinks?.corporateBanksAccount?.primaryCode || '1020102');
+  }
+  return accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020102';
+}
+
+export function computeAccountLiveAndProjectedMetrics(account = {}, bankTransactions = []) {
+  const clearedBalance = getAccountBookBalance(account);
+  let pendingInflows = 0;
+  let pendingOutflows = 0;
+  let pendingCount = 0;
+  let clearedCount = 0;
+
+  (bankTransactions || []).forEach((tx) => {
+    if (!tx || tx.isDeleted) return;
+    if ((tx.bankAccountId || tx.bankId) !== account.id) return;
+    if (tx.status === 'done') {
+      clearedCount += 1;
+    } else if (tx.status === 'not_yet' || tx.status === 'expected') {
+      pendingCount += 1;
+      pendingInflows += Math.max(0, Number(tx.debit) || 0);
+      pendingOutflows += Math.max(0, Number(tx.credit) || 0);
+    }
+  });
+
+  const pendingNet = Number((pendingInflows - pendingOutflows).toFixed(2));
+  const projectedBalance = Number((clearedBalance + pendingNet).toFixed(2));
+
+  return {
+    clearedBalance,
+    pendingInflows: Number(pendingInflows.toFixed(2)),
+    pendingOutflows: Number(pendingOutflows.toFixed(2)),
+    pendingNet,
+    projectedBalance,
+    pendingCount,
+    clearedCount,
+  };
+}
+
 export const FEE_MODES = [
   { id: 'none', labelAr: 'بدون عمولة', labelEn: 'No Fee' },
   { id: 'fixed', labelAr: 'مبلغ ثابت', labelEn: 'Fixed Amount' },

@@ -47,6 +47,7 @@ export const OPERATIONAL_COLLECTIONS_COMPLETE = [
   'faulty_fg_returns',
   'fg_receipts',
   'cash_transactions',
+  'bank_transactions',
   'cash_count_sessions',
   'journal_entries',
   'custody_ledger',
@@ -954,30 +955,33 @@ function buildTabRelationalDefinition(moduleId, tabId, architecture = APP_ARCHIT
 
   if (moduleId === 'finance' && tabId === 'banks') {
     return {
-      primaryCollections: ['corporate_banks', 'bank_accounts'],
+      primaryCollections: ['corporate_banks', 'bank_accounts', 'bank_transactions'],
       cascadeRules: [
         {
           collection: 'cash_transactions',
           labelAr: 'حركات البنوك والشيكات في سجل السيولة',
-          labelEn: 'Bank & cheque transactions',
-          predicate: (d) => Boolean(d.bankId || d.bankAccountId),
+          labelEn: 'Bank & cheque transactions in cash ledger',
+          predicate: (d) => Boolean(d.bankId || d.bankAccountId || d.linkedBankTxId),
         },
         {
           collection: 'journal_entries',
           labelAr: 'قيود الحركات البنكية والشيكات',
           labelEn: 'Bank & cheque journal entries',
-          predicate: (d) =>
+          predicate: (d, docId) =>
             Boolean(d.bankId || d.bankAccountId) ||
-            ['corporate_banks', 'bank_accounts'].includes(d.sourceCollection),
+            d.sourceDocType === 'bank_transaction' ||
+            String(docId || d.id || '').startsWith('JE-BNK-') ||
+            String(docId || d.id || '').startsWith('JE-REV-BNK-') ||
+            ['corporate_banks', 'bank_accounts', 'bank_transactions'].includes(d.sourceCollection),
         },
         {
           collection: 'dues_settlements',
           labelAr: 'تسويات الاستحقاقات البنكية',
           labelEn: 'Bank dues settlements',
-          predicate: (d) => Boolean(d.bankId || d.bankAccountId),
+          predicate: (d) => Boolean(d.bankId || d.bankAccountId || d.bankTxId),
         },
         ...makeCollabCascadeRules(
-          ['corporate_banks', 'bank_accounts', 'cash_transactions'],
+          ['corporate_banks', 'bank_accounts', 'bank_transactions', 'cash_transactions'],
           ['banks', 'bank_accounts'],
           ['BNK-', 'CHQ-']
         ),

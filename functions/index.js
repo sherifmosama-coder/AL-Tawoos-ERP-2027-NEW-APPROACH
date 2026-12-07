@@ -31,6 +31,12 @@ import {
   financeReverseJournalEntry,
 } from "./finance/journalEngine.js";
 import {
+  financePostBankTransaction,
+  financeUpdateBankTransaction,
+  financeToggleBankTxRevised,
+  financeReverseBankTransaction,
+} from "./finance/bankTransactionsEngine.js";
+import {
   financeReleaseDuesBatchPayment,
   financeIssueWhtNote,
 } from "./finance/duesSettlementEngine.js";
@@ -119,6 +125,10 @@ export {
   financeExecuteSafeCountAudit,
   financePostManualJournalEntry,
   financeReverseJournalEntry,
+  financePostBankTransaction,
+  financeUpdateBankTransaction,
+  financeToggleBankTxRevised,
+  financeReverseBankTransaction,
   financeReleaseDuesBatchPayment,
   financeIssueWhtNote,
   inventoryPostGoodsReceiptOrReturn,

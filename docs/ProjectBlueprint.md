@@ -114,6 +114,7 @@
 43. [Truck Dispatch Exceptions: Pallet-Bypass (`needsPalletizing`) & Insufficient-Stock Temp Save](#43-truck-dispatch-exceptions-pallet-bypass-needspalletizing--insufficient-stock-temp-save)
 44. [Responsive Two-Tier Navigation Bar & Global Home Module Reordering](#44-responsive-two-tier-navigation-bar--global-home-module-reordering)
 45. [Finance → Bank Accounts & Cheques (Phase 1): Natures, Configuration & Branding](#45-finance--bank-accounts--cheques-phase-1-natures-configuration--branding)
+46. [Finance → Bank Accounts & Cheques (Phase 2): Bank Transactions Journal, 3-Date Clearing & Audit Trail](#46-finance--bank-accounts--cheques-phase-2-bank-transactions-journal-3-date-clearing--audit-trail)
 
 ---
 
@@ -1885,3 +1886,19 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
     2. **Bank Group Logos & Color Schemes (`BankBrandingSection.jsx`, `BankGroupAvatar.jsx`)**: Logo image upload (`<=160px` compressed PNG/SVG) or URL, monogram mark, 8 coordinated palettes, and custom color pickers synced live across Overview and Master Data.
     3. **3-Date & Fee/Clearing Rules Engine (`BankFeeRuleEditorRow.jsx`)**: Models `postingDate`, `expectedValueDate`, and `valueDate` with rule precedence (`Transaction > Account Override > Counterparty Override > Bank Rule`), `Fixed`, `% (Min/Max)`, and `Fixed + %` formulas, Egypt Sun–Thu working-day clearing offsets, and a live interactive **3-Date & Fee Simulator**.
     4. **Cheque Book Serial Ranges & Counterparty Banks Directory**: Overlap-validated cheque serial range registry (`checkChequeRangeOverlap`) and counterparty bank catalog (`البنوك الأخرى`).
+
+---
+
+## 46. Finance → Bank Accounts & Cheques (Phase 2): Bank Transactions Journal, 3-Date Clearing & Audit Trail
+
+- **Server-Owned Transactional Journal (`bank_transactions` via `me-central1` Callables)**:
+  - `functions/finance/bankTransactionsEngine.js` & `functions/finance/bankTransactionHelpers.js` implement `financePostBankTransaction`, `financeUpdateBankTransaction`, `financeToggleBankTxRevised`, and `financeReverseBankTransaction` inside atomic `runTransaction` blocks (all `tx.get` reads executed strictly before writes).
+  - **Cleared vs. Projected Accounting**: Only `status === 'done'` (with confirmed `valueDate`) updates `corporate_banks.currentBalance` and posts Cash-at-Bank / Facility GL (`journal_entries/JE-BNK-{txId}` using account `glAccountCode` or nature default `1020102` / `20204`). `not_yet` and `expected` entries aggregate into Pending / Projected balances (`computeAccountLiveAndProjectedMetrics`) with optional Notes Receivable (`1020302`) / Notes Payable (`2020103`) transit entries (`JE-BNK-{txId}-TRANSIT`).
+  - **Auto-Linked `.2` Bank Fees & `.3` Own-Account Mirrors + Cash Safe Sync**: Entering `feeAmount > 0` atomically generates/syncs a linked `.2` Bank Charges row (`3020301`); selecting `toOwnAccountId` atomically generates/syncs a mirrored `.3` sibling row on the counter-bank without GL double-posting; `cash_deposit` / `cash_withdrawal` supports optional `linkedSafeId` syncing with `cash_transactions` & `cash_safes` without redundant `JE-BNK-*` creation.
+  - **Client / Supplier Integration**: Supports optional Client (`clientReceivablesEngine.js`) and Supplier (`dues_settlements`) allocation on `done` settlements.
+- **Compact Smart-Chip Journal UI, Hybrid Inline Editing & Complete Audit Trail (`src/components/banks/`)**:
+  - **6-Column Compact Rows (`BankTransactionsJournal.jsx`)** with `#banks?subTab=journal` URL sync, `<RowCommentButton>` / `<RowCommentMenuItem>`, and **3 clickable Smart Chips** opening viewport-aware portal popovers (`BankSmartChipPopover.jsx`): (1) **3-Date Lifecycle & Quick Done Clear**, (2) **Counterparty / Ref / Own Mirror Jump**, and (3) **GL / Partner / Fee / Evidence**.
+  - **Hybrid Inline Quick-Row (`BankJournalInlineRow.jsx`) + Full Modal (`BankTransactionModal.jsx`)**: Live rule calculation (`resolveTransactionRuleDefaults`), `SearchableSelect` for GL/Partners/Cost Centers, cheque book leaf serial picker, and seamless inline-to-modal expansion.
+  - **Audit Trail Timeline & `Revised` Lock (`BankTxAuditModal.jsx`)**: Every mutation appends to `audit_logs` and structured `auditTrail[]` with **Before → After field diffs** (`computeBankTxFieldDiffs`); toggling `isRevised` (`canMarkRevised`) locks inline edits until unlocked.
+- **Granular RBAC & Purge/Restore Immunity**:
+  - Added `canCreateBankTx`, `canEditBankTx`, `canMarkRevised`, `canReverseOrCancelBankTx`, and `canViewBankAudit` under `finance.tabs.banks.actions`, and registered `bank_transactions` in `adminCatalogs.js`, `systemRestoreScopeCatalog.js`, `systemRestoreEngine.js`, `FactoryResetHub.jsx`, and `firestore.rules`.

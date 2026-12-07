@@ -373,9 +373,10 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
         if (!banksSnap.empty) {
           const ops = banksSnap.docs.map((bankDoc) => (batch) => {
             const bData = bankDoc.data() || {};
+            const baseOpening = Number(bData.openingBalance) || 0;
             const payload = {
-              currentBalance: 0,
-              balance: 0,
+              currentBalance: baseOpening,
+              balance: baseOpening,
               updatedAt: serverTimestamp(),
             };
             if (bData.balances && typeof bData.balances === 'object') {
@@ -383,7 +384,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
               Object.keys(bData.balances).forEach((currKey) => {
                 resetBankBalances[currKey] = {
                   ...(bData.balances[currKey] || {}),
-                  currentBalance: 0,
+                  currentBalance: currKey === (bData.currency || 'EGP') ? baseOpening : 0,
                 };
               });
               payload.balances = resetBankBalances;
@@ -393,15 +394,21 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
           await commitChunkedOperations(ops);
         }
       } else if (shouldRecalcSafesAndBanks) {
-        const [safesSnap, banksSnap, txSnap] = await Promise.all([
+        const [safesSnap, banksSnap, txSnap, bankTxSnap] = await Promise.all([
           getDocs(collection(db, 'cash_safes')),
           getDocs(collection(db, 'corporate_banks')),
           getDocs(collection(db, 'cash_transactions')),
+          getDocs(collection(db, 'bank_transactions')),
         ]);
 
         const safeBalances = {};
         const safeDenoms = {};
         const bankBalances = {};
+
+        banksSnap.docs.forEach((bankDoc) => {
+          const bData = bankDoc.data() || {};
+          bankBalances[bankDoc.id] = Number(bData.openingBalance) || 0;
+        });
 
         const ensureSafeDenoms = (sId) => {
           if (!safeDenoms[sId]) safeDenoms[sId] = { ...zeroDenominations };
@@ -476,9 +483,18 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
               addDenomMap(sourceSafe, tx.denominations, isInflow ? 1 : -1);
             }
           }
-          if (targetBank) {
+          if (targetBank && !tx.linkedBankTxId) {
             bankBalances[targetBank] = (bankBalances[targetBank] || 0) + signedAmt;
           }
+        });
+
+        bankTxSnap.docs.forEach((bDoc) => {
+          const bTx = bDoc.data() || {};
+          if (bTx.isDeleted || bTx.status !== 'done') return;
+          const bId = bTx.bankAccountId || bTx.bankId;
+          if (!bId) return;
+          const delta = (Number(bTx.debit) || 0) - (Number(bTx.credit) || 0);
+          bankBalances[bId] = (bankBalances[bId] || 0) + delta;
         });
 
         if (!safesSnap.empty) {

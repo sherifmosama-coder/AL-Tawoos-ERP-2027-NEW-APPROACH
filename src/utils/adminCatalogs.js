@@ -260,6 +260,7 @@ export const COLLECTION_DISPLAY_NAMES = {
   faulty_fg_returns: { ar: 'مرتجعات ومعيب المنتج التام', en: 'Faulty FG Returns' },
   fg_receipts: { ar: 'استلام وحفظ المنتج التام', en: 'FG Receipts' },
   cash_transactions: { ar: 'سجل حركات وسندات الخزينة والبنوك', en: 'Cash & Bank Vouchers' },
+  bank_transactions: { ar: 'سجل الحركات البنكية والشيكات (3-Date Journal)', en: 'Bank Transactions & Clearing Journal' },
   cash_count_sessions: { ar: 'محاضر جرد ومطابقة الخزينة', en: 'Cash Count Audit Sessions' },
   journal_entries: { ar: 'دفتر قيود اليومية العامة', en: 'Journal Entries Ledger' },
   custody_ledger: { ar: 'سجل العهد النقدية والسلف', en: 'Custodies & Advances Ledger' },
@@ -797,9 +798,10 @@ export const PURGE_TARGETS_CATALOG = [
     category: 'operational',
     labelAr: 'حركات وسندات الخزائن والبنوك، العهد والسلف، ومحاضر الجرد (مع بقاء الخزائن والبنوك)',
     labelEn: 'Cash & Bank Vouchers, Custodies & Cash Audits (Preserves Safe/Bank Master Definitions)',
-    collectionsLabel: 'cash_transactions + custody_ledger + cash_count_sessions + Auto-Made JEs & Dues',
+    collectionsLabel: 'cash_transactions + bank_transactions + custody_ledger + cash_count_sessions + Auto-Made JEs & Dues',
     primaryCollections: [
       'cash_transactions',
+      'bank_transactions',
       'custody_ledger',
       'custody_advance_drafts',
       'custodies_and_advances',
@@ -814,12 +816,16 @@ export const PURGE_TARGETS_CATALOG = [
           const idStr = String(docId || d.id || '');
           const refStr = String(d.sourceDocId || d.referenceNumber || '');
           return (
-            ['cash_transactions', 'custody_ledger', 'cash_count_sessions', 'custodies_and_advances'].includes(d.sourceCollection) ||
-            ['cash_receipt', 'cash_disbursement', 'custody_advance', 'custody_liquidation', 'cash_audit', 'safe_transfer'].includes(d.originType) ||
+            ['cash_transactions', 'bank_transactions', 'custody_ledger', 'cash_count_sessions', 'custodies_and_advances'].includes(d.sourceCollection) ||
+            ['cash_receipt', 'cash_disbursement', 'custody_advance', 'custody_liquidation', 'cash_audit', 'safe_transfer', 'bank_transaction'].includes(d.originType) ||
+            d.sourceDocType === 'bank_transaction' ||
             idStr.startsWith('JE-VCH-') ||
+            idStr.startsWith('JE-BNK-') ||
+            idStr.startsWith('JE-REV-BNK-') ||
             idStr.startsWith('JE-LIQ-') ||
             idStr.startsWith('JE-CSH-') ||
             refStr.startsWith('VCH-') ||
+            refStr.startsWith('BNK-') ||
             refStr.startsWith('ADV-') ||
             refStr.startsWith('LIQ-')
           );

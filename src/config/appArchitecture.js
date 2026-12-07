@@ -801,16 +801,22 @@ export const APP_ARCHITECTURE = {
         },
         banks: {
           id: "banks",
-          collection: "corporate_banks,system_config",
+          collection: "corporate_banks,bank_transactions,system_config",
           labelAr: "الحسابات البنكية والشيكات",
           labelEn: "Bank Accounts & Cheques",
           icon: "Landmark",
           subtabs: [
             { id: "overview", labelAr: "دليل الحسابات والأرصدة", labelEn: "Accounts Directory Overview", isDefault: true },
+            { id: "journal", labelAr: "سجل الحركات البنكية", labelEn: "Transactions Journal" },
             { id: "configuration", labelAr: "التهيئة والإعدادات", labelEn: "Configuration" }
           ],
           actions: [
             { key: "canView", labelAr: "معاينة الحسابات البنكية", labelEn: "View Banks" },
+            { key: "canCreateBankTx", labelAr: "إضافة حركات بنكية جديدة", labelEn: "Create Bank Transactions" },
+            { key: "canEditBankTx", labelAr: "تعديل الحركات وتأكيد تاريخ الاستحقاق الفعلي", labelEn: "Edit Transactions & Confirm Value Date" },
+            { key: "canMarkRevised", labelAr: "اعتماد مراجعة الحركة البنكية (Revised)", labelEn: "Toggle Revised Audit Lock" },
+            { key: "canReverseOrCancelBankTx", labelAr: "إلغاء أو عكس حركات بنكية", labelEn: "Cancel or Reverse Bank Transactions" },
+            { key: "canViewBankAudit", labelAr: "عرض سجل التعديلات التفصيلي للحركات البنكية", labelEn: "View Bank Transaction Audit Trail" },
             { key: "canConfigureBanks", labelAr: "تهيئة قواعد البنوك والأرصدة الافتتاحية ودفاتر الشيكات والشعارات", labelEn: "Configure Bank Rules, Opening Balances, Cheque Books & Branding" },
           ],
           fields: {
@@ -1190,6 +1196,11 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canRegisterAccountantReturn: true,
       canResolveReturnDiscrepancy: true,
       canConfigureBanks: true,
+      canCreateBankTx: true,
+      canEditBankTx: true,
+      canMarkRevised: true,
+      canReverseOrCancelBankTx: true,
+      canViewBankAudit: true,
       canIssueInvoice: true,
       canApproveAndSubmitEta: true,
       canVoidInvoice: true,
@@ -1318,6 +1329,11 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canRegisterAccountantReturn: false,
       canResolveReturnDiscrepancy: false,
       canConfigureBanks: false,
+      canCreateBankTx: true,
+      canEditBankTx: true,
+      canMarkRevised: false,
+      canReverseOrCancelBankTx: false,
+      canViewBankAudit: true,
       canIssueInvoice: true,
       canApproveAndSubmitEta: false,
       canVoidInvoice: false,
@@ -2008,12 +2024,13 @@ export const CLIENT_CONTRACTS_AND_DEDUCTIONS_ARCHITECTURE = {
  * Finance Bank Accounts, 3-Date Engine, Branding & Rules Configuration Architecture
  */
 export const BANKS_AND_TREASURY_CONFIG_ARCHITECTURE = {
-  version: '1.0-phase1-accounts-config-and-branding',
-  collections: ['corporate_banks', 'system_config'],
+  version: '2.0-phase2-bank-journal-and-clearing',
+  collections: ['corporate_banks', 'bank_transactions', 'system_config'],
   configDocPath: 'system_config/bank_configuration',
   rules: {
-    ssotAccountOwnership: 'Master Data Bank Accounts Master (corporate_banks) is the canonical account SSOT supporting 5 natures (current, saving, overdraft, investment, loan), optional CPS tag on current accounts, cheque-book toggle, nature-specific limits/terms, and custom short Bank Group codes without Authorized Signatories UI. Finance Banks renders a permission-gated shortcut to Master Data.',
+    ssotAccountOwnership: 'Master Data Bank Accounts Master (corporate_banks) is the canonical account SSOT supporting 5 natures (current, saving, overdraft, investment, loan), optional CPS tag on current accounts, cheque-book toggle, nature-specific limits/terms, optional glAccountCode, and custom short Bank Group codes without Authorized Signatories UI. Finance Banks renders a permission-gated shortcut to Master Data.',
     threeDateAndFeeRulesEngine: 'bankEngine.js models 3 transaction dates (postingDate, expectedValueDate, valueDate), resolves fee formulas (none, fixed, percent with min/max cap, fixed_plus_percent) and clearing timeframes (Egypt Sun-Thu working days vs calendar days) across Transaction > Account Override > Counterparty Override > Bank Rule precedence.',
-    brandingAndCustomizableSeed: 'system_config/bank_configuration stores per-group logoDataUrl (compressed PNG/SVG <=160px) and coordinated color schemes (bankBrands), Cheque Book Serial Ranges (chequeBookRanges with overlap detection), and Counterparty Banks Directory. BankSeedImportModal supports customizable import of the 25 BANKS 25-26 accounts, 19 counterparties, 5 cheque books, and baseline bank rules.'
+    brandingAndCustomizableSeed: 'system_config/bank_configuration stores per-group logoDataUrl (compressed PNG/SVG <=160px) and coordinated color schemes (bankBrands), Cheque Book Serial Ranges (chequeBookRanges with overlap detection), and Counterparty Banks Directory. BankSeedImportModal supports customizable import of the 25 BANKS 25-26 accounts, 19 counterparties, 5 cheque books, and baseline bank rules.',
+    bankTransactionsJournalAndClearing: 'bank_transactions is strictly server-owned via me-central1 transactional callables (financePostBankTransaction, financeUpdateBankTransaction, financeToggleBankTxRevised, financeReverseBankTransaction). Only Done (valueDate confirmed) transactions mutate corporate_banks.currentBalance and post Cash-at-Bank / Facility GL (journal_entries/JE-BNK-*), while Not Yet / Expected track pending projected liquidity (with optional 1020302/2020103 Notes transit). Fees > 0 auto-sync linked .2 Bank Charges rows (3020301); Own-Account transfers auto-sync mirrored .3 sibling rows; Cash Deposit/Withdrawal supports optional cash_safes sync without GL double-posting; Revised toggles edit locks with full before/after field diffs in auditTrail[] and audit_logs.'
   }
 };

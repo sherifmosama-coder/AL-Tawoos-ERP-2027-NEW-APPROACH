@@ -36,6 +36,7 @@ import {
   getAccountFacilityMetrics
 } from '../utils/bankEngine.js';
 import BankGroupAvatar from './banks/BankGroupAvatar.jsx';
+import SearchableSelect from './SearchableSelect.jsx';
 
 const CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'GBP'];
 
@@ -74,6 +75,7 @@ const buildEmptyBankForm = (code = '') => ({
   maturityDate: '',
   openingBalance: '0',
   openingBalanceDate: '2025-01-01',
+  glAccountCode: '',
   signatories: [],
   isActive: true
 });
@@ -89,6 +91,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
   const [banksList, setBanksList] = useState([]);
   const [bankConfig, setBankConfig] = useState({});
+  const [accountsList, setAccountsList] = useState([]);
   const [isCustomBankGroup, setIsCustomBankGroup] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCurrencyFilter, setSelectedCurrencyFilter] = useState('all');
@@ -118,9 +121,16 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       }
     });
 
+    const unsubCoa = onSnapshot(collection(db, 'chart_of_accounts'), (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.isDeleted);
+      list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
+      setAccountsList(list);
+    });
+
     return () => {
       unsubBanks();
       unsubConfig();
+      unsubCoa();
     };
   }, []);
 
@@ -199,6 +209,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       maturityDate: bank.maturityDate || '',
       openingBalance: String(bank.openingBalance ?? 0),
       openingBalanceDate: bank.openingBalanceDate || '2025-01-01',
+      glAccountCode: bank.glAccountCode || '',
       signatories: Array.isArray(bank.signatories) ? bank.signatories : [],
       isActive: bank.isActive !== false
     });
@@ -249,6 +260,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
           : false,
         openingBalance: openingNum,
         openingBalanceDate: bankModal.openingBalanceDate || '2025-01-01',
+        glAccountCode: String(bankModal.glAccountCode || '').trim(),
         isActive: bankModal.isActive,
         updatedAt: nowIso
       };
@@ -744,6 +756,32 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 </div>
               </div>
 
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isAr ? 'حساب الأستاذ العام المرتبط (اختياري):' : 'Linked GL Account (Optional Override):'}
+                </label>
+                <SearchableSelect
+                  options={[
+                    {
+                      value: '',
+                      label: isAr
+                        ? 'افتراضي حسب الطبيعة (1020102 للبنوك / 20204 للقروض والتسهيلات)'
+                        : 'Auto by Nature (1020102 Banks / 20204 Loans & OD)',
+                      sublabel: 'AUTO',
+                    },
+                    ...accountsList.map((a) => ({
+                      value: String(a.code || a.id),
+                      label: `${a.code || a.id} — ${isAr ? (a.nameAr || a.nameEn) : (a.nameEn || a.nameAr)}`,
+                      sublabel: a.type || '',
+                    })),
+                  ]}
+                  value={bankModal.glAccountCode || ''}
+                  onChange={(val) => setBankModal((prev) => ({ ...prev, glAccountCode: val || '' }))}
+                  placeholder={isAr ? 'اختر حساب الأستاذ العام...' : 'Select GL account...'}
+                  isAr={isAr}
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -771,6 +809,32 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isAr ? 'حساب الأستاذ العام المرتبط (اختياري):' : 'Linked GL Account (Optional Override):'}
+                </label>
+                <SearchableSelect
+                  options={[
+                    {
+                      value: '',
+                      label: isAr
+                        ? 'افتراضي حسب الطبيعة (1020102 للبنوك / 20204 للقروض والتسهيلات)'
+                        : 'Auto by Nature (1020102 Banks / 20204 Loans & OD)',
+                      sublabel: 'AUTO',
+                    },
+                    ...accountsList.map((a) => ({
+                      value: String(a.code || a.id),
+                      label: `${a.code || a.id} — ${isAr ? (a.nameAr || a.nameEn) : (a.nameEn || a.nameAr)}`,
+                      sublabel: a.type || '',
+                    })),
+                  ]}
+                  value={bankModal.glAccountCode || ''}
+                  onChange={(val) => setBankModal((prev) => ({ ...prev, glAccountCode: val || '' }))}
+                  placeholder={isAr ? 'اختر حساب الأستاذ العام...' : 'Select GL account...'}
+                  isAr={isAr}
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1024,6 +1088,32 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 )}
               </div>
 
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isAr ? 'حساب الأستاذ العام المرتبط (اختياري):' : 'Linked GL Account (Optional Override):'}
+                </label>
+                <SearchableSelect
+                  options={[
+                    {
+                      value: '',
+                      label: isAr
+                        ? 'افتراضي حسب الطبيعة (1020102 للبنوك / 20204 للقروض والتسهيلات)'
+                        : 'Auto by Nature (1020102 Banks / 20204 Loans & OD)',
+                      sublabel: 'AUTO',
+                    },
+                    ...accountsList.map((a) => ({
+                      value: String(a.code || a.id),
+                      label: `${a.code || a.id} — ${isAr ? (a.nameAr || a.nameEn) : (a.nameEn || a.nameAr)}`,
+                      sublabel: a.type || '',
+                    })),
+                  ]}
+                  value={bankModal.glAccountCode || ''}
+                  onChange={(val) => setBankModal((prev) => ({ ...prev, glAccountCode: val || '' }))}
+                  placeholder={isAr ? 'اختر حساب الأستاذ العام...' : 'Select GL account...'}
+                  isAr={isAr}
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -1065,6 +1155,32 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                   onChange={(e) => setBankModal((prev) => ({ ...prev, iban: e.target.value }))}
                   placeholder="EG380002000100000012345678901"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500 uppercase"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isAr ? 'حساب الأستاذ العام المرتبط (اختياري):' : 'Linked GL Account (Optional Override):'}
+                </label>
+                <SearchableSelect
+                  options={[
+                    {
+                      value: '',
+                      label: isAr
+                        ? 'افتراضي حسب الطبيعة (1020102 للبنوك / 20204 للقروض والتسهيلات)'
+                        : 'Auto by Nature (1020102 Banks / 20204 Loans & OD)',
+                      sublabel: 'AUTO',
+                    },
+                    ...accountsList.map((a) => ({
+                      value: String(a.code || a.id),
+                      label: `${a.code || a.id} — ${isAr ? (a.nameAr || a.nameEn) : (a.nameEn || a.nameAr)}`,
+                      sublabel: a.type || '',
+                    })),
+                  ]}
+                  value={bankModal.glAccountCode || ''}
+                  onChange={(val) => setBankModal((prev) => ({ ...prev, glAccountCode: val || '' }))}
+                  placeholder={isAr ? 'اختر حساب الأستاذ العام...' : 'Select GL account...'}
+                  isAr={isAr}
                 />
               </div>
 

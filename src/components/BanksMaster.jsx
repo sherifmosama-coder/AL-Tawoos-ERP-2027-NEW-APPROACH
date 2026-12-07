@@ -8,7 +8,9 @@ import {
   CheckCircle2,
   ShieldCheck,
   TrendingUp,
-  AlertTriangle
+  AlertTriangle,
+  FileSpreadsheet,
+  ArrowRight
 } from 'lucide-react';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -20,9 +22,11 @@ import {
   getAccountDisplayName,
   getAccountBookBalance,
   getAccountFacilityMetrics,
+  computeAccountLiveAndProjectedMetrics,
 } from '../utils/bankEngine';
 import BanksConfigTab from './banks/BanksConfigTab';
 import BankGroupAvatar from './banks/BankGroupAvatar';
+import BankTransactionsJournal from './banks/BankTransactionsJournal';
 
 export default function BanksMaster({
   currentUser = {},
@@ -35,12 +39,50 @@ export default function BanksMaster({
   const canConfigureBanks = isGeneralAdmin || Boolean(bankPerms.canConfigureBanks);
   const canOpenMasterData = isGeneralAdmin || permissions?.modules?.bank_accounts !== false;
 
-  const [activeSubTab, setActiveSubTab] = useState('overview'); // 'overview' | 'configuration'
+  const [activeSubTab, setActiveSubTab] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const q = (window.location.hash || '').split('?')[1] || '';
+      const sub = new URLSearchParams(q).get('subTab');
+      if (['overview', 'journal', 'configuration'].includes(sub)) return sub;
+    }
+    return 'overview';
+  }); // 'overview' | 'journal' | 'configuration'
+  const [journalAccountSeed, setJournalAccountSeed] = useState('all');
   const [banksList, setBanksList] = useState([]);
   const [bankConfig, setBankConfig] = useState({});
+  const [bankTransactions, setBankTransactions] = useState([]);
+  const [accountsList, setAccountsList] = useState([]);
+  const [clientsList, setClientsList] = useState([]);
+  const [suppliersList, setSuppliersList] = useState([]);
+  const [cashSafesList, setCashSafesList] = useState([]);
+  const [costCentersList, setCostCentersList] = useState([]);
+  const [accountingLinks, setAccountingLinks] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState('all');
   const [natureFilter, setNatureFilter] = useState('all');
+
+  useEffect(() => {
+    const syncFromHash = () => {
+      const q = (window.location.hash || '').split('?')[1] || '';
+      const sub = new URLSearchParams(q).get('subTab');
+      if (['overview', 'journal', 'configuration'].includes(sub)) {
+        setActiveSubTab(sub);
+      }
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
+
+  const handleSelectSubTab = (nextSub) => {
+    setActiveSubTab(nextSub);
+    if (typeof window !== 'undefined') {
+      const [base, q = ''] = (window.location.hash || '#banks?module=finance').replace(/^#/, '').split('?');
+      const params = new URLSearchParams(q);
+      params.set('module', 'finance');
+      params.set('subTab', nextSub);
+      window.location.hash = `${base || 'banks'}?${params.toString()}`;
+    }
+  };
 
   useEffect(() => {
     const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
@@ -57,11 +99,64 @@ export default function BanksMaster({
       }
     });
 
+    const unsubBankTxs = onSnapshot(collection(db, 'bank_transactions'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((d) => !d.isDeleted);
+      list.sort((a, b) => {
+        const cmpDate = String(b.postingDate || '').localeCompare(String(a.postingDate || ''));
+        if (cmpDate !== 0) return cmpDate;
+        return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+      });
+      setBankTransactions(list);
+    });
+
+    const unsubCoa = onSnapshot(collection(db, 'chart_of_accounts'), (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.isDeleted);
+      list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
+      setAccountsList(list);
+    });
+
+    const unsubClients = onSnapshot(collection(db, 'clients'), (snap) => {
+      setClientsList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
+    const unsubSuppliers = onSnapshot(collection(db, 'suppliers'), (snap) => {
+      setSuppliersList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
+    const unsubSafes = onSnapshot(collection(db, 'cash_safes'), (snap) => {
+      setCashSafesList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
+    const unsubLinks = onSnapshot(doc(db, 'system_config', 'accounting_links'), (snap) => {
+      if (snap.exists()) setAccountingLinks(snap.data() || {});
+    });
+
+    const unsubCC = onSnapshot(doc(db, 'system_config', 'cost_centers'), (snap) => {
+      if (snap.exists()) {
+        const data = snap.data() || {};
+        setCostCentersList(Array.isArray(data.items) ? data.items : Array.isArray(data.list) ? data.list : []);
+      }
+    });
+
     return () => {
       unsubBanks();
       unsubConfig();
+      unsubBankTxs();
+      unsubCoa();
+      unsubClients();
+      unsubSuppliers();
+      unsubSafes();
+      unsubLinks();
+      unsubCC();
     };
   }, []);
+
+  const pendingBankTxCount = useMemo(
+    () => bankTransactions.filter((t) => !t.isDeleted && (t.status === 'not_yet' || t.status === 'expected')).length,
+    [bankTransactions]
+  );
 
   const chequeBooksByAccount = useMemo(() => {
     const map = {};
@@ -130,12 +225,12 @@ export default function BanksMaster({
 
   return (
     <div className={`space-y-5 ${isAr ? 'text-right' : 'text-left'}`}>
-      {/* Navigation Bar: Primary Accounts Directory + Trailing Secondary Configuration Tab */}
+      {/* Navigation Bar: Primary Accounts Directory + Transactions Journal + Trailing Secondary Configuration Tab */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setActiveSubTab('overview')}
+            onClick={() => handleSelectSubTab('overview')}
             aria-current={activeSubTab === 'overview' ? 'page' : undefined}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
               activeSubTab === 'overview'
@@ -150,6 +245,30 @@ export default function BanksMaster({
             }`}>
               {banksList.length}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectSubTab('journal')}
+            aria-current={activeSubTab === 'journal' ? 'page' : undefined}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+              activeSubTab === 'journal'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <FileSpreadsheet className="h-4 w-4 shrink-0" />
+            <span>{isAr ? 'سجل الحركات البنكية' : 'Transactions Journal'}</span>
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+              activeSubTab === 'journal' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+            }`}>
+              {bankTransactions.length}
+            </span>
+            {pendingBankTxCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-100 text-amber-800 border border-amber-200">
+                {pendingBankTxCount} {isAr ? 'معلق' : 'pend'}
+              </span>
+            )}
           </button>
         </div>
 
@@ -168,7 +287,7 @@ export default function BanksMaster({
 
           <button
             type="button"
-            onClick={() => setActiveSubTab('configuration')}
+            onClick={() => handleSelectSubTab('configuration')}
             aria-current={activeSubTab === 'configuration' ? 'page' : undefined}
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer border min-h-[38px] ${
               activeSubTab === 'configuration'
@@ -318,7 +437,7 @@ export default function BanksMaster({
               {banksList.length === 0 && (
                 <button
                   type="button"
-                  onClick={() => setActiveSubTab('configuration')}
+                  onClick={() => handleSelectSubTab('configuration')}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
                 >
                   <Settings className="h-3.5 w-3.5 text-emerald-400" />
@@ -333,6 +452,7 @@ export default function BanksMaster({
                 const brand = resolveBankGroupBrand(bankGroup, bankConfig);
                 const natureMeta = BANK_NATURE_MAP[bank.accountType || 'current'] || BANK_NATURE_MAP.current;
                 const metrics = getAccountFacilityMetrics(bank);
+                const liveMetrics = computeAccountLiveAndProjectedMetrics(bank, bankTransactions);
                 const bookBalance = getAccountBookBalance(bank);
                 const activeBooksCount = chequeBooksByAccount[bank.id] || 0;
                 const hasAccountOverride = Boolean(bankConfig?.accountRuleOverrides?.[bank.id]);
@@ -383,11 +503,16 @@ export default function BanksMaster({
                       <div className="p-3 bg-slate-50 border border-slate-100 rounded-2xl flex items-center justify-between">
                         <div>
                           <span className="text-[10px] font-bold text-slate-400 block">
-                            {isAr ? 'الرصيد الحالي' : 'Book Balance'}
+                            {isAr ? 'الرصيد الحالي (المنفذ)' : 'Cleared Book Balance'}
                           </span>
                           <span className={`font-mono font-black text-base ${bookBalance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
                             {formatMoney(bookBalance)}
                           </span>
+                          {liveMetrics.pendingCount > 0 && (
+                            <span className="text-[10px] font-mono font-bold text-amber-700 block mt-0.5">
+                              {isAr ? 'المتوقع:' : 'Proj:'} {formatMoney(liveMetrics.projectedBalance)} ({liveMetrics.pendingCount})
+                            </span>
+                          )}
                         </div>
                         <div className="text-end">
                           <span className="text-[10px] font-bold text-slate-400 block">
@@ -454,6 +579,17 @@ export default function BanksMaster({
                             </>
                           )}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setJournalAccountSeed(bank.id);
+                            handleSelectSubTab('journal');
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer"
+                        >
+                          <span>{isAr ? 'سجل الحركات' : 'Journal'}</span>
+                          <ArrowRight className={`h-2.5 w-2.5 ${isAr ? 'rotate-180' : ''}`} />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -464,7 +600,27 @@ export default function BanksMaster({
         </div>
       )}
 
-      {/* VIEW 2: SECONDARY CONFIGURATION TAB */}
+      {/* VIEW 2: BANK TRANSACTIONS JOURNAL */}
+      {activeSubTab === 'journal' && (
+        <BankTransactionsJournal
+          banksList={banksList}
+          bankConfig={bankConfig}
+          bankTransactions={bankTransactions}
+          accountsList={accountsList}
+          clientsList={clientsList}
+          suppliersList={suppliersList}
+          cashSafesList={cashSafesList}
+          costCentersList={costCentersList}
+          accountingLinks={accountingLinks}
+          currentUser={currentUser}
+          permissions={permissions}
+          initialAccountFilter={journalAccountSeed}
+          onClearInitialAccount={() => setJournalAccountSeed('all')}
+          isAr={isAr}
+        />
+      )}
+
+      {/* VIEW 3: SECONDARY CONFIGURATION TAB */}
       {activeSubTab === 'configuration' && (
         <BanksConfigTab
           banksList={banksList}

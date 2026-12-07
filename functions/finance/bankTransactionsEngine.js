@@ -1,0 +1,1216 @@
+/**
+ * Server-Side Atomic Bank Transactions Journal & 3-Date Clearing Engine
+ * - Runs all Creates, Inline/Full Edits, 3-Date Clearing Transitions, Revised Locks,
+ *   Linked .2 Bank Fees, Mirrored .3 Own-Account Transfers, Cash Safe Syncs,
+ *   and Reversals inside Firestore `runTransaction` (READ PHASE before WRITE PHASE).
+ */
+
+import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import {
+  assertErpCaller,
+  resolveActorIdentity,
+  writeAuditLogInTx,
+  prepareSequentialCounterFromSnap,
+} from "../shared/serverAuthAndAudit.js";
+import { assertValidDuesReleaseServer } from "./financeValidators.js";
+import {
+  prefetchClientAllocationContext,
+  readClientAllocationSnapsInTx,
+  applyClientAllocationWritesInTx,
+  prefetchClientReversalContext,
+  readClientReversalSnapsInTx,
+  applyClientReversalWritesInTx,
+} from "./clientReceivablesEngine.js";
+import { buildServerReversalJournalEntry } from "./journalEngine.js";
+import {
+  round2,
+  normalizeBankTxStatus,
+  computeBankTxClearedEffect,
+  resolveServerBankGlCode,
+  computeBankTxFieldDiffs,
+  buildBankJournalEntryPayload,
+  VALID_BANK_TRANX_TYPES,
+} from "./bankTransactionHelpers.js";
+
+function applyBankBalanceMutationInTx(tx, bankRef, bankData, delta, nowIso) {
+  if (!bankRef || !bankData || !delta) return;
+  const currency = bankData.currency || "EGP";
+  const prevBal = Number(
+    bankData.currentBalance ?? bankData.openingBalance ?? bankData.balance ?? 0
+  ) || 0;
+  const nextBal = round2(prevBal + delta);
+  const updatePayload = {
+    currentBalance: nextBal,
+    balance: nextBal,
+    updatedAt: nowIso,
+  };
+  if (bankData.balances && typeof bankData.balances === "object") {
+    const prevCurr = Number(bankData.balances?.[currency]?.currentBalance ?? prevBal) || 0;
+    updatePayload[`balances.${currency}.currentBalance`] = round2(prevCurr + delta);
+  }
+  tx.set(bankRef, updatePayload, { merge: true });
+  return nextBal;
+}
+
+function buildAuditEntry({ action, actor, summaryAr, summaryEn, fieldDiffs = [], reason = "", nowIso }) {
+  return {
+    id: `AUD-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    action,
+    actorId: actor.effectiveUserId,
+    actorName: actor.effectiveUserName,
+    actedAsPersona: actor.actedAsPersona || null,
+    summaryAr,
+    summaryEn,
+    reason: reason || "",
+    fieldDiffs,
+    timestamp: nowIso,
+  };
+}
+
+function buildFeeChildDoc({ parentDoc, bankData, feeAmount, nowIso, actor }) {
+  return {
+    id: `${parentDoc.id}.2`,
+    parentTxId: parentDoc.id,
+    linkKind: "fee",
+    bankAccountId: parentDoc.bankAccountId,
+    bankGroup: parentDoc.bankGroup || bankData?.bankGroup || "",
+    bankAccountNameAr: parentDoc.bankAccountNameAr || bankData?.bankNameAr || "",
+    bankAccountNameEn: parentDoc.bankAccountNameEn || bankData?.accountLabel || bankData?.bankNameEn || "",
+    currency: parentDoc.currency || bankData?.currency || "EGP",
+    tranxType: "fees",
+    tranxTypeLabelAr: "مصاريف وعمولات بنكية",
+    tranxTypeLabelEn: "Bank Charges & Fees",
+    postingDate: parentDoc.postingDate,
+    chequeDueDate: "",
+    expectedValueDate: parentDoc.expectedValueDate || parentDoc.postingDate,
+    valueDate: parentDoc.status === "done" ? (parentDoc.valueDate || parentDoc.postingDate) : "",
+    status: parentDoc.status,
+    debit: 0,
+    credit: round2(feeAmount),
+    feeAmount: 0,
+    counterpartyBankCode: parentDoc.counterpartyBankCode || "",
+    refNumber: parentDoc.refNumber || "",
+    description: `عمولة بنكية (${parentDoc.id}): ${parentDoc.description || parentDoc.tranxType}`,
+    counterAccountCode: "3020301",
+    counterAccountNameAr: "مصروف ورسوم بنكية",
+    costCenterId: parentDoc.costCenterId || "",
+    isTaxOfficial: parentDoc.isTaxOfficial !== false,
+    isRevised: false,
+    isDeleted: false,
+    attachments: [],
+    createdBy: actor.effectiveUserName,
+    createdByUserId: actor.effectiveUserId,
+    createdAt: parentDoc.createdAt || nowIso,
+    updatedAt: nowIso,
+    auditTrail: [
+      buildAuditEntry({
+        action: "fee_synced",
+        actor,
+        summaryAr: `توليد قيد عمولة بنكية مرتبط بالحركة ${parentDoc.id}`,
+        summaryEn: `Auto-generated bank fee linked to ${parentDoc.id}`,
+        nowIso,
+      }),
+    ],
+  };
+}
+
+function buildMirrorChildDoc({ parentDoc, targetBankData, nowIso, actor }) {
+  const parentDebit = round2(parentDoc.debit);
+  const parentCredit = round2(parentDoc.credit);
+  return {
+    id: `${parentDoc.id}.3`,
+    parentTxId: parentDoc.id,
+    linkKind: "own_mirror",
+    bankAccountId: targetBankData.id,
+    bankGroup: targetBankData.bankGroup || "",
+    bankAccountNameAr: targetBankData.bankNameAr || targetBankData.accountLabel || targetBankData.id,
+    bankAccountNameEn: targetBankData.accountLabel || targetBankData.bankNameEn || targetBankData.id,
+    currency: targetBankData.currency || parentDoc.currency || "EGP",
+    tranxType: parentCredit > 0 ? "transfer_in" : "transfer_out",
+    tranxTypeLabelAr: parentCredit > 0 ? "تحويل وارد (حسابنا)" : "تحويل صادر (حسابنا)",
+    tranxTypeLabelEn: parentCredit > 0 ? "Internal Transfer In" : "Internal Transfer Out",
+    postingDate: parentDoc.postingDate,
+    chequeDueDate: parentDoc.chequeDueDate || "",
+    expectedValueDate: parentDoc.expectedValueDate || parentDoc.postingDate,
+    valueDate: parentDoc.status === "done" ? (parentDoc.valueDate || parentDoc.postingDate) : "",
+    status: parentDoc.status,
+    debit: parentCredit,
+    credit: parentDebit,
+    feeAmount: 0,
+    toOwnAccountId: parentDoc.bankAccountId,
+    toOwnAccountNameAr: parentDoc.bankAccountNameAr || parentDoc.bankAccountId,
+    counterpartyBankCode: parentDoc.bankGroup || "",
+    refNumber: parentDoc.refNumber || "",
+    description: `طرف مقابل تحويل داخلي (${parentDoc.id}): ${parentDoc.description || ""}`.trim(),
+    counterAccountCode: "",
+    isTaxOfficial: parentDoc.isTaxOfficial !== false,
+    isRevised: false,
+    isDeleted: false,
+    attachments: [],
+    createdBy: actor.effectiveUserName,
+    createdByUserId: actor.effectiveUserId,
+    createdAt: parentDoc.createdAt || nowIso,
+    updatedAt: nowIso,
+    auditTrail: [
+      buildAuditEntry({
+        action: "mirror_synced",
+        actor,
+        summaryAr: `توليد طرف مقابل تلقائي من الحركة ${parentDoc.id}`,
+        summaryEn: `Auto-generated own-account mirror from ${parentDoc.id}`,
+        nowIso,
+      }),
+    ],
+  };
+}
+
+export const financePostBankTransaction = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const payload = data.transaction || {};
+
+    const bankAccountId = String(payload.bankAccountId || "").trim();
+    const tranxType = String(payload.tranxType || "cheque_in").trim();
+    const status = normalizeBankTxStatus(payload.status || "not_yet");
+    const debit = round2(Math.max(0, Number(payload.debit) || 0));
+    const credit = round2(Math.max(0, Number(payload.credit) || 0));
+    const feeAmount = round2(Math.max(0, Number(payload.feeAmount) || 0));
+    const postingDate = String(payload.postingDate || new Date().toISOString().slice(0, 10)).trim();
+    const chequeDueDate = String(payload.chequeDueDate || "").trim();
+    const expectedValueDate = String(payload.expectedValueDate || postingDate).trim();
+    const valueDate = status === "done" ? String(payload.valueDate || expectedValueDate || postingDate).trim() : "";
+    const toOwnAccountId = String(payload.toOwnAccountId || "").trim();
+    const linkedSafeId = String(payload.linkedSafeId || "").trim();
+
+    if (!bankAccountId) {
+      throw new HttpsError("invalid-argument", "Bank account ID is required.");
+    }
+    if (!VALID_BANK_TRANX_TYPES.has(tranxType)) {
+      throw new HttpsError("invalid-argument", `Unsupported transaction type: ${tranxType}`);
+    }
+    if ((debit <= 0 && credit <= 0) || (debit > 0 && credit > 0)) {
+      throw new HttpsError("invalid-argument", "Exactly one of Debit or Credit must be > 0.");
+    }
+    if (toOwnAccountId && toOwnAccountId === bankAccountId) {
+      throw new HttpsError("invalid-argument", "Own-account mirror target must differ from source bank account.");
+    }
+    if (toOwnAccountId && linkedSafeId) {
+      throw new HttpsError("invalid-argument", "Cannot link both an Own Bank Account and a Cash Safe on the same row.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const dateCompact = postingDate.replace(/-/g, "") || nowIso.slice(0, 10).replace(/-/g, "");
+    const counterId = `bank_tx_${dateCompact}`;
+
+    const [linksSnap, clientPrefetch] = await Promise.all([
+      db.collection("system_config").doc("accounting_links").get(),
+      status === "done" && payload.partnerType === "client" && payload.clientAllocation
+        ? prefetchClientAllocationContext(db, payload.clientAllocation)
+        : Promise.resolve(null),
+    ]);
+    const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+
+    const duesItems =
+      status === "done" && payload.partnerType === "supplier" && Array.isArray(payload.duesItems)
+        ? payload.duesItems
+        : [];
+
+    const result = await db.runTransaction(async (tx) => {
+      // ─── READ PHASE ───
+      const counterRef = db.collection("system_counters").doc(counterId);
+      const bankRef = db.collection("corporate_banks").doc(bankAccountId);
+      const targetBankRef = toOwnAccountId ? db.collection("corporate_banks").doc(toOwnAccountId) : null;
+      const safeRef = linkedSafeId ? db.collection("cash_safes").doc(linkedSafeId) : null;
+
+      const [counterSnap, bankSnap, targetBankSnap, safeSnap, duesSnaps] = await Promise.all([
+        tx.get(counterRef),
+        tx.get(bankRef),
+        targetBankRef ? tx.get(targetBankRef) : Promise.resolve(null),
+        safeRef ? tx.get(safeRef) : Promise.resolve(null),
+        Promise.all(
+          duesItems.map((it) => tx.get(db.collection("dues_settlements").doc(String(it.id || "").trim())))
+        ),
+      ]);
+
+      if (!bankSnap.exists) {
+        throw new HttpsError("not-found", `Bank account ${bankAccountId} not found.`);
+      }
+      if (targetBankRef && !targetBankSnap?.exists) {
+        throw new HttpsError("not-found", `Target own bank account ${toOwnAccountId} not found.`);
+      }
+      if (safeRef && !safeSnap?.exists) {
+        throw new HttpsError("not-found", `Linked cash safe ${linkedSafeId} not found.`);
+      }
+
+      const seqPlan = prepareSequentialCounterFromSnap(counterSnap, counterRef, `BNK-${dateCompact}-`, 3);
+      const txId = seqPlan.formattedId;
+      const clientPreRead =
+        clientPrefetch && status === "done"
+          ? await readClientAllocationSnapsInTx(tx, db, { voucherId: txId, prefetch: clientPrefetch })
+          : null;
+
+      const bankData = { id: bankSnap.id, ...bankSnap.data() };
+      const targetBankData = targetBankSnap ? { id: targetBankSnap.id, ...targetBankSnap.data() } : null;
+      const safeData = safeSnap ? { id: safeSnap.id, ...safeSnap.data() } : null;
+
+      const mainTxRef = db.collection("bank_transactions").doc(txId);
+      const mainDoc = {
+        id: txId,
+        parentTxId: null,
+        linkKind: "primary",
+        bankAccountId,
+        bankGroup: String(payload.bankGroup || bankData.bankGroup || "").trim(),
+        bankAccountNameAr: bankData.bankNameAr || bankData.accountLabel || bankAccountId,
+        bankAccountNameEn: bankData.accountLabel || bankData.bankNameEn || bankAccountId,
+        currency: bankData.currency || "EGP",
+        tranxType,
+        tranxTypeLabelAr: String(payload.tranxTypeLabelAr || ""),
+        tranxTypeLabelEn: String(payload.tranxTypeLabelEn || ""),
+        postingDate,
+        chequeDueDate,
+        expectedValueDate,
+        valueDate,
+        status,
+        debit,
+        credit,
+        feeAmount,
+        feeRuleSource: String(payload.feeRuleSource || "manual"),
+        counterpartyBankCode: String(payload.counterpartyBankCode || "").trim().toUpperCase(),
+        toOwnAccountId,
+        toOwnAccountNameAr: targetBankData ? (targetBankData.bankNameAr || targetBankData.accountLabel || toOwnAccountId) : "",
+        linkedSafeId,
+        linkedSafeNameAr: safeData ? (safeData.nameAr || linkedSafeId) : "",
+        linkedCashTxId: linkedSafeId ? `VCH-BNK-${txId}` : "",
+        chequeBookId: String(payload.chequeBookId || "").trim(),
+        chequeSerial: String(payload.chequeSerial || "").trim(),
+        refNumber: String(payload.refNumber || payload.chequeSerial || "").trim(),
+        description: String(payload.description || "").trim(),
+        counterAccountCode: String(payload.counterAccountCode || "").trim(),
+        counterAccountNameAr: String(payload.counterAccountNameAr || "").trim(),
+        partnerType: String(payload.partnerType || "").trim(),
+        partnerId: String(payload.partnerId || "").trim(),
+        partnerName: String(payload.partnerName || "").trim(),
+        costCenterId: String(payload.costCenterId || "").trim(),
+        useNotesTransit: Boolean(payload.useNotesTransit),
+        isTaxOfficial: payload.isTaxOfficial !== false,
+        isRevised: false,
+        isDeleted: false,
+        hasFeeChild: feeAmount > 0 && tranxType !== "fees",
+        hasMirrorChild: Boolean(targetBankData),
+        feeChildId: feeAmount > 0 && tranxType !== "fees" ? `${txId}.2` : "",
+        mirrorChildId: targetBankData ? `${txId}.3` : "",
+        attachments: Array.isArray(payload.attachments) ? payload.attachments : [],
+        clientAllocation: payload.clientAllocation || null,
+        duesItems: duesItems || [],
+        createdBy: actor.effectiveUserName,
+        createdByUserId: actor.effectiveUserId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        auditTrail: [
+          buildAuditEntry({
+            action: "created",
+            actor,
+            summaryAr: `إنشاء حركة بنكية ${txId} (${status})`,
+            summaryEn: `Created bank transaction ${txId} (${status})`,
+            fieldDiffs: computeBankTxFieldDiffs({}, {
+              bankAccountId,
+              tranxType,
+              status,
+              postingDate,
+              expectedValueDate,
+              valueDate,
+              debit,
+              credit,
+              feeAmount,
+              refNumber: String(payload.refNumber || payload.chequeSerial || "").trim(),
+            }),
+            nowIso,
+          }),
+        ],
+      };
+
+      // ─── WRITE PHASE ───
+      seqPlan.commitCounter(tx);
+      tx.set(mainTxRef, mainDoc);
+
+      const bankDeltas = new Map();
+      const addBankDelta = (bId, delta) => {
+        if (!bId || !delta) return;
+        bankDeltas.set(bId, round2((bankDeltas.get(bId) || 0) + delta));
+      };
+
+      addBankDelta(bankAccountId, computeBankTxClearedEffect(mainDoc));
+
+      if (mainDoc.hasFeeChild) {
+        const feeDoc = buildFeeChildDoc({ parentDoc: mainDoc, bankData, feeAmount, nowIso, actor });
+        tx.set(db.collection("bank_transactions").doc(feeDoc.id), feeDoc);
+        addBankDelta(bankAccountId, computeBankTxClearedEffect(feeDoc));
+        const feeJe = buildBankJournalEntryPayload({
+          txDoc: feeDoc,
+          accountDoc: bankData,
+          accountingLinks,
+          actorName: actor.effectiveUserName,
+          nowIso,
+          mode: "cleared",
+        });
+        if (feeJe) {
+          tx.set(db.collection("journal_entries").doc(feeJe.id), feeJe);
+        }
+      }
+
+      if (targetBankData) {
+        const mirrorDoc = buildMirrorChildDoc({ parentDoc: mainDoc, targetBankData, nowIso, actor });
+        tx.set(db.collection("bank_transactions").doc(mirrorDoc.id), mirrorDoc);
+        addBankDelta(targetBankData.id, computeBankTxClearedEffect(mirrorDoc));
+      }
+
+      if (linkedSafeId && safeData && status === "done") {
+        const cashTxId = mainDoc.linkedCashTxId;
+        const cashAmt = round2(Math.max(debit, credit));
+        const isSafeOutflow = debit > 0; // Cash deposited INTO bank => cash leaves safe
+        const prevSafeBal = Number(safeData.balances?.EGP?.currentBalance ?? safeData.currentBalance ?? 0) || 0;
+        const nextSafeBal = round2(isSafeOutflow ? prevSafeBal - cashAmt : prevSafeBal + cashAmt);
+        const bankGlCode = resolveServerBankGlCode(bankData, accountingLinks);
+        tx.set(db.collection("cash_transactions").doc(cashTxId), {
+          id: cashTxId,
+          safeId: linkedSafeId,
+          safeNameAr: safeData.nameAr || linkedSafeId,
+          type: isSafeOutflow ? "disbursement" : "collection",
+          typeAr: isSafeOutflow ? "إيداع نقدي بالبنك" : "سحب نقدي من البنك",
+          typeEn: isSafeOutflow ? "Cash Deposit to Bank" : "Cash Withdrawal from Bank",
+          direction: isSafeOutflow ? "out" : "in",
+          amount: cashAmt,
+          amountInEGP: cashAmt,
+          currency: bankData.currency || "EGP",
+          exchangeRate: 1,
+          mainAccount: bankGlCode,
+          mainAccountAr: bankData.bankNameAr || bankGlCode,
+          subAccountId: bankAccountId,
+          subAccountName: bankData.bankNameAr || bankAccountId,
+          description: mainDoc.description || `حركة بنكية مرتبطة بالخزينة (${txId})`,
+          referenceNumber: mainDoc.refNumber || txId,
+          linkedBankTxId: txId,
+          bankId: bankAccountId,
+          bankAccountId,
+          isTaxOfficial: mainDoc.isTaxOfficial,
+          status: "posted",
+          date: valueDate || postingDate,
+          createdBy: actor.effectiveUserName,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        tx.set(
+          safeRef,
+          {
+            currentBalance: nextSafeBal,
+            balance: nextSafeBal,
+            "balances.EGP.currentBalance": nextSafeBal,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
+
+      const primaryJe = buildBankJournalEntryPayload({
+        txDoc: mainDoc,
+        accountDoc: bankData,
+        targetAccountDoc: targetBankData,
+        accountingLinks,
+        actorName: actor.effectiveUserName,
+        nowIso,
+        mode: status === "done" ? "cleared" : "notes_transit",
+      });
+      if (primaryJe) {
+        tx.set(db.collection("journal_entries").doc(primaryJe.id), primaryJe);
+      }
+
+      if (bankDeltas.has(bankAccountId)) {
+        applyBankBalanceMutationInTx(tx, bankRef, bankData, bankDeltas.get(bankAccountId), nowIso);
+      }
+      if (targetBankData && bankDeltas.has(targetBankData.id)) {
+        applyBankBalanceMutationInTx(tx, targetBankRef, targetBankData, bankDeltas.get(targetBankData.id), nowIso);
+      }
+
+      if (status === "done" && clientPrefetch && clientPreRead) {
+        applyClientAllocationWritesInTx(tx, db, {
+          voucherId: txId,
+          voucherDate: valueDate || postingDate,
+          safeId: bankAccountId,
+          safeName: mainDoc.bankAccountNameAr,
+          amountInEGP: debit,
+          clientId: mainDoc.partnerId,
+          clientName: mainDoc.partnerName,
+          prefetch: clientPrefetch,
+          preRead: clientPreRead,
+          actor,
+          nowIso,
+        });
+      }
+
+      if (status === "done" && duesItems.length > 0 && credit > 0) {
+        duesSnaps.forEach((dSnap, idx) => {
+          const reqItem = duesItems[idx];
+          const existingDue = dSnap.exists ? dSnap.data() : {};
+          const origDue = Number(existingDue.originalDueAmount ?? reqItem.originalDueAmount) || 0;
+          const prevPaid = round2(Number(existingDue.paidAmount) || 0);
+          const remaining = Math.max(0, round2(origDue - prevPaid));
+          const releaseAmt = assertValidDuesReleaseServer({
+            remainingAmount: remaining,
+            releaseAmount: reqItem.releaseAmount,
+            docType: existingDue.docType || reqItem.docType || "invoice",
+          });
+          const nextPaid = round2(prevPaid + releaseAmt);
+          const nextRemaining = Math.max(0, round2(origDue - nextPaid));
+          tx.set(
+            dSnap.ref,
+            {
+              paidAmount: nextPaid,
+              remainingAmount: nextRemaining,
+              status: nextRemaining <= 0.009 ? "closed" : "partially_closed",
+              lastPaymentDate: valueDate || postingDate,
+              lastPaymentMethod: tranxType === "cheque_out" ? "cheque" : "transfer",
+              lastPaymentSource: mainDoc.bankAccountNameAr,
+              bankTxId: txId,
+              bankAccountId,
+              paymentsHistory: [
+                ...(Array.isArray(existingDue.paymentsHistory) ? existingDue.paymentsHistory : []),
+                {
+                  bankTxId: txId,
+                  amount: releaseAmt,
+                  paymentDate: valueDate || postingDate,
+                  paymentMethod: tranxType === "cheque_out" ? "cheque" : "transfer",
+                  sourceBankId: bankAccountId,
+                  chequeNumber: mainDoc.chequeSerial || null,
+                  transferRefNumber: mainDoc.refNumber || null,
+                  recordedBy: actor.effectiveUserName,
+                  recordedAt: nowIso,
+                },
+              ],
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          );
+        });
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "bank_transaction_posted",
+        module: "finance",
+        collectionName: "bank_transactions",
+        docId: txId,
+        actor,
+        summary: `Bank tx ${txId} (${tranxType}, ${status}): Dr ${debit} / Cr ${credit} / Fee ${feeAmount}`,
+        after: mainDoc,
+      });
+
+      return { txId, mainDoc };
+    });
+
+    return { success: true, ...result };
+  }
+);
+
+export const financeUpdateBankTransaction = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const txId = String(data.txId || "").trim();
+    const patch = data.patch || {};
+
+    if (!txId) {
+      throw new HttpsError("invalid-argument", "Transaction ID is required.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const linksSnap = await db.collection("system_config").doc("accounting_links").get();
+    const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+
+    const updatedResult = await db.runTransaction(async (tx) => {
+      // ─── READ PHASE ───
+      const txRef = db.collection("bank_transactions").doc(txId);
+      const feeRef = db.collection("bank_transactions").doc(`${txId}.2`);
+      const mirrorRef = db.collection("bank_transactions").doc(`${txId}.3`);
+      const jeClearedRef = db.collection("journal_entries").doc(`JE-BNK-${txId}`);
+      const jeTransitRef = db.collection("journal_entries").doc(`JE-BNK-${txId}-TRANSIT`);
+      const jeFeeRef = db.collection("journal_entries").doc(`JE-BNK-${txId}.2`);
+
+      const [txSnap, feeSnap, mirrorSnap, jeClearedSnap, jeTransitSnap, jeFeeSnap] = await Promise.all([
+        tx.get(txRef),
+        tx.get(feeRef),
+        tx.get(mirrorRef),
+        tx.get(jeClearedRef),
+        tx.get(jeTransitRef),
+        tx.get(jeFeeRef),
+      ]);
+
+      if (!txSnap.exists) {
+        throw new HttpsError("not-found", `Bank transaction ${txId} not found.`);
+      }
+      const existing = { id: txSnap.id, ...txSnap.data() };
+
+      if (existing.linkKind === "own_mirror") {
+        throw new HttpsError(
+          "failed-precondition",
+          `Mirrored row ${txId} cannot be edited directly. Edit parent transaction ${existing.parentTxId}.`
+        );
+      }
+      if (existing.isRevised && !actor.isGeneralAdmin) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Transaction ${txId} is marked Revised and locked. Un-revise it before editing.`
+        );
+      }
+
+      const nextBankId = String(patch.bankAccountId || existing.bankAccountId).trim();
+      const nextOwnId = patch.toOwnAccountId !== undefined ? String(patch.toOwnAccountId || "").trim() : existing.toOwnAccountId || "";
+      const prevOwnId = existing.toOwnAccountId || "";
+      const nextSafeId = patch.linkedSafeId !== undefined ? String(patch.linkedSafeId || "").trim() : existing.linkedSafeId || "";
+      const prevSafeId = existing.linkedSafeId || "";
+      const safeIdsToRead = Array.from(new Set([prevSafeId, nextSafeId].filter(Boolean)));
+      const cashTxId = existing.linkedCashTxId || (nextSafeId ? `VCH-BNK-${txId}` : "");
+      const cashTxRef = cashTxId ? db.collection("cash_transactions").doc(cashTxId) : null;
+
+      const bankIdsToRead = Array.from(new Set([existing.bankAccountId, nextBankId, prevOwnId, nextOwnId].filter(Boolean)));
+      const [bankSnaps, safeSnaps, cashTxSnap] = await Promise.all([
+        Promise.all(bankIdsToRead.map((id) => tx.get(db.collection("corporate_banks").doc(id)))),
+        Promise.all(safeIdsToRead.map((id) => tx.get(db.collection("cash_safes").doc(id)))),
+        cashTxRef ? tx.get(cashTxRef) : Promise.resolve(null),
+      ]);
+      const bankMap = new Map();
+      bankSnaps.forEach((s) => {
+        if (s.exists) bankMap.set(s.id, { id: s.id, ref: s.ref, ...s.data() });
+      });
+      const safeMap = new Map();
+      safeSnaps.forEach((s) => {
+        if (s.exists) safeMap.set(s.id, { id: s.id, ref: s.ref, ...s.data() });
+      });
+
+      const nextBankData = bankMap.get(nextBankId);
+      if (!nextBankData) {
+        throw new HttpsError("not-found", `Bank account ${nextBankId} not found.`);
+      }
+      const nextOwnData = nextOwnId ? bankMap.get(nextOwnId) : null;
+      if (nextOwnId && !nextOwnData) {
+        throw new HttpsError("not-found", `Target own account ${nextOwnId} not found.`);
+      }
+
+      const nextStatus = normalizeBankTxStatus(patch.status ?? existing.status);
+      const nextDebit = round2(Math.max(0, Number(patch.debit ?? existing.debit) || 0));
+      const nextCredit = round2(Math.max(0, Number(patch.credit ?? existing.credit) || 0));
+      const nextFeeAmount = round2(Math.max(0, Number(patch.feeAmount ?? existing.feeAmount) || 0));
+      const nextPostingDate = String(patch.postingDate ?? existing.postingDate ?? nowIso.slice(0, 10)).trim();
+      const nextExpectedDate = String(patch.expectedValueDate ?? existing.expectedValueDate ?? nextPostingDate).trim();
+      const nextValueDate =
+        nextStatus === "done"
+          ? String(patch.valueDate || existing.valueDate || nextExpectedDate || nextPostingDate).trim()
+          : "";
+
+      if ((nextDebit <= 0 && nextCredit <= 0) || (nextDebit > 0 && nextCredit > 0)) {
+        throw new HttpsError("invalid-argument", "Exactly one of Debit or Credit must be > 0.");
+      }
+
+      const updatedDoc = {
+        ...existing,
+        bankAccountId: nextBankId,
+        bankGroup: String(patch.bankGroup ?? nextBankData.bankGroup ?? existing.bankGroup ?? "").trim(),
+        bankAccountNameAr: nextBankData.bankNameAr || nextBankData.accountLabel || nextBankId,
+        bankAccountNameEn: nextBankData.accountLabel || nextBankData.bankNameEn || nextBankId,
+        currency: nextBankData.currency || existing.currency || "EGP",
+        tranxType: String(patch.tranxType ?? existing.tranxType),
+        tranxTypeLabelAr: String(patch.tranxTypeLabelAr ?? existing.tranxTypeLabelAr ?? ""),
+        tranxTypeLabelEn: String(patch.tranxTypeLabelEn ?? existing.tranxTypeLabelEn ?? ""),
+        postingDate: nextPostingDate,
+        chequeDueDate: String(patch.chequeDueDate ?? existing.chequeDueDate ?? "").trim(),
+        expectedValueDate: nextExpectedDate,
+        valueDate: nextValueDate,
+        status: nextStatus,
+        debit: nextDebit,
+        credit: nextCredit,
+        feeAmount: nextFeeAmount,
+        feeRuleSource: String(patch.feeRuleSource ?? existing.feeRuleSource ?? "manual"),
+        counterpartyBankCode: String(patch.counterpartyBankCode ?? existing.counterpartyBankCode ?? "").trim().toUpperCase(),
+        toOwnAccountId: nextOwnId,
+        toOwnAccountNameAr: nextOwnData ? (nextOwnData.bankNameAr || nextOwnData.accountLabel || nextOwnId) : "",
+        linkedSafeId: nextSafeId,
+        linkedSafeNameAr: nextSafeId && safeMap.get(nextSafeId) ? (safeMap.get(nextSafeId).nameAr || nextSafeId) : "",
+        linkedCashTxId: nextSafeId ? cashTxId : "",
+        refNumber: String(patch.refNumber ?? existing.refNumber ?? "").trim(),
+        chequeSerial: String(patch.chequeSerial ?? existing.chequeSerial ?? "").trim(),
+        chequeBookId: String(patch.chequeBookId ?? existing.chequeBookId ?? "").trim(),
+        description: String(patch.description ?? existing.description ?? "").trim(),
+        counterAccountCode: String(patch.counterAccountCode ?? existing.counterAccountCode ?? "").trim(),
+        counterAccountNameAr: String(patch.counterAccountNameAr ?? existing.counterAccountNameAr ?? "").trim(),
+        partnerType: String(patch.partnerType ?? existing.partnerType ?? "").trim(),
+        partnerId: String(patch.partnerId ?? existing.partnerId ?? "").trim(),
+        partnerName: String(patch.partnerName ?? existing.partnerName ?? "").trim(),
+        costCenterId: String(patch.costCenterId ?? existing.costCenterId ?? "").trim(),
+        useNotesTransit: patch.useNotesTransit !== undefined ? Boolean(patch.useNotesTransit) : Boolean(existing.useNotesTransit),
+        isTaxOfficial: patch.isTaxOfficial !== undefined ? Boolean(patch.isTaxOfficial) : existing.isTaxOfficial !== false,
+        attachments: Array.isArray(patch.attachments) ? patch.attachments : existing.attachments || [],
+        hasFeeChild: nextFeeAmount > 0 && String(patch.tranxType ?? existing.tranxType) !== "fees",
+        hasMirrorChild: Boolean(nextOwnData),
+        updatedAt: nowIso,
+      };
+
+      const fieldDiffs = computeBankTxFieldDiffs(existing, updatedDoc);
+      const actionName =
+        existing.status !== nextStatus
+          ? nextStatus === "done" && !existing.valueDate
+            ? "value_date_confirmed"
+            : "status_changed"
+          : "edited";
+
+      const auditEntry = buildAuditEntry({
+        action: actionName,
+        actor,
+        summaryAr:
+          actionName === "value_date_confirmed"
+            ? `تأكيد تنفيذ الحركة بتاريخ قيمة فعلي ${nextValueDate}`
+            : actionName === "status_changed"
+            ? `تغيير حالة الحركة من ${existing.status} إلى ${nextStatus}`
+            : `تعديل بيانات الحركة البنكية ${txId}`,
+        summaryEn:
+          actionName === "value_date_confirmed"
+            ? `Confirmed Done with Value Date ${nextValueDate}`
+            : actionName === "status_changed"
+            ? `Status changed from ${existing.status} to ${nextStatus}`
+            : `Updated bank transaction ${txId}`,
+        fieldDiffs,
+        reason: String(data.reason || "").trim(),
+        nowIso,
+      });
+
+      updatedDoc.auditTrail = [...(Array.isArray(existing.auditTrail) ? existing.auditTrail : []), auditEntry];
+
+      // Balance deltas: subtract old cleared effects, add new cleared effects
+      const bankDeltas = new Map();
+      const addBankDelta = (bId, delta) => {
+        if (!bId || !delta) return;
+        bankDeltas.set(bId, round2((bankDeltas.get(bId) || 0) + delta));
+      };
+
+      addBankDelta(existing.bankAccountId, -computeBankTxClearedEffect(existing));
+      addBankDelta(nextBankId, computeBankTxClearedEffect(updatedDoc));
+
+      const oldFeeDoc = feeSnap.exists ? { id: feeSnap.id, ...feeSnap.data() } : null;
+      if (oldFeeDoc) {
+        addBankDelta(oldFeeDoc.bankAccountId, -computeBankTxClearedEffect(oldFeeDoc));
+      }
+
+      const oldMirrorDoc = mirrorSnap.exists ? { id: mirrorSnap.id, ...mirrorSnap.data() } : null;
+      if (oldMirrorDoc) {
+        addBankDelta(oldMirrorDoc.bankAccountId, -computeBankTxClearedEffect(oldMirrorDoc));
+      }
+
+      // ─── WRITE PHASE ───
+      tx.set(txRef, updatedDoc);
+
+      if (updatedDoc.hasFeeChild) {
+        const nextFeeDoc = buildFeeChildDoc({
+          parentDoc: updatedDoc,
+          bankData: nextBankData,
+          feeAmount: nextFeeAmount,
+          nowIso,
+          actor,
+        });
+        tx.set(feeRef, nextFeeDoc);
+        addBankDelta(nextBankId, computeBankTxClearedEffect(nextFeeDoc));
+        const feeJe = buildBankJournalEntryPayload({
+          txDoc: nextFeeDoc,
+          accountDoc: nextBankData,
+          accountingLinks,
+          actorName: actor.effectiveUserName,
+          nowIso,
+          mode: "cleared",
+        });
+        if (feeJe) {
+          tx.set(jeFeeRef, feeJe);
+        } else if (jeFeeSnap.exists) {
+          tx.set(jeFeeRef, { status: "reversed", isReversed: true, updatedAt: nowIso }, { merge: true });
+        }
+      } else {
+        if (feeSnap.exists) {
+          tx.set(feeRef, { status: "cancelled", isDeleted: true, updatedAt: nowIso }, { merge: true });
+        }
+        if (jeFeeSnap.exists) {
+          tx.set(jeFeeRef, { status: "reversed", isReversed: true, updatedAt: nowIso }, { merge: true });
+        }
+      }
+
+      if (nextOwnData) {
+        const nextMirrorDoc = buildMirrorChildDoc({
+          parentDoc: updatedDoc,
+          targetBankData: nextOwnData,
+          nowIso,
+          actor,
+        });
+        tx.set(mirrorRef, nextMirrorDoc);
+        addBankDelta(nextOwnData.id, computeBankTxClearedEffect(nextMirrorDoc));
+      } else if (mirrorSnap.exists) {
+        tx.set(mirrorRef, { status: "cancelled", isDeleted: true, updatedAt: nowIso }, { merge: true });
+      }
+
+      // Sync Cleared & Transit JEs
+      const nextClearedJe = buildBankJournalEntryPayload({
+        txDoc: updatedDoc,
+        accountDoc: nextBankData,
+        targetAccountDoc: nextOwnData,
+        accountingLinks,
+        actorName: actor.effectiveUserName,
+        nowIso,
+        mode: "cleared",
+      });
+      if (nextClearedJe) {
+        tx.set(jeClearedRef, nextClearedJe);
+      } else if (jeClearedSnap.exists) {
+        tx.set(jeClearedRef, { status: "reversed", isReversed: true, updatedAt: nowIso }, { merge: true });
+      }
+
+      const nextTransitJe = buildBankJournalEntryPayload({
+        txDoc: updatedDoc,
+        accountDoc: nextBankData,
+        targetAccountDoc: nextOwnData,
+        accountingLinks,
+        actorName: actor.effectiveUserName,
+        nowIso,
+        mode: "notes_transit",
+      });
+      if (nextTransitJe) {
+        tx.set(jeTransitRef, nextTransitJe);
+      } else if (jeTransitSnap.exists) {
+        tx.set(jeTransitRef, { status: "reversed", isReversed: true, updatedAt: nowIso }, { merge: true });
+      }
+
+      for (const [bId, delta] of bankDeltas.entries()) {
+        const bObj = bankMap.get(bId);
+        if (bObj && delta !== 0) {
+          applyBankBalanceMutationInTx(tx, bObj.ref, bObj, delta, nowIso);
+        }
+      }
+
+      // Sync Cash Safe voucher if linkedSafeId changed or status crossed 'done'
+      const safeDeltas = new Map();
+      const addSafeDelta = (sId, delta) => {
+        if (!sId || !delta) return;
+        safeDeltas.set(sId, round2((safeDeltas.get(sId) || 0) + delta));
+      };
+      if (cashTxSnap?.exists && cashTxSnap.data()?.status === "posted") {
+        const prevCash = cashTxSnap.data();
+        const prevCashAmt = Number(prevCash.amount) || 0;
+        addSafeDelta(prevCash.safeId, prevCash.direction === "out" ? prevCashAmt : -prevCashAmt);
+      }
+      if (nextSafeId && safeMap.get(nextSafeId) && nextStatus === "done") {
+        const nextSafeData = safeMap.get(nextSafeId);
+        const cashAmt = round2(Math.max(nextDebit, nextCredit));
+        const isSafeOutflow = nextDebit > 0;
+        const bankGlCode = resolveServerBankGlCode(nextBankData, accountingLinks);
+        addSafeDelta(nextSafeId, isSafeOutflow ? -cashAmt : cashAmt);
+        tx.set(cashTxRef, {
+          id: cashTxId,
+          safeId: nextSafeId,
+          safeNameAr: nextSafeData.nameAr || nextSafeId,
+          type: isSafeOutflow ? "disbursement" : "collection",
+          typeAr: isSafeOutflow ? "إيداع نقدي بالبنك" : "سحب نقدي من البنك",
+          typeEn: isSafeOutflow ? "Cash Deposit to Bank" : "Cash Withdrawal from Bank",
+          direction: isSafeOutflow ? "out" : "in",
+          amount: cashAmt,
+          amountInEGP: cashAmt,
+          currency: nextBankData.currency || "EGP",
+          exchangeRate: 1,
+          mainAccount: bankGlCode,
+          mainAccountAr: nextBankData.bankNameAr || bankGlCode,
+          subAccountId: nextBankId,
+          subAccountName: nextBankData.bankNameAr || nextBankId,
+          description: updatedDoc.description || `حركة بنكية مرتبطة بالخزينة (${txId})`,
+          referenceNumber: updatedDoc.refNumber || txId,
+          linkedBankTxId: txId,
+          bankId: nextBankId,
+          bankAccountId: nextBankId,
+          isTaxOfficial: updatedDoc.isTaxOfficial,
+          status: "posted",
+          date: nextValueDate || nextPostingDate,
+          createdBy: existing.createdBy || actor.effectiveUserName,
+          createdAt: existing.createdAt || nowIso,
+          updatedAt: nowIso,
+        });
+      } else if (cashTxSnap?.exists && cashTxSnap.data()?.status === "posted") {
+        tx.update(cashTxRef, { status: "reversed", updatedAt: nowIso });
+      }
+      for (const [sId, delta] of safeDeltas.entries()) {
+        const sObj = safeMap.get(sId);
+        if (sObj && delta !== 0) {
+          const prevBal = Number(sObj.balances?.EGP?.currentBalance ?? sObj.currentBalance ?? 0) || 0;
+          const nextBal = round2(prevBal + delta);
+          tx.set(
+            sObj.ref,
+            {
+              currentBalance: nextBal,
+              balance: nextBal,
+              "balances.EGP.currentBalance": nextBal,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: `bank_transaction_${actionName}`,
+        module: "finance",
+        collectionName: "bank_transactions",
+        docId: txId,
+        actor,
+        summary: auditEntry.summaryEn,
+        before: existing,
+        after: updatedDoc,
+      });
+
+      return updatedDoc;
+    });
+
+    return { success: true, txId, updatedDoc: updatedResult };
+  }
+);
+
+export const financeToggleBankTxRevised = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const txId = String(data.txId || "").trim();
+
+    if (!txId) {
+      throw new HttpsError("invalid-argument", "Transaction ID is required.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const nextRevised = await db.runTransaction(async (tx) => {
+      const txRef = db.collection("bank_transactions").doc(txId);
+      const snap = await tx.get(txRef);
+      if (!snap.exists) {
+        throw new HttpsError("not-found", `Bank transaction ${txId} not found.`);
+      }
+      const existing = { id: snap.id, ...snap.data() };
+      const targetVal = data.isRevised !== undefined ? Boolean(data.isRevised) : !Boolean(existing.isRevised);
+      const diffs = computeBankTxFieldDiffs(existing, { ...existing, isRevised: targetVal });
+      const auditEntry = buildAuditEntry({
+        action: "revised_toggled",
+        actor,
+        summaryAr: targetVal ? "اعتماد مراجعة الحركة وقفل التعديل السريع" : "إلغاء اعتماد المراجعة وفتح التعديل",
+        summaryEn: targetVal ? "Marked Revised (edit-locked)" : "Unmarked Revised (unlocked)",
+        fieldDiffs: diffs,
+        nowIso,
+      });
+
+      tx.update(txRef, {
+        isRevised: targetVal,
+        revisedBy: targetVal ? actor.effectiveUserName : "",
+        revisedAt: targetVal ? nowIso : "",
+        updatedAt: nowIso,
+        auditTrail: [...(Array.isArray(existing.auditTrail) ? existing.auditTrail : []), auditEntry],
+      });
+
+      writeAuditLogInTx(tx, db, {
+        action: "bank_transaction_revised_toggled",
+        module: "finance",
+        collectionName: "bank_transactions",
+        docId: txId,
+        actor,
+        summary: auditEntry.summaryEn,
+        before: { isRevised: Boolean(existing.isRevised) },
+        after: { isRevised: targetVal },
+      });
+
+      return targetVal;
+    });
+
+    return { success: true, txId, isRevised: nextRevised };
+  }
+);
+
+export const financeReverseBankTransaction = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const txId = String(data.txId || "").trim();
+    const reason = String(data.reason || "").trim();
+    const targetStatus = data.targetStatus === "rejected" ? "rejected" : "cancelled";
+
+    if (!txId) {
+      throw new HttpsError("invalid-argument", "Transaction ID is required.");
+    }
+    if (!reason) {
+      throw new HttpsError("invalid-argument", "A written reason is required to cancel or reverse a bank transaction.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const mainSnap = await db.collection("bank_transactions").doc(txId).get();
+    if (!mainSnap.exists) {
+      throw new HttpsError("not-found", `Bank transaction ${txId} not found.`);
+    }
+    const mainPreview = mainSnap.data() || {};
+    const clientRevPrefetch = mainPreview.clientAllocation
+      ? await prefetchClientReversalContext(db, txId, {
+          clientAllocation: mainPreview.clientAllocation,
+          amountInEGP: mainPreview.debit,
+        })
+      : null;
+
+    await db.runTransaction(async (tx) => {
+      // ─── READ PHASE ───
+      const txRef = db.collection("bank_transactions").doc(txId);
+      const feeRef = db.collection("bank_transactions").doc(`${txId}.2`);
+      const mirrorRef = db.collection("bank_transactions").doc(`${txId}.3`);
+      const jeClearedRef = db.collection("journal_entries").doc(`JE-BNK-${txId}`);
+      const jeFeeRef = db.collection("journal_entries").doc(`JE-BNK-${txId}.2`);
+      const jeTransitRef = db.collection("journal_entries").doc(`JE-BNK-${txId}-TRANSIT`);
+
+      const [txSnap, feeSnap, mirrorSnap, jeClearedSnap, jeFeeSnap, jeTransitSnap] = await Promise.all([
+        tx.get(txRef),
+        tx.get(feeRef),
+        tx.get(mirrorRef),
+        tx.get(jeClearedRef),
+        tx.get(jeFeeRef),
+        tx.get(jeTransitRef),
+      ]);
+
+      const existing = { id: txSnap.id, ...txSnap.data() };
+      const bankIds = Array.from(
+        new Set([existing.bankAccountId, existing.toOwnAccountId].filter(Boolean))
+      );
+      const bankSnaps = await Promise.all(
+        bankIds.map((id) => tx.get(db.collection("corporate_banks").doc(id)))
+      );
+      const bankMap = new Map();
+      bankSnaps.forEach((s) => {
+        if (s.exists) bankMap.set(s.id, { id: s.id, ref: s.ref, ...s.data() });
+      });
+
+      const safeRef = existing.linkedSafeId ? db.collection("cash_safes").doc(existing.linkedSafeId) : null;
+      const cashTxRef = existing.linkedCashTxId ? db.collection("cash_transactions").doc(existing.linkedCashTxId) : null;
+      const [safeSnap, cashTxSnap, clientRevPreRead] = await Promise.all([
+        safeRef ? tx.get(safeRef) : Promise.resolve(null),
+        cashTxRef ? tx.get(cashTxRef) : Promise.resolve(null),
+        clientRevPrefetch ? readClientReversalSnapsInTx(tx, db, clientRevPrefetch) : Promise.resolve(null),
+      ]);
+
+      // ─── WRITE PHASE ───
+      const bankDeltas = new Map();
+      const addBankDelta = (bId, delta) => {
+        if (!bId || !delta) return;
+        bankDeltas.set(bId, round2((bankDeltas.get(bId) || 0) + delta));
+      };
+
+      addBankDelta(existing.bankAccountId, -computeBankTxClearedEffect(existing));
+      if (feeSnap.exists) {
+        const feeData = { id: feeSnap.id, ...feeSnap.data() };
+        addBankDelta(feeData.bankAccountId, -computeBankTxClearedEffect(feeData));
+        tx.update(feeRef, {
+          status: targetStatus,
+          valueDate: "",
+          reversalReason: reason,
+          updatedAt: nowIso,
+        });
+      }
+      if (mirrorSnap.exists) {
+        const mirrorData = { id: mirrorSnap.id, ...mirrorSnap.data() };
+        addBankDelta(mirrorData.bankAccountId, -computeBankTxClearedEffect(mirrorData));
+        tx.update(mirrorRef, {
+          status: targetStatus,
+          valueDate: "",
+          reversalReason: reason,
+          updatedAt: nowIso,
+        });
+      }
+
+      const diffs = computeBankTxFieldDiffs(existing, {
+        ...existing,
+        status: targetStatus,
+        valueDate: "",
+      });
+      const auditEntry = buildAuditEntry({
+        action: "reversed",
+        actor,
+        summaryAr: `إلغاء / عكس الحركة البنكية (${targetStatus}) — السبب: ${reason}`,
+        summaryEn: `Reversed/Cancelled bank transaction (${targetStatus}): ${reason}`,
+        fieldDiffs: diffs,
+        reason,
+        nowIso,
+      });
+
+      tx.update(txRef, {
+        status: targetStatus,
+        valueDate: "",
+        reversalReason: reason,
+        reversedBy: actor.effectiveUserName,
+        reversedAt: nowIso,
+        updatedAt: nowIso,
+        auditTrail: [...(Array.isArray(existing.auditTrail) ? existing.auditTrail : []), auditEntry],
+      });
+
+      const reverseJeIfPosted = (snap, ref) => {
+        if (!snap?.exists) return;
+        const je = { id: snap.id, ...snap.data() };
+        if (je.status === "reversed" || je.isReversed) return;
+        const revPayload = buildServerReversalJournalEntry(je, reason, actor.effectiveUserName);
+        tx.update(ref, {
+          status: "reversed",
+          isReversed: true,
+          reversalReason: reason,
+          reversedBy: actor.effectiveUserName,
+          reversedAt: nowIso,
+          updatedAt: nowIso,
+        });
+        if (revPayload) {
+          tx.set(db.collection("journal_entries").doc(revPayload.id), revPayload);
+        }
+      };
+
+      reverseJeIfPosted(jeClearedSnap, jeClearedRef);
+      reverseJeIfPosted(jeFeeSnap, jeFeeRef);
+      reverseJeIfPosted(jeTransitSnap, jeTransitRef);
+
+      if (cashTxSnap?.exists && safeSnap?.exists) {
+        const cData = cashTxSnap.data() || {};
+        if (cData.status === "posted") {
+          const sData = safeSnap.data() || {};
+          const amt = Number(cData.amount) || 0;
+          const prevBal = Number(sData.balances?.EGP?.currentBalance ?? sData.currentBalance ?? 0) || 0;
+          const nextBal = round2(cData.direction === "out" ? prevBal + amt : prevBal - amt);
+          tx.update(cashTxRef, {
+            status: "reversed",
+            reversalReason: reason,
+            reversedBy: actor.effectiveUserName,
+            reversedAt: nowIso,
+            updatedAt: nowIso,
+          });
+          tx.set(
+            safeRef,
+            {
+              currentBalance: nextBal,
+              balance: nextBal,
+              "balances.EGP.currentBalance": nextBal,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
+
+      if (clientRevPrefetch && clientRevPreRead) {
+        applyClientReversalWritesInTx(tx, db, {
+          voucherId: txId,
+          voucherData: {
+            clientAllocation: existing.clientAllocation,
+            amountInEGP: existing.debit,
+          },
+          prefetch: clientRevPrefetch,
+          preRead: clientRevPreRead,
+          actor,
+          reason,
+          nowIso,
+        });
+      }
+
+      for (const [bId, delta] of bankDeltas.entries()) {
+        const bObj = bankMap.get(bId);
+        if (bObj && delta !== 0) {
+          applyBankBalanceMutationInTx(tx, bObj.ref, bObj, delta, nowIso);
+        }
+      }
+
+      // Sync Cash Safe voucher if linkedSafeId changed or status crossed 'done'
+      const safeDeltas = new Map();
+      const addSafeDelta = (sId, delta) => {
+        if (!sId || !delta) return;
+        safeDeltas.set(sId, round2((safeDeltas.get(sId) || 0) + delta));
+      };
+      if (cashTxSnap?.exists && cashTxSnap.data()?.status === "posted") {
+        const prevCash = cashTxSnap.data();
+        const prevCashAmt = Number(prevCash.amount) || 0;
+        addSafeDelta(prevCash.safeId, prevCash.direction === "out" ? prevCashAmt : -prevCashAmt);
+      }
+      if (nextSafeId && safeMap.get(nextSafeId) && nextStatus === "done") {
+        const nextSafeData = safeMap.get(nextSafeId);
+        const cashAmt = round2(Math.max(nextDebit, nextCredit));
+        const isSafeOutflow = nextDebit > 0;
+        const bankGlCode = resolveServerBankGlCode(nextBankData, accountingLinks);
+        addSafeDelta(nextSafeId, isSafeOutflow ? -cashAmt : cashAmt);
+        tx.set(cashTxRef, {
+          id: cashTxId,
+          safeId: nextSafeId,
+          safeNameAr: nextSafeData.nameAr || nextSafeId,
+          type: isSafeOutflow ? "disbursement" : "collection",
+          typeAr: isSafeOutflow ? "إيداع نقدي بالبنك" : "سحب نقدي من البنك",
+          typeEn: isSafeOutflow ? "Cash Deposit to Bank" : "Cash Withdrawal from Bank",
+          direction: isSafeOutflow ? "out" : "in",
+          amount: cashAmt,
+          amountInEGP: cashAmt,
+          currency: nextBankData.currency || "EGP",
+          exchangeRate: 1,
+          mainAccount: bankGlCode,
+          mainAccountAr: nextBankData.bankNameAr || bankGlCode,
+          subAccountId: nextBankId,
+          subAccountName: nextBankData.bankNameAr || nextBankId,
+          description: updatedDoc.description || `حركة بنكية مرتبطة بالخزينة (${txId})`,
+          referenceNumber: updatedDoc.refNumber || txId,
+          linkedBankTxId: txId,
+          bankId: nextBankId,
+          bankAccountId: nextBankId,
+          isTaxOfficial: updatedDoc.isTaxOfficial,
+          status: "posted",
+          date: nextValueDate || nextPostingDate,
+          createdBy: existing.createdBy || actor.effectiveUserName,
+          createdAt: existing.createdAt || nowIso,
+          updatedAt: nowIso,
+        });
+      } else if (cashTxSnap?.exists && cashTxSnap.data()?.status === "posted") {
+        tx.update(cashTxRef, { status: "reversed", updatedAt: nowIso });
+      }
+      for (const [sId, delta] of safeDeltas.entries()) {
+        const sObj = safeMap.get(sId);
+        if (sObj && delta !== 0) {
+          const prevBal = Number(sObj.balances?.EGP?.currentBalance ?? sObj.currentBalance ?? 0) || 0;
+          const nextBal = round2(prevBal + delta);
+          tx.set(
+            sObj.ref,
+            {
+              currentBalance: nextBal,
+              balance: nextBal,
+              "balances.EGP.currentBalance": nextBal,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
+
+      writeAuditLogInTx(tx, db, {
+        action: "bank_transaction_reversed",
+        module: "finance",
+        collectionName: "bank_transactions",
+        docId: txId,
+        actor,
+        summary: `Reversed bank tx ${txId} (${targetStatus}): ${reason}`,
+        before: existing,
+        after: { ...existing, status: targetStatus, reversalReason: reason },
+      });
+    });
+
+    return { success: true, txId, status: targetStatus };
+  }
+);

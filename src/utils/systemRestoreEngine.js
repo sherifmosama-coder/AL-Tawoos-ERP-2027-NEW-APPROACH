@@ -691,15 +691,22 @@ async function recalculateItemsStockFromLedger() {
 
 async function recalculateSafesAndBanksFromCashTx() {
   const zeroDenominations = { 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0, 1: 0, '0.5': 0 };
-  const [safesSnap, banksSnap, txSnap] = await Promise.all([
+  const [safesSnap, banksSnap, txSnap, bankTxSnap] = await Promise.all([
     getDocs(collection(db, 'cash_safes')),
     getDocs(collection(db, 'corporate_banks')),
     getDocs(collection(db, 'cash_transactions')),
+    getDocs(collection(db, 'bank_transactions')),
   ]);
 
   const safeBalances = {};
   const safeDenoms = {};
   const bankBalances = {};
+
+  banksSnap.docs.forEach((bankDoc) => {
+    const bData = bankDoc.data() || {};
+    const opening = Number(bData.openingBalance) || 0;
+    bankBalances[bankDoc.id] = opening;
+  });
 
   const ensureSafeDenoms = (sId) => {
     if (!safeDenoms[sId]) safeDenoms[sId] = { ...zeroDenominations };
@@ -771,9 +778,18 @@ async function recalculateSafesAndBanksFromCashTx() {
         addDenomMap(sourceSafe, tx.denominations, isInflow ? 1 : -1);
       }
     }
-    if (targetBank) {
+    if (targetBank && !tx.linkedBankTxId) {
       bankBalances[targetBank] = (bankBalances[targetBank] || 0) + signedAmt;
     }
+  });
+
+  bankTxSnap.docs.forEach((bDoc) => {
+    const bTx = bDoc.data() || {};
+    if (bTx.isDeleted || bTx.status !== 'done') return;
+    const bId = bTx.bankAccountId || bTx.bankId;
+    if (!bId) return;
+    const delta = (Number(bTx.debit) || 0) - (Number(bTx.credit) || 0);
+    bankBalances[bId] = (bankBalances[bId] || 0) + delta;
   });
 
   if (!safesSnap.empty) {
