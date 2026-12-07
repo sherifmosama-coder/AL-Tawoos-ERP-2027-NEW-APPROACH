@@ -1115,9 +1115,6 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
           >
             <Users className="h-4 w-4" />
             <span>{isAr ? 'استحقاقات وتحصيلات العملاء' : 'Clients Receivables & Dues'}</span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-800 font-bold">
-              {isAr ? 'قريباً' : 'Soon'}
-            </span>
           </button>
         </div>
 
