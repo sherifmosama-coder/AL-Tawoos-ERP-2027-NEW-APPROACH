@@ -39,6 +39,7 @@ import BankSmartChipPopover from './BankSmartChipPopover';
 import BankTxAuditModal from './BankTxAuditModal';
 import AttachmentViewerModal from '../AttachmentViewerModal';
 import SearchableSelect from '../SearchableSelect';
+import AdaptiveSelect from './AdaptiveSelect';
 import { RowCommentButton, RowCommentMenuItem } from '../comments';
 
 export default function BankTransactionsJournal({
@@ -381,16 +382,19 @@ export default function BankTransactionsJournal({
               />
             </div>
 
-            <select
-              value={groupFilter}
-              onChange={(e) => setGroupFilter(e.target.value)}
-              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
-            >
-              <option value="all">{isAr ? 'كل البنوك' : 'All Banks'}</option>
-              {bankGroups.map((g) => (
-                <option key={g} value={g}>{g}</option>
-              ))}
-            </select>
+            <div className="min-w-[120px]">
+              <AdaptiveSelect
+                options={[
+                  { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
+                  ...bankGroups.map((g) => ({ value: g, label: g })),
+                ]}
+                value={groupFilter}
+                onChange={(val) => setGroupFilter(val || 'all')}
+                placeholder={isAr ? 'كل البنوك' : 'All Banks'}
+                isAr={isAr}
+                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
+              />
+            </div>
 
             <select
               value={statusFilter}

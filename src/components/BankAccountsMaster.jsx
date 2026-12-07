@@ -37,6 +37,7 @@ import {
 } from '../utils/bankEngine.js';
 import BankGroupAvatar from './banks/BankGroupAvatar.jsx';
 import SearchableSelect from './SearchableSelect.jsx';
+import AdaptiveSelect from './banks/AdaptiveSelect.jsx';
 
 const CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'GBP'];
 
@@ -411,16 +412,19 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
             />
           </div>
 
-          <select
-            value={selectedGroupFilter}
-            onChange={(e) => setSelectedGroupFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كل البنوك' : 'All Banks'}</option>
-            {bankGroupsAvailable.map((grp) => (
-              <option key={grp} value={grp}>{grp}</option>
-            ))}
-          </select>
+          <div className="min-w-[130px]">
+            <AdaptiveSelect
+              options={[
+                { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
+                ...bankGroupsAvailable.map((grp) => ({ value: grp, label: grp })),
+              ]}
+              value={selectedGroupFilter}
+              onChange={(val) => setSelectedGroupFilter(val || 'all')}
+              placeholder={isAr ? 'كل البنوك' : 'All Banks'}
+              isAr={isAr}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+            />
+          </div>
 
           <select
             value={selectedNatureFilter}

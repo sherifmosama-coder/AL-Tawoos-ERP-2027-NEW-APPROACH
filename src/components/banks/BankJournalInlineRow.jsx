@@ -22,6 +22,7 @@ import {
   getAccountDisplayName
 } from '../../utils/bankEngine';
 import SearchableSelect from '../SearchableSelect';
+import AdaptiveSelect from './AdaptiveSelect';
 
 export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId = '') {
   const today = new Date().toISOString().slice(0, 10);
@@ -301,27 +302,30 @@ export default function BankJournalInlineRow({
       {/* Col 2: Account (Current non-CPS first) + Type + Smart Direction Toggle */}
       <td className="px-2.5 py-2.5 align-top">
         <div className="space-y-1.5 min-w-[185px]">
-          <select
+          <AdaptiveSelect
+            options={[
+              { value: '', label: isAr ? 'اختر الحساب البنكي...' : 'Select Account...' },
+              ...sortedActiveBanks.map((b) => ({
+                value: b.id,
+                label: `${getAccountDisplayName(b, isAr)}${b.isCps ? ' [CPS]' : ''}`,
+                sublabel: `${inferBankGroup(b)} • ${b.currency || 'EGP'}`,
+              })),
+            ]}
             value={draft.bankAccountId}
-            onChange={(e) => {
-              const b = sortedActiveBanks.find((item) => item.id === e.target.value);
+            onChange={(val) => {
+              const b = sortedActiveBanks.find((item) => item.id === val);
               setDraft((p) => ({
                 ...p,
-                bankAccountId: e.target.value,
+                bankAccountId: val,
                 selectedBankGroup: b ? inferBankGroup(b) : p.selectedBankGroup,
                 feeManuallyEdited: false,
                 expectedManuallyEdited: false,
               }));
             }}
+            placeholder={isAr ? 'اختر الحساب البنكي...' : 'Select Account...'}
+            isAr={isAr}
             className="w-full px-2 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-          >
-            <option value="">{isAr ? 'اختر الحساب البنكي...' : 'Select Account...'}</option>
-            {sortedActiveBanks.map((b) => (
-              <option key={b.id} value={b.id}>
-                {inferBankGroup(b)} • {getAccountDisplayName(b, isAr)} {b.isCps ? '[CPS]' : ''} ({b.currency || 'EGP'})
-              </option>
-            ))}
-          </select>
+          />
 
           <div className="flex items-center gap-1">
             <select
@@ -430,18 +434,21 @@ export default function BankJournalInlineRow({
                 className="px-1.5 py-1 bg-emerald-50 border border-emerald-300 rounded-lg text-[10px] font-mono font-bold text-emerald-900"
               />
             ) : (
-              <select
+              <AdaptiveSelect
+                options={[
+                  { value: '', label: isAr ? 'البنك المقابل (اختياري)' : 'Counterparty Bank' },
+                  ...counterpartyOptions.map((c) => ({
+                    value: c.code,
+                    label: isAr ? (c.nameAr || c.nameEn || c.code) : (c.nameEn || c.nameAr || c.code),
+                    sublabel: c.code,
+                  })),
+                ]}
                 value={draft.counterpartyBankCode}
-                onChange={(e) => setDraft((p) => ({ ...p, counterpartyBankCode: e.target.value, feeManuallyEdited: false, expectedManuallyEdited: false }))}
+                onChange={(val) => setDraft((p) => ({ ...p, counterpartyBankCode: val, feeManuallyEdited: false, expectedManuallyEdited: false }))}
+                placeholder={isAr ? 'البنك المقابل...' : 'Counterparty...'}
+                isAr={isAr}
                 className="px-1.5 py-1 bg-white border border-slate-200 rounded-lg text-[10px] font-bold text-slate-700"
-              >
-                <option value="">{isAr ? 'البنك المقابل (اختياري)' : 'Counterparty Bank'}</option>
-                {counterpartyOptions.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} — {isAr ? (c.nameAr || c.nameEn) : (c.nameEn || c.nameAr)}
-                  </option>
-                ))}
-              </select>
+              />
             )}
           </div>
         </div>

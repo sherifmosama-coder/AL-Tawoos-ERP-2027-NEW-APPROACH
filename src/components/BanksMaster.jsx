@@ -27,6 +27,7 @@ import {
 import BanksConfigTab from './banks/BanksConfigTab';
 import BankGroupAvatar from './banks/BankGroupAvatar';
 import BankTransactionsJournal from './banks/BankTransactionsJournal';
+import AdaptiveSelect from './banks/AdaptiveSelect';
 
 export default function BanksMaster({
   currentUser = {},
@@ -361,16 +362,19 @@ export default function BanksMaster({
               />
             </div>
 
-            <select
-              value={groupFilter}
-              onChange={(e) => setGroupFilter(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-            >
-              <option value="all">{isAr ? 'كل البنوك' : 'All Banks'}</option>
-              {bankGroups.map((g) => (
-                <option key={g} value={g}>{g}</option>
-              ))}
-            </select>
+            <div className="min-w-[130px]">
+              <AdaptiveSelect
+                options={[
+                  { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
+                  ...bankGroups.map((g) => ({ value: g, label: g })),
+                ]}
+                value={groupFilter}
+                onChange={(val) => setGroupFilter(val || 'all')}
+                placeholder={isAr ? 'كل البنوك' : 'All Banks'}
+                isAr={isAr}
+                className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+              />
+            </div>
 
             <select
               value={natureFilter}

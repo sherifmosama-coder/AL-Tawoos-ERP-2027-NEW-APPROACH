@@ -38,6 +38,7 @@ import { buildInitialDraft } from './BankJournalInlineRow';
 import { fileToDataUrl } from '../../firebase';
 import BankGroupAvatar from './BankGroupAvatar';
 import SearchableSelect from '../SearchableSelect';
+import AdaptiveSelect from './AdaptiveSelect';
 
 function DateInfoLabel({ label, tooltip }) {
   return (
@@ -465,16 +466,16 @@ export default function BankTransactionModal({
                     </button>
                   </div>
                 ) : (
-                  <select
+                  <AdaptiveSelect
+                    options={[
+                      { value: 'ALL', label: isAr ? 'كل البنوك' : 'All Banks' },
+                      ...bankGroups.map((g) => ({ value: g, label: g })),
+                    ]}
                     value={form.selectedBankGroup}
-                    onChange={(e) => handleSelectBankGroup(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
-                  >
-                    <option value="ALL">{isAr ? 'كل البنوك' : 'All Banks'}</option>
-                    {bankGroups.map((g) => (
-                      <option key={g} value={g}>{g}</option>
-                    ))}
-                  </select>
+                    onChange={handleSelectBankGroup}
+                    placeholder={isAr ? 'اختر البنك...' : 'Select bank...'}
+                    isAr={isAr}
+                  />
                 )}
               </div>
 
@@ -809,36 +810,44 @@ export default function BankTransactionModal({
                       <BookOpen className="h-3.5 w-3.5" />
                       <span>{isAr ? 'دفتر الشيكات (اختياري):' : 'Cheque Book (Optional):'}</span>
                     </label>
-                    <select
+                    <AdaptiveSelect
+                      options={[
+                        { value: '', label: isAr ? 'إدخال يدوي بدون ربط دفتر' : 'Manual serial' },
+                        ...accountChequeBooks.map((bk) => ({
+                          value: bk.id,
+                          label: `${bk.fromSerial} → ${bk.toSerial}`,
+                          sublabel: bk.id,
+                        })),
+                      ]}
                       value={form.chequeBookId}
-                      onChange={(e) => setForm((p) => ({ ...p, chequeBookId: e.target.value }))}
+                      onChange={(val) => setForm((p) => ({ ...p, chequeBookId: val }))}
+                      placeholder={isAr ? 'اختر دفتر الشيكات...' : 'Select cheque book...'}
+                      isAr={isAr}
                       className="w-full px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-bold"
-                    >
-                      <option value="">{isAr ? 'إدخال يدوي بدون ربط دفتر' : 'Manual serial'}</option>
-                      {accountChequeBooks.map((bk) => (
-                        <option key={bk.id} value={bk.id}>
-                          {bk.fromSerial} → {bk.toSerial}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                   {availableChequeSerials.length > 0 && (
                     <div>
                       <label className="block text-[11px] font-bold text-blue-900 mb-1">
                         {isAr ? 'رقم ورقة الشيك المتاحة:' : 'Available Leaf Serial:'}
                       </label>
-                      <select
+                      <AdaptiveSelect
+                        options={[
+                          { value: '', label: isAr ? 'اختر السيريال...' : 'Select serial...' },
+                          ...availableChequeSerials.map((item) => ({
+                            value: item.serial,
+                            label: item.serial,
+                            badgeText: item.used ? (isAr ? 'مستخدم' : 'Used') : '',
+                            isLinked: item.used,
+                            disabled: item.used,
+                          })),
+                        ]}
                         value={form.chequeSerial}
-                        onChange={(e) => setForm((p) => ({ ...p, chequeSerial: e.target.value, refNumber: e.target.value }))}
+                        onChange={(val) => setForm((p) => ({ ...p, chequeSerial: val, refNumber: val || p.refNumber }))}
+                        placeholder={isAr ? 'ابحث برقم الشيك...' : 'Search cheque serial...'}
+                        isAr={isAr}
                         className="w-full px-2.5 py-1.5 bg-white border border-blue-200 rounded-xl text-xs font-mono font-bold"
-                      >
-                        <option value="">{isAr ? 'اختر السيريال...' : 'Select serial...'}</option>
-                        {availableChequeSerials.map((item) => (
-                          <option key={item.serial} value={item.serial} disabled={item.used}>
-                            {item.serial} {item.used ? (isAr ? '(مستخدم)' : '(Used)') : ''}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </div>
                   )}
                 </div>
@@ -888,11 +897,14 @@ export default function BankTransactionModal({
                         <label className="block text-[10px] font-bold text-cyan-900 mb-1">
                           {isAr ? 'بنك حسابنا المقابل:' : 'Target / Source Own Bank:'} *
                         </label>
-                        <select
+                        <AdaptiveSelect
                           required
+                          options={[
+                            { value: '', label: isAr ? 'كل بنوك الشركة' : 'All Company Banks' },
+                            ...bankGroups.map((g) => ({ value: g, label: g })),
+                          ]}
                           value={form.toOwnBankGroup}
-                          onChange={(e) => {
-                            const nextGrp = e.target.value;
+                          onChange={(nextGrp) => {
                             const candidates = sortBankAccountsCurrentNonCpsFirst(
                               activeSortedBanks.filter((b) => b.id !== form.bankAccountId && (!nextGrp || inferBankGroup(b) === nextGrp))
                             );
@@ -902,31 +914,31 @@ export default function BankTransactionModal({
                               toOwnAccountId: candidates[0]?.id || '',
                             }));
                           }}
+                          placeholder={isAr ? 'اختر البنك...' : 'Select bank...'}
+                          isAr={isAr}
                           className="w-full px-3 py-2 bg-white border border-cyan-300 rounded-xl font-bold text-slate-900"
-                        >
-                          <option value="">{isAr ? 'كل بنوك الشركة' : 'All Company Banks'}</option>
-                          {bankGroups.map((g) => (
-                            <option key={g} value={g}>{g}</option>
-                          ))}
-                        </select>
+                        />
                       </div>
                       <div>
                         <label className="block text-[10px] font-bold text-cyan-900 mb-1">
                           {isAr ? 'حسابنا المقابل (يولد سطر .3 تلقائياً):' : 'Own Account (auto-spawns .3 mirror):'} *
                         </label>
-                        <select
+                        <AdaptiveSelect
                           required
+                          options={[
+                            { value: '', label: isAr ? 'اختر الحساب...' : 'Select own account...' },
+                            ...ownTargetAccounts.map((b) => ({
+                              value: b.id,
+                              label: `${getAccountDisplayName(b, isAr)}${b.isCps ? ' [CPS]' : ''}`,
+                              sublabel: `${inferBankGroup(b)} • ${b.currency || 'EGP'}`,
+                            })),
+                          ]}
                           value={form.toOwnAccountId}
-                          onChange={(e) => setForm((p) => ({ ...p, toOwnAccountId: e.target.value }))}
+                          onChange={(val) => setForm((p) => ({ ...p, toOwnAccountId: val }))}
+                          placeholder={isAr ? 'اختر الحساب...' : 'Select own account...'}
+                          isAr={isAr}
                           className="w-full px-3 py-2 bg-white border border-cyan-300 rounded-xl font-bold text-slate-900"
-                        >
-                          <option value="">{isAr ? 'اختر الحساب...' : 'Select own account...'}</option>
-                          {ownTargetAccounts.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {getAccountDisplayName(b, isAr)} {b.isCps ? '[CPS]' : ''} ({b.currency || 'EGP'})
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </div>
                     </div>
                   ) : (
@@ -935,18 +947,21 @@ export default function BankTransactionModal({
                         <label className="block text-[10px] font-bold text-slate-600 mb-1">
                           {isAr ? 'البنك المقابل (لتطبيق قواعد العمولات والمقاصة):' : 'Counterparty Bank (for Fee & Clearing Rules):'}
                         </label>
-                        <select
+                        <AdaptiveSelect
+                          options={[
+                            { value: '', label: isAr ? 'نفس البنك / غير محدد' : 'Same Bank / None' },
+                            ...counterpartyOptions.map((c) => ({
+                              value: c.code,
+                              label: isAr ? (c.nameAr || c.nameEn || c.code) : (c.nameEn || c.nameAr || c.code),
+                              sublabel: c.code,
+                            })),
+                          ]}
                           value={form.counterpartyBankCode}
-                          onChange={(e) => setForm((p) => ({ ...p, counterpartyBankCode: e.target.value, feeManuallyEdited: false, expectedManuallyEdited: false }))}
+                          onChange={(val) => setForm((p) => ({ ...p, counterpartyBankCode: val, feeManuallyEdited: false, expectedManuallyEdited: false }))}
+                          placeholder={isAr ? 'ابحث عن البنك المقابل...' : 'Search counterparty bank...'}
+                          isAr={isAr}
                           className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-800"
-                        >
-                          <option value="">{isAr ? 'نفس البنك / غير محدد' : 'Same Bank / None'}</option>
-                          {counterpartyOptions.map((c) => (
-                            <option key={c.code} value={c.code}>
-                              {c.code} — {isAr ? (c.nameAr || c.nameEn) : (c.nameEn || c.nameAr)}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </div>
 
                       {isCashType && (
@@ -954,18 +969,21 @@ export default function BankTransactionModal({
                           <label className="block text-[10px] font-bold text-emerald-800 mb-1">
                             {isAr ? 'ربط بخزينة نقدية (اختياري):' : 'Link Cash Safe (Optional):'}
                           </label>
-                          <select
+                          <AdaptiveSelect
+                            options={[
+                              { value: '', label: isAr ? 'بدون ربط خزينة' : 'No Safe Link' },
+                              ...cashSafesList.filter((s) => !s.isDeleted).map((s) => ({
+                                value: s.id,
+                                label: isAr ? (s.nameAr || s.id) : (s.nameEn || s.nameAr || s.id),
+                                sublabel: s.id,
+                              })),
+                            ]}
                             value={form.linkedSafeId}
-                            onChange={(e) => setForm((p) => ({ ...p, linkedSafeId: e.target.value }))}
+                            onChange={(val) => setForm((p) => ({ ...p, linkedSafeId: val }))}
+                            placeholder={isAr ? 'اختر الخزينة...' : 'Select safe...'}
+                            isAr={isAr}
                             className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl font-bold text-slate-800"
-                          >
-                            <option value="">{isAr ? 'بدون ربط خزينة' : 'No Safe Link'}</option>
-                            {cashSafesList.filter((s) => !s.isDeleted).map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {isAr ? (s.nameAr || s.id) : (s.nameEn || s.nameAr || s.id)}
-                              </option>
-                            ))}
-                          </select>
+                          />
                         </div>
                       )}
 

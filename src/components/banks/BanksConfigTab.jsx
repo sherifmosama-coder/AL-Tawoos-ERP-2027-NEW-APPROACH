@@ -31,6 +31,7 @@ import BankFeeRuleEditorRow from './BankFeeRuleEditorRow';
 import BankSeedImportModal from './BankSeedImportModal';
 import BankBrandingSection from './BankBrandingSection';
 import BankGroupAvatar from './BankGroupAvatar';
+import AdaptiveSelect from './AdaptiveSelect';
 
 export default function BanksConfigTab({
   banksList = [],
@@ -653,17 +654,20 @@ export default function BanksConfigTab({
                 </div>
               ) : (
                 <div className="flex items-center gap-2 flex-wrap">
-                  <select
-                    value={activeRuleAccount?.id || ''}
-                    onChange={(e) => setSelectedOverrideAccountId(e.target.value)}
-                    className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-950 cursor-pointer max-w-xs"
-                  >
-                    {banksList.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {getAccountDisplayName(acc, isAr)} ({inferBankGroup(acc)})
-                      </option>
-                    ))}
-                  </select>
+                  <div className="min-w-[230px]">
+                    <AdaptiveSelect
+                      options={banksList.map((acc) => ({
+                        value: acc.id,
+                        label: getAccountDisplayName(acc, isAr),
+                        sublabel: inferBankGroup(acc),
+                      }))}
+                      value={activeRuleAccount?.id || ''}
+                      onChange={(val) => setSelectedOverrideAccountId(val)}
+                      placeholder={isAr ? 'اختر الحساب...' : 'Select account...'}
+                      isAr={isAr}
+                      className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-950 cursor-pointer max-w-xs"
+                    />
+                  </div>
                   {canEditConfig && activeRuleAccount && bankConfig?.accountRuleOverrides?.[activeRuleAccount.id] && (
                     <button
                       type="button"
@@ -713,15 +717,20 @@ export default function BanksConfigTab({
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'الحساب:' : 'Account:'}</label>
-                <select
-                  value={simAccount?.id || ''}
-                  onChange={(e) => setSimAccountId(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
-                >
-                  {banksList.map((b) => (
-                    <option key={b.id} value={b.id}>{getAccountDisplayName(b, isAr)}</option>
-                  ))}
-                </select>
+                <div className="text-slate-900">
+                  <AdaptiveSelect
+                    options={banksList.map((b) => ({
+                      value: b.id,
+                      label: getAccountDisplayName(b, isAr),
+                      sublabel: inferBankGroup(b),
+                    }))}
+                    value={simAccount?.id || ''}
+                    onChange={(val) => setSimAccountId(val)}
+                    placeholder={isAr ? 'اختر الحساب...' : 'Select account...'}
+                    isAr={isAr}
+                    className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'نوع الحركة:' : 'Tranx Type:'}</label>
@@ -737,16 +746,23 @@ export default function BanksConfigTab({
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'بنك الطرف الآخر:' : 'Counterparty Bank:'}</label>
-                <select
-                  value={simCounterparty}
-                  onChange={(e) => setSimCounterparty(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
-                >
-                  <option value="">{isAr ? 'نفس البنك / بدون' : 'Same Bank / None'}</option>
-                  {counterpartyBanks.map((c) => (
-                    <option key={c.code} value={c.code}>{c.code} — {isAr ? c.nameAr : c.nameEn}</option>
-                  ))}
-                </select>
+                <div className="text-slate-900">
+                  <AdaptiveSelect
+                    options={[
+                      { value: '', label: isAr ? 'نفس البنك / بدون' : 'Same Bank / None' },
+                      ...counterpartyBanks.map((c) => ({
+                        value: c.code,
+                        label: isAr ? (c.nameAr || c.nameEn || c.code) : (c.nameEn || c.nameAr || c.code),
+                        sublabel: c.code,
+                      })),
+                    ]}
+                    value={simCounterparty}
+                    onChange={(val) => setSimCounterparty(val)}
+                    placeholder={isAr ? 'نفس البنك / بدون' : 'Same Bank / None'}
+                    isAr={isAr}
+                    className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'المبلغ:' : 'Amount:'}</label>
@@ -807,19 +823,22 @@ export default function BanksConfigTab({
               <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs">
                 <div className="sm:col-span-2">
                   <label className="block text-[10px] font-bold text-slate-500 mb-1">{isAr ? 'الحساب البنكي:' : 'Bank Account:'} *</label>
-                  <select
+                  <AdaptiveSelect
                     required
+                    options={[
+                      { value: '', label: isAr ? 'اختر حساباً يدعم الشيكات...' : 'Select cheque-enabled account...' },
+                      ...chequeCapableAccounts.map((acc) => ({
+                        value: acc.id,
+                        label: getAccountDisplayName(acc, isAr),
+                        sublabel: acc.accountNumber || '',
+                      })),
+                    ]}
                     value={bookForm.accountId}
-                    onChange={(e) => setBookForm((p) => ({ ...p, accountId: e.target.value }))}
+                    onChange={(val) => setBookForm((p) => ({ ...p, accountId: val }))}
+                    placeholder={isAr ? 'اختر حساباً يدعم الشيكات...' : 'Select cheque-enabled account...'}
+                    isAr={isAr}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
-                  >
-                    <option value="">{isAr ? 'اختر حساباً يدعم الشيكات...' : 'Select cheque-enabled account...'}</option>
-                    {chequeCapableAccounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {getAccountDisplayName(acc, isAr)} ({acc.accountNumber})
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 mb-1">{isAr ? 'من مسلسل:' : 'From Serial:'} *</label>

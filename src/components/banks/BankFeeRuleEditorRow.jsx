@@ -6,6 +6,7 @@ import {
   createEmptyRuleSpec,
   normalizeBankCode,
 } from '../../utils/bankEngine';
+import AdaptiveSelect from './AdaptiveSelect';
 
 /**
  * Reusable single-rule controls block (Fee Mode + Fixed / % / Min / Max + Clearing Days).
@@ -274,18 +275,23 @@ export default function BankFeeRuleEditorRow({
 
             {!disabled && (
               <div className="flex items-center gap-1.5">
-                <select
-                  value={newCpCode}
-                  onChange={(e) => setNewCpCode(e.target.value)}
-                  className="px-2.5 py-1 bg-white border border-indigo-200 rounded-lg text-[11px] font-bold text-slate-800"
-                >
-                  <option value="">{isAr ? 'اختر بنك الطرف الآخر...' : 'Select counterparty bank...'}</option>
-                  {availableCounterparties.map((cp) => (
-                    <option key={cp.code} value={cp.code}>
-                      {isAr ? cp.nameAr : cp.nameEn} ({cp.code})
-                    </option>
-                  ))}
-                </select>
+                <div className="min-w-[200px]">
+                  <AdaptiveSelect
+                    options={[
+                      { value: '', label: isAr ? 'اختر بنك الطرف الآخر...' : 'Select counterparty bank...' },
+                      ...availableCounterparties.map((cp) => ({
+                        value: cp.code,
+                        label: isAr ? (cp.nameAr || cp.nameEn || cp.code) : (cp.nameEn || cp.nameAr || cp.code),
+                        sublabel: cp.code,
+                      })),
+                    ]}
+                    value={newCpCode}
+                    onChange={(val) => setNewCpCode(val)}
+                    placeholder={isAr ? 'اختر بنك الطرف الآخر...' : 'Select counterparty bank...'}
+                    isAr={isAr}
+                    className="px-2.5 py-1 bg-white border border-indigo-200 rounded-lg text-[11px] font-bold text-slate-800"
+                  />
+                </div>
                 <button
                   type="button"
                   disabled={!newCpCode}
