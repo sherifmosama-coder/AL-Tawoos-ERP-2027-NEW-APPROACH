@@ -898,16 +898,27 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
         logo: formData.logo || '',
         phones: (formData.phones || []).map((p) => normalizePhone(p)).filter(Boolean),
         phone: normalizePhone((formData.phones && formData.phones[0]) || ''),
+        mobile: '',
         emails: formData.emails || [],
         email: (formData.emails && formData.emails[0]) || '',
         weeklyHolidays: formData.weeklyHolidays || [],
         workingHoursFrom: formData.workingHoursFrom || '',
         workingHoursTo: formData.workingHoursTo || '',
-        branches: (formData.branches || []).map((b) => ({
-          ...b,
-          phone: normalizePhone((b.phones && b.phones[0]) || b.phone || ''),
-          phones: (Array.isArray(b.phones) ? b.phones : (b.phone ? [b.phone] : [])).map((p) => normalizePhone(p)).filter(Boolean)
-        })),
+        branches: (formData.branches || []).map((b) => {
+          const cleanPrimary = normalizePhone(b.phone || '');
+          const cleanList = (Array.isArray(b.phones) ? b.phones : [])
+            .map((p) => normalizePhone(p))
+            .filter(Boolean);
+          const mergedPhones = cleanPrimary
+            ? [cleanPrimary, ...cleanList.filter((p) => p !== cleanPrimary)]
+            : cleanList;
+          return {
+            ...b,
+            phone: cleanPrimary || mergedPhones[0] || '',
+            mobile: '',
+            phones: mergedPhones,
+          };
+        }),
         branchesCount: (formData.branches || []).length,
         attachments: formData.attachments || [],
         // Preserve latestActivityOn (strictly managed upon delivery)
@@ -953,8 +964,31 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
   const handleRemovePhone = (index) => {
     const current = [...(formData.phones || [])];
-    current.splice(index, 1);
-    setFormData({ ...formData, phones: current });
+    const [removed] = current.splice(index, 1);
+    const removedNorm = normalizePhone(removed);
+
+    const updatedBranches = (formData.branches || []).map((b) => {
+      if (!removedNorm) return b;
+      const nextPhones = (Array.isArray(b.phones) ? b.phones : [])
+        .map(normalizePhone)
+        .filter((p) => p && p !== removedNorm);
+      const nextPhone = normalizePhone(b.phone) === removedNorm ? (nextPhones[0] || '') : b.phone;
+      const nextMobile = normalizePhone(b.mobile) === removedNorm ? '' : b.mobile;
+      return {
+        ...b,
+        phone: nextPhone,
+        mobile: nextMobile,
+        phones: nextPhones,
+      };
+    });
+
+    setFormData((prev) => ({
+      ...prev,
+      phones: current,
+      phone: normalizePhone(prev.phone) === removedNorm ? (current[0] || '') : prev.phone,
+      branches: updatedBranches,
+    }));
+    if (formError) setFormError('');
   };
 
   const handleAddEmail = () => {
@@ -1033,7 +1067,20 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
   const handleUpdateBranch = (index, field, value) => {
     const updated = [...(formData.branches || [])];
-    updated[index] = { ...updated[index], [field]: value };
+    const nextBranch = { ...updated[index], [field]: value };
+    if (field === 'phone') {
+      const oldNorm = normalizePhone(updated[index]?.phone);
+      const newNorm = normalizePhone(value);
+      const filtered = (Array.isArray(updated[index]?.phones) ? updated[index].phones : [])
+        .map(normalizePhone)
+        .filter((p) => p && p !== oldNorm && p !== newNorm);
+      nextBranch.phones = newNorm ? [newNorm, ...filtered] : filtered;
+      if (normalizePhone(updated[index]?.mobile) === oldNorm) {
+        nextBranch.mobile = '';
+      }
+      if (formError) setFormError('');
+    }
+    updated[index] = nextBranch;
     if (field === 'isMain' && value === true) {
       updated.forEach((b, i) => {
         if (i !== index) b.isMain = false;

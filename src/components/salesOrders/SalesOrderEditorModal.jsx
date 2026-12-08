@@ -878,6 +878,20 @@ export function SalesOrderEditorModal({
     invoiceDiscountSchedules,
   ]);
 
+  // Private Label Alert & Brand Presence Detection
+  const isLinePrivateLabel = (line) =>
+    typeof line?.isPrivateLabel === 'boolean'
+      ? line.isPrivateLabel
+      : isProductPrivateLabel(products.find((p) => p.id === line?.productId));
+
+  const hasPrivateLabelLines = useMemo(() => {
+    return formData.lines.some(isLinePrivateLabel);
+  }, [formData.lines, products]);
+
+  const hasOwnBrandLines = useMemo(() => {
+    return formData.lines.some((l) => !isLinePrivateLabel(l));
+  }, [formData.lines, products]);
+
   // Unified real-time diff summary between saved editingOrder and current formData
   const editDiffSummary = useMemo(() => {
     if (!editingOrder) return { metaDiffs: [], lineChanges: [], totalCount: 0 };
@@ -914,11 +928,13 @@ export function SalesOrderEditorModal({
     if (!eqStr(old.orderType, formData.orderType)) {
       metaDiffs.push({ labelAr: 'نوع الطلب', labelEn: 'Order Type', oldValue: old.orderType || '—', newValue: formData.orderType || '—' });
     }
-    if (!eqStr(old.poTawoos, formData.poTawoos)) {
-      metaDiffs.push({ labelAr: 'أمر شراء طاووس', labelEn: 'PO # Tawoos', oldValue: old.poTawoos || '—', newValue: formData.poTawoos || '—' });
+    const effectivePoTawoos = isInvoiceOrSales && !hasOwnBrandLines ? '' : formData.poTawoos;
+    const effectivePoPrivateLabel = isInvoiceOrSales && !hasPrivateLabelLines ? '' : formData.poPrivateLabel;
+    if (!eqStr(old.poTawoos, effectivePoTawoos)) {
+      metaDiffs.push({ labelAr: 'أمر شراء طاووس', labelEn: 'PO # Tawoos', oldValue: old.poTawoos || '—', newValue: effectivePoTawoos || '—' });
     }
-    if (!eqStr(old.poPrivateLabel, formData.poPrivateLabel)) {
-      metaDiffs.push({ labelAr: 'أمر شراء علامة خاصة', labelEn: 'PO # Private Label', oldValue: old.poPrivateLabel || '—', newValue: formData.poPrivateLabel || '—' });
+    if (!eqStr(old.poPrivateLabel, effectivePoPrivateLabel)) {
+      metaDiffs.push({ labelAr: 'أمر شراء علامة خاصة', labelEn: 'PO # Private Label', oldValue: old.poPrivateLabel || '—', newValue: effectivePoPrivateLabel || '—' });
     }
     if (!eqStr(old.salesRep, formData.salesRep)) {
       metaDiffs.push({ labelAr: 'مندوب المبيعات', labelEn: 'Sales Rep', oldValue: old.salesRep || '—', newValue: formData.salesRep || '—' });
@@ -1081,7 +1097,7 @@ export function SalesOrderEditorModal({
       lineChanges,
       totalCount: metaDiffs.length + lineChanges.length,
     };
-  }, [editingOrder, formData, isAdminModal, retailContext.isRetailEffective, isPostDispatch, adjustmentMode, rejectionReason, isAr]);
+  }, [editingOrder, formData, isAdminModal, retailContext.isRetailEffective, isPostDispatch, adjustmentMode, rejectionReason, isAr, hasOwnBrandLines, hasPrivateLabelLines]);
 
   // Available products for adding to line items:
   // Restricted by category filter and private label allowed client.
@@ -1543,15 +1559,6 @@ export function SalesOrderEditorModal({
     };
   }, [formData.lines, formData.vatMode]);
 
-  // Private Label Alert & Document Split Detection
-  const hasPrivateLabelLines = useMemo(() => {
-    return formData.lines.some((l) => l.isPrivateLabel);
-  }, [formData.lines]);
-
-  const hasOwnBrandLines = useMemo(() => {
-    return formData.lines.some((l) => !l.isPrivateLabel);
-  }, [formData.lines]);
-
   const showPrivateLabelTaxAlert = useMemo(() => {
     return hasPrivateLabelLines && formData.vatMode === 'none' && !acknowledgedPlWarning;
   }, [hasPrivateLabelLines, formData.vatMode, acknowledgedPlWarning]);
@@ -1849,6 +1856,8 @@ export function SalesOrderEditorModal({
 
       const payload = {
         ...formData,
+        poTawoos: isInvoiceOrSales && hasOwnBrandLines ? String(formData.poTawoos || '').trim() : '',
+        poPrivateLabel: isInvoiceOrSales && hasPrivateLabelLines ? String(formData.poPrivateLabel || '').trim() : '',
         clientSegmentId: retailContext.activeSegKey,
         isRetailRouteOrder: retailContext.isRetailEffective,
         isRetailRouteOverride: formData.isRetailRouteOverride ?? null,
@@ -3564,35 +3573,53 @@ export function SalesOrderEditorModal({
               </span>
             </h4>
 
-            {/* PO Numbers (Rendered for Sales Orders & Invoice Only) */}
+            {/* PO Numbers (Rendered dynamically by product brands in order lines) */}
             {(!isAdminModal || formData.orderType.startsWith('invoice_only')) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم أمر شراء طاووس (PO Tawoos)' : 'PO # Tawoos'}
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.poTawoos}
-                    onChange={(e) => setFormData({ ...formData, poTawoos: e.target.value })}
-                    placeholder={isAr ? 'مثال: PO-TW-1082' : 'e.g. PO-TW-1082'}
-                    className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-mono font-semibold text-slate-800 focus:outline-none"
-                  />
+              !hasOwnBrandLines && !hasPrivateLabelLines ? (
+                <div className="px-3 py-2.5 rounded-xl border border-dashed border-slate-300 bg-white/70 text-[11px] font-semibold text-slate-500 text-center">
+                  {isAr
+                    ? 'أضف أصنافاً في القسم (٣) أعلاه ليظهر حقل رقم أمر الشراء (PO) الخاص ببراند الأصناف تلقائياً.'
+                    : 'Add products in Section 3 above to display brand-specific PO # field(s).'}
                 </div>
+              ) : (
+                <div className={`grid grid-cols-1 ${hasOwnBrandLines && hasPrivateLabelLines ? 'sm:grid-cols-2' : ''} gap-3`}>
+                  {hasOwnBrandLines && (
+                    <div>
+                      <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mb-1">
+                        <span>{isAr ? 'رقم أمر شراء طاووس (PO Tawoos)' : 'PO # Tawoos'}</span>
+                        <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-extrabold">
+                          {isAr ? 'طاووس' : 'Own Brand'}
+                        </span>
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.poTawoos}
+                        onChange={(e) => setFormData({ ...formData, poTawoos: e.target.value })}
+                        placeholder={isAr ? 'مثال: PO-TW-1082' : 'e.g. PO-TW-1082'}
+                        className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-mono font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                      />
+                    </div>
+                  )}
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم أمر شراء العلامة الخاصة (PO Private Label)' : 'PO # Private Label'}
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.poPrivateLabel}
-                    onChange={(e) => setFormData({ ...formData, poPrivateLabel: e.target.value })}
-                    placeholder={isAr ? 'مثال: PO-PL-4409' : 'e.g. PO-PL-4409'}
-                    className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-mono font-semibold text-purple-800 focus:outline-none"
-                  />
+                  {hasPrivateLabelLines && (
+                    <div>
+                      <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mb-1">
+                        <span>{isAr ? 'رقم أمر شراء العلامة الخاصة (PO Private Label)' : 'PO # Private Label'}</span>
+                        <span className="px-1.5 py-0.2 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-extrabold">
+                          {isAr ? 'علامة خاصة' : 'Private Label'}
+                        </span>
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.poPrivateLabel}
+                        onChange={(e) => setFormData({ ...formData, poPrivateLabel: e.target.value })}
+                        placeholder={isAr ? 'مثال: PO-PL-4409' : 'e.g. PO-PL-4409'}
+                        className="w-full py-2 px-3 bg-white border border-purple-300 rounded-xl font-mono font-semibold text-purple-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30"
+                      />
+                    </div>
+                  )}
                 </div>
-              </div>
+              )
             )}
 
             {/* Attachments Uploader */}
