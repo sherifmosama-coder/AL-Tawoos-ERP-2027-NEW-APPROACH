@@ -203,7 +203,7 @@ export default function InternalTaxTransformModal({
   const updateSliceLine = (sIdx, productId, field, rawVal) => {
     const base = packResult.baseLines.find((b) => b.productId === productId);
     const maxVal = field === 'qty' ? Number(base?.maxQty || 0) : Number(base?.maxBonus || 0);
-    const val = Math.max(0, Math.min(maxVal, Math.floor(Number(rawVal) || 0)));
+    const val = rawVal === '' ? '' : Math.max(0, Math.min(maxVal, Math.floor(Number(rawVal) || 0)));
 
     setSlices((prev) =>
       prev.map((sl, idx) =>
@@ -699,10 +699,12 @@ export default function InternalTaxTransformModal({
                               <td className="py-1.5 px-2 text-center">
                                 <input
                                   type="number"
+                                  inputMode="numeric"
                                   min={0}
                                   max={base?.maxQty || 0}
                                   disabled={Boolean(committed) || mode === 'full'}
-                                  value={slLine.qty}
+                                  value={slLine.qty === 0 || slLine.qty === '' || slLine.qty === undefined ? '' : slLine.qty}
+                                  placeholder="0"
                                   onChange={(e) =>
                                     updateSliceLine(sIdx, slLine.productId, 'qty', e.target.value)
                                   }
@@ -712,10 +714,12 @@ export default function InternalTaxTransformModal({
                               <td className="py-1.5 px-2 text-center">
                                 <input
                                   type="number"
+                                  inputMode="numeric"
                                   min={0}
                                   max={base?.maxBonus || 0}
                                   disabled={Boolean(committed) || mode === 'full' || Number(base?.maxBonus || 0) === 0}
-                                  value={slLine.bonus}
+                                  value={slLine.bonus === 0 || slLine.bonus === '' || slLine.bonus === undefined ? '' : slLine.bonus}
+                                  placeholder="0"
                                   onChange={(e) =>
                                     updateSliceLine(sIdx, slLine.productId, 'bonus', e.target.value)
                                   }

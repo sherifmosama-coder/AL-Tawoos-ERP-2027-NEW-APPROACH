@@ -264,7 +264,7 @@ export default function OrderSplitModal({
 
   const handleCellChange = (colIdx, lineIdx, rawVal) => {
     if (columns[colIdx]?.isLocked) return;
-    const num = Math.max(0, parseInt(rawVal, 10) || 0);
+    const num = rawVal === '' ? '' : Math.max(0, parseInt(rawVal, 10) || 0);
     setColumns((prev) =>
       prev.map((col, idx) =>
         idx === colIdx
@@ -1153,12 +1153,14 @@ export default function OrderSplitModal({
                           <div className="flex items-center justify-center gap-1.5">
                             <input
                               type="number"
+                              inputMode="numeric"
                               min="0"
                               max={r.targetCartons}
                               step="1"
                               disabled={col.isLocked}
-                              value={val}
+                              value={val === 0 ? '' : val}
                               onChange={(e) => handleCellChange(colIdx, r.lineIdx, e.target.value)}
+                              placeholder="0"
                               className={`w-24 py-1.5 px-2 text-center font-mono font-black text-sm rounded-xl border focus:outline-none focus:ring-2 ${
                                 col.isLocked
                                   ? 'bg-slate-100 border-slate-300 text-slate-500 cursor-not-allowed'

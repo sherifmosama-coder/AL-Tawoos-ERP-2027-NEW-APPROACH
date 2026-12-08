@@ -146,7 +146,7 @@ export default function StandardRetailListModal({
     const prod = productMap[productId];
     const opts = prod?.packagingOptions || [];
     const defaultSuffix = opts.length > 1 ? 'any' : (opts[0]?.suffix || 'A');
-    setDraftItems((prev) => [...prev, { productId, packagingOptionSuffix: defaultSuffix, qty: 1, bonus: 0 }]);
+    setDraftItems((prev) => [...prev, { productId, packagingOptionSuffix: defaultSuffix, qty: '', bonus: '' }]);
     setSelectedProductId('');
     setSavedNotice(false);
     setErrorMsg('');
@@ -164,8 +164,14 @@ export default function StandardRetailListModal({
 
   const handleItemQtyChange = (productId, field, rawVal) => {
     if (!canManageStdRetailList) return;
-    const minVal = field === 'qty' ? 1 : 0;
-    const parsed = Math.max(minVal, Math.floor(Number(rawVal) || 0));
+    if (rawVal === '') {
+      setDraftItems((prev) =>
+        prev.map((item) => (item.productId === productId ? { ...item, [field]: '' } : item))
+      );
+      setSavedNotice(false);
+      return;
+    }
+    const parsed = Math.max(0, Math.floor(Number(rawVal) || 0));
     setDraftItems((prev) =>
       prev.map((item) =>
         item.productId === productId ? { ...item, [field]: parsed } : item
@@ -395,22 +401,26 @@ export default function StandardRetailListModal({
                         <td className="py-2 px-3 text-center">
                           <input
                             type="number"
+                            inputMode="numeric"
                             min={1}
                             step={1}
                             disabled={!canManageStdRetailList}
-                            value={item.qty}
+                            value={item.qty === 0 || item.qty === '' || item.qty === undefined || item.qty === null ? '' : item.qty}
                             onChange={(e) => handleItemQtyChange(item.productId, 'qty', e.target.value)}
+                            placeholder="1"
                             className="w-20 text-center py-1 px-2 border border-slate-300 rounded-lg font-extrabold text-slate-800 bg-white focus:outline-none focus:border-cyan-500 disabled:bg-slate-100"
                           />
                         </td>
                         <td className="py-2 px-3 text-center">
                           <input
                             type="number"
+                            inputMode="numeric"
                             min={0}
                             step={1}
                             disabled={!canManageStdRetailList}
-                            value={item.bonus}
+                            value={item.bonus === 0 || item.bonus === '' || item.bonus === undefined || item.bonus === null ? '' : item.bonus}
                             onChange={(e) => handleItemQtyChange(item.productId, 'bonus', e.target.value)}
+                            placeholder="0"
                             className="w-20 text-center py-1 px-2 border border-slate-200 rounded-lg font-bold text-slate-700 bg-white focus:outline-none focus:border-cyan-500 disabled:bg-slate-100"
                           />
                         </td>

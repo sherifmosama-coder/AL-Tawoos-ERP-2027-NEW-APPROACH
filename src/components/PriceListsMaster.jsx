@@ -2256,6 +2256,7 @@ function PriceListEditorModal({
                 <Percent className="w-3.5 h-3.5 text-slate-500" />
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.5"
                   value={bulkPercentInput}
                   onChange={(e) => setBulkPercentInput(e.target.value)}
@@ -2392,9 +2393,10 @@ function PriceListEditorModal({
                       <td className={`py-2 px-3 text-center border-x ${isPromoExceeding ? 'bg-rose-50/50 border-rose-300' : 'bg-blue-50/30 border-blue-200'}`}>
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.01"
                           min="0"
-                          value={newPrice ?? ''}
+                          value={newPrice === 0 ? '' : (newPrice ?? '')}
                           onChange={(e) => handlePriceChange(p.id, e.target.value)}
                           placeholder="0.00"
                           className={`w-28 px-2 py-1 bg-white border rounded-lg text-center font-mono font-black text-xs focus:outline-none focus:ring-2 shadow-2xs ${

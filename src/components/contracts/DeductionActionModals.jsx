@@ -47,8 +47,8 @@ export function ManualDeductionModal({
     usableAfterDate: todayStr,
     baseAmount: '',
     taxMode: 'pre_vat',
-    customVatRate: 14,
-    customWhtRate: 1,
+    customVatRate: '',
+    customWhtRate: '',
     requiresEtaInvoice: false,
     notes: ''
   });
@@ -67,8 +67,14 @@ export function ManualDeductionModal({
         usableAfterDate: normalizeDateStr(editingDeduction.usableAfterDate) || todayStr,
         baseAmount: editingDeduction.baseAmount !== undefined ? String(editingDeduction.baseAmount) : '',
         taxMode: editingDeduction.taxMode || 'pre_vat',
-        customVatRate: Number(editingDeduction.customVatRate ?? 14),
-        customWhtRate: Number(editingDeduction.customWhtRate ?? 1),
+        customVatRate:
+          editingDeduction.customVatRate !== undefined && editingDeduction.customVatRate !== null && Number(editingDeduction.customVatRate) !== 0
+            ? String(editingDeduction.customVatRate)
+            : '',
+        customWhtRate:
+          editingDeduction.customWhtRate !== undefined && editingDeduction.customWhtRate !== null && Number(editingDeduction.customWhtRate) !== 0
+            ? String(editingDeduction.customWhtRate)
+            : '',
         requiresEtaInvoice: Boolean(editingDeduction.etaInvoice?.required),
         notes: editingDeduction.notes || ''
       });
@@ -83,8 +89,8 @@ export function ManualDeductionModal({
         usableAfterDate: todayStr,
         baseAmount: '',
         taxMode: 'pre_vat',
-        customVatRate: 14,
-        customWhtRate: 1,
+        customVatRate: '',
+        customWhtRate: '',
         requiresEtaInvoice: false,
         notes: ''
       });
@@ -304,6 +310,7 @@ export function ManualDeductionModal({
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   value={form.baseAmount}
                   onChange={(e) => setForm((p) => ({ ...p, baseAmount: e.target.value }))}
@@ -337,10 +344,12 @@ export function ManualDeductionModal({
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">VAT %</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.1"
                     value={form.customVatRate}
                     onChange={(e) => setForm((p) => ({ ...p, customVatRate: e.target.value }))}
+                    placeholder="14"
                     className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl"
                   />
                 </div>
@@ -348,10 +357,12 @@ export function ManualDeductionModal({
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">WHT %</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.1"
                     value={form.customWhtRate}
                     onChange={(e) => setForm((p) => ({ ...p, customWhtRate: e.target.value }))}
+                    placeholder="1"
                     className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl"
                   />
                 </div>
@@ -439,8 +450,8 @@ export function DeductionSettlementModal({
       date: todayStr,
       collectionRef: '',
       invoiceRefs: '',
-      appliedAmount: rem !== 0 ? String(rem) : '',
-      actualDeducted: rem !== 0 ? String(rem) : '',
+      appliedAmount: '',
+      actualDeducted: '',
       notes: ''
     });
   }, [isOpen, voucher, todayStr]);
@@ -585,9 +596,11 @@ export function DeductionSettlementModal({
                 <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'المعتمد من البند (بقيمة)' : 'Expected Applied'}</label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   value={newEntry.appliedAmount}
                   onChange={(e) => setNewEntry((p) => ({ ...p, appliedAmount: e.target.value }))}
+                  placeholder={remaining !== 0 ? String(remaining) : '0.00'}
                   className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
                 />
               </div>
@@ -595,9 +608,11 @@ export function DeductionSettlementModal({
                 <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'المخصوم فعلياً من العميل' : 'Actual Deducted'}</label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   value={newEntry.actualDeducted}
                   onChange={(e) => setNewEntry((p) => ({ ...p, actualDeducted: e.target.value }))}
+                  placeholder={remaining !== 0 ? String(remaining) : '0.00'}
                   className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
                 />
               </div>
@@ -862,9 +877,11 @@ export function DeductionEtaInvoiceModal({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 value={eta.etaTotalAmount}
                 onChange={(e) => setEta((p) => ({ ...p, etaTotalAmount: e.target.value }))}
+                placeholder={expected !== 0 ? String(expected) : '0.00'}
                 className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl"
               />
             </div>

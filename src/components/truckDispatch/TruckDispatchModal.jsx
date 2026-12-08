@@ -198,7 +198,7 @@ export default function TruckDispatchModal({
         extraQty: 0,
       },
     ]);
-    setExtrasByCol((prev) => ({ ...prev, [found.colKey]: 0 }));
+    setExtrasByCol((prev) => ({ ...prev, [found.colKey]: '' }));
     setExtraCatalogPick('');
   };
 
@@ -1037,7 +1037,8 @@ export default function TruckDispatchModal({
                     </span>
                   </td>
                   {columns.map((col) => {
-                    const extVal = extrasByCol[col.colKey] ?? 0;
+                    const rawExt = extrasByCol[col.colKey];
+                    const extVal = rawExt === undefined || rawExt === null || rawExt === '' || Number(rawExt) === 0 ? '' : rawExt;
                     const totalColNeed = roundQty((col.lockedQty || 0) + Number(extVal || 0));
                     const availShelf = getAvailableOnShelfForCol(col);
                     const exceedsShelf = Number(extVal || 0) > 0 && totalColNeed > availShelf;
@@ -1045,12 +1046,15 @@ export default function TruckDispatchModal({
                       <td key={col.colKey} className="py-2 px-2 text-center border-e border-teal-200/70">
                         <input
                           type="number"
+                          inputMode="numeric"
                           min="0"
                           step="1"
                           disabled={!canConfirmDispatch}
                           value={extVal}
+                          placeholder="0"
                           onChange={(e) => {
-                            const val = Math.max(0, Number(e.target.value) || 0);
+                            const raw = e.target.value;
+                            const val = raw === '' ? '' : Math.max(0, Number(raw) || 0);
                             setExtrasByCol((prev) => ({ ...prev, [col.colKey]: val }));
                           }}
                           className={`w-20 text-center font-mono text-xs font-black bg-white border rounded-xl py-1 px-2 outline-none focus:ring-2 ${
@@ -1428,6 +1432,7 @@ export default function TruckDispatchModal({
                                         <div className="inline-flex items-center gap-1">
                                           <input
                                             type="number"
+                                            inputMode="decimal"
                                             min="0"
                                             max={lot.remainingQtyLarge}
                                             step="any"

@@ -91,10 +91,10 @@ export default function RetailSettlementModal({
       const isAlreadySettled = order.retailSettlementStatus === 'settled' || order.hasPartialRejection;
       const soldQty = isAlreadySettled
         ? Math.min(loadedQty, Math.max(0, Math.round(Number(curr.qty ?? loadedQty))))
-        : loadedQty;
+        : '';
       const soldBonus = isAlreadySettled
         ? Math.min(loadedBonus, Math.max(0, Math.round(Number(curr.bonus ?? loadedBonus))))
-        : loadedBonus;
+        : '';
 
       return {
         productId: orig.productId,
@@ -111,8 +111,8 @@ export default function RetailSettlementModal({
         loadedBonus,
         soldQty,
         soldBonus,
-        returnedQty: Math.max(0, loadedQty - soldQty),
-        returnedBonus: Math.max(0, loadedBonus - soldBonus),
+        returnedQty: isAlreadySettled ? Math.max(0, loadedQty - Number(soldQty || 0)) : '',
+        returnedBonus: isAlreadySettled ? Math.max(0, loadedBonus - Number(soldBonus || 0)) : '',
         origLine: orig
       };
     });
@@ -130,9 +130,13 @@ export default function RetailSettlementModal({
     const soldSkuDetails = [];
 
     lineStates.forEach((row) => {
+      const effSoldQty = Number(row.soldQty || 0);
+      const effSoldBonus = Number(row.soldBonus || 0);
+      const effRetQty = row.returnedQty === '' ? 0 : Number(row.returnedQty || 0);
+      const effRetBonus = row.returnedBonus === '' ? 0 : Number(row.returnedBonus || 0);
       const loadedTotal = row.loadedQty + row.loadedBonus;
-      const soldTotal = row.soldQty + row.soldBonus;
-      const retTotal = row.returnedQty + row.returnedBonus;
+      const soldTotal = effSoldQty + effSoldBonus;
+      const retTotal = effRetQty + effRetBonus;
       loadedCartons += loadedTotal;
       soldCartons += soldTotal;
       returnedCartons += retTotal;
@@ -140,8 +144,8 @@ export default function RetailSettlementModal({
       const calc = calculateSalesOrderLineTotals(
         {
           ...row.origLine,
-          qty: row.soldQty,
-          bonus: row.soldBonus
+          qty: effSoldQty,
+          bonus: effSoldBonus
         },
         row.detectedUnitPrice,
         row.isPromotional,
@@ -192,10 +196,13 @@ export default function RetailSettlementModal({
 
   // Dual synchronized updaters: updating Sold automatically adjusts Returned, and vice versa
   const handleSoldQtyChange = (productId, rawVal) => {
-    const parsed = rawVal === '' ? 0 : Math.max(0, Math.round(Number(rawVal) || 0));
     setLineStates((prev) =>
       prev.map((row) => {
         if (row.productId !== productId) return row;
+        if (rawVal === '') {
+          return { ...row, soldQty: '', returnedQty: '' };
+        }
+        const parsed = Math.max(0, Math.round(Number(rawVal) || 0));
         const clampedSold = Math.min(row.loadedQty, parsed);
         return {
           ...row,
@@ -207,10 +214,13 @@ export default function RetailSettlementModal({
   };
 
   const handleReturnedQtyChange = (productId, rawVal) => {
-    const parsed = rawVal === '' ? 0 : Math.max(0, Math.round(Number(rawVal) || 0));
     setLineStates((prev) =>
       prev.map((row) => {
         if (row.productId !== productId) return row;
+        if (rawVal === '') {
+          return { ...row, returnedQty: '', soldQty: '' };
+        }
+        const parsed = Math.max(0, Math.round(Number(rawVal) || 0));
         const clampedRet = Math.min(row.loadedQty, parsed);
         return {
           ...row,
@@ -222,10 +232,13 @@ export default function RetailSettlementModal({
   };
 
   const handleSoldBonusChange = (productId, rawVal) => {
-    const parsed = rawVal === '' ? 0 : Math.max(0, Math.round(Number(rawVal) || 0));
     setLineStates((prev) =>
       prev.map((row) => {
         if (row.productId !== productId) return row;
+        if (rawVal === '') {
+          return { ...row, soldBonus: '', returnedBonus: '' };
+        }
+        const parsed = Math.max(0, Math.round(Number(rawVal) || 0));
         const clampedBonus = Math.min(row.loadedBonus, parsed);
         return {
           ...row,
@@ -305,12 +318,30 @@ export default function RetailSettlementModal({
   // Save Confirmed Sold Quantities (First settlement OR Force-Sync re-edit)
   const handleConfirmSettlement = async () => {
     if (!canSettleRetailOrders || isSaving) return;
+    const hasUntouchedRow = lineStates.some(
+      (row) => row.loadedQty > 0 && row.soldQty === '' && row.returnedQty === ''
+    );
+    if (hasUntouchedRow) {
+      setErrorMsg(
+        isAr
+          ? 'يرجى إدخال الكمية المباعة أو المرتجعة لكل صنف، أو الضغط على "تأكيد بيع كامل الحمولة".'
+          : 'Please enter Sold or Returned quantity for all items, or click "Confirm All Sold".'
+      );
+      return;
+    }
+    const normalizedLines = lineStates.map((row) => ({
+      ...row,
+      soldQty: Math.max(0, Math.round(Number(row.soldQty || 0))),
+      soldBonus: Math.max(0, Math.round(Number(row.soldBonus || 0))),
+      returnedQty: Math.max(0, Math.round(Number(row.returnedQty || 0))),
+      returnedBonus: Math.max(0, Math.round(Number(row.returnedBonus || 0))),
+    }));
     setIsSaving(true);
     setErrorMsg('');
     try {
       const payload = computeRetailSettlementPayload({
         order,
-        soldLinesInput: lineStates,
+        soldLinesInput: normalizedLines,
         settlementNotes,
         buyerAttachments,
         markDelivered: allowDeferDelivery || order.fulfillmentStatus === 'shipped' || order.fulfillmentStatus === 'delivered',
@@ -863,12 +894,14 @@ export default function RetailSettlementModal({
                             <div className="inline-flex flex-col items-center gap-1">
                               <input
                                 type="number"
+                                inputMode="numeric"
                                 min={0}
                                 max={row.loadedQty}
                                 step={1}
                                 disabled={!canSettleRetailOrders}
-                                value={row.soldQty}
+                                value={row.soldQty === 0 || row.soldQty === '' || row.soldQty === undefined ? '' : row.soldQty}
                                 onChange={(e) => handleSoldQtyChange(row.productId, e.target.value)}
+                                placeholder={row.returnedQty !== '' && Number(row.soldQty || 0) === 0 ? '0' : String(row.loadedQty)}
                                 className="w-24 text-center px-2 py-1.5 rounded-xl border-2 border-emerald-300 focus:border-emerald-600 focus:outline-none font-mono font-black text-sm text-emerald-950 bg-white disabled:bg-slate-100 disabled:text-slate-500"
                               />
                               {hasBonus && (
@@ -876,12 +909,14 @@ export default function RetailSettlementModal({
                                   <span className="text-emerald-700 font-bold">{isAr ? 'بونص:' : 'Bonus:'}</span>
                                   <input
                                     type="number"
+                                    inputMode="numeric"
                                     min={0}
                                     max={row.loadedBonus}
                                     step={1}
                                     disabled={!canSettleRetailOrders}
-                                    value={row.soldBonus}
+                                    value={row.soldBonus === 0 || row.soldBonus === '' || row.soldBonus === undefined ? '' : row.soldBonus}
                                     onChange={(e) => handleSoldBonusChange(row.productId, e.target.value)}
+                                    placeholder={row.returnedBonus !== '' && Number(row.soldBonus || 0) === 0 ? '0' : String(row.loadedBonus)}
                                     className="w-14 text-center px-1 py-0.5 rounded-lg border border-emerald-300 font-mono font-bold text-emerald-900 bg-white disabled:bg-slate-100"
                                   />
                                 </div>
@@ -893,17 +928,19 @@ export default function RetailSettlementModal({
                             <div className="inline-flex flex-col items-center gap-1">
                               <input
                                 type="number"
+                                inputMode="numeric"
                                 min={0}
                                 max={row.loadedQty}
                                 step={1}
                                 disabled={!canSettleRetailOrders}
-                                value={row.returnedQty}
+                                value={row.returnedQty === 0 || row.returnedQty === '' || row.returnedQty === undefined ? '' : row.returnedQty}
                                 onChange={(e) => handleReturnedQtyChange(row.productId, e.target.value)}
+                                placeholder="0"
                                 className="w-24 text-center px-2 py-1.5 rounded-xl border-2 border-sky-300 focus:border-sky-600 focus:outline-none font-mono font-black text-sm text-sky-950 bg-white disabled:bg-slate-100 disabled:text-slate-500"
                               />
                               {hasBonus && (
                                 <span className="text-[10px] text-sky-700 font-mono font-bold">
-                                  +{row.returnedBonus} {isAr ? 'بونص مرتجع' : 'ret bonus'}
+                                  +{Number(row.returnedBonus || 0)} {isAr ? 'بونص مرتجع' : 'ret bonus'}
                                 </span>
                               )}
                             </div>

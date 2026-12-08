@@ -552,6 +552,7 @@ export default function InvoiceDiscountEditorModal({
               <div className="flex items-center gap-1.5">
                 <input
                   type="number"
+                  inputMode="decimal"
                   min="0"
                   max="100"
                   step="0.5"
@@ -598,10 +599,11 @@ export default function InvoiceDiscountEditorModal({
                     <div className="relative w-28 shrink-0">
                       <input
                         type="number"
+                        inputMode="decimal"
                         min="0"
                         max="100"
                         step="0.5"
-                        value={val}
+                        value={val === 0 || val === '0' ? '' : val}
                         onChange={(e) => handleProductPctChange(p.id, e.target.value)}
                         placeholder="0.00"
                         className="w-full px-2.5 py-1.5 text-center font-mono text-xs font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-500"

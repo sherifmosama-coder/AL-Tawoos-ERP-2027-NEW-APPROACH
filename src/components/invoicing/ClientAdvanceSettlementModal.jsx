@@ -80,6 +80,10 @@ export default function ClientAdvanceSettlementModal({
 
   const handleAmountChange = (docId, rawVal, maxInvRemaining) => {
     setErrorMsg('');
+    if (rawVal === '') {
+      setSelectedMap((prev) => ({ ...prev, [docId]: '' }));
+      return;
+    }
     const parsed = Math.max(0, Math.min(maxInvRemaining, Number(rawVal) || 0));
     setSelectedMap((prev) => ({
       ...prev,
@@ -326,10 +330,12 @@ export default function ClientAdvanceSettlementModal({
                           {isSelected && (
                             <input
                               type="number"
+                              inputMode="decimal"
                               step="0.01"
                               min="0.01"
                               max={Number(inv.remainingAmount || 0)}
-                              value={selectedMap[inv.docId]}
+                              value={selectedMap[inv.docId] === 0 || selectedMap[inv.docId] === '' || selectedMap[inv.docId] === undefined ? '' : selectedMap[inv.docId]}
+                              placeholder="0.00"
                               onChange={(e) =>
                                 handleAmountChange(inv.docId, e.target.value, Number(inv.remainingAmount || 0))
                               }

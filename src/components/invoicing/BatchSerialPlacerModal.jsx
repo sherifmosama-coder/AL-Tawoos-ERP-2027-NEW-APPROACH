@@ -123,8 +123,7 @@ export default function BatchSerialPlacerModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    const nextSuggested = String(activeAudit?.suggestedNextSerial || 1);
-    setStartingSerialInput(nextSuggested);
+    setStartingSerialInput('');
     setFillMissingFirst(false);
     setManualSerialOverrides({});
     setDateOverrides({});
@@ -328,6 +327,7 @@ export default function BatchSerialPlacerModal({
               </label>
               <input
                 type="number"
+                inputMode="numeric"
                 min="1"
                 dir="ltr"
                 value={startingSerialInput}
@@ -335,6 +335,7 @@ export default function BatchSerialPlacerModal({
                   setStartingSerialInput(e.target.value);
                   setManualSerialOverrides({});
                 }}
+                placeholder={String(activeAudit?.suggestedNextSerial || 1)}
                 className="w-36 px-3 py-1.5 rounded-xl border border-slate-300 font-mono font-black text-slate-900"
               />
             </div>

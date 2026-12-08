@@ -238,7 +238,7 @@ export default function TruckReturnReceivingModal({
     if (isWhField && !fieldLocks.canEditWhFields) return;
     if (isAcctField && !fieldLocks.canEditAcctExpectedFields) return;
 
-    const val = Math.max(0, Number(rawVal) || 0);
+    const val = rawVal === '' ? '' : Math.max(0, Number(rawVal) || 0);
     setReturnByCol((prev) => {
       const curr = prev[colKey] || {};
       const next = { ...curr, [field]: val };
@@ -1492,10 +1492,12 @@ export default function TruckReturnReceivingModal({
                           <div className="space-y-1">
                             <input
                               type="number"
+                              inputMode="numeric"
                               min="0"
                               step="1"
                               disabled={!fieldLocks.canEditAcctExpectedFields}
-                              value={cell.expectedExtras ?? 0}
+                              value={cell.expectedExtras === undefined || cell.expectedExtras === null || cell.expectedExtras === '' || Number(cell.expectedExtras) === 0 ? '' : cell.expectedExtras}
+                              placeholder="0"
                               onChange={(e) => handleFieldChange(col.colKey, 'expectedExtras', e.target.value)}
                               className={`w-20 text-center font-mono text-xs font-black rounded-xl py-1 outline-none border ${
                                 fieldLocks.canEditAcctExpectedFields
@@ -1513,10 +1515,12 @@ export default function TruckReturnReceivingModal({
                           <div className="space-y-1">
                             <input
                               type="number"
+                              inputMode="numeric"
                               min="0"
                               step="1"
                               disabled={!fieldLocks.canEditWhFields}
-                              value={cell.whReceivedExtras ?? 0}
+                              value={cell.whReceivedExtras === undefined || cell.whReceivedExtras === null || cell.whReceivedExtras === '' || Number(cell.whReceivedExtras) === 0 ? '' : cell.whReceivedExtras}
+                              placeholder="0"
                               onChange={(e) => handleFieldChange(col.colKey, 'whReceivedExtras', e.target.value)}
                               className={`w-20 text-center font-mono text-xs font-black rounded-xl py-1 outline-none border ${
                                 fieldLocks.canEditWhFields
@@ -1612,10 +1616,12 @@ export default function TruckReturnReceivingModal({
                           <div className="space-y-1">
                             <input
                               type="number"
+                              inputMode="numeric"
                               min="0"
                               step="1"
                               disabled={!fieldLocks.canEditAcctExpectedFields}
-                              value={cell.expectedClientReturns ?? 0}
+                              value={cell.expectedClientReturns === undefined || cell.expectedClientReturns === null || cell.expectedClientReturns === '' || Number(cell.expectedClientReturns) === 0 ? '' : cell.expectedClientReturns}
+                              placeholder="0"
                               onChange={(e) => handleFieldChange(col.colKey, 'expectedClientReturns', e.target.value)}
                               className={`w-20 text-center font-mono text-xs font-black rounded-xl py-1 outline-none border ${
                                 fieldLocks.canEditAcctExpectedFields
@@ -1633,10 +1639,12 @@ export default function TruckReturnReceivingModal({
                           <div className="space-y-1">
                             <input
                               type="number"
+                              inputMode="numeric"
                               min="0"
                               step="1"
                               disabled={!fieldLocks.canEditWhFields}
-                              value={cell.whReceivedClientReturns ?? 0}
+                              value={cell.whReceivedClientReturns === undefined || cell.whReceivedClientReturns === null || cell.whReceivedClientReturns === '' || Number(cell.whReceivedClientReturns) === 0 ? '' : cell.whReceivedClientReturns}
+                              placeholder="0"
                               onChange={(e) => handleFieldChange(col.colKey, 'whReceivedClientReturns', e.target.value)}
                               className={`w-20 text-center font-mono text-xs font-black rounded-xl py-1 outline-none border ${
                                 fieldLocks.canEditWhFields

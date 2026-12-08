@@ -47,7 +47,7 @@ export default function LabourEffortRosterEditor({
 
   const handlePctChange = (workerId, rawVal) => {
     if (disabled) return;
-    const num = Math.max(0, Math.min(100, Number(rawVal) || 0));
+    const num = rawVal === '' ? '' : Math.max(0, Math.min(100, Number(rawVal) || 0));
     onChange(workers.map((w) => (w.workerId === workerId ? { ...w, effortPct: num } : w)));
   };
 
@@ -138,12 +138,14 @@ export default function LabourEffortRosterEditor({
                 <div className="flex items-center gap-1 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-0.5">
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     max="100"
                     step="0.5"
                     disabled={disabled || workers.length === 1}
-                    value={w.effortPct}
+                    value={w.effortPct === 0 || w.effortPct === '' || w.effortPct === undefined ? '' : w.effortPct}
                     onChange={(e) => handlePctChange(w.workerId, e.target.value)}
+                    placeholder="0"
                     className="w-14 text-center font-mono text-xs font-black bg-transparent outline-none disabled:text-slate-600"
                   />
                   <span className="text-[10px] font-mono font-bold text-slate-500">%</span>

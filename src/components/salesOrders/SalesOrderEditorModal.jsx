@@ -951,9 +951,9 @@ export function SalesOrderEditorModal({
         largeUnitName: prod.largeUnitName || 'كرتونة',
         packagingRatio,
         largeUnitWeightKg,
-        qty: Math.max(1, Math.floor(Number(qty) || 1)),
-        bonus: Math.max(0, Math.floor(Number(bonus) || 0)),
-        manualDiscountPerUnit: 0
+        qty: qty === '' || qty === undefined || qty === null ? '' : Math.max(0, Math.floor(Number(qty) || 0)),
+        bonus: bonus === '' || bonus === undefined || bonus === null || Number(bonus) === 0 ? '' : Math.max(0, Math.floor(Number(bonus) || 0)),
+        manualDiscountPerUnit: ''
       },
       resolved.price || 0,
       resolved.isPromotional,
@@ -976,7 +976,7 @@ export function SalesOrderEditorModal({
       return;
     }
 
-    const newLine = buildOrderLineFromProduct(prod, 1, 0);
+    const newLine = buildOrderLineFromProduct(prod, '', '');
 
     setFormData((prev) => ({
       ...prev,
@@ -1155,13 +1155,17 @@ export function SalesOrderEditorModal({
       } else {
         let nextVal = value;
         if (isPostDispatch && adjustmentMode && (field === 'qty' || field === 'bonus')) {
-          const base = baselineLineMap[existing.productId] || existing;
-          const maxAllowed =
-            field === 'qty'
-              ? Number(base.dispatchedQty ?? base.qty ?? 0)
-              : Number(base.dispatchedBonus ?? base.bonus ?? 0);
-          const parsed = Math.max(0, Math.floor(Number(value) || 0));
-          nextVal = Math.min(parsed, maxAllowed);
+          if (value === '') {
+            nextVal = '';
+          } else {
+            const base = baselineLineMap[existing.productId] || existing;
+            const maxAllowed =
+              field === 'qty'
+                ? Number(base.dispatchedQty ?? base.qty ?? 0)
+                : Number(base.dispatchedBonus ?? base.bonus ?? 0);
+            const parsed = Math.max(0, Math.floor(Number(value) || 0));
+            nextVal = Math.min(parsed, maxAllowed);
+          }
         }
         target = { ...existing, [field]: nextVal };
       }
@@ -1322,6 +1326,18 @@ export function SalesOrderEditorModal({
       return;
     }
 
+    if (isInvoiceOrSales && !(isPostDispatch && adjustmentMode)) {
+      const invalidQtyLine = formData.lines.find((l) => Math.floor(Number(l.qty) || 0) < 1);
+      if (invalidQtyLine) {
+        setErrorMsg(
+          isAr
+            ? `يرجى إدخال كمية صحيحة (1 على الأقل) للصنف: ${invalidQtyLine.productNameAr || invalidQtyLine.productCode}`
+            : `Please enter a valid quantity (at least 1) for: ${invalidQtyLine.productNameEn || invalidQtyLine.productNameAr || invalidQtyLine.productCode}`
+        );
+        return;
+      }
+    }
+
     // Post-dispatch partial rejection adjustment computation
     let adjustmentFields = {};
     let stampedLines = formData.lines;
@@ -1413,6 +1429,13 @@ export function SalesOrderEditorModal({
         lastAdjustedById: currentUserId,
         lastAdjustedAt: new Date().toISOString()
       };
+    } else if (isInvoiceOrSales) {
+      stampedLines = formData.lines.map((l) => ({
+        ...l,
+        qty: Math.max(1, Math.floor(Number(l.qty) || 0)),
+        bonus: Math.max(0, Math.floor(Number(l.bonus) || 0)),
+        manualDiscountPerUnit: Math.max(0, Number(l.manualDiscountPerUnit) || 0),
+      }));
     }
 
     // Confirmation if private label is unofficial
@@ -3050,12 +3073,14 @@ export function SalesOrderEditorModal({
                               <div className="flex flex-col items-center gap-0.5">
                                 <input
                                   type="number"
+                                  inputMode="numeric"
                                   min="0"
                                   max={adjustmentMode ? dispQty : undefined}
                                   step="1"
                                   disabled={qtyDisabled}
-                                  value={line.qty}
+                                  value={line.qty === undefined || line.qty === null ? '' : line.qty}
                                   onChange={(e) => handleLineChange(idx, 'qty', e.target.value)}
+                                  placeholder={adjustmentMode ? String(dispQty) : '1'}
                                   className={`w-20 p-1.5 text-center font-mono font-bold border rounded-lg focus:outline-none ${
                                     qtyDisabled
                                       ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
@@ -3080,11 +3105,12 @@ export function SalesOrderEditorModal({
                               <div className="flex flex-col items-center gap-0.5">
                                 <input
                                   type="number"
+                                  inputMode="numeric"
                                   min="0"
                                   max={adjustmentMode ? dispBonus : undefined}
                                   step="1"
                                   disabled={qtyDisabled}
-                                  value={line.bonus}
+                                  value={line.bonus === 0 || line.bonus === '0' || line.bonus === undefined || line.bonus === null ? '' : line.bonus}
                                   onChange={(e) => handleLineChange(idx, 'bonus', e.target.value)}
                                   placeholder="0"
                                   className={`w-16 p-1.5 text-center font-mono font-bold border rounded-lg focus:outline-none ${
@@ -3122,10 +3148,11 @@ export function SalesOrderEditorModal({
                             <td className="py-2 px-2 text-center">
                               <input
                                 type="number"
+                                inputMode="decimal"
                                 min="0"
                                 step="0.01"
                                 disabled={isStructureLocked}
-                                value={line.manualDiscountPerUnit}
+                                value={line.manualDiscountPerUnit === 0 || line.manualDiscountPerUnit === '0' || line.manualDiscountPerUnit === undefined || line.manualDiscountPerUnit === null ? '' : line.manualDiscountPerUnit}
                                 onChange={(e) => handleLineChange(idx, 'manualDiscountPerUnit', e.target.value)}
                                 placeholder="0.00"
                                 className={`w-20 p-1.5 text-center font-mono font-semibold border rounded-lg focus:outline-none ${

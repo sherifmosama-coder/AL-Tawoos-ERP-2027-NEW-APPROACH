@@ -52,7 +52,7 @@ const makeEmptyRule = (seq = 1) => ({
   valueType: 'percent',
   value: '',
   tierMode: 'retroactive',
-  tiers: [{ minSalesPreVat: 0, ratePct: '' }],
+  tiers: [{ minSalesPreVat: '', ratePct: '' }],
   branchScope: 'all',
   productScope: 'all',
   categoryIds: [],
@@ -84,7 +84,7 @@ export default function ContractEditorModal({
     endDate: `${currentYear}-12-31`,
     statusOverride: 'auto', // 'auto' | 'draft' | 'terminated'
     deducts1PctWht: true,
-    creditDays: 30,
+    creditDays: '',
     dueDateAnchor: 'invoice_date',
     payoutDayRule: '',
     centralSupplyBranchIds: [],
@@ -111,10 +111,13 @@ export default function ContractEditorModal({
         tiers:
           Array.isArray(r.tiers) && r.tiers.length > 0
             ? r.tiers.map((t) => ({
-                minSalesPreVat: String(t.minSalesPreVat ?? 0),
+                minSalesPreVat:
+                  t.minSalesPreVat !== undefined && t.minSalesPreVat !== null && Number(t.minSalesPreVat) !== 0
+                    ? String(t.minSalesPreVat)
+                    : '',
                 ratePct: String(t.ratePct ?? '')
               }))
-            : [{ minSalesPreVat: '0', ratePct: '' }]
+            : [{ minSalesPreVat: '', ratePct: '' }]
       }));
 
       setForm({
@@ -147,7 +150,7 @@ export default function ContractEditorModal({
         endDate: `${currentYear}-12-31`,
         statusOverride: 'auto',
         deducts1PctWht: true,
-        creditDays: 30,
+        creditDays: '',
         dueDateAnchor: 'invoice_date',
         payoutDayRule: '',
         centralSupplyBranchIds: [],
@@ -544,7 +547,7 @@ export default function ContractEditorModal({
       endDate: form.endDate || null,
       status: storedStatus,
       deducts1PctWht: Boolean(form.deducts1PctWht),
-      creditDays: Math.max(0, Math.floor(Number(form.creditDays) || 0)),
+      creditDays: form.creditDays === '' ? 30 : Math.max(0, Math.floor(Number(form.creditDays) || 0)),
       dueDateAnchor: form.dueDateAnchor || 'invoice_date',
       payoutDayRule: form.payoutDayRule.trim(),
       centralSupplyBranchIds: form.centralSupplyBranchIds,
@@ -766,10 +769,12 @@ export default function ContractEditorModal({
                 </label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min="0"
                   step="1"
                   value={form.creditDays}
                   onChange={(e) => setForm((p) => ({ ...p, creditDays: e.target.value }))}
+                  placeholder="30"
                   className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-sky-500"
                 />
               </div>
@@ -970,6 +975,7 @@ export default function ContractEditorModal({
                             </label>
                             <input
                               type="number"
+                              inputMode="decimal"
                               min="0"
                               step="0.01"
                               value={r.value}
@@ -1035,9 +1041,10 @@ export default function ContractEditorModal({
                                 <div className="flex-1">
                                   <input
                                     type="number"
+                                    inputMode="numeric"
                                     min="0"
                                     step="1"
-                                    value={t.minSalesPreVat}
+                                    value={t.minSalesPreVat === 0 || t.minSalesPreVat === '0' ? '' : t.minSalesPreVat}
                                     onChange={(e) => handleUpdateTier(r.id, tIdx, 'minSalesPreVat', e.target.value)}
                                     placeholder={isAr ? 'الحد الأدنى للمبيعات (قبل الضريبة)' : 'Min Pre-VAT Sales'}
                                     className="w-full px-2.5 py-1 text-xs font-mono font-bold border border-slate-300 rounded-lg"
@@ -1047,6 +1054,7 @@ export default function ContractEditorModal({
                                 <div className="w-28">
                                   <input
                                     type="number"
+                                    inputMode="decimal"
                                     min="0"
                                     step="0.01"
                                     value={t.ratePct}
