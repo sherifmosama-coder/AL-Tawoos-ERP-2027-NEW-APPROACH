@@ -78,6 +78,7 @@ import ClientProfileModal from './ClientProfileModal.jsx';
 import TruckNameBadge from './TruckNameBadge.jsx';
 import SplitDocChip from './shared/SplitDocChip.jsx';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
+import LoadCapacityGauge, { computeLoadGaugeModel } from './shared/LoadCapacityGauge.jsx';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton.jsx';
 import { buildOrderTripAvailabilityMap } from '../utils/fgStockEngine.js';
 import { makeTripDispatchDocId, evaluateReturnDiscrepancySummary } from '../utils/truckDispatchUtils.js';
@@ -769,14 +770,22 @@ function CompactTruckCard({
   const slideDir = selectedTripState?.dir || 'next';
   const activeTrip = trips.length > 0 ? trips[activeTripIndex] : null;
 
+  const minCap = Number(veh.minCapacityKg) || 0;
+  const optCap = Number(veh.optimumCapacityKg) || 0;
   const maxCap = Number(veh.maxCapacityKg) || 0;
   const tripWeightKg = activeTrip ? activeTrip.totalWeightKg : 0;
   const tripCartons = activeTrip ? activeTrip.totalCartons : 0;
   const tripBonus = activeTrip ? activeTrip.totalBonus : 0;
   const tripOrders = activeTrip ? activeTrip.orders : [];
-  const weightPct = maxCap > 0 ? Math.min(100, Math.round((tripWeightKg / maxCap) * 100)) : 0;
-  const rawWeightPct = maxCap > 0 ? Math.round((tripWeightKg / maxCap) * 100) : 0;
-  const isOverweight = maxCap > 0 && tripWeightKg > maxCap;
+  const gaugeModel = computeLoadGaugeModel({
+    loadKg: tripWeightKg,
+    minCapKg: minCap,
+    optCapKg: optCap,
+    maxCapKg: maxCap,
+  });
+  const weightPct = Math.min(100, gaugeModel.rawMaxPct);
+  const rawWeightPct = gaugeModel.rawMaxPct;
+  const isOverweight = gaugeModel.isOverweight;
 
   const precedingStep =
     activeTrip && !activeTrip.hasStatusConflict && activeTrip.currentStepIndex > 0
@@ -994,12 +1003,16 @@ function CompactTruckCard({
                   </div>
                   {maxCap > 0 && (
                     <>
-                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full ${isOverweight ? 'bg-rose-500' : rawWeightPct > 85 ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                          style={{ width: `${weightPct}%` }}
-                        />
-                      </div>
+                      <LoadCapacityGauge
+                        loadKg={tripWeightKg}
+                        minCapKg={minCap}
+                        optCapKg={optCap}
+                        maxCapKg={maxCap}
+                        isAr={isAr}
+                        variant="light"
+                        size="sm"
+                        className="pt-0.5"
+                      />
                       <div className={`text-[9px] font-bold ${isOverweight ? 'text-rose-600' : 'text-slate-500'}`}>
                         {isOverweight
                           ? (isAr ? `حمولة زائدة بمقدار ${((tripWeightKg - maxCap) / 1000).toFixed(2)} طن!` : `Overweight by ${((tripWeightKg - maxCap) / 1000).toFixed(2)} Ton!`)
@@ -1204,6 +1217,20 @@ function CompactTruckCard({
             </FleetRichTooltip>
           )}
         </div>
+
+        {/* Compact Inline Zoned Weight Capacity Gauge */}
+        {activeTrip && maxCap > 0 && (
+          <LoadCapacityGauge
+            loadKg={tripWeightKg}
+            minCapKg={minCap}
+            optCapKg={optCap}
+            maxCapKg={maxCap}
+            isAr={isAr}
+            variant="light"
+            size="sm"
+            className="pt-0.5"
+          />
+        )}
 
         {/* Synced Docs & Fast Navigation Row (Dispatch #, Invoicing #, Return # / Discrepancy Jump) */}
         {activeTrip && activeTrip.tripId && onNavigateToTruckDispatch && (
@@ -3295,21 +3322,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       const optCap = Number(vehObj?.optimumCapacityKg) || 0;
       const maxCap = Number(vehObj?.maxCapacityKg) || 0;
 
-      let gaugeStatus = 'normal';
-      let gaugePct = 0;
-
-      if (maxCap > 0) {
-        gaugePct = Math.min(100, Math.round((g.totalWeightKg / maxCap) * 100));
-        if (minCap > 0 && g.totalWeightKg < minCap) {
-          gaugeStatus = 'under';
-        } else if (optCap > 0 && g.totalWeightKg >= optCap * 0.9 && g.totalWeightKg <= optCap * 1.1) {
-          gaugeStatus = 'optimal';
-        } else if (g.totalWeightKg > maxCap) {
-          gaugeStatus = 'over';
-        } else if (optCap > 0 && g.totalWeightKg > optCap * 1.1) {
-          gaugeStatus = 'heavy';
-        }
-      }
+      const gauge = computeLoadGaugeModel({
+        loadKg: g.totalWeightKg,
+        minCapKg: minCap,
+        optCapKg: optCap,
+        maxCapKg: maxCap,
+      });
+      const gaugeStatus = maxCap > 0 ? gauge.status : 'normal';
+      const gaugePct = Math.min(100, gauge.rawMaxPct);
 
       return {
         ...g,
@@ -6257,7 +6277,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                           })()}
 
                           {/* Weight Capacity Gauge */}
-                          <div className="space-y-1 pt-2 border-t border-slate-700/60 text-xs">
+                          <div className="space-y-1.5 pt-2 border-t border-slate-700/60 text-xs">
                             <div className="flex items-center justify-between text-[11px] font-mono">
                               <span className="text-slate-300 font-bold">
                                 {tm.totalCartons} {isAr ? 'كرتونة' : 'ctn'}
@@ -6267,35 +6287,26 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   ? 'text-rose-400'
                                   : tm.gaugeStatus === 'optimal'
                                   ? 'text-emerald-400'
-                                  : tm.gaugeStatus === 'under'
+                                  : tm.gaugeStatus === 'heavy'
                                   ? 'text-amber-400'
-                                  : 'text-slate-200'
+                                  : tm.gaugeStatus === 'normal'
+                                  ? 'text-sky-300'
+                                  : 'text-slate-300'
                               }`}>
                                 {(tm.totalWeightKg / 1000).toFixed(2)} / {tm.maxCap ? `${(tm.maxCap / 1000).toFixed(1)} ${isAr ? 'طن' : 'Ton'}` : '—'}
                               </span>
                             </div>
 
-                            {/* Progress Bar */}
-                            {tm.maxCap > 0 ? (
-                              <div className="w-full bg-slate-700 h-2 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full transition-all duration-300 ${
-                                    tm.gaugeStatus === 'over'
-                                      ? 'bg-rose-500 animate-pulse'
-                                      : tm.gaugeStatus === 'optimal'
-                                      ? 'bg-emerald-500'
-                                      : tm.gaugeStatus === 'heavy'
-                                      ? 'bg-amber-500'
-                                      : 'bg-amber-400'
-                                  }`}
-                                  style={{ width: `${tm.gaugePct}%` }}
-                                />
-                              </div>
-                            ) : (
-                              <div className="text-[10px] text-slate-500">
-                                {isAr ? 'لم تسجل محددات الحمولة للمركبة' : 'Vehicle capacity not set'}
-                              </div>
-                            )}
+                            {/* Zoned Progress Bar + Pin Indicator */}
+                            <LoadCapacityGauge
+                              loadKg={tm.totalWeightKg}
+                              minCapKg={tm.minCap}
+                              optCapKg={tm.optCap}
+                              maxCapKg={tm.maxCap}
+                              isAr={isAr}
+                              variant="dark"
+                              size="md"
+                            />
                           </div>
 
                           {/* Misalignment Warning Alert & 1-Click Align Button */}

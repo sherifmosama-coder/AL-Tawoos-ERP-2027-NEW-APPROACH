@@ -73,6 +73,7 @@ import { fmtCtn } from './truckDispatch/truckDispatchConstants.js';
 import TruckDispatchModal from './truckDispatch/TruckDispatchModal.jsx';
 import TruckReturnReceivingModal from './truckDispatch/TruckReturnReceivingModal.jsx';
 import ClientProfileModal from './ClientProfileModal.jsx';
+import LoadCapacityGauge from './shared/LoadCapacityGauge.jsx';
 
 // =========================================================================
 // MAIN TAB COMPONENT: TruckDispatchMaster
@@ -1697,6 +1698,8 @@ export default function TruckDispatchMaster({
                             0
                           );
                           const totalLoadKg = roundQty(Number(trip.totalWeightKg || 0) + extrasWeightKg);
+                          const minCapKg = Number(trip.vehicleObj?.minCapacityKg || 0);
+                          const optCapKg = Number(trip.vehicleObj?.optimumCapacityKg || 0);
                           const maxCapKg = Number(trip.vehicleObj?.maxCapacityKg || 0);
                           const totalTons = totalLoadKg / 1000;
                           const maxTons = maxCapKg / 1000;
@@ -1728,14 +1731,16 @@ export default function TruckDispatchMaster({
                               </div>
 
                               {maxCapKg > 0 && (
-                                <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                                  <div
-                                    className={`h-full transition-all ${
-                                      isOver ? 'bg-rose-500' : isHigh ? 'bg-amber-500' : 'bg-emerald-500'
-                                    }`}
-                                    style={{ width: `${capPct}%` }}
-                                  />
-                                </div>
+                                <LoadCapacityGauge
+                                  loadKg={totalLoadKg}
+                                  minCapKg={minCapKg}
+                                  optCapKg={optCapKg}
+                                  maxCapKg={maxCapKg}
+                                  isAr={isAr}
+                                  variant="light"
+                                  size="sm"
+                                  className="mt-2"
+                                />
                               )}
 
                               {/* Product Breakdown Table (No Client / Order columns) */}
