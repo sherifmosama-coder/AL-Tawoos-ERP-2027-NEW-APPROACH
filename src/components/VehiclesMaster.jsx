@@ -424,12 +424,17 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   {/* Plate Number & Status Header */}
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      {/* Egyptian License Plate Badge (blue for private cars, red for trucks/commercial) */}
-                      <div className="inline-flex items-center border-2 border-slate-900 rounded-lg overflow-hidden shadow-2xs bg-white">
-                        <div className={`${isPrivateCar ? 'bg-sky-600' : 'bg-red-600'} px-2 py-0.5 text-[9px] font-black text-white uppercase tracking-wider`}>
-                          مصر
+                      {/* Realistic 2-row Egyptian License Plate Badge (blue for private cars, red for trucks/commercial) */}
+                      <div className="inline-flex flex-col border-[1.5px] border-slate-800 rounded-md overflow-hidden shadow-2xs bg-white min-w-[96px]">
+                        <div
+                          dir="ltr"
+                          className={`${isPrivateCar ? 'bg-sky-600' : 'bg-red-600'} px-2 py-[1px] text-[8.5px] font-medium text-white tracking-wider flex items-center justify-between gap-2 border-b border-slate-800`}
+                        >
+                          <span>EGYPT</span>
+                          <span className="opacity-70">|</span>
+                          <span>مصر</span>
                         </div>
-                        <div className="px-2.5 py-0.5 font-black text-sm font-sans tracking-wide text-slate-900 flex items-center gap-1.5">
+                        <div className="px-2 py-0.5 text-xs font-medium font-sans tracking-wide text-slate-900 flex items-center justify-center gap-1.5">
                           <span>{veh.plateNumber}</span>
                           <CopyButton text={veh.plateNumber} title={isAr ? 'نسخ رقم اللوحة' : 'Copy Plate #'} isAr={isAr} />
                         </div>
