@@ -58,6 +58,7 @@ import {
   extractPastOrderDuplicationSpec,
 } from '../../utils/salesOrderUtils';
 import ClientProfileModal from '../ClientProfileModal';
+import AnchoredPortalPopover from '../invoicing/AnchoredPortalPopover';
 import { normalizeLocationUrl } from '../../utils/locationUtils';
 import {
   hasMultiplePackingOptions,
@@ -169,10 +170,10 @@ export function SalesOrderEditorModal({
     branchName: editingOrder?.branchName || '',
     region: editingOrder?.region || '',
     deliveryAddress: editingOrder?.deliveryAddress || '',
-    invoiceDate: editingOrder?.invoiceDate || prefillTripContext?.loadingDate || todayStr,
-    loadingDate: editingOrder?.loadingDate || prefillTripContext?.loadingDate || todayStr,
+    invoiceDate: editingOrder ? (editingOrder.invoiceDate || '') : (prefillTripContext?.loadingDate || todayStr),
+    loadingDate: editingOrder ? (editingOrder.loadingDate || '') : (prefillTripContext?.loadingDate || todayStr),
     isDatesLinked: editingOrder
-      ? Boolean(editingOrder.invoiceDate === editingOrder.loadingDate)
+      ? Boolean(editingOrder.invoiceDate && editingOrder.invoiceDate === editingOrder.loadingDate)
       : true,
     loadingOrderNumber: editingOrder?.loadingOrderNumber ?? prefillTripContext?.loadingOrderNumber ?? null,
     assignedVehicleId: editingOrder?.assignedVehicleId || prefillTripContext?.assignedVehicleId || '',
@@ -217,7 +218,28 @@ export function SalesOrderEditorModal({
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [acknowledgedPlWarning, setAcknowledgedPlWarning] = useState(false);
+  const [isChangesPopoverOpen, setIsChangesPopoverOpen] = useState(false);
+  const changesPopoverRef = useRef(null);
+  const hasAutoSyncedEditPricesRef = useRef(false);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!isChangesPopoverOpen) return undefined;
+    const handleOutside = (e) => {
+      if (changesPopoverRef.current && changesPopoverRef.current.contains(e.target)) return;
+      if (e.target?.closest?.('[data-changes-popover="true"]')) return;
+      setIsChangesPopoverOpen(false);
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsChangesPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isChangesPopoverOpen]);
 
   // Selected client object
   const selectedClient = useMemo(() => {
@@ -577,41 +599,14 @@ export function SalesOrderEditorModal({
     const deliveryAddress = selectedBr?.address || cl.address || '';
 
     setFormData((prev) => {
-      // Re-resolve prices for existing line items with the new client/branch
-      const updatedLines = prev.lines.map((line) => {
-        const prod = products.find((p) => p.id === line.productId);
-        const resolved = detectProductPrice({
-          clientId: cl.id,
-          clientName,
-          branchId,
-          branchName,
-          strategy: cl.pricingStrategy || 'wholesalers',
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          priceLists
-        });
-        const promoInfo = detectPromotionalDiscount({
-          clientId: cl.id,
-          clientName,
-          branchId,
-          branchName,
-          strategy: cl.pricingStrategy || 'wholesalers',
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          priceLists
-        });
-
-        const contractInfo = resolveContractInvoiceDiscount({
-          clientId: cl.id,
-          branchId,
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          invoiceDiscountSchedules,
-          contracts: clientContracts
-        });
-
-        const detectedUnitPrice = resolved.price || 0;
-        return calculateLineTotals(line, detectedUnitPrice, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
+      const updatedLines = repriceLinesFromCatalog(prev.lines, {
+        clientId: cl.id,
+        clientName,
+        branchId,
+        branchName,
+        strategy: cl.pricingStrategy || 'wholesalers',
+        invoiceDate: prev.invoiceDate,
+        vatMode: prev.vatMode,
       });
 
       return {
@@ -641,36 +636,14 @@ export function SalesOrderEditorModal({
     setDuplicateFeedback(null);
 
     setFormData((prev) => {
-      const updatedLines = prev.lines.map((line) => {
-        const resolved = detectProductPrice({
-          clientId: prev.clientId,
-          clientName: prev.clientName,
-          branchId: newBranchId,
-          branchName,
-          strategy: clientStrategy,
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          priceLists
-        });
-        const promoInfo = detectPromotionalDiscount({
-          clientId: prev.clientId,
-          clientName: prev.clientName,
-          branchId: newBranchId,
-          branchName,
-          strategy: clientStrategy,
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          priceLists
-        });
-        const contractInfo = resolveContractInvoiceDiscount({
-          clientId: prev.clientId,
-          branchId: newBranchId,
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          invoiceDiscountSchedules,
-          contracts: clientContracts
-        });
-        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
+      const updatedLines = repriceLinesFromCatalog(prev.lines, {
+        clientId: prev.clientId,
+        clientName: prev.clientName,
+        branchId: newBranchId,
+        branchName,
+        strategy: clientStrategy,
+        invoiceDate: prev.invoiceDate,
+        vatMode: prev.vatMode,
       });
 
       return {
@@ -725,36 +698,14 @@ export function SalesOrderEditorModal({
     setFormData((prev) => {
       const hasAssignment = Boolean(prev.assignedVehicleId || prev.loadingOrderNumber);
       const loadingDate = (prev.isDatesLinked && !hasAssignment) ? newDate : prev.loadingDate;
-      const updatedLines = prev.lines.map((line) => {
-        const resolved = detectProductPrice({
-          clientId: prev.clientId,
-          clientName: prev.clientName,
-          branchId: prev.branchId,
-          branchName: prev.branchName,
-          strategy: clientStrategy,
-          invoiceDate: newDate,
-          productId: line.productId,
-          priceLists
-        });
-        const promoInfo = detectPromotionalDiscount({
-          clientId: prev.clientId,
-          clientName: prev.clientName,
-          branchId: prev.branchId,
-          branchName: prev.branchName,
-          strategy: clientStrategy,
-          invoiceDate: newDate,
-          productId: line.productId,
-          priceLists
-        });
-        const contractInfo = resolveContractInvoiceDiscount({
-          clientId: prev.clientId,
-          branchId: prev.branchId,
-          invoiceDate: newDate,
-          productId: line.productId,
-          invoiceDiscountSchedules,
-          contracts: clientContracts
-        });
-        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
+      const updatedLines = repriceLinesFromCatalog(prev.lines, {
+        clientId: prev.clientId,
+        clientName: prev.clientName,
+        branchId: prev.branchId,
+        branchName: prev.branchName,
+        strategy: clientStrategy,
+        invoiceDate: newDate,
+        vatMode: prev.vatMode,
       });
 
       return {
@@ -810,6 +761,327 @@ export function SalesOrderEditorModal({
       lineWeightKg
     };
   };
+
+  /**
+   * Re-resolves unit prices, promotional discounts, and contract invoice discounts from live catalog.
+   */
+  const repriceLinesFromCatalog = (
+    lines = [],
+    { clientId, clientName, branchId, branchName, strategy, invoiceDate, vatMode, preserveExistingIfMissing = false }
+  ) => {
+    return (lines || []).map((line) => {
+      const resolved = detectProductPrice({
+        clientId,
+        clientName,
+        branchId,
+        branchName,
+        strategy,
+        invoiceDate,
+        productId: line.productId,
+        priceLists,
+      });
+      const promoInfo = detectPromotionalDiscount({
+        clientId,
+        clientName,
+        branchId,
+        branchName,
+        strategy,
+        invoiceDate,
+        productId: line.productId,
+        priceLists,
+      });
+      const contractInfo = resolveContractInvoiceDiscount({
+        clientId,
+        branchId,
+        invoiceDate,
+        productId: line.productId,
+        invoiceDiscountSchedules,
+        contracts: clientContracts,
+      });
+      const hasLivePrice = resolved.price !== null && resolved.price > 0;
+      const nextPrice = hasLivePrice
+        ? resolved.price
+        : preserveExistingIfMissing
+          ? Number(line.detectedUnitPrice || 0)
+          : 0;
+      const nextIsPromo = hasLivePrice
+        ? Boolean(resolved.isPromotional)
+        : preserveExistingIfMissing
+          ? Boolean(line.isPromotional)
+          : false;
+      const nextPromoPct = hasLivePrice
+        ? Number(promoInfo.discountPct || 0)
+        : preserveExistingIfMissing
+          ? Number(line.promoDiscountPct || 0)
+          : 0;
+      return calculateLineTotals(
+        line,
+        nextPrice,
+        nextIsPromo,
+        nextPromoPct,
+        vatMode,
+        contractInfo.discountPct
+      );
+    });
+  };
+
+  // Auto-reflect latest price list & contract discount updates when opening Edit modal on pre-dispatch orders
+  useEffect(() => {
+    hasAutoSyncedEditPricesRef.current = false;
+  }, [editingOrder?.id, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !editingOrder || isStructureLocked || hasAutoSyncedEditPricesRef.current) return;
+    if (formData.orderType === 'admin' || formData.orderType === 'collection') return;
+    if (
+      (!priceLists || priceLists.length === 0) &&
+      (!clientContracts || clientContracts.length === 0) &&
+      (!invoiceDiscountSchedules || invoiceDiscountSchedules.length === 0)
+    ) {
+      return;
+    }
+    hasAutoSyncedEditPricesRef.current = true;
+
+    setFormData((prev) => {
+      if (!prev.lines || prev.lines.length === 0) return prev;
+      const refreshedLines = repriceLinesFromCatalog(prev.lines, {
+        clientId: prev.clientId,
+        clientName: prev.clientName,
+        branchId: prev.branchId,
+        branchName: prev.branchName,
+        strategy: clientStrategy,
+        invoiceDate: prev.invoiceDate,
+        vatMode: prev.vatMode,
+        preserveExistingIfMissing: true,
+      });
+      const eqNum = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-4;
+      const anyChanged = refreshedLines.some((nl, idx) => {
+        const pl = prev.lines[idx];
+        return (
+          !eqNum(nl.detectedUnitPrice, pl?.detectedUnitPrice) ||
+          !eqNum(nl.promoDiscountPct, pl?.promoDiscountPct) ||
+          !eqNum(nl.contractDiscountPct, pl?.contractDiscountPct) ||
+          !eqNum(nl.lineTotal, pl?.lineTotal)
+        );
+      });
+      if (!anyChanged) return prev;
+      return { ...prev, lines: refreshedLines };
+    });
+  }, [
+    isOpen,
+    editingOrder?.id,
+    isStructureLocked,
+    formData.orderType,
+    clientStrategy,
+    priceLists,
+    clientContracts,
+    invoiceDiscountSchedules,
+  ]);
+
+  // Unified real-time diff summary between saved editingOrder and current formData
+  const editDiffSummary = useMemo(() => {
+    if (!editingOrder) return { metaDiffs: [], lineChanges: [], totalCount: 0 };
+    const old = editingOrder;
+    const eqStr = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
+    const eqNum = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-4;
+    const isDirectAdmin = formData.orderType === 'admin' || isAdminModal;
+    const isCollection = formData.orderType === 'collection';
+    const isInvoiceOrSales = !isDirectAdmin && !isCollection;
+
+    const metaDiffs = [];
+    if (!eqStr(old.clientName, formData.clientName)) {
+      metaDiffs.push({ labelAr: 'العميل', labelEn: 'Client', oldValue: old.clientName || '—', newValue: formData.clientName || '—' });
+    }
+    if (!eqStr(old.branchName, formData.branchName)) {
+      metaDiffs.push({ labelAr: 'الفرع', labelEn: 'Branch', oldValue: old.branchName || '—', newValue: formData.branchName || '—' });
+    }
+    if (!eqStr(old.invoiceDate, formData.invoiceDate)) {
+      metaDiffs.push({ labelAr: 'تاريخ الفاتورة / الإجراء', labelEn: 'Date', oldValue: old.invoiceDate || '—', newValue: formData.invoiceDate || '—' });
+    }
+    if (!eqStr(old.loadingDate, formData.loadingDate)) {
+      metaDiffs.push({ labelAr: 'تاريخ التحميل', labelEn: 'Loading Date', oldValue: old.loadingDate || '—', newValue: formData.loadingDate || '—' });
+    }
+    const oldConf = (old.confirmationStatus === 'revised' ? 'confirmed' : old.confirmationStatus) || 'confirmed';
+    if (!eqStr(oldConf, formData.confirmationStatus)) {
+      metaDiffs.push({ labelAr: 'حالة التأكيد', labelEn: 'Confirmation', oldValue: oldConf, newValue: formData.confirmationStatus || '—' });
+    }
+    if (!eqStr(old.fulfillmentStatus, formData.fulfillmentStatus)) {
+      metaDiffs.push({ labelAr: 'حالة التنفيذ', labelEn: 'Fulfillment', oldValue: old.fulfillmentStatus || '—', newValue: formData.fulfillmentStatus || '—' });
+    }
+    if (!eqStr(old.vatMode || 'none', formData.vatMode || 'none')) {
+      metaDiffs.push({ labelAr: 'المعاملة الضريبية', labelEn: 'Tax Mode', oldValue: old.vatMode || 'none', newValue: formData.vatMode || 'none' });
+    }
+    if (!eqStr(old.orderType, formData.orderType)) {
+      metaDiffs.push({ labelAr: 'نوع الطلب', labelEn: 'Order Type', oldValue: old.orderType || '—', newValue: formData.orderType || '—' });
+    }
+    if (!eqStr(old.poTawoos, formData.poTawoos)) {
+      metaDiffs.push({ labelAr: 'أمر شراء طاووس', labelEn: 'PO # Tawoos', oldValue: old.poTawoos || '—', newValue: formData.poTawoos || '—' });
+    }
+    if (!eqStr(old.poPrivateLabel, formData.poPrivateLabel)) {
+      metaDiffs.push({ labelAr: 'أمر شراء علامة خاصة', labelEn: 'PO # Private Label', oldValue: old.poPrivateLabel || '—', newValue: formData.poPrivateLabel || '—' });
+    }
+    if (!eqStr(old.salesRep, formData.salesRep)) {
+      metaDiffs.push({ labelAr: 'مندوب المبيعات', labelEn: 'Sales Rep', oldValue: old.salesRep || '—', newValue: formData.salesRep || '—' });
+    }
+    if (!eqStr(old.internalComments, formData.internalComments)) {
+      metaDiffs.push({ labelAr: 'ملاحظات داخلية', labelEn: 'Internal Notes', oldValue: old.internalComments || '—', newValue: formData.internalComments || '—' });
+    }
+    if (!eqStr(old.externalComments, formData.externalComments)) {
+      metaDiffs.push({ labelAr: 'ملاحظات العميل / الفاتورة', labelEn: 'Invoice Notes', oldValue: old.externalComments || '—', newValue: formData.externalComments || '—' });
+    }
+    if (isDirectAdmin && !eqStr(old.adminNotes || old.notes, formData.adminNotes)) {
+      metaDiffs.push({ labelAr: 'التوجيه الإداري', labelEn: 'Admin Directive', oldValue: old.adminNotes || old.notes || '—', newValue: formData.adminNotes || '—' });
+    }
+    if (isCollection) {
+      const oldColAmt = old.collectionAmount ?? (old.orderType === 'collection' ? old.grandTotal : '');
+      if (!eqNum(oldColAmt, formData.collectionAmount)) {
+        metaDiffs.push({
+          labelAr: 'مبلغ التحصيل',
+          labelEn: 'Collection Amount',
+          oldValue: `${Number(oldColAmt || 0)} EGP`,
+          newValue: `${Number(formData.collectionAmount || 0)} EGP`,
+        });
+      }
+      if (!eqStr(old.paymentMethod || 'cash', formData.paymentMethod || 'cash')) {
+        metaDiffs.push({ labelAr: 'طريقة السداد', labelEn: 'Payment Method', oldValue: old.paymentMethod || 'cash', newValue: formData.paymentMethod || 'cash' });
+      }
+      if (!eqStr(old.receiptNumber || old.chequeNumber, formData.receiptNumber)) {
+        metaDiffs.push({ labelAr: 'رقم الإيصال / الشيك', labelEn: 'Receipt / Cheque #', oldValue: old.receiptNumber || old.chequeNumber || '—', newValue: formData.receiptNumber || '—' });
+      }
+      if (!eqStr(old.adminNotes || old.notes, formData.adminNotes)) {
+        metaDiffs.push({ labelAr: 'ملاحظات التحصيل', labelEn: 'Collection Notes', oldValue: old.adminNotes || old.notes || '—', newValue: formData.adminNotes || '—' });
+      }
+    }
+    if (isInvoiceOrSales && Boolean(old.isRetailRouteOrder) !== Boolean(retailContext.isRetailEffective)) {
+      metaDiffs.push({
+        labelAr: 'مسار التجزئة',
+        labelEn: 'Retail Route',
+        oldValue: old.isRetailRouteOrder ? (isAr ? 'تجزئة' : 'Yes') : (isAr ? 'عادي' : 'No'),
+        newValue: retailContext.isRetailEffective ? (isAr ? 'تجزئة' : 'Yes') : (isAr ? 'عادي' : 'No'),
+      });
+    }
+    const oldAttSig = JSON.stringify((old.poAttachments || []).map((a) => ({ id: a.id || '', name: a.name || '', poLabel: a.poLabel || '' })));
+    const newAttSig = JSON.stringify((formData.poAttachments || []).map((a) => ({ id: a.id || '', name: a.name || '', poLabel: a.poLabel || '' })));
+    if (oldAttSig !== newAttSig) {
+      metaDiffs.push({
+        labelAr: 'مرفقات PO',
+        labelEn: 'PO Attachments',
+        oldValue: `${(old.poAttachments || []).length}`,
+        newValue: `${(formData.poAttachments || []).length}`,
+      });
+    }
+    if (isPostDispatch && adjustmentMode && !eqStr(old.rejectionReason, rejectionReason)) {
+      metaDiffs.push({
+        labelAr: 'سبب الرفض الجزئي',
+        labelEn: 'Rejection Reason',
+        oldValue: old.rejectionReason || '—',
+        newValue: rejectionReason || '—',
+      });
+    }
+
+    const lineKey = (l) => `${l.productId || ''}::${String(l.packagingOptionSuffix || l.optionSuffix || '').toUpperCase()}`;
+    const oldLineMap = {};
+    (old.lines || []).forEach((l) => {
+      oldLineMap[lineKey(l)] = l;
+    });
+    const newLineMap = {};
+    (formData.lines || []).forEach((l) => {
+      newLineMap[lineKey(l)] = l;
+    });
+
+    const lineChanges = [];
+    if (isInvoiceOrSales) {
+      (formData.lines || []).forEach((l) => {
+        const k = lineKey(l);
+        if (!oldLineMap[k]) {
+          lineChanges.push({
+            productCode: l.productCode,
+            productNameAr: l.productNameAr,
+            productNameEn: l.productNameEn,
+            type: 'added',
+            detailAr: `${l.qty || 0} كرتونة بسعر ${Number(l.detectedUnitPrice || 0).toFixed(2)} ج.م`,
+            detailEn: `${l.qty || 0} cartons at ${Number(l.detectedUnitPrice || 0).toFixed(2)} EGP`,
+          });
+        } else {
+          const oldL = oldLineMap[k];
+          const oldQty = Number(oldL.qty || 0);
+          const newQty = Number(l.qty || 0);
+          const oldBonus = Number(oldL.bonus || 0);
+          const newBonus = Number(l.bonus || 0);
+          const oldPrice = Number(oldL.detectedUnitPrice || 0);
+          const newPrice = Number(l.detectedUnitPrice || 0);
+          const oldPromo = Number(oldL.promoDiscountPct || 0);
+          const newPromo = Number(l.promoDiscountPct || 0);
+          const oldContractDisc = Number(oldL.contractDiscountPct || 0);
+          const newContractDisc = Number(l.contractDiscountPct || 0);
+          const oldDisc = Number(oldL.manualDiscountPerUnit || 0);
+          const newDisc = Number(l.manualDiscountPerUnit || 0);
+          const oldPack = String(oldL.packagingOptionSuffix || oldL.optionSuffix || '').toUpperCase();
+          const newPack = String(l.packagingOptionSuffix || l.optionSuffix || '').toUpperCase();
+
+          const changedPartsAr = [];
+          const changedPartsEn = [];
+          if (!eqNum(oldQty, newQty)) {
+            changedPartsAr.push(`الكمية: ${oldQty} → ${newQty}`);
+            changedPartsEn.push(`Qty: ${oldQty} → ${newQty}`);
+          }
+          if (!eqNum(oldBonus, newBonus)) {
+            changedPartsAr.push(`بونص: ${oldBonus} → ${newBonus}`);
+            changedPartsEn.push(`Bonus: ${oldBonus} → ${newBonus}`);
+          }
+          if (!eqNum(oldPrice, newPrice)) {
+            changedPartsAr.push(`السعر: ${oldPrice.toFixed(2)} → ${newPrice.toFixed(2)}`);
+            changedPartsEn.push(`Price: ${oldPrice.toFixed(2)} → ${newPrice.toFixed(2)}`);
+          }
+          if (!eqNum(oldPromo, newPromo)) {
+            changedPartsAr.push(`ترويجي: ${oldPromo}% → ${newPromo}%`);
+            changedPartsEn.push(`Promo: ${oldPromo}% → ${newPromo}%`);
+          }
+          if (!eqNum(oldContractDisc, newContractDisc)) {
+            changedPartsAr.push(`خصم فاتورة: ${oldContractDisc}% → ${newContractDisc}%`);
+            changedPartsEn.push(`Invoice Disc: ${oldContractDisc}% → ${newContractDisc}%`);
+          }
+          if (!eqNum(oldDisc, newDisc)) {
+            changedPartsAr.push(`خصم: ${oldDisc} → ${newDisc}`);
+            changedPartsEn.push(`Disc: ${oldDisc} → ${newDisc}`);
+          }
+          if (oldPack !== newPack) {
+            changedPartsAr.push(`تعبئة: ${oldPack || '—'} → ${newPack || '—'}`);
+            changedPartsEn.push(`Pack: ${oldPack || '—'} → ${newPack || '—'}`);
+          }
+          if (changedPartsAr.length > 0) {
+            lineChanges.push({
+              productCode: l.productCode,
+              productNameAr: l.productNameAr,
+              productNameEn: l.productNameEn,
+              type: 'modified',
+              detailAr: changedPartsAr.join(' | '),
+              detailEn: changedPartsEn.join(' | '),
+            });
+          }
+        }
+      });
+
+      (old.lines || []).forEach((l) => {
+        if (!newLineMap[lineKey(l)]) {
+          lineChanges.push({
+            productCode: l.productCode,
+            productNameAr: l.productNameAr,
+            productNameEn: l.productNameEn,
+            type: 'removed',
+            detailAr: `تم حذف الصنف (${l.qty || 0} كرتونة)`,
+            detailEn: `Removed product (${l.qty || 0} cartons)`,
+          });
+        }
+      });
+    }
+
+    return {
+      metaDiffs,
+      lineChanges,
+      totalCount: metaDiffs.length + lineChanges.length,
+    };
+  }, [editingOrder, formData, isAdminModal, retailContext.isRetailEffective, isPostDispatch, adjustmentMode, rejectionReason, isAr]);
 
   // Available products for adding to line items:
   // Restricted by category filter and private label allowed client.
@@ -1530,102 +1802,7 @@ export function SalesOrderEditorModal({
           }
         };
       } else {
-        // Compute diff for editing — only track actual changes (never log empty saves)
-        const metaDiffs = [];
-        const old = editingOrder;
-        const eqStr = (a, b) => String(a || '').trim() === String(b || '').trim();
-        const eqNum = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-4;
-
-        if (!eqStr(old.clientName, formData.clientName)) metaDiffs.push({ labelAr: 'العميل', labelEn: 'Client', oldValue: old.clientName || '—', newValue: formData.clientName || '—' });
-        if (!eqStr(old.branchName, formData.branchName)) metaDiffs.push({ labelAr: 'الفرع', labelEn: 'Branch', oldValue: old.branchName || '—', newValue: formData.branchName || '—' });
-        if (!eqStr(old.invoiceDate, formData.invoiceDate)) metaDiffs.push({ labelAr: 'تاريخ الفاتورة / الإجراء', labelEn: 'Date', oldValue: old.invoiceDate || '—', newValue: formData.invoiceDate || '—' });
-        if (!eqStr(old.loadingDate, formData.loadingDate)) metaDiffs.push({ labelAr: 'تاريخ التحميل', labelEn: 'Loading Date', oldValue: old.loadingDate || '—', newValue: formData.loadingDate || '—' });
-        if (!eqStr(old.confirmationStatus, formData.confirmationStatus)) metaDiffs.push({ labelAr: 'حالة التأكيد', labelEn: 'Confirmation', oldValue: old.confirmationStatus || '—', newValue: formData.confirmationStatus || '—' });
-        if (!eqStr(old.fulfillmentStatus, formData.fulfillmentStatus)) metaDiffs.push({ labelAr: 'حالة التنفيذ', labelEn: 'Fulfillment', oldValue: old.fulfillmentStatus || '—', newValue: formData.fulfillmentStatus || '—' });
-        if (!eqStr(old.vatMode, formData.vatMode)) metaDiffs.push({ labelAr: 'المعاملة الضريبية', labelEn: 'Tax Mode', oldValue: old.vatMode || '—', newValue: formData.vatMode || '—' });
-        if (!eqStr(old.orderType, formData.orderType)) metaDiffs.push({ labelAr: 'نوع الطلب', labelEn: 'Order Type', oldValue: old.orderType || '—', newValue: formData.orderType || '—' });
-        if (!eqStr(old.poTawoos, formData.poTawoos)) metaDiffs.push({ labelAr: 'أمر شراء طاووس', labelEn: 'PO # Tawoos', oldValue: old.poTawoos || '—', newValue: formData.poTawoos || '—' });
-        if (!eqStr(old.poPrivateLabel, formData.poPrivateLabel)) metaDiffs.push({ labelAr: 'أمر شراء علامة خاصة', labelEn: 'PO # Private Label', oldValue: old.poPrivateLabel || '—', newValue: formData.poPrivateLabel || '—' });
-        if (!eqStr(old.notes, formData.notes)) metaDiffs.push({ labelAr: 'ملاحظات', labelEn: 'Notes', oldValue: old.notes || '—', newValue: formData.notes || '—' });
-        if (isCollection && !eqNum(old.collectionAmount, formData.collectionAmount)) {
-          metaDiffs.push({ labelAr: 'مبلغ التحصيل', labelEn: 'Collection Amount', oldValue: `${Number(old.collectionAmount || 0)} EGP`, newValue: `${Number(formData.collectionAmount || 0)} EGP` });
-        }
-
-        const lineKey = (l) => `${l.productId || ''}::${String(l.packagingOptionSuffix || l.optionSuffix || '').toUpperCase()}`;
-        const oldLineMap = {};
-        (old.lines || []).forEach((l) => { oldLineMap[lineKey(l)] = l; });
-        const newLineMap = {};
-        formData.lines.forEach((l) => { newLineMap[lineKey(l)] = l; });
-
-        const lineChanges = [];
-        if (isInvoiceOrSales) {
-          formData.lines.forEach((l) => {
-            const k = lineKey(l);
-            if (!oldLineMap[k]) {
-              lineChanges.push({
-                productCode: l.productCode,
-                productNameAr: l.productNameAr,
-                productNameEn: l.productNameEn,
-                type: 'added',
-                detailAr: `${l.qty} كرتونة بسعر ${l.detectedUnitPrice} ج.م`,
-                detailEn: `${l.qty} cartons at ${l.detectedUnitPrice} EGP`
-              });
-            } else {
-              const oldL = oldLineMap[k];
-              const oldQty = Number(oldL.qty || 0);
-              const newQty = Number(l.qty || 0);
-              const oldBonus = Number(oldL.bonus || 0);
-              const newBonus = Number(l.bonus || 0);
-              const oldDisc = Number(oldL.manualDiscountPerUnit || 0);
-              const newDisc = Number(l.manualDiscountPerUnit || 0);
-              const oldPack = String(oldL.packagingOptionSuffix || oldL.optionSuffix || '').toUpperCase();
-              const newPack = String(l.packagingOptionSuffix || l.optionSuffix || '').toUpperCase();
-
-              const changedPartsAr = [];
-              const changedPartsEn = [];
-              if (!eqNum(oldQty, newQty)) {
-                changedPartsAr.push(`الكمية: ${oldQty} → ${newQty}`);
-                changedPartsEn.push(`Qty: ${oldQty} → ${newQty}`);
-              }
-              if (!eqNum(oldBonus, newBonus)) {
-                changedPartsAr.push(`بونص: ${oldBonus} → ${newBonus}`);
-                changedPartsEn.push(`Bonus: ${oldBonus} → ${newBonus}`);
-              }
-              if (!eqNum(oldDisc, newDisc)) {
-                changedPartsAr.push(`خصم: ${oldDisc} → ${newDisc}`);
-                changedPartsEn.push(`Disc: ${oldDisc} → ${newDisc}`);
-              }
-              if (oldPack !== newPack) {
-                changedPartsAr.push(`تعبئة: ${oldPack || '—'} → ${newPack || '—'}`);
-                changedPartsEn.push(`Pack: ${oldPack || '—'} → ${newPack || '—'}`);
-              }
-              if (changedPartsAr.length > 0) {
-                lineChanges.push({
-                  productCode: l.productCode,
-                  productNameAr: l.productNameAr,
-                  productNameEn: l.productNameEn,
-                  type: 'modified',
-                  detailAr: changedPartsAr.join(' | '),
-                  detailEn: changedPartsEn.join(' | ')
-                });
-              }
-            }
-          });
-
-          (old.lines || []).forEach((l) => {
-            if (!newLineMap[lineKey(l)]) {
-              lineChanges.push({
-                productCode: l.productCode,
-                productNameAr: l.productNameAr,
-                productNameEn: l.productNameEn,
-                type: 'removed',
-                detailAr: `تم حذف الصنف (${l.qty || 0} كرتونة)`,
-                detailEn: `Removed product (${l.qty || 0} cartons)`
-              });
-            }
-          });
-        }
-
+        const { metaDiffs, lineChanges } = editDiffSummary;
         const hasActualDiffs = isSyncingPartialRejection || metaDiffs.length > 0 || lineChanges.length > 0;
         auditEvent = hasActualDiffs
           ? {
@@ -3513,10 +3690,132 @@ export function SalesOrderEditorModal({
           </div>
 
           {/* Modal Footer */}
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200">
-            <span className="font-mono text-xs text-slate-400">
-              Doc ID: {formData.id}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-xs text-slate-400">
+                Doc ID: {formData.id}
+              </span>
+
+              {Boolean(editingOrder) && (
+                <div className="relative" ref={changesPopoverRef}>
+                  <button
+                    type="button"
+                    onClick={() => setIsChangesPopoverOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer ${
+                      editDiffSummary.totalCount > 0
+                        ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200 shadow-2xs'
+                        : 'bg-slate-50 hover:bg-slate-100 text-slate-500 border-slate-200'
+                    }`}
+                    title={isAr ? 'عرض التغييرات المطبقة' : 'View applied changes'}
+                  >
+                    <History className={`w-3.5 h-3.5 ${editDiffSummary.totalCount > 0 ? 'text-indigo-600' : 'text-slate-400'}`} />
+                    <span>
+                      {editDiffSummary.totalCount > 0
+                        ? isAr
+                          ? `${editDiffSummary.totalCount} تعديل`
+                          : `${editDiffSummary.totalCount} ${editDiffSummary.totalCount === 1 ? 'change' : 'changes'}`
+                        : isAr
+                          ? 'لا توجد تعديلات'
+                          : 'No changes'}
+                    </span>
+                  </button>
+
+                  <AnchoredPortalPopover
+                    isOpen={isChangesPopoverOpen}
+                    anchorRef={changesPopoverRef}
+                    preferredSide="top"
+                    preferredAlign="start"
+                    offsetPx={8}
+                    zIndexClass="z-[95]"
+                    dir={isAr ? 'rtl' : 'ltr'}
+                  >
+                    <div
+                      data-changes-popover="true"
+                      className="w-80 sm:w-96 max-h-72 overflow-y-auto bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-700/80 p-3.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-700 pb-2 mb-2.5">
+                        <div className="flex items-center gap-1.5 font-black text-slate-100">
+                          <History className="w-3.5 h-3.5 text-indigo-400" />
+                          <span>{isAr ? 'ملخص التعديلات على الطلب' : 'Pending Order Changes'}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsChangesPopoverOpen(false)}
+                          className="p-0.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {editDiffSummary.totalCount === 0 ? (
+                        <p className="text-[11px] text-slate-400 py-2 text-center">
+                          {isAr
+                            ? 'كافة البيانات والأسعار مطابقة تماماً للنسخة المحفوظة.'
+                            : 'All details and prices match the saved order exactly.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {editDiffSummary.metaDiffs.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                                {isAr ? 'بيانات الطلب' : 'Order Details'}
+                              </div>
+                              {editDiffSummary.metaDiffs.map((m, i) => (
+                                <div key={i} className="bg-slate-800/80 rounded-xl px-2.5 py-1.5 border border-slate-700/60">
+                                  <div className="font-bold text-slate-200 text-[11px]">
+                                    {isAr ? m.labelAr : m.labelEn}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-mono">
+                                    <span className="text-rose-300 line-through">{m.oldValue}</span>
+                                    <span className="text-slate-500">→</span>
+                                    <span className="text-emerald-300 font-bold">{m.newValue}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {editDiffSummary.lineChanges.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                                {isAr ? 'تعديلات الأصناف والأسعار' : 'Product & Price Updates'}
+                              </div>
+                              {editDiffSummary.lineChanges.map((lc, i) => (
+                                <div key={i} className="bg-slate-800/80 rounded-xl px-2.5 py-1.5 border border-slate-700/60">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-slate-100 text-[11px] truncate">
+                                      {isAr ? (lc.productNameAr || lc.productNameEn) : (lc.productNameEn || lc.productNameAr)}
+                                    </span>
+                                    <span
+                                      className={`px-1.5 py-0.2 rounded text-[9px] font-black shrink-0 ${
+                                        lc.type === 'added'
+                                          ? 'bg-emerald-500/20 text-emerald-300'
+                                          : lc.type === 'removed'
+                                            ? 'bg-rose-500/20 text-rose-300'
+                                            : 'bg-indigo-500/20 text-indigo-300'
+                                      }`}
+                                    >
+                                      {lc.type === 'added'
+                                        ? (isAr ? 'مضاف' : 'Added')
+                                        : lc.type === 'removed'
+                                          ? (isAr ? 'محذوف' : 'Removed')
+                                          : (isAr ? 'محدّث' : 'Updated')}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] font-mono text-amber-200 mt-0.5">
+                                    {isAr ? lc.detailAr : lc.detailEn}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </AnchoredPortalPopover>
+                </div>
+              )}
+            </div>
 
             <div className="flex items-center gap-2">
               <button
@@ -3528,8 +3827,13 @@ export function SalesOrderEditorModal({
               </button>
               <button
                 type="submit"
-                disabled={isSaving || isSplitParentLocked}
-                className={`px-6 py-2 rounded-xl text-xs font-bold shadow-xs hover:shadow transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5 text-white ${
+                disabled={isSaving || isSplitParentLocked || (Boolean(editingOrder) && editDiffSummary.totalCount === 0)}
+                title={
+                  Boolean(editingOrder) && editDiffSummary.totalCount === 0
+                    ? (isAr ? 'لا توجد تغييرات للحفظ' : 'No changes to save')
+                    : undefined
+                }
+                className={`px-6 py-2 rounded-xl text-xs font-bold shadow-xs hover:shadow transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 text-white ${
                   adjustmentMode
                     ? 'bg-amber-600 hover:bg-amber-700'
                     : formData.orderType === 'admin'

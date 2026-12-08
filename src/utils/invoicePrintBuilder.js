@@ -209,7 +209,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     unitPrice: isAr ? 'سعر الوحدة' : 'Unit Price',
     total: isAr ? 'الإجمالي' : 'Total',
     promoDiscount: isAr ? 'خصم ترويجي' : 'Promo Discount',
-    contractDiscount: isAr ? 'خصم تعاقد' : 'Contract Discount',
+    contractDiscount: isAr ? 'خصم فاتورة' : 'Invoice Discount',
     manualDiscount: isAr ? 'خصم إضافي' : 'Additional Discount',
     sub14: isAr ? 'خاضع 14%' : 'Taxable (14% VAT)',
     sub0: isAr ? 'معفى 0%' : 'Exempt (0% VAT)',
@@ -273,7 +273,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
               line.hasManualDiscount
                 ? `<tr class="discount-row">
                     <td></td>
-                    <td colspan="${showDnBonusCol ? 5 : 4}" class="discount-label">↳ ${labels.manualDiscount} (${escapeHtml(itemName)})</td>
+                    <td colspan="${showDnBonusCol ? 5 : 4}" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.manualDiscount} (${escapeHtml(itemName)})</td>
                     <td class="num-cell discount-val">${fmtMoney(-line.manualDiscountAmount)}</td>
                   </tr>`
                 : ''
@@ -283,7 +283,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
               (line.hasPromotionalDiscount || line.hasContractDiscount)
                 ? `<tr class="discount-row">
                     <td></td>
-                    <td colspan="${showDnBonusCol ? 5 : 4}" class="discount-label">↳ ${labels.promoDiscount} / ${labels.contractDiscount}</td>
+                    <td colspan="${showDnBonusCol ? 5 : 4}" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.promoDiscount} / ${labels.contractDiscount}</td>
                     <td class="num-cell discount-val">${fmtMoney(-(line.promotionalDiscountAmount + line.contractDiscountAmount))}</td>
                   </tr>`
                 : ''
@@ -334,7 +334,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
             out += `
               <tr class="discount-row">
                 <td></td>
-                <td colspan="4" class="discount-label">↳ ${labels.promoDiscount} (${fmtNum(line.promotionalDiscountPct, 1)}%)</td>
+                <td colspan="4" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.promoDiscount} (${fmtNum(line.promotionalDiscountPct, 1)}%)</td>
                 <td class="num-cell discount-val">${fmtMoney(perUnit)}</td>
                 <td class="num-cell discount-val">${fmtMoney(-line.promotionalDiscountAmount)}</td>
               </tr>
@@ -345,7 +345,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
             out += `
               <tr class="discount-row">
                 <td></td>
-                <td colspan="4" class="discount-label">↳ ${labels.contractDiscount} (${fmtNum(line.contractDiscountPct, 1)}%)</td>
+                <td colspan="4" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.contractDiscount} (${fmtNum(line.contractDiscountPct, 1)}%)</td>
                 <td class="num-cell discount-val">${fmtMoney(perUnit)}</td>
                 <td class="num-cell discount-val">${fmtMoney(-line.contractDiscountAmount)}</td>
               </tr>
@@ -356,7 +356,7 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
             out += `
               <tr class="discount-row">
                 <td></td>
-                <td colspan="4" class="discount-label">↳ ${labels.manualDiscount}</td>
+                <td colspan="4" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.manualDiscount}</td>
                 <td class="num-cell discount-val">${fmtMoney(perUnit)}</td>
                 <td class="num-cell discount-val">${fmtMoney(-line.manualDiscountAmount)}</td>
               </tr>
@@ -618,6 +618,8 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       font-size: 10.5px !important;
     }
     .discount-label { text-align: start !important; color: #334155; font-weight: 700; padding-inline-start: 18px !important; }
+    .discount-arrow { display: inline-block; margin-inline-end: 5px; font-style: normal; }
+    [dir="rtl"] .discount-arrow { transform: scaleX(-1); }
     .discount-val { color: #0f172a; font-weight: 800; }
 
     .subtotal-row td {
