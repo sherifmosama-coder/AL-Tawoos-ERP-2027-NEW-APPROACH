@@ -32,6 +32,10 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
+import {
+  buildUnifiedPersonnelPool,
+  formatOperationalTagsSubtitle,
+} from '../utils/personnelDirectory.js';
 
 const VEHICLE_TYPES = [
   { id: 'van', labelAr: 'سيارة فان / توزيع', labelEn: 'Distribution Van', icon: Car },
@@ -140,17 +144,36 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
     setTimeout(() => setToastMsg(''), 4000);
   };
 
-  // Unified Drivers List (Users + Production Workers)
+  // Unified Drivers List (deduplicated employees + unlinked users, preserving actual operational tags)
   const availableDrivers = useMemo(() => {
-    const list = [];
-    usersList.forEach((u) => {
-      list.push({ id: u.id, name: u.nameAr || u.name, subtitle: u.department || (isAr ? 'موظف' : 'Staff') });
+    const pool = buildUnifiedPersonnelPool({
+      employees: workersList,
+      users: usersList,
+      isAr,
     });
-    workersList.forEach((w) => {
-      list.push({ id: w.id, name: w.nameAr || w.nameEn || w.id, subtitle: isAr ? 'فني إنتاج / سائق' : 'Worker / Driver' });
-    });
-    return list;
+    return pool.map((person) => ({
+      ...person,
+      subtitle: formatOperationalTagsSubtitle(person, isAr),
+      isDriver: Array.isArray(person.operationalTags) && person.operationalTags.includes('driver'),
+    }));
   }, [usersList, workersList, isAr]);
+
+  const { taggedDrivers, otherPersonnel } = useMemo(() => {
+    const drivers = [];
+    const others = [];
+    availableDrivers.forEach((d) => {
+      if (d.isDriver) drivers.push(d);
+      else others.push(d);
+    });
+    return { taggedDrivers: drivers, otherPersonnel: others };
+  }, [availableDrivers]);
+
+  const resolveAssignedDriver = (driverUserId) => {
+    if (!driverUserId) return null;
+    return (
+      availableDrivers.find((d) => d.id === driverUserId || d.linkedUserId === driverUserId) || null
+    );
+  };
 
   // Open Create Modal
   const handleOpenCreate = () => {
@@ -183,6 +206,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
   // Open Edit Modal
   const handleOpenEdit = (v) => {
+    const matchedDriver = resolveAssignedDriver(v.driverUserId);
     setVehicleModal({
       isOpen: true,
       isEdit: true,
@@ -191,8 +215,8 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
       plateNumber: v.plateNumber || '',
       vehicleModel: v.vehicleModel || '',
       vehicleType: v.vehicleType || 'van',
-      driverUserId: v.driverUserId || '',
-      driverName: v.driverName || '',
+      driverUserId: matchedDriver ? matchedDriver.id : (v.driverUserId || ''),
+      driverName: matchedDriver ? matchedDriver.name : (v.driverName || ''),
       fuelType: v.fuelType || 'gasoline_92',
       licenseExpiryDate: v.licenseExpiryDate || '',
       chassisNumber: v.chassisNumber || '',
@@ -226,8 +250,13 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
       const nowIso = new Date().toISOString();
       const vehicleRef = doc(db, 'vehicles', vehicleModal.id);
 
-      const resolvedDriver = availableDrivers.find((d) => d.id === vehicleModal.driverUserId);
-      const driverName = resolvedDriver ? resolvedDriver.name : vehicleModal.driverName;
+      const resolvedDriver = resolveAssignedDriver(vehicleModal.driverUserId);
+      const driverUserId = resolvedDriver ? resolvedDriver.id : (vehicleModal.driverUserId || '');
+      const driverName = !driverUserId
+        ? ''
+        : resolvedDriver
+        ? resolvedDriver.name
+        : vehicleModal.driverName;
 
       const payload = {
         id: vehicleModal.id,
@@ -235,8 +264,8 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
         plateNumber: vehicleModal.plateNumber.trim(),
         vehicleModel: vehicleModal.vehicleModel.trim(),
         vehicleType: vehicleModal.vehicleType,
-        driverUserId: vehicleModal.driverUserId || '',
-        driverName: driverName || '',
+        driverUserId,
+        driverName,
         fuelType: vehicleModal.fuelType,
         licenseExpiryDate: vehicleModal.licenseExpiryDate,
         chassisNumber: vehicleModal.chassisNumber.trim(),
@@ -472,7 +501,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                         <span>{isAr ? 'السائق المكلف:' : 'Assigned Driver:'}</span>
                       </span>
                       <span className="font-bold text-slate-900">
-                        {veh.driverName || (isAr ? 'غير محدد' : 'Unassigned')}
+                        {resolveAssignedDriver(veh.driverUserId)?.name || veh.driverName || (isAr ? 'غير محدد' : 'Unassigned')}
                       </span>
                     </div>
 
@@ -659,16 +688,35 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   {isAr ? 'السائق المكلف بالمركبة:' : 'Assigned Driver:'}
                 </label>
                 <select
-                  value={vehicleModal.driverUserId}
+                  value={resolveAssignedDriver(vehicleModal.driverUserId)?.id || vehicleModal.driverUserId}
                   onChange={(e) => setVehicleModal((prev) => ({ ...prev, driverUserId: e.target.value }))}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500"
                 >
                   <option value="">{isAr ? 'غير محدد' : 'Unassigned'}</option>
-                  {availableDrivers.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.subtitle})
-                    </option>
-                  ))}
+                  {taggedDrivers.length > 0 && otherPersonnel.length > 0 ? (
+                    <>
+                      <optgroup label={isAr ? 'السائقون (تصنيف سائق)' : 'Drivers (Driver Tag)'}>
+                        {taggedDrivers.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.subtitle})
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label={isAr ? 'موظفون آخرون' : 'Other Personnel'}>
+                        {otherPersonnel.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.subtitle})
+                          </option>
+                        ))}
+                      </optgroup>
+                    </>
+                  ) : (
+                    availableDrivers.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.subtitle})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
