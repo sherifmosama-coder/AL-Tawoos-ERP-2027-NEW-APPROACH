@@ -2044,6 +2044,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   const [faultyReturns, setFaultyReturns] = useState([]);
   const [workOrders, setWorkOrders] = useState([]);
   const [truckDispatches, setTruckDispatches] = useState([]);
+  const [fgStocktakes, setFgStocktakes] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // 1. Target Planning Date (Anchor Date for Assignments & Sequence Validation)
@@ -2299,12 +2300,16 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
     const unsubTruckDispatches = onSnapshot(collection(db, 'truck_dispatches'), (snap) => {
       setTruckDispatches(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
+    const unsubFgStocktakes = onSnapshot(collection(db, 'fg_daily_stocktakes'), (snap) => {
+      setFgStocktakes(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
     return () => {
       unsubPallets();
       unsubTransfers();
       unsubFaulty();
       unsubWorkOrders();
       unsubTruckDispatches();
+      unsubFgStocktakes();
     };
   }, []);
 
@@ -3056,6 +3061,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       salesOrders: orders,
       workOrders,
       truckDispatches,
+      fgStocktakes,
       stagedAssignments,
       todayStr,
     });
@@ -3067,6 +3073,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
     orders,
     workOrders,
     truckDispatches,
+    fgStocktakes,
     stagedAssignments,
     todayStr,
   ]);
@@ -7294,6 +7301,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         salesOrders={orders}
         workOrders={workOrders}
         truckDispatches={truckDispatches}
+        fgStocktakes={fgStocktakes}
         stagedAssignments={stagedAssignments}
         targetPlanningDate={targetPlanningDate}
         todayStr={todayStr}

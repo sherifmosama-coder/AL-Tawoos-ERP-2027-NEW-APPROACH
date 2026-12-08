@@ -1509,6 +1509,7 @@ export function buildLoadingPlanFgForecast({
   salesOrders = [],
   workOrders = [],
   truckDispatches = [],
+  fgStocktakes = [],
   stagedAssignments = {},
   targetPlanningDate = '',
   todayStr = '',
@@ -1525,6 +1526,7 @@ export function buildLoadingPlanFgForecast({
     faultyReturns,
     salesOrders,
     truckDispatches,
+    fgStocktakes,
     todayStr: effToday,
   });
 
@@ -1537,6 +1539,7 @@ export function buildLoadingPlanFgForecast({
         faultyReturns,
         salesOrders,
         truckDispatches,
+        fgStocktakes,
         endDate: prevDayStr,
         todayStr: effToday,
       });
@@ -1892,6 +1895,7 @@ export function buildOrderTripAvailabilityMap({
   salesOrders = [],
   workOrders = [],
   truckDispatches = [],
+  fgStocktakes = [],
   stagedAssignments = {},
   todayStr = '',
 } = {}) {
@@ -1904,6 +1908,7 @@ export function buildOrderTripAvailabilityMap({
     faultyReturns,
     salesOrders,
     truckDispatches,
+    fgStocktakes,
     todayStr: effToday,
   });
 
