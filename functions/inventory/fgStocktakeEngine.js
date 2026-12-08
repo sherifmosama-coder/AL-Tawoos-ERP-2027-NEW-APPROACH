@@ -16,6 +16,7 @@ import {
 } from "../shared/serverAuthAndAudit.js";
 import { round2, assertBalancedJournalEntryServer } from "../finance/financeValidators.js";
 import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
+import { reconcilePendingStockDispatchesCore } from "../sales/truckDispatchEngine.js";
 
 function roundQty(val) {
   return Math.round((Number(val) || 0) * 1000) / 1000;
@@ -557,6 +558,10 @@ export const inventoryApproveFgDailyStocktake = onCall(
       return nextDoc;
     });
 
+    await reconcilePendingStockDispatchesCore(db, actor).catch((e) =>
+      console.error("Post-stocktake-approve stock reconcile warn:", e)
+    );
+
     return { success: true, stocktake: approvedDoc };
   }
 );
@@ -589,6 +594,15 @@ export const inventoryReopenFgDailyStocktake = onCall(
       const existing = docSnap.data() || {};
       if (existing.status !== "approved") {
         throw new HttpsError("failed-precondition", `Stocktake ${stocktakeId} is not approved.`);
+      }
+      const hasDispatchedFromStLots = Object.values(existing.stocktakeLotTracking || {}).some(
+        (tr) => Number(tr?.dispatchedQtyLarge || 0) > 0.001
+      );
+      if (hasDispatchedFromStLots) {
+        throw new HttpsError(
+          "failed-precondition",
+          `Cannot reopen ${stocktakeId} because dispatches have already deducted stocktake lots from it.`
+        );
       }
       const jeRef = existing.jeId ? db.collection("journal_entries").doc(existing.jeId) : null;
       const [queueSnap, jeSnap] = await Promise.all([

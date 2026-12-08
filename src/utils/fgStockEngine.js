@@ -24,6 +24,7 @@ import {
   resolveDisplayPackingOptionLabel,
 } from './packingOptionUtils.js';
 import { formatCairoDateKey, getCairoTodayDateKey } from './cairoTime.js';
+import { buildApprovedStocktakeLots } from './palletCogsHelpers.js';
 
 const OUTBOUND_ORDER_TYPES = new Set(['supply', 'replacement_old', 'exchange']);
 const RETURN_ORDER_TYPES = new Set(['return_deduct', 'return_no_deduct']);
@@ -296,6 +297,10 @@ export function buildFgStockMatrix({
   salesOrders = [],
   truckDispatches = [],
   fgStocktakes = [],
+  bomRecipes = [],
+  intermediateRecipes = [],
+  itemsMaster = [],
+  goodsReceipts = [],
   startDate = '',
   endDate = '',
   todayStr = '',
@@ -1194,6 +1199,48 @@ export function buildFgStockMatrix({
         entry.movements.push(mov);
         if (opt) opt.movements.push(mov);
       }
+    });
+  });
+
+  // Populate pickable Approved Stocktake Lots into each option's `.pallets` list (SSOT alignment with Truck Dispatch)
+  const approvedStLots = buildApprovedStocktakeLots({
+    fgStocktakes,
+    finishedProducts,
+    stagedPallets,
+    bomRecipes,
+    intermediateRecipes,
+    itemsMaster,
+    goodsReceipts,
+    endDate: normEnd,
+  });
+  approvedStLots.forEach((stLot) => {
+    const entry = skuMap[stLot.canonSku] || stLot.productIds.map((id) => skuMap[id]).find(Boolean);
+    if (!entry) return;
+    const opt = resolveOptionForProduct(entry, stLot.optionSuffix, stLot.packagingRatio);
+    if (!opt) return;
+    const ratio = Math.max(1, Number(opt.packagingRatio || stLot.packagingRatio || 1));
+    const costPerLarge = Number(stLot.costPerLarge || 0);
+    opt.pallets.push({
+      lotType: 'stocktake',
+      stocktakeId: stLot.stocktakeId,
+      isReturnPallet: false,
+      palletId: stLot.palletId,
+      palletNumber: stLot.palletNumber,
+      orderNumber: stLot.orderNumber,
+      batchRangeDisplay: stLot.batchRangeDisplay,
+      prodDate: stLot.prodDate,
+      expDate: '',
+      warehouse: '',
+      qtySmall: roundQty(stLot.qtyLarge * ratio),
+      qtyLarge: stLot.qtyLarge,
+      dispatchedQtyLarge: stLot.dispatchedQtyLarge,
+      returnedQtyLarge: stLot.returnedQtyLarge,
+      remainingQtyLarge: stLot.remainingQtyLarge,
+      packagingRatio: ratio,
+      costPerLarge,
+      costPerSmall: ratio > 0 ? costPerLarge / ratio : 0,
+      totalCost: roundQty(stLot.qtyLarge * costPerLarge),
+      acceptedAt: stLot.prodDate,
     });
   });
 

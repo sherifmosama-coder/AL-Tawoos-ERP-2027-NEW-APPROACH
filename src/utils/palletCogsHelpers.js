@@ -55,6 +55,296 @@ export function resolveProductCatalogCost(prod = null, optSuffix = 'A') {
 }
 
 /**
+ * Computes weighted average cost per large unit across ALL historical accepted pallets
+ * of the same SKU (including depleted pallets whose `remainingQtyLarge === 0`).
+ */
+export function computeHistoricalPalletAvgCostPerLarge({
+  stagedPallets = [],
+  productIds = [],
+  optSuffix = 'A',
+} = {}) {
+  const idSet = new Set((Array.isArray(productIds) ? productIds : []).filter(Boolean).map(String));
+  if (idSet.size === 0 || !Array.isArray(stagedPallets) || stagedPallets.length === 0) return 0;
+
+  const acceptedStatuses = new Set(['transferred_to_fg', 'accepted_in_fg', 'accepted']);
+  const normSuffix = String(optSuffix || 'A').trim().toUpperCase();
+
+  let exactProdQty = 0;
+  let exactProdVal = 0;
+  let exactRetQty = 0;
+  let exactRetVal = 0;
+  let anySkuQty = 0;
+  let anySkuVal = 0;
+
+  stagedPallets.forEach((pal) => {
+    const st = String(pal?.status || '').toLowerCase();
+    const stg = String(pal?.stagingStatus || '').toLowerCase();
+    if (!acceptedStatuses.has(st) && stg !== 'transferred_to_fg' && !(pal?.isReturnPallet && st === 'return_accepted')) {
+      return;
+    }
+    const pCode = String(
+      pal?.finishedProductId || pal?.productCode || pal?.itemId || pal?.productId || ''
+    ).trim();
+    if (!idSet.has(pCode)) return;
+
+    const qtyLarge = Math.max(0, Number(pal?.qtyLarge || 0));
+    if (qtyLarge <= 0) return;
+
+    const explicitTotal = Number(pal?.palletTotalCost || 0);
+    const explicitUnit = Number(pal?.costPerLarge || 0);
+    const unitCost =
+      explicitUnit > 0
+        ? explicitUnit
+        : explicitTotal > 0
+        ? explicitTotal / qtyLarge
+        : 0;
+    if (unitCost <= 0) return;
+
+    const val = explicitTotal > 0 ? explicitTotal : qtyLarge * unitCost;
+    const pSuffix = String(
+      pal?.packagingOptionSuffix || pal?.optionSuffix || pal?.variantSuffix || 'A'
+    ).trim().toUpperCase();
+
+    if (normSuffix === 'ANY' || pSuffix === normSuffix) {
+      if (pal?.isReturnPallet) {
+        exactRetQty += qtyLarge;
+        exactRetVal += val;
+      } else {
+        exactProdQty += qtyLarge;
+        exactProdVal += val;
+      }
+    } else if (!pal?.isReturnPallet) {
+      anySkuQty += qtyLarge;
+      anySkuVal += val;
+    }
+  });
+
+  if (exactProdQty > 0 && exactProdVal > 0) {
+    return Math.round((exactProdVal / exactProdQty) * 10000) / 10000;
+  }
+  if (exactRetQty > 0 && exactRetVal > 0) {
+    return Math.round((exactRetVal / exactRetQty) * 10000) / 10000;
+  }
+  if (anySkuQty > 0 && anySkuVal > 0) {
+    return Math.round((anySkuVal / anySkuQty) * 10000) / 10000;
+  }
+  return 0;
+}
+
+function buildBomCostLookupIndexes({
+  itemsMaster = [],
+  goodsReceipts = [],
+  intermediateRecipes = [],
+} = {}) {
+  const itemsByKey = {};
+  (Array.isArray(itemsMaster) ? itemsMaster : []).forEach((it) => {
+    [it?.code, it?.id, it?.itemCode].forEach((k) => {
+      if (k) itemsByKey[String(k).trim()] = it;
+    });
+  });
+
+  const latestGrnPriceByKey = {};
+  const sortedGrns = [...(Array.isArray(goodsReceipts) ? goodsReceipts : [])].sort((a, b) =>
+    String(b?.receiptDate || b?.createdAt || '').localeCompare(String(a?.receiptDate || a?.createdAt || ''))
+  );
+  sortedGrns.forEach((grn) => {
+    if (!grn || ['cancelled', 'rejected', 'reversed'].includes(String(grn.status || '').toLowerCase()) || grn.isReversed) {
+      return;
+    }
+    (Array.isArray(grn.lines) ? grn.lines : []).forEach((line) => {
+      const price = Number(line?.unitPrice || 0);
+      if (price <= 0) return;
+      const lineItem = String(line?.itemId || (line?.code ? String(line.code).split('-')[0] : '')).trim();
+      const lineVar = String(line?.variantCode || line?.code || lineItem).trim();
+      if (lineVar && latestGrnPriceByKey[lineVar] === undefined) latestGrnPriceByKey[lineVar] = price;
+      if (lineItem && latestGrnPriceByKey[lineItem] === undefined) latestGrnPriceByKey[lineItem] = price;
+    });
+  });
+
+  const irList = Array.isArray(intermediateRecipes) ? intermediateRecipes : [];
+  return { itemsByKey, latestGrnPriceByKey, irList };
+}
+
+function resolveMaterialSmallUnitCost({
+  itemId = '',
+  variantCode = '',
+  indexes,
+  visited = new Set(),
+} = {}) {
+  const cleanItem = String(itemId || '').trim();
+  if (!cleanItem) return 0;
+  const cleanVar = String(variantCode || `${cleanItem}-A`).trim();
+  const { itemsByKey, latestGrnPriceByKey, irList } = indexes;
+
+  const itmDoc = itemsByKey[cleanItem] || null;
+  if (itmDoc?.isStocklessUtility) return 0;
+
+  if (!visited.has(cleanItem) && irList.length > 0) {
+    const recipe =
+      irList.find(
+        (r) =>
+          (r.targetItemId === cleanItem || r.code === cleanItem || r.targetVariantCode === cleanVar) &&
+          r.status === 'active'
+      ) ||
+      irList.find(
+        (r) => r.targetItemId === cleanItem || r.code === cleanItem || r.targetVariantCode === cleanVar
+      );
+    if (recipe && Array.isArray(recipe.components) && recipe.components.length > 0) {
+      const nextVisited = new Set(visited);
+      nextVisited.add(cleanItem);
+      const batchYield = Number(recipe.batchYieldQty) || 1;
+      let recipeTotal = 0;
+      recipe.components.forEach((c) => {
+        const cCost = resolveMaterialSmallUnitCost({
+          itemId: c.itemId,
+          variantCode: c.variantCode || `${c.itemId}-A`,
+          indexes,
+          visited: nextVisited,
+        });
+        recipeTotal += (Number(c.standardQty) || 0) * cCost;
+      });
+      if (batchYield > 0 && recipeTotal > 0) {
+        return Math.round((recipeTotal / batchYield) * 10000) / 10000;
+      }
+    }
+  }
+
+  if (latestGrnPriceByKey[cleanVar] > 0) return latestGrnPriceByKey[cleanVar];
+  if (latestGrnPriceByKey[cleanItem] > 0) return latestGrnPriceByKey[cleanItem];
+
+  if (itmDoc) {
+    if (Array.isArray(itmDoc.variations) && itmDoc.variations.length > 0) {
+      const targetVar =
+        itmDoc.variations.find(
+          (v) => v.variantCode === cleanVar || v.suffix === cleanVar.replace(`${cleanItem}-`, '')
+        ) || itmDoc.variations[0];
+      if (targetVar) {
+        if (Number(targetVar.openingUnitCost) > 0) return Number(targetVar.openingUnitCost);
+        if (Number(targetVar.costPrice) > 0) return Number(targetVar.costPrice);
+        if (Number(targetVar.price) > 0) return Number(targetVar.price);
+      }
+    }
+    if (Number(itmDoc.openingUnitCost) > 0) return Number(itmDoc.openingUnitCost);
+    if (Number(itmDoc.costPrice) > 0) return Number(itmDoc.costPrice);
+    if (Number(itmDoc.averageCost) > 0) return Number(itmDoc.averageCost);
+    if (Number(itmDoc.standardCost) > 0) return Number(itmDoc.standardCost);
+  }
+  return 0;
+}
+
+/**
+ * Estimates per-carton material cost from the same SKU's active BOM recipe (`bom_recipes`)
+ * using intermediate recipes, recent goods receipts, and item master costs.
+ */
+export function computeBomEstimatedCostPerLarge({
+  productIds = [],
+  optSuffix = 'A',
+  bomRecipes = [],
+  intermediateRecipes = [],
+  itemsMaster = [],
+  goodsReceipts = [],
+  indexes = null,
+} = {}) {
+  const idSet = new Set((Array.isArray(productIds) ? productIds : []).filter(Boolean).map(String));
+  if (idSet.size === 0 || !Array.isArray(bomRecipes) || bomRecipes.length === 0) return 0;
+
+  const normSuffix = String(optSuffix || 'A').trim().toUpperCase();
+  const candidates = bomRecipes.filter((b) => {
+    if (!b || b.status === 'inactive' || b.status === 'archived') return false;
+    const pid = String(b.finishedProductId || b.productId || b.id || '').trim();
+    return idSet.has(pid);
+  });
+  if (candidates.length === 0) return 0;
+
+  const matchedRecipe =
+    candidates.find(
+      (b) =>
+        b.scopeType === 'option_specific' &&
+        String(b.packagingOptionSuffix || 'A').trim().toUpperCase() === normSuffix
+    ) ||
+    candidates.find((b) => b.scopeType !== 'option_specific') ||
+    candidates[0];
+
+  const comps = Array.isArray(matchedRecipe?.components) ? matchedRecipe.components : [];
+  if (comps.length === 0) return 0;
+
+  const effIndexes = indexes || buildBomCostLookupIndexes({ itemsMaster, goodsReceipts, intermediateRecipes });
+  let totalCost = 0;
+  comps.forEach((comp) => {
+    const qty = Number(comp?.standardQty || 0);
+    if (qty <= 0) return;
+    const unitCost = resolveMaterialSmallUnitCost({
+      itemId: comp.itemId,
+      variantCode: comp.variantCode || `${comp.itemId}-A`,
+      indexes: effIndexes,
+    });
+    if (unitCost > 0) {
+      totalCost += qty * unitCost;
+    }
+  });
+
+  return totalCost > 0 ? Math.round(totalCost * 10000) / 10000 : 0;
+}
+
+/**
+ * Resolves the most realistic unit cost per large unit for a specific FG SKU & option:
+ *  1) Explicit cost / stocktake avgCostPerSmall
+ *  2) Same-SKU weighted avg across historical accepted pallets (including depleted pallets)
+ *  3) Same-SKU catalog openingCostPerLarge / costPerLarge
+ *  4) Same-SKU active BOM recipe estimated cost
+ */
+export function resolveBestSameSkuCostPerLarge({
+  explicitCostPerLarge = 0,
+  explicitAvgCostPerSmall = 0,
+  ratio = 1,
+  prod = null,
+  productIds = [],
+  optSuffix = 'A',
+  stagedPallets = [],
+  bomRecipes = [],
+  intermediateRecipes = [],
+  itemsMaster = [],
+  goodsReceipts = [],
+  bomIndexes = null,
+} = {}) {
+  if (Number(explicitCostPerLarge || 0) > 0) {
+    return Math.round(Number(explicitCostPerLarge) * 10000) / 10000;
+  }
+  if (Number(explicitAvgCostPerSmall || 0) > 0) {
+    return Math.round(Number(explicitAvgCostPerSmall) * Math.max(1, Number(ratio) || 1) * 10000) / 10000;
+  }
+
+  const allIds = Array.from(
+    new Set([
+      ...(Array.isArray(productIds) ? productIds : []),
+      prod?.id,
+      prod?.code,
+      prod?.itemCode,
+    ].filter(Boolean).map(String))
+  );
+
+  const histAvg = computeHistoricalPalletAvgCostPerLarge({
+    stagedPallets,
+    productIds: allIds,
+    optSuffix,
+  });
+  if (histAvg > 0) return histAvg;
+
+  const catalogCost = resolveProductCatalogCost(prod, optSuffix);
+  if (catalogCost > 0) return Math.round(catalogCost * 10000) / 10000;
+
+  return computeBomEstimatedCostPerLarge({
+    productIds: allIds,
+    optSuffix,
+    bomRecipes,
+    intermediateRecipes,
+    itemsMaster,
+    goodsReceipts,
+    indexes: bomIndexes,
+  });
+}
+
+/**
  * Computes weighted average cost across ALL existing available stock for a SKU
  * (used when bypassing manual pallet picking or when stock is partially available).
  * Falls back to `fallbackCatalogCost` when zero stock with cost is on hand.
@@ -107,9 +397,19 @@ export function allocateFifoLots({ availableLots = [], targetQtyLarge = 0 } = {}
     if (take <= 0.0001) continue;
 
     const unitCost = Math.max(0, Number(lot?.costPerLarge || 0));
+    const pid = String(lot.palletId || '');
+    const lotType =
+      lot.lotType ||
+      (pid.startsWith('OB-') ? 'opening' : pid.startsWith('ST::') ? 'stocktake' : 'pallet');
     allocations.push({
-      palletId: String(lot.palletId || ''),
-      lotType: lot.lotType || (String(lot.palletId || '').startsWith('OB-') ? 'opening' : 'pallet'),
+      palletId: pid,
+      lotType,
+      ...(lot.stocktakeId || pid.startsWith('ST::')
+        ? { stocktakeId: lot.stocktakeId || pid.split('::')[1] || '' }
+        : {}),
+      ...(lot.optionCode || pid.startsWith('ST::')
+        ? { optionCode: lot.optionCode || pid.split('::')[2] || '' }
+        : {}),
       palletNumber: lot.palletNumber || '',
       orderNumber: lot.orderNumber || '',
       batchRangeDisplay: lot.batchRangeDisplay || '',
@@ -129,8 +429,161 @@ export function allocateFifoLots({ availableLots = [], targetQtyLarge = 0 } = {}
 }
 
 /**
- * Builds the live available pallets + Opening Balance lot list per column (`productCode::optionSuffix`)
- * from `stagedPallets` + `finishedProducts` (`openingCostPerLarge` / `openingLotTracking`).
+ * Extracts active stocktake surplus lots (`ST::{stocktakeId}::{optionCode}`) from approved
+ * `fg_daily_stocktakes` documents in chronological order so positive variances (capped at
+ * actual counted shelf stock when recovering from prior negative balances) and subsequent
+ * shortages reconcile into exact pickable FG lots.
+ */
+export function buildApprovedStocktakeLots({
+  fgStocktakes = [],
+  finishedProducts = [],
+  stagedPallets = [],
+  bomRecipes = [],
+  intermediateRecipes = [],
+  itemsMaster = [],
+  goodsReceipts = [],
+  endDate = '',
+} = {}) {
+  const prodsByAnyKey = {};
+  (Array.isArray(finishedProducts) ? finishedProducts : []).forEach((p) => {
+    const canon = String(p?.code || p?.itemCode || p?.id || '').trim();
+    if (!canon) return;
+    [p?.id, p?.code, p?.itemCode].forEach((k) => {
+      if (k) prodsByAnyKey[String(k).trim()] = p;
+    });
+  });
+
+  const bomIndexes =
+    Array.isArray(bomRecipes) && bomRecipes.length > 0
+      ? buildBomCostLookupIndexes({ itemsMaster, goodsReceipts, intermediateRecipes })
+      : null;
+
+  const approvedSorted = (Array.isArray(fgStocktakes) ? fgStocktakes : [])
+    .filter((st) => st && st.status === 'approved')
+    .sort((a, b) => {
+      const da = String(a.stocktakeDate || a.approvedAt || a.updatedAt || a.id || '');
+      const db = String(b.stocktakeDate || b.approvedAt || b.updatedAt || b.id || '');
+      return da.localeCompare(db) || String(a.id || '').localeCompare(String(b.id || ''));
+    });
+
+  const lotsByGroup = {};
+  const allLots = [];
+
+  approvedSorted.forEach((st) => {
+    const stDate = String(st.stocktakeDate || st.approvedAt || st.updatedAt || '').trim().slice(0, 10);
+    if (endDate && stDate && stDate > endDate) return;
+    const stId = String(st.id || '').trim();
+    if (!stId) return;
+
+    (Array.isArray(st.lines) ? st.lines : []).forEach((line) => {
+      const rawSku = String(line?.skuCode || line?.code || '').trim();
+      if (!rawSku) return;
+      const prod = prodsByAnyKey[rawSku] || null;
+      const canonSku = String(prod?.code || prod?.itemCode || prod?.id || rawSku).trim();
+      const lineSuffix = String(line?.optionSuffix || 'A').trim().toUpperCase();
+      const ratio = Math.max(1, Number(line?.packagingRatio || prod?.packagingRatio || 1));
+
+      const varSmall = roundQty(Number(line?.varianceSmall) || 0);
+      const varLarge =
+        line?.varianceLarge !== undefined &&
+        line?.varianceLarge !== null &&
+        Number.isFinite(Number(line.varianceLarge))
+          ? roundQty(Number(line.varianceLarge))
+          : roundQty(varSmall / ratio);
+      if (Math.abs(varLarge) <= 0.0001) return;
+
+      const optCode = String(line?.optionCode || `${canonSku}-${lineSuffix}`).trim();
+      const groupKey = `${canonSku}::${lineSuffix}`;
+      if (!lotsByGroup[groupKey]) lotsByGroup[groupKey] = [];
+
+      if (varLarge > 0) {
+        const hasActual =
+          line?.actualLargeQty !== undefined &&
+          line?.actualLargeQty !== null &&
+          Number.isFinite(Number(line.actualLargeQty));
+        const effectiveQtyLarge = hasActual
+          ? Math.max(0, roundQty(Math.min(varLarge, Number(line.actualLargeQty))))
+          : varLarge;
+        if (effectiveQtyLarge <= 0.0001) return;
+
+        const tracking = st.stocktakeLotTracking?.[optCode] || {};
+        const dispatchedQtyLarge = Math.max(0, Number(tracking.dispatchedQtyLarge || 0));
+        const returnedQtyLarge = Math.max(0, Number(tracking.returnedQtyLarge || 0));
+        const idAliases = Array.from(
+          new Set([rawSku, canonSku, prod?.id, prod?.code, prod?.itemCode].filter(Boolean).map(String))
+        );
+        const lineCostPerLarge = resolveBestSameSkuCostPerLarge({
+          explicitCostPerLarge: line?.costPerLarge,
+          explicitAvgCostPerSmall: line?.avgCostPerSmall,
+          ratio,
+          prod,
+          productIds: idAliases,
+          optSuffix: lineSuffix,
+          stagedPallets,
+          bomRecipes,
+          intermediateRecipes,
+          itemsMaster,
+          goodsReceipts,
+          bomIndexes,
+        });
+
+        const lotRec = {
+          palletId: `ST::${stId}::${optCode}`,
+          lotType: 'stocktake',
+          stocktakeId: stId,
+          stocktakeDate: stDate,
+          isReturnPallet: false,
+          canonSku,
+          productIds: idAliases,
+          optionSuffix: lineSuffix,
+          optionCode: optCode,
+          packagingRatio: ratio,
+          palletNumber: stId,
+          orderNumber: stDate || 'FG Stocktake',
+          batchRangeDisplay: String(line?.notes || '').trim() || `جرد ${stDate || stId}`,
+          prodDate: stDate,
+          expDate: '',
+          warehouse: '',
+          qtyLarge: effectiveQtyLarge,
+          effectiveQtyLarge,
+          dispatchedQtyLarge,
+          returnedQtyLarge,
+          costPerLarge: Math.max(0, lineCostPerLarge),
+        };
+        lotsByGroup[groupKey].push(lotRec);
+        allLots.push(lotRec);
+      } else {
+        let shortage = Math.abs(varLarge);
+        const candidates =
+          lotsByGroup[groupKey].length > 0
+            ? lotsByGroup[groupKey]
+            : allLots.filter((l) => l.canonSku === canonSku && l.effectiveQtyLarge > 0);
+        for (const priorLot of candidates) {
+          if (shortage <= 0.0001) break;
+          if (priorLot.effectiveQtyLarge <= 0.0001) continue;
+          const cut = roundQty(Math.min(priorLot.effectiveQtyLarge, shortage));
+          priorLot.effectiveQtyLarge = roundQty(Math.max(0, priorLot.effectiveQtyLarge - cut));
+          shortage = roundQty(Math.max(0, shortage - cut));
+        }
+      }
+    });
+  });
+
+  return allLots
+    .filter((l) => l.effectiveQtyLarge > 0.0001)
+    .map((l) => {
+      const rem = roundQty(Math.max(0, l.effectiveQtyLarge - l.dispatchedQtyLarge + l.returnedQtyLarge));
+      return {
+        ...l,
+        qtyLarge: roundQty(l.effectiveQtyLarge),
+        remainingQtyLarge: rem,
+      };
+    });
+}
+
+/**
+ * Builds the live available pallets + Opening Balance + Approved Stocktake lot list per column (`productCode::optionSuffix`)
+ * from `stagedPallets` + `finishedProducts` (`openingCostPerLarge` / `openingLotTracking`) + `fgStocktakes` (`stocktakeLotTracking`).
  * When editing an existing dispatch doc, previously allocated quantities from THAT same dispatch
  * are added back to each lot's selectable remaining quantity so editing doesn't block itself.
  */
@@ -138,6 +591,11 @@ export function buildAvailableLotsByCol({
   columns = [],
   stagedPallets = [],
   finishedProducts = [],
+  fgStocktakes = [],
+  bomRecipes = [],
+  intermediateRecipes = [],
+  itemsMaster = [],
+  goodsReceipts = [],
   existingDispatch = null,
 } = {}) {
   const prevPickedByColAndPallet = {};
@@ -158,6 +616,17 @@ export function buildAvailableLotsByCol({
   (Array.isArray(finishedProducts) ? finishedProducts : []).forEach((p) => {
     const code = String(p?.code || p?.id || '').trim();
     if (code) prodsByCode[code] = p;
+    if (p?.id) prodsByCode[String(p.id).trim()] = p;
+  });
+
+  const stocktakeLots = buildApprovedStocktakeLots({
+    fgStocktakes,
+    finishedProducts,
+    stagedPallets,
+    bomRecipes,
+    intermediateRecipes,
+    itemsMaster,
+    goodsReceipts,
   });
 
   const result = {};
@@ -281,6 +750,37 @@ export function buildAvailableLotsByCol({
       });
     });
 
+    // 3. Approved Daily FG Stocktake Lots (`ST::{stocktakeId}::{optionCode}`)
+    stocktakeLots.forEach((stLot) => {
+      const matchesProduct =
+        stLot.canonSku === prodCode ||
+        (colProductId && stLot.productIds.includes(colProductId)) ||
+        stLot.productIds.includes(prodCode);
+      if (!matchesProduct) return;
+      if (optSuffix !== 'ANY' && stLot.optionSuffix !== 'ANY' && stLot.optionSuffix !== optSuffix) return;
+
+      const prevPicked = Number(prevMap[stLot.palletId] || 0);
+      const selectableRem = roundQty(stLot.remainingQtyLarge + prevPicked);
+      if (selectableRem <= 0.0001) return;
+
+      lots.push({
+        palletId: stLot.palletId,
+        lotType: 'stocktake',
+        stocktakeId: stLot.stocktakeId,
+        optionCode: stLot.optionCode,
+        isReturnPallet: false,
+        palletNumber: stLot.palletNumber,
+        orderNumber: stLot.orderNumber,
+        batchRangeDisplay: stLot.batchRangeDisplay,
+        prodDate: stLot.prodDate,
+        expDate: '',
+        warehouse: '',
+        qtyLarge: stLot.qtyLarge,
+        remainingQtyLarge: selectableRem,
+        costPerLarge: stLot.costPerLarge,
+      });
+    });
+
     // Sort: Return pallets & opening balances first for operator convenience, then oldest expiry/palletId
     lots.sort((a, b) => String(a.expDate || '9999').localeCompare(String(b.expDate || '9999')) || String(a.palletId).localeCompare(String(b.palletId)));
     result[ck] = lots;
@@ -349,9 +849,19 @@ export function validateManualPalletAllocations({
           : Number(lotInfo?.costPerLarge || 0);
 
       pickedQty = roundQty(pickedQty + qty);
+      const inferredLotType =
+        p?.lotType ||
+        lotInfo?.lotType ||
+        (pid.startsWith('OB-') ? 'opening' : pid.startsWith('ST::') ? 'stocktake' : 'pallet');
       cleanAllocations.push({
         palletId: pid,
-        lotType: p?.lotType || lotInfo?.lotType || (pid.startsWith('OB-') ? 'opening' : 'pallet'),
+        lotType: inferredLotType,
+        ...(inferredLotType === 'stocktake'
+          ? {
+              stocktakeId: p?.stocktakeId || lotInfo?.stocktakeId || pid.split('::')[1] || '',
+              optionCode: p?.optionCode || lotInfo?.optionCode || pid.split('::')[2] || '',
+            }
+          : {}),
         palletNumber: p?.palletNumber || lotInfo?.palletNumber || '',
         orderNumber: p?.orderNumber || lotInfo?.orderNumber || '',
         batchRangeDisplay: p?.batchRangeDisplay || lotInfo?.batchRangeDisplay || '',
@@ -413,13 +923,18 @@ export function computePalletDeltaMap({ prevColumns = [], nextColumns = [] } = {
     const pid = String(alloc?.palletId || '').trim();
     if (!pid) return null;
     if (!map[pid]) {
+      const lotType =
+        alloc?.lotType ||
+        (pid.startsWith('OB-') ? 'opening' : pid.startsWith('ST::') ? 'stocktake' : 'pallet');
+      const stParts = pid.startsWith('ST::') ? pid.split('::') : [];
       map[pid] = {
         palletId: pid,
-        lotType: alloc?.lotType || (pid.startsWith('OB-') ? 'opening' : 'pallet'),
+        lotType,
+        stocktakeId: String(alloc?.stocktakeId || stParts[1] || ''),
         productId: String(col?.productId || ''),
         productCode: String(col?.productCode || ''),
         optionSuffix: String(col?.optionSuffix || 'A'),
-        optionCode: String(col?.optionCode || ''),
+        optionCode: String(col?.optionCode || alloc?.optionCode || stParts[2] || ''),
         prevQtyLarge: 0,
         nextQtyLarge: 0,
         deltaQtyLarge: 0,
@@ -429,6 +944,7 @@ export function computePalletDeltaMap({ prevColumns = [], nextColumns = [] } = {
       if (col?.productCode && !map[pid].productCode) map[pid].productCode = String(col.productCode);
       if (col?.optionCode && !map[pid].optionCode) map[pid].optionCode = String(col.optionCode);
       if (col?.optionSuffix && !map[pid].optionSuffix) map[pid].optionSuffix = String(col.optionSuffix);
+      if (alloc?.stocktakeId && !map[pid].stocktakeId) map[pid].stocktakeId = String(alloc.stocktakeId);
     }
     return map[pid];
   };

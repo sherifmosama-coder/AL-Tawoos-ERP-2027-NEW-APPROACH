@@ -115,6 +115,10 @@ export default function TruckDispatchMaster({
   const [faultyReturns, setFaultyReturns] = useState([]);
   const [truckDispatches, setTruckDispatches] = useState([]);
   const [fgStocktakes, setFgStocktakes] = useState([]);
+  const [bomRecipes, setBomRecipes] = useState([]);
+  const [intermediateRecipes, setIntermediateRecipes] = useState([]);
+  const [itemsMaster, setItemsMaster] = useState([]);
+  const [goodsReceipts, setGoodsReceipts] = useState([]);
   const [clients, setClients] = useState([]);
   const [segments, setSegments] = useState([]);
   const [productCategories, setProductCategories] = useState([]);
@@ -843,6 +847,22 @@ export default function TruckDispatchMaster({
       setFgStocktakes(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubBoms = onSnapshot(collection(db, 'bom_recipes'), (snap) => {
+      setBomRecipes(snap.docs.map((d) => ({ ...d.data(), id: d.id, code: d.data().code || d.id })));
+    });
+
+    const unsubIntRecipes = onSnapshot(collection(db, 'intermediate_recipes'), (snap) => {
+      setIntermediateRecipes(snap.docs.map((d) => ({ ...d.data(), id: d.id, code: d.data().code || d.id })));
+    });
+
+    const unsubItems = onSnapshot(collection(db, 'items'), (snap) => {
+      setItemsMaster(snap.docs.map((d) => ({ ...d.data(), id: d.id, code: d.data().code || d.id })));
+    });
+
+    const unsubGrns = onSnapshot(collection(db, 'goods_receipts'), (snap) => {
+      setGoodsReceipts(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    });
+
     return () => {
       unsubOrders();
       unsubDispatches();
@@ -855,6 +875,10 @@ export default function TruckDispatchMaster({
       unsubCompany();
       unsubRegistryDocs();
       unsubFgStocktakes();
+      unsubBoms();
+      unsubIntRecipes();
+      unsubItems();
+      unsubGrns();
       orderLookupUnsubsRef.current.forEach((u) => {
         try { u(); } catch (_) {}
       });
@@ -999,9 +1023,13 @@ export default function TruckDispatchMaster({
       salesOrders: orders,
       truckDispatches,
       fgStocktakes,
+      bomRecipes,
+      intermediateRecipes,
+      itemsMaster,
+      goodsReceipts,
     });
     return skuMap;
-  }, [products, stagedPallets, stockTransfers, faultyReturns, orders, truckDispatches, fgStocktakes]);
+  }, [products, stagedPallets, stockTransfers, faultyReturns, orders, truckDispatches, fgStocktakes, bomRecipes, intermediateRecipes, itemsMaster, goodsReceipts]);
 
   // All Catalog Trips sorted Most Recent First + Live Post-Dispatch Plan Drift Detection
   const allTrips = useMemo(() => {
@@ -2289,6 +2317,11 @@ export default function TruckDispatchMaster({
           trip={activeDispatchTrip}
           finishedProducts={products}
           stagedPallets={stagedPallets}
+          fgStocktakes={fgStocktakes}
+          bomRecipes={bomRecipes}
+          intermediateRecipes={intermediateRecipes}
+          itemsMaster={itemsMaster}
+          goodsReceipts={goodsReceipts}
           workerPool={workerPool}
           stockMatrixSkuMap={stockMatrixSkuMap}
           currentUser={currentUser}

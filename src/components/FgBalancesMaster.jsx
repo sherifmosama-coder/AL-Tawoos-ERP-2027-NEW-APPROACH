@@ -1297,6 +1297,16 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                           {isAr ? 'مرتجع' : 'RET'}
                                                         </span>
                                                       )}
+                                                      {pal.lotType === 'opening' && (
+                                                        <span className="px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
+                                                          OB
+                                                        </span>
+                                                      )}
+                                                      {pal.lotType === 'stocktake' && (
+                                                        <span className="px-1 py-0.5 rounded bg-teal-100 text-teal-800 text-[9px] font-bold">
+                                                          {isAr ? 'جرد' : 'ST'}
+                                                        </span>
+                                                      )}
                                                     </div>
                                                     <div className="text-[10px] text-slate-500 truncate">
                                                       {pal.orderNumber ? `${pal.orderNumber} • ` : ''}

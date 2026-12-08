@@ -758,6 +758,7 @@ function CompactTruckCard({
     vehicle: veh,
     operationalStatus,
     conflicts,
+    alerts = [],
     trips,
     priorOpenOrders,
     defaultTripIndex
@@ -809,6 +810,8 @@ function CompactTruckCard({
       ? 'bg-rose-50/45 border-rose-400 ring-2 ring-rose-400/50 shadow-xs'
       : displayStatus === 'conflict'
       ? 'bg-rose-50/40 border-rose-300 ring-1 ring-rose-500/20 shadow-xs'
+      : displayStatus === 'alert'
+      ? 'bg-amber-50/55 border-amber-300 ring-1 ring-amber-400/30 shadow-xs'
       : displayStatus === 'shipped'
       ? 'bg-sky-50/30 border-sky-300 shadow-2xs hover:border-sky-400'
       : displayStatus === 'prepare'
@@ -925,6 +928,16 @@ function CompactTruckCard({
             >
               <AlertTriangle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
               <span>{isAr ? 'تعارض' : 'Conflict'}</span>
+            </button>
+          ) : displayStatus === 'alert' ? (
+            <button
+              type="button"
+              onClick={() => activeTrip && onFilterConflict(activeTrip.loadingOrderNumber, veh)}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-black bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 shadow-2xs cursor-pointer"
+              title={isAr ? 'تنبيه حمولة زائدة: انقر لتصفية الطلبات ومراجعتها' : 'Overweight alert: Click to filter orders & review'}
+            >
+              <AlertTriangle className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+              <span>{isAr ? 'تنبيه' : 'Alert'}</span>
             </button>
           ) : displayStatus === 'shipped' ? (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-black bg-sky-100 text-sky-950 border border-sky-300">
@@ -1177,45 +1190,67 @@ function CompactTruckCard({
             )}
           </div>
 
-          {/* Clickable Conflict Alert Icon (triggers manual Trip# filter when trip or vehicle has conflict) */}
-          {(activeTrip?.hasStatusConflict || conflicts.length > 0) && (
-            <FleetRichTooltip
-              widthClass="w-60"
-              enableTap={false}
-              content={
-                <div className="space-y-1 text-[10px]">
-                  <div className="font-black text-rose-700 border-b border-rose-100 pb-1 flex items-center gap-1">
-                    <AlertTriangle className="w-3 h-3 shrink-0" />
-                    <span>{isAr ? 'تعارضات مكتشفة' : 'Detected Conflicts'}</span>
+          {/* Clickable Conflict / Capacity Alert Icon (triggers manual Trip# filter) */}
+          {(activeTrip?.hasStatusConflict || conflicts.length > 0 || alerts.length > 0) && (() => {
+            const hasBlockingConflict = Boolean(activeTrip?.hasStatusConflict || conflicts.length > 0);
+            return (
+              <FleetRichTooltip
+                widthClass="w-60"
+                enableTap={false}
+                content={
+                  <div className="space-y-1 text-[10px]">
+                    <div
+                      className={`font-black border-b pb-1 flex items-center gap-1 ${
+                        hasBlockingConflict
+                          ? 'text-rose-700 border-rose-100'
+                          : 'text-amber-700 border-amber-100'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>
+                        {hasBlockingConflict
+                          ? (isAr ? 'تعارضات مكتشفة' : 'Detected Conflicts')
+                          : (isAr ? 'تنبيهات الحمولة' : 'Capacity Alerts')}
+                      </span>
+                    </div>
+                    {activeTrip?.hasStatusConflict && (
+                      <div className="text-rose-900 font-semibold leading-snug">
+                        • {isAr
+                          ? `تحميل #${activeTrip.loadingOrderNumber} يحتوي على أكثر من حالة تنفيذ — انقر لتصفية الطلبات وإصلاحه يدوياً.`
+                          : `Trip #${activeTrip.loadingOrderNumber} has mixed statuses — click to filter orders & fix manually.`}
+                      </div>
+                    )}
+                    {conflicts.map((c, i) => (
+                      <div key={`c-${i}`} className="text-rose-900 leading-snug">
+                        • {isAr ? c.messageAr : c.messageEn}
+                      </div>
+                    ))}
+                    {alerts.map((a, i) => (
+                      <div key={`a-${i}`} className="text-amber-900 font-semibold leading-snug">
+                        • {isAr ? a.messageAr : a.messageEn}
+                      </div>
+                    ))}
                   </div>
-                  {activeTrip?.hasStatusConflict && (
-                    <div className="text-rose-900 font-semibold leading-snug">
-                      • {isAr
-                        ? `تحميل #${activeTrip.loadingOrderNumber} يحتوي على أكثر من حالة تنفيذ — انقر لتصفية الطلبات وإصلاحه يدوياً.`
-                        : `Trip #${activeTrip.loadingOrderNumber} has mixed statuses — click to filter orders & fix manually.`}
-                    </div>
-                  )}
-                  {conflicts.map((c, i) => (
-                    <div key={i} className="text-slate-700 leading-snug">
-                      • {isAr ? c.messageAr : c.messageEn}
-                    </div>
-                  ))}
-                </div>
-              }
-            >
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const targetLo = activeTrip?.loadingOrderNumber || priorOpenOrders[0]?.loadingOrderNumber;
-                  if (targetLo) onFilterConflict(targetLo, veh);
-                }}
-                className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 border border-rose-300 shadow-2xs transition cursor-pointer animate-pulse"
+                }
               >
-                <AlertTriangle className="w-3.5 h-3.5" />
-              </button>
-            </FleetRichTooltip>
-          )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const targetLo = activeTrip?.loadingOrderNumber || priorOpenOrders[0]?.loadingOrderNumber;
+                    if (targetLo) onFilterConflict(targetLo, veh);
+                  }}
+                  className={`inline-flex items-center justify-center w-6 h-6 rounded-lg border shadow-2xs transition cursor-pointer ${
+                    hasBlockingConflict
+                      ? 'bg-rose-100 hover:bg-rose-200 text-rose-700 border-rose-300 animate-pulse'
+                      : 'bg-amber-100 hover:bg-amber-200 text-amber-800 border-amber-300'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                </button>
+              </FleetRichTooltip>
+            );
+          })()}
         </div>
 
         {/* Compact Inline Zoned Weight Capacity Gauge */}
@@ -3442,8 +3477,10 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
           }
 
           let tripOperationalStatus = 'not_yet';
-          if (hasStatusConflict || isTripOverweight) {
+          if (hasStatusConflict) {
             tripOperationalStatus = 'conflict';
+          } else if (isTripOverweight) {
+            tripOperationalStatus = 'alert';
           } else {
             tripOperationalStatus = distinctStatuses[0] || 'not_yet';
           }
@@ -3495,10 +3532,11 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       const anyTripMixedConflict = trips.some((t) => t.hasStatusConflict);
       const anyTripOverweight = trips.some((t) => t.isOverweight);
 
-      // 6. Compile vehicle-level conflicts
-      // Case A: A single Trip # has mixed fulfillment statuses on the same day (anyTripMixedConflict)
-      // Case B: A single Truck is on 2 or more trips simultaneously Out for Delivery (onRoadTrips.length > 1)
+      // 6. Compile vehicle-level conflicts & capacity alerts
+      // Blocking Conflicts: mixed statuses within one trip OR simultaneous Out for Delivery trips
+      // Capacity Alerts: trip weight exceeding truck maxCapacityKg (non-blocking amber Alert)
       const conflicts = [];
+      const alerts = [];
       if (onRoadTrips.length > 1) {
         const roadTripNums = onRoadTrips.map((t) => `#${t.loadingOrderNumber}`).join(isAr ? ' و ' : ' & ');
         conflicts.push({
@@ -3518,7 +3556,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       if (anyTripOverweight) {
         const maxTripKg = Math.max(...trips.map((t) => t.totalWeightKg));
-        conflicts.push({
+        alerts.push({
           type: 'overweight',
           messageAr: `حمولة زائدة: وزن الرحلة (${(maxTripKg / 1000).toFixed(2)} طن) يتجاوز السعة القصوى (${(maxCapKg / 1000).toFixed(1)} طن)`,
           messageEn: `Overweight: Trip weight (${(maxTripKg / 1000).toFixed(2)} Ton) exceeds truck max capacity (${(maxCapKg / 1000).toFixed(1)} Ton)`
@@ -3533,6 +3571,8 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         operationalStatus = 'inactive';
       } else if (conflicts.length > 0) {
         operationalStatus = 'conflict';
+      } else if (alerts.length > 0) {
+        operationalStatus = 'alert';
       } else if (trips.length === 0) {
         operationalStatus = 'available';
       } else if (trips.some((t) => t.tripOperationalStatus === 'shipped')) {
@@ -3546,14 +3586,16 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       }
 
       // 8. Choose smart default active trip index ("where the default is the current trip/state"):
-      // Priority: active conflict -> shipped -> prepare -> not_yet -> latest delivered (last)
+      // Priority: active conflict -> alert -> shipped -> prepare -> not_yet -> latest delivered (last)
       let defaultTripIndex = 0;
       if (trips.length > 1) {
         const conflictIdx = trips.findIndex((t) => t.hasStatusConflict || t.tripOperationalStatus === 'conflict');
+        const alertIdx = trips.findIndex((t) => t.tripOperationalStatus === 'alert');
         const shippedIdx = trips.findIndex((t) => t.tripOperationalStatus === 'shipped');
         const prepareIdx = trips.findIndex((t) => t.tripOperationalStatus === 'prepare');
         const pendingIdx = trips.findIndex((t) => t.tripOperationalStatus === 'not_yet');
         if (conflictIdx >= 0) defaultTripIndex = conflictIdx;
+        else if (alertIdx >= 0) defaultTripIndex = alertIdx;
         else if (shippedIdx >= 0) defaultTripIndex = shippedIdx;
         else if (prepareIdx >= 0) defaultTripIndex = prepareIdx;
         else if (pendingIdx >= 0) defaultTripIndex = pendingIdx;
@@ -3564,6 +3606,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         vehicle: veh,
         operationalStatus,
         conflicts,
+        alerts,
         targetOrders,
         trips,
         defaultTripIndex,
@@ -3571,16 +3614,17 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       };
     });
 
-    // Sort order: conflicts first -> shipped (Out for Delivery) -> prepare (Preparing) -> not_yet (Pending) -> available -> delivered -> maintenance/inactive
+    // Sort order: conflicts -> alerts -> shipped -> prepare -> not_yet -> available -> delivered -> maintenance/inactive
     const priorityMap = {
       conflict: 0,
-      shipped: 1,
-      prepare: 2,
-      not_yet: 3,
-      available: 4,
-      delivered: 5,
-      maintenance: 6,
-      inactive: 7
+      alert: 1,
+      shipped: 2,
+      prepare: 3,
+      not_yet: 4,
+      available: 5,
+      delivered: 6,
+      maintenance: 7,
+      inactive: 8
     };
 
     analyzed.sort((a, b) => {
@@ -4263,6 +4307,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
               (groupBy !== 'status_hierarchy' ? 1 : 0) +
               (sortBy !== 'trip_asc' ? 1 : 0);
             const fleetConflictsCount = truckFleetAnalysis.filter((t) => t.operationalStatus === 'conflict').length;
+            const fleetAlertsCount = truckFleetAnalysis.filter((t) => t.operationalStatus === 'alert').length;
             return (
               <>
                 <button
@@ -4298,11 +4343,15 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                   }`}
                 >
                   <Truck className="w-5 h-5 rtl:-scale-x-100" />
-                  {fleetConflictsCount > 0 && (
+                  {fleetConflictsCount > 0 ? (
                     <span className="absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs animate-pulse">
                       {fleetConflictsCount}
                     </span>
-                  )}
+                  ) : fleetAlertsCount > 0 ? (
+                    <span className="absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 font-mono text-[10px] font-black flex items-center justify-center shadow-xs">
+                      {fleetAlertsCount}
+                    </span>
+                  ) : null}
                 </button>
               </>
             );
@@ -4522,6 +4571,15 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
               <span>{isAr ? 'متاحة:' : 'Available:'}</span>
               <span className="font-mono font-black">{truckFleetAnalysis.filter((t) => t.operationalStatus === 'available').length}</span>
             </span>
+
+            {/* Alerts Pill (Overweight Trips) */}
+            {truckFleetAnalysis.filter((t) => t.operationalStatus === 'alert').length > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-black bg-amber-50 text-amber-800 border border-amber-300 ring-1 ring-amber-400/30 shadow-2xs">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>{isAr ? 'تنبيه حمولة:' : 'Alerts:'}</span>
+                <span className="font-mono">{truckFleetAnalysis.filter((t) => t.operationalStatus === 'alert').length}</span>
+              </span>
+            )}
 
             {/* Conflicts Alert Pill */}
             {truckFleetAnalysis.filter((t) => t.operationalStatus === 'conflict').length > 0 && (
