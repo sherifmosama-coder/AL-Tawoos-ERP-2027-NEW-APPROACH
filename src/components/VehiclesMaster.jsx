@@ -413,6 +413,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
             const typeConfig = VEHICLE_TYPES.find((t) => t.id === veh.vehicleType) || VEHICLE_TYPES[0];
             const fuelConfig = FUEL_TYPES.find((f) => f.id === veh.fuelType) || FUEL_TYPES[0];
             const licStatus = getLicenseStatus(veh.licenseExpiryDate);
+            const isPrivateCar = veh.vehicleType === 'car';
 
             return (
               <div
@@ -423,9 +424,9 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   {/* Plate Number & Status Header */}
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      {/* Egyptian License Plate Badge */}
+                      {/* Egyptian License Plate Badge (blue for private cars, red for trucks/commercial) */}
                       <div className="inline-flex items-center border-2 border-slate-900 rounded-lg overflow-hidden shadow-2xs bg-white">
-                        <div className="bg-sky-600 px-2 py-0.5 text-[9px] font-black text-white uppercase tracking-wider">
+                        <div className={`${isPrivateCar ? 'bg-sky-600' : 'bg-red-600'} px-2 py-0.5 text-[9px] font-black text-white uppercase tracking-wider`}>
                           مصر
                         </div>
                         <div className="px-2.5 py-0.5 font-black text-sm font-sans tracking-wide text-slate-900 flex items-center gap-1.5">
