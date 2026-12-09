@@ -1038,6 +1038,7 @@ export default function App() {
         effectivePermissions={effectivePermissions}
         isSidebarVisible={isSidebarVisible}
         onToggleSidebarVisibility={() => setIsSidebarVisible(!isSidebarVisible)}
+        onToggleLanguage={toggleLanguage}
         headerAlerts={headerAlerts}
       />
 
@@ -1474,7 +1475,7 @@ export default function App() {
         )}
 
         {/* Viewport */}
-        <main className="flex-1 p-2.5 sm:p-4 md:p-8 pb-22 md:pb-8 overflow-x-clip min-w-0">
+        <main className="flex-1 p-2.5 sm:p-4 md:p-8 overflow-x-clip min-w-0">
           <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-3 sm:p-5 md:p-6 min-h-[500px] flex flex-col justify-start">
             {isBooting ? (
               <div className="flex-1 min-h-[400px] flex items-center justify-center">
@@ -1862,94 +1863,6 @@ export default function App() {
           </div>
         </main>
       </div>
-
-      {/* Adaptive Mobile Bottom Navigation Dock (md:hidden) */}
-      <nav 
-        aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 z-40 px-2 py-1.5 flex items-center justify-around shadow-lg"
-      >
-        {/* 1. Home Gateway */}
-        <button
-          type="button"
-          onClick={() => {
-            handleSelectModule('landing', 'landing');
-            setIsSidebarVisible(false);
-          }}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            activeTab === 'landing'
-              ? 'text-emerald-700 font-bold bg-emerald-50/80'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Home className={`h-4.5 w-4.5 ${activeTab === 'landing' ? 'text-emerald-600' : 'text-slate-400'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'الرئيسية' : 'Home'}</span>
-        </button>
-
-        {/* 2. Materials & Purchases Hub */}
-        <button
-          type="button"
-          onClick={() => {
-            handleSelectModule('purchases', 'orders');
-            setIsSidebarVisible(false);
-          }}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            activeModule === 'purchases' && activeTab !== 'stock'
-              ? 'text-emerald-700 font-bold bg-emerald-50/80'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <ShoppingCart className={`h-4.5 w-4.5 ${activeModule === 'purchases' && activeTab !== 'stock' ? 'text-emerald-600' : 'text-slate-400'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'الخامات' : 'Materials'}</span>
-        </button>
-
-        {/* 3. Production & Floor Hub */}
-        <button
-          type="button"
-          onClick={() => {
-            handleSelectModule('production', 'work_orders');
-            setIsSidebarVisible(false);
-          }}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            activeModule === 'production'
-              ? 'text-emerald-700 font-bold bg-emerald-50/80'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Factory className={`h-4.5 w-4.5 ${activeModule === 'production' ? 'text-emerald-600' : 'text-slate-400'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'الإنتاج' : 'Production'}</span>
-        </button>
-
-        {/* 4. Stock Balances SSOT */}
-        <button
-          type="button"
-          onClick={() => {
-            handleSelectModule('purchases', 'stock');
-            setIsSidebarVisible(false);
-          }}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            activeTab === 'stock'
-              ? 'text-emerald-700 font-bold bg-emerald-50/80'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Boxes className={`h-4.5 w-4.5 ${activeTab === 'stock' ? 'text-emerald-600' : 'text-slate-400'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'المخازن' : 'Stock'}</span>
-        </button>
-
-        {/* 5. Menu Drawer Trigger */}
-        <button
-          type="button"
-          onClick={() => setIsSidebarVisible(!isSidebarVisible)}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            isSidebarVisible
-              ? 'text-emerald-700 font-bold bg-emerald-100/70'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Menu className={`h-4.5 w-4.5 ${isSidebarVisible ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'القائمة' : 'Menu'}</span>
-        </button>
-      </nav>
 
       {/* Global Scoped Permissions Matrix Modal */}
       <ScopedPermissionMatrixModal

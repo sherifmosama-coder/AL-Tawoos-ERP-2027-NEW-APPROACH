@@ -50,7 +50,8 @@ import {
   MessageSquare,
   Receipt,
   LogOut,
-  Handshake
+  Handshake,
+  Globe
 } from 'lucide-react';
 import { HeaderPresencePill } from './UIUXComponents';
 import PeacockLoader from './PeacockLoader';
@@ -86,6 +87,7 @@ export default function TopNavbar({
   effectivePermissions = null,
   isSidebarVisible = true,
   onToggleSidebarVisibility = () => {},
+  onToggleLanguage = null,
   headerAlerts = null
 }) {
   const { i18n } = useTranslation();
@@ -984,6 +986,20 @@ export default function TopNavbar({
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
               <span className="truncate">{isAr ? (currentUser.nameAr || currentUser.name) : (currentUser.name || currentUser.nameAr)}</span>
             </div>
+          )}
+
+          {/* 4.5 Language Toggle (compact button right before Sign Out) */}
+          {onToggleLanguage && (
+            <button
+              type="button"
+              onClick={onToggleLanguage}
+              title={isAr ? 'تبديل اللغة إلى الإنجليزية' : 'Switch to Arabic'}
+              aria-label={isAr ? 'تبديل اللغة' : 'Toggle Language'}
+              className="inline-flex items-center justify-center gap-1 min-w-[38px] min-h-[38px] px-2 rounded-xl bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-slate-700 border border-slate-200/80 text-[11px] font-black transition cursor-pointer"
+            >
+              <Globe className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              <span>{isAr ? 'EN' : 'ع'}</span>
+            </button>
           )}
 
           {/* 5. Logout (outer edge) */}

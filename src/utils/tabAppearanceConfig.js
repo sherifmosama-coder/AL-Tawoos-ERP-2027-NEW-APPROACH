@@ -1,5 +1,5 @@
 import React from 'react';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import { doc, setDoc, updateDoc, deleteField, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import {
   Package,
@@ -1328,8 +1328,10 @@ export const DEFAULT_MODULE_ORDER = [
 
 let inMemoryTabConfigs = null;
 let inMemoryModuleOrder = null;
-let isLiveSyncInitialized = false;
+let activeTabSyncUnsubscribe = null;
+const tabSyncCallbacks = new Set();
 let syncTimeoutId = null;
+let lastModuleOrderSyncPromise = Promise.resolve({ ok: true });
 
 function normalizeModuleIdForOrder(moduleId) {
   if (moduleId === 'materials') return 'purchases';
@@ -1399,91 +1401,121 @@ export function mergeWithDefaults(incomingConfigs) {
 }
 
 /**
- * Initializes real-time bi-directional sync with Cloud Firestore
- * Listeners receive updates whenever an admin modifies tab appearance from any device.
+ * Initializes real-time bi-directional sync with Cloud Firestore after authentication.
+ * Listeners receive updates whenever an admin modifies tab appearance or moduleOrder from any device.
  */
 export function initTabAppearanceLiveSync(onSyncCallback = null) {
   if (typeof window === 'undefined') return () => {};
-  if (isLiveSyncInitialized) return () => {};
-  isLiveSyncInitialized = true;
 
-  try {
-    const unsubscribe = onSnapshot(
-      TAB_APPEARANCE_DOC_REF,
-      (snap) => {
-        if (snap.exists()) {
-          const cloudData = snap.data();
-          const cloudConfigs = cloudData?.configs || {};
-
-          // Purge deprecated tab keys from Firestore if they still exist
-          if (cloudConfigs?.yield_recon || cloudConfigs?.material_issue) {
-            updateDoc(TAB_APPEARANCE_DOC_REF, {
-              'configs.yield_recon': deleteField(),
-              'configs.material_issue': deleteField()
-            }).catch((err) => console.warn('Purged deprecated tab config from Firestore:', err));
-          }
-
-          const merged = mergeWithDefaults(cloudConfigs);
-          inMemoryTabConfigs = merged;
-          if (Array.isArray(cloudData?.moduleOrder)) {
-            const mergedOrder = mergeModuleOrderWithDefaults(cloudData.moduleOrder);
-            inMemoryModuleOrder = mergedOrder;
-            try {
-              localStorage.setItem(MODULE_ORDER_STORAGE_KEY, JSON.stringify(mergedOrder));
-            } catch (_) {}
-          }
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-          } catch (e) {
-            console.warn('LocalStorage tab config write error:', e);
-          }
-          dispatchTabConfigUpdatedEvent();
-          if (typeof onSyncCallback === 'function') onSyncCallback(merged);
-        } else {
-          // Document does not exist yet in Firestore: seed with current local or default configs
-          const currentLocal = getStoredTabConfigs();
-          setDoc(
-            TAB_APPEARANCE_DOC_REF,
-            {
-              configs: currentLocal,
-              updatedAt: serverTimestamp(),
-              initializedBy: 'system_auto_seed'
-            },
-            { merge: true }
-          ).catch((err) => {
-            console.warn('Initial seeding of tab appearance to Firestore failed:', err.message);
-          });
-        }
-      },
-      (error) => {
-        console.warn('Firestore tab appearance live sync listener error:', error.message);
-      }
-    );
-
-    return unsubscribe;
-  } catch (err) {
-    console.warn('Failed to initialize Firestore tab appearance sync:', err);
-    return () => {};
+  if (typeof onSyncCallback === 'function') {
+    tabSyncCallbacks.add(onSyncCallback);
+    // Emit immediately if cloud data is already hydrated in memory
+    if (inMemoryTabConfigs) {
+      try {
+        onSyncCallback(mergeWithDefaults(inMemoryTabConfigs));
+      } catch (_) {}
+    }
   }
+
+  // Defer subscribing until Firebase Auth has an active signed-in user; otherwise Firestore
+  // rules (`allow read: if isSignedIn()`) would immediately reject and terminate the listener.
+  if (!auth?.currentUser) {
+    return () => {
+      if (typeof onSyncCallback === 'function') tabSyncCallbacks.delete(onSyncCallback);
+    };
+  }
+
+  if (!activeTabSyncUnsubscribe) {
+    try {
+      activeTabSyncUnsubscribe = onSnapshot(
+        TAB_APPEARANCE_DOC_REF,
+        (snap) => {
+          if (snap.exists()) {
+            const cloudData = snap.data();
+            const cloudConfigs = cloudData?.configs || {};
+
+            // Purge deprecated tab keys from Firestore if they still exist
+            if (cloudConfigs?.yield_recon || cloudConfigs?.material_issue) {
+              updateDoc(TAB_APPEARANCE_DOC_REF, {
+                'configs.yield_recon': deleteField(),
+                'configs.material_issue': deleteField()
+              }).catch((err) => console.warn('Purged deprecated tab config from Firestore:', err));
+            }
+
+            const merged = mergeWithDefaults(cloudConfigs);
+            inMemoryTabConfigs = merged;
+            if (Array.isArray(cloudData?.moduleOrder)) {
+              const mergedOrder = mergeModuleOrderWithDefaults(cloudData.moduleOrder);
+              inMemoryModuleOrder = mergedOrder;
+              try {
+                localStorage.setItem(MODULE_ORDER_STORAGE_KEY, JSON.stringify(mergedOrder));
+              } catch (_) {}
+            }
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
+            } catch (e) {
+              console.warn('LocalStorage tab config write error:', e);
+            }
+            dispatchTabConfigUpdatedEvent();
+            tabSyncCallbacks.forEach((cb) => {
+              try { cb(merged); } catch (_) {}
+            });
+          } else {
+            // Document does not exist yet in Firestore: seed with current local or default configs
+            const currentLocal = getStoredTabConfigs();
+            const currentOrder = getStoredModuleOrder();
+            setDoc(
+              TAB_APPEARANCE_DOC_REF,
+              {
+                configs: currentLocal,
+                moduleOrder: currentOrder,
+                updatedAt: serverTimestamp(),
+                initializedBy: 'system_auto_seed'
+              },
+              { merge: true }
+            ).catch((err) => {
+              console.warn('Initial seeding of tab appearance to Firestore failed:', err.message);
+            });
+          }
+        },
+        (error) => {
+          console.warn('Firestore tab appearance live sync listener error:', error.message);
+          // Reset so a future authenticated mount can cleanly re-attach the listener
+          if (typeof activeTabSyncUnsubscribe === 'function') {
+            try { activeTabSyncUnsubscribe(); } catch (_) {}
+          }
+          activeTabSyncUnsubscribe = null;
+        }
+      );
+    } catch (err) {
+      console.warn('Failed to initialize Firestore tab appearance sync:', err);
+      activeTabSyncUnsubscribe = null;
+    }
+  }
+
+  return () => {
+    if (typeof onSyncCallback === 'function') {
+      tabSyncCallbacks.delete(onSyncCallback);
+    }
+    if (tabSyncCallbacks.size === 0 && typeof activeTabSyncUnsubscribe === 'function') {
+      try { activeTabSyncUnsubscribe(); } catch (_) {}
+      activeTabSyncUnsubscribe = null;
+    }
+  };
 }
 
-// Auto-boot live sync in browser environments and clean cached localStorage
+// Clean cached localStorage at boot without firing an unauthenticated Firestore read listener.
 if (typeof window !== 'undefined') {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      // Remove deprecated tab keys
       delete parsed.yield_recon;
       delete parsed.material_issue;
-      // Re-merge with current defaults to fix any stale moduleKey / structural fields.
-      // This ensures newly added tabs (e.g. master_data module) always appear correctly
-      // even when the browser has a cached version from before they were added.
       const remerged = mergeWithDefaults(parsed);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(remerged));
     }
   } catch (e) {}
-  initTabAppearanceLiveSync();
 }
 
 export function getStoredTabConfigs() {
@@ -1679,6 +1711,32 @@ export function getStoredModuleOrder() {
   }
 }
 
+export async function flushModuleOrderToFirestore(order = null) {
+  const normalized = mergeModuleOrderWithDefaults(order || getStoredModuleOrder());
+  inMemoryModuleOrder = normalized;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(MODULE_ORDER_STORAGE_KEY, JSON.stringify(normalized));
+    } catch (_) {}
+  }
+  dispatchTabConfigUpdatedEvent();
+  try {
+    await lastModuleOrderSyncPromise.catch(() => {});
+    await setDoc(
+      TAB_APPEARANCE_DOC_REF,
+      {
+        moduleOrder: normalized,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return { ok: true, order: normalized };
+  } catch (err) {
+    console.error('Error syncing module order to Firestore:', err);
+    return { ok: false, order: normalized, error: err?.message || 'Firestore write failed' };
+  }
+}
+
 export function saveModuleOrder(nextOrder) {
   try {
     const normalized = mergeModuleOrderWithDefaults(nextOrder);
@@ -1689,16 +1747,19 @@ export function saveModuleOrder(nextOrder) {
       } catch (_) {}
     }
     dispatchTabConfigUpdatedEvent();
-    setDoc(
+    lastModuleOrderSyncPromise = setDoc(
       TAB_APPEARANCE_DOC_REF,
       {
         moduleOrder: normalized,
         updatedAt: serverTimestamp(),
       },
       { merge: true }
-    ).catch((err) => {
-      console.error('Error syncing module order to Firestore:', err);
-    });
+    )
+      .then(() => ({ ok: true, order: normalized }))
+      .catch((err) => {
+        console.error('Error syncing module order to Firestore:', err);
+        return { ok: false, order: normalized, error: err?.message || 'Firestore write failed' };
+      });
     return normalized;
   } catch (err) {
     console.error('Failed to save module order:', err);

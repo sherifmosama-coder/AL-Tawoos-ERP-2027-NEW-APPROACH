@@ -56,6 +56,7 @@ import {
   moveModuleInOrder,
   reorderModuleByDrag,
   resetModuleOrder,
+  flushModuleOrderToFirestore,
   getIconComponent,
   hexToRgb
 } from '../utils/tabAppearanceConfig';
@@ -82,6 +83,7 @@ export default function LandingPage({
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [draggedModuleId, setDraggedModuleId] = useState(null);
   const [dragOverModuleId, setDragOverModuleId] = useState(null);
+  const [orderSyncFeedback, setOrderSyncFeedback] = useState(null); // { type: 'saving' | 'saved' | 'error', text }
 
   useEffect(() => {
     const handleTabConfigUpdated = () => {
@@ -394,6 +396,30 @@ export default function LandingPage({
         </div>
       </div>
 
+      {/* Module Order Sync Feedback Pill (brief saved or error banner) */}
+      {isGeneralAdmin && orderSyncFeedback && (
+        <div
+          className={`rounded-2xl px-4 py-2.5 text-xs font-bold border flex items-center justify-between gap-2 animate-in fade-in duration-150 ${
+            orderSyncFeedback.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : orderSyncFeedback.type === 'saving'
+              ? 'bg-slate-100 border-slate-200 text-slate-700'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <span>{orderSyncFeedback.text}</span>
+          {orderSyncFeedback.type === 'error' && (
+            <button
+              type="button"
+              onClick={() => setOrderSyncFeedback(null)}
+              className="text-rose-600 hover:text-rose-800 cursor-pointer font-black"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
+
       {/* General Admin Module Reordering Hint Banner */}
       {isGeneralAdmin && isReorderMode && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-150">
@@ -419,8 +445,32 @@ export default function LandingPage({
             </button>
             <button
               type="button"
-              onClick={() => setIsReorderMode(false)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer"
+              disabled={orderSyncFeedback?.type === 'saving'}
+              onClick={async () => {
+                setOrderSyncFeedback({
+                  type: 'saving',
+                  text: isAr ? 'جاري حفظ ومزامنة ترتيب الوحدات لجميع الأجهزة...' : 'Syncing module order to all users & devices...',
+                });
+                const res = await flushModuleOrderToFirestore(moduleOrder);
+                if (res?.ok) {
+                  setIsReorderMode(false);
+                  setOrderSyncFeedback({
+                    type: 'saved',
+                    text: isAr
+                      ? 'تم حفظ ومزامنة ترتيب الوحدات سحابياً لجميع المستخدمين والأجهزة ✓'
+                      : 'Module order saved & synced across all users and devices ✓',
+                  });
+                  setTimeout(() => setOrderSyncFeedback(null), 3500);
+                } else {
+                  setOrderSyncFeedback({
+                    type: 'error',
+                    text: isAr
+                      ? `تعذر مزامنة الترتيب مع السحابة: ${res?.error || 'خطأ غير معروف'}`
+                      : `Failed syncing module order to cloud: ${res?.error || 'Unknown error'}`,
+                  });
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold transition cursor-pointer"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>{isAr ? 'حفظ وإنهاء' : 'Done'}</span>
