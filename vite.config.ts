@@ -3,9 +3,26 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+function tawoosFirestoreTelemetryPlugin() {
+  const shimPath = path.resolve(__dirname, 'src/utils/firestoreTelemetryShim.js');
+  return {
+    name: 'tawoos-firestore-telemetry',
+    enforce: 'pre' as const,
+    resolveId(source: string, importer?: string) {
+      if (source === 'firebase/firestore' && importer) {
+        const cleanImporter = importer.split('?')[0].split('#')[0];
+        if (!cleanImporter.includes('node_modules') && path.resolve(cleanImporter) !== shimPath) {
+          return shimPath;
+        }
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [tawoosFirestoreTelemetryPlugin(), react(), tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

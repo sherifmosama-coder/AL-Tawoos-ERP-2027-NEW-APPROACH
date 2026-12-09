@@ -45,7 +45,8 @@ import {
   Receipt,
   Truck,
   Handshake,
-  LogOut
+  LogOut,
+  Gauge
 } from 'lucide-react';
 import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
@@ -102,6 +103,14 @@ import DuesTrackingMaster from './components/DuesTrackingMaster';
 import FinanceUpcomingView from './components/FinanceUpcomingView';
 import AdminControlPanel from './components/AdminControlPanel';
 import ScopedPermissionMatrixModal from './components/ScopedPermissionMatrixModal';
+import FirebaseQuotaModal from './components/FirebaseQuotaModal';
+import {
+  fetchFirebaseQuotaSnapshot,
+  getCachedFirebaseQuotaSnapshot,
+  clearFirebaseQuotaCache,
+  CLIENT_QUOTA_TTL_MS,
+} from './utils/firebaseQuotaClient';
+import { setActiveQuotaModuleContext } from './utils/firebaseQuotaTelemetry';
 import { useHeaderAlerts } from './hooks/useHeaderAlerts';
 import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
@@ -243,6 +252,11 @@ export default function App() {
   }, []);
   const [showCollapsedUserMenu, setShowCollapsedUserMenu] = useState(false);
   const [collapsedTooltip, setCollapsedTooltip] = useState(null); // { label, color, top, rectLeft, rectRight }
+  const [quotaSnapshot, setQuotaSnapshot] = useState(() => getCachedFirebaseQuotaSnapshot());
+  const [quotaLoading, setQuotaLoading] = useState(false);
+  const [quotaError, setQuotaError] = useState('');
+  const [showQuotaModal, setShowQuotaModal] = useState(false);
+  const [quotaHoverCard, setQuotaHoverCard] = useState(null); // { top, rectLeft, rectRight }
   const [usersList, setUsersList] = useState(INITIAL_SEED_USERS);
   const collapsedUserMenuRef = useRef(null);
 
@@ -727,6 +741,39 @@ export default function App() {
     }
     return startAutoRestoreScheduler({ currentUser: authenticatedErpUser });
   }, [authState.status, authState.claims?.isGeneralAdmin, authenticatedErpUser]);
+
+  // Keep zero-cost session attribution tagged with active ERP tab
+  useEffect(() => {
+    setActiveQuotaModuleContext(activeTab);
+  }, [activeTab]);
+
+  const loadFirebaseQuota = async (forceRefresh = false) => {
+    setQuotaLoading(true);
+    setQuotaError('');
+    try {
+      const data = await fetchFirebaseQuotaSnapshot({ forceRefresh });
+      setQuotaSnapshot(data);
+    } catch (err) {
+      setQuotaError(err?.message || 'Failed to load Firebase quota telemetry');
+    } finally {
+      setQuotaLoading(false);
+    }
+  };
+
+  // Cached 30-minute background Firebase Quota sync (General Admin only)
+  useEffect(() => {
+    if (
+      authState.status !== 'authenticated' ||
+      !(authState.claims?.isGeneralAdmin || authenticatedErpUser?.isGeneralAdmin)
+    ) {
+      clearFirebaseQuotaCache();
+      setQuotaSnapshot(null);
+      return undefined;
+    }
+    loadFirebaseQuota(false);
+    const timer = setInterval(() => loadFirebaseQuota(false), CLIENT_QUOTA_TTL_MS);
+    return () => clearInterval(timer);
+  }, [authState.status, authState.claims?.isGeneralAdmin, authenticatedErpUser?.isGeneralAdmin]);
 
   // Live Real-Time Actions Required & Notifications Hub (only subscribe once authenticated)
   const headerAlerts = useHeaderAlerts(
@@ -1251,21 +1298,66 @@ export default function App() {
               <div className="md:hidden space-y-2 p-1">
                 {/* 1. Admin Panel Link */}
                 {(currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(activeTab === 'admin_panel' ? 'landing' : 'admin_panel');
-                      setIsSidebarVisible(false);
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border min-h-[42px] ${
-                      activeTab === 'admin_panel'
-                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
-                    }`}
-                  >
-                    <ShieldAlert className={`h-4 w-4 shrink-0 ${activeTab === 'admin_panel' ? 'text-white' : 'text-emerald-600'}`} />
-                    <span>{isAr ? 'لوحة التحكم العامة' : 'Admin Panel'}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(activeTab === 'admin_panel' ? 'landing' : 'admin_panel');
+                        setIsSidebarVisible(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border min-h-[42px] ${
+                        activeTab === 'admin_panel'
+                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
+                      }`}
+                    >
+                      <ShieldAlert className={`h-4 w-4 shrink-0 ${activeTab === 'admin_panel' ? 'text-white' : 'text-emerald-600'}`} />
+                      <span>{isAr ? 'لوحة التحكم العامة' : 'Admin Panel'}</span>
+                    </button>
+
+                    {/* Mobile Firebase Quota & Usage Trigger */}
+                    {(() => {
+                      const peakPct = Number(quotaSnapshot?.summary?.peakUtilizationPct || 0);
+                      const hasOk = Boolean(quotaSnapshot?.ok);
+                      const statusLevel = quotaSnapshot?.summary?.statusLevel || 'healthy';
+                      const dotClass = !hasOk
+                        ? 'bg-slate-400'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-500'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500';
+                      const pillClass = !hasOk
+                        ? 'bg-slate-200 text-slate-700'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-100 text-rose-800'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-100 text-emerald-800';
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowQuotaModal(true);
+                            setIsSidebarVisible(false);
+                            if (!quotaSnapshot) loadFirebaseQuota(false);
+                          }}
+                          className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200 min-h-[42px]"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="relative inline-flex shrink-0">
+                              <Gauge className="h-4 w-4 text-slate-700" />
+                              <span className={`absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full ring-2 ring-slate-100 ${dotClass}`} />
+                            </span>
+                            <span className="truncate">{isAr ? 'حصة واستهلاك Firebase' : 'Firebase Quota'}</span>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${pillClass}`}>
+                            {hasOk ? `${peakPct.toFixed(0)}%` : quotaLoading ? '...' : 'IAM'}
+                          </span>
+                        </button>
+                      );
+                    })()}
+                  </>
                 )}
 
                 {/* 2. User Persona Selector (Admin Only) or Authenticated Identity */}
@@ -1317,53 +1409,175 @@ export default function App() {
                   </div>
                 )}
 
-                {/* 3. Language Toggle */}
-                <button
-                  type="button"
-                  onClick={toggleLanguage}
-                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200 min-h-[44px]"
-                >
-                  <div className="flex items-center gap-2">
-                    <Globe className="h-4 w-4 text-emerald-600 shrink-0" />
-                    <span>{isAr ? 'لغة الواجهة:' : 'Language:'}</span>
-                  </div>
-                  <span className="text-emerald-700 font-extrabold bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 text-xs">
-                    {isAr ? 'English' : 'العربية'}
-                  </span>
-                </button>
               </div>
 
               {/* --- DESKTOP SIDEBAR CONTROLS (hidden on mobile drawer) --- */}
               <div className="hidden md:block space-y-1.5">
-                {/* 1. General Admin Control Panel Button */}
+                {/* 1. General Admin Control Panel Button + Firebase Quota Monitor */}
                 {(currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
-                  <div className="relative group">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(activeTab === 'admin_panel' ? 'landing' : 'admin_panel');
-                        setShowCollapsedUserMenu(false);
-                      }}
-                      className={`w-full flex items-center rounded-xl text-xs font-bold transition cursor-pointer border ${
-                        isSidebarExpanded ? 'gap-2.5 px-3 py-2 justify-start' : 'justify-center p-2.5'
-                      } ${
-                        activeTab === 'admin_panel'
-                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
-                      }`}
-                      title={isSidebarExpanded ? undefined : (isAr ? 'لوحة التحكم العامة' : 'Admin Control Panel')}
-                    >
-                      <ShieldAlert className={`h-4 w-4 shrink-0 ${activeTab === 'admin_panel' ? 'text-white' : 'text-emerald-600'}`} />
-                      {isSidebarExpanded && (
-                        <span className="truncate">{isAr ? 'لوحة التحكم العامة' : 'Admin Panel'}</span>
+                  <>
+                    <div className="relative group">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(activeTab === 'admin_panel' ? 'landing' : 'admin_panel');
+                          setShowCollapsedUserMenu(false);
+                        }}
+                        className={`w-full flex items-center rounded-xl text-xs font-bold transition cursor-pointer border ${
+                          isSidebarExpanded ? 'gap-2.5 px-3 py-2 justify-start' : 'justify-center p-2.5'
+                        } ${
+                          activeTab === 'admin_panel'
+                            ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
+                        }`}
+                        title={isSidebarExpanded ? undefined : (isAr ? 'لوحة التحكم العامة' : 'Admin Control Panel')}
+                      >
+                        <ShieldAlert className={`h-4 w-4 shrink-0 ${activeTab === 'admin_panel' ? 'text-white' : 'text-emerald-600'}`} />
+                        {isSidebarExpanded && (
+                          <span className="truncate">{isAr ? 'لوحة التحكم العامة' : 'Admin Panel'}</span>
+                        )}
+                      </button>
+                      {!isSidebarExpanded && (
+                        <div className="absolute start-full top-1/2 -translate-y-1/2 ms-2.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xl whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 z-50">
+                          {isAr ? 'لوحة التحكم العامة' : 'Admin Control Panel'}
+                        </div>
                       )}
-                    </button>
-                    {!isSidebarExpanded && (
-                      <div className="absolute start-full top-1/2 -translate-y-1/2 ms-2.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xl whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 z-50">
-                        {isAr ? 'لوحة التحكم العامة' : 'Admin Control Panel'}
-                      </div>
-                    )}
-                  </div>
+                    </div>
+
+                    {/* Desktop Firebase Quota & Usage Trigger + Hover Progress Bar Card */}
+                    {(() => {
+                      const peakPct = Number(quotaSnapshot?.summary?.peakUtilizationPct || 0);
+                      const hasOk = Boolean(quotaSnapshot?.ok);
+                      const statusLevel = quotaSnapshot?.summary?.statusLevel || 'healthy';
+                      const dotClass = !hasOk
+                        ? 'bg-slate-400'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-500'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500';
+                      const pillClass = !hasOk
+                        ? 'bg-slate-200 text-slate-700'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-100 text-rose-800'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-100 text-emerald-800';
+                      const barClass = !hasOk
+                        ? 'bg-slate-400'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-500'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500';
+                      const updateAnchor = (e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setQuotaHoverCard({
+                          bottom: window.innerHeight - rect.bottom,
+                          rectLeft: rect.left,
+                          rectRight: rect.right,
+                        });
+                      };
+                      return (
+                        <div
+                          className="relative"
+                          onMouseEnter={updateAnchor}
+                          onMouseLeave={() => setQuotaHoverCard(null)}
+                        >
+                          <button
+                            type="button"
+                            onFocus={updateAnchor}
+                            onBlur={() => setQuotaHoverCard(null)}
+                            onClick={() => {
+                              setQuotaHoverCard(null);
+                              setShowCollapsedUserMenu(false);
+                              setShowQuotaModal(true);
+                              if (!quotaSnapshot) loadFirebaseQuota(false);
+                            }}
+                            aria-label={isAr ? 'مراقب حصة واستهلاك Firebase' : 'Firebase Quota & Usage'}
+                            className={`w-full flex items-center rounded-xl text-xs font-bold transition cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200 ${
+                              isSidebarExpanded ? 'justify-between gap-2 px-3 py-2' : 'justify-center p-2.5'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="relative inline-flex shrink-0">
+                                <Gauge className="h-4 w-4 text-slate-700" />
+                                <span className={`absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full ring-2 ring-slate-100 ${dotClass}`} />
+                              </span>
+                              {isSidebarExpanded && (
+                                <span className="truncate">{isAr ? 'حصة Firebase' : 'Firebase Quota'}</span>
+                              )}
+                            </div>
+                            {isSidebarExpanded && (
+                              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums shrink-0 ${pillClass}`}>
+                                {hasOk ? `${peakPct.toFixed(0)}%` : quotaLoading ? '...' : 'IAM'}
+                              </span>
+                            )}
+                          </button>
+
+                          {quotaHoverCard && !showQuotaModal && (
+                            <div
+                              style={{
+                                bottom: `${Math.max(12, quotaHoverCard.bottom)}px`,
+                                ...(isAr
+                                  ? { right: `${window.innerWidth - quotaHoverCard.rectLeft + 10}px` }
+                                  : { left: `${quotaHoverCard.rectRight + 10}px` }),
+                              }}
+                              className="hidden md:block fixed z-[130] w-64 pointer-events-none rounded-2xl bg-slate-900/95 text-white p-3.5 shadow-2xl border border-slate-700/80 backdrop-blur-xs space-y-2 text-start"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-extrabold text-white">
+                                  {isAr ? 'ذروة استهلاك Firebase' : 'Firebase Peak Quota'}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums ${pillClass}`}>
+                                  {hasOk ? `${peakPct.toFixed(1)}%` : quotaLoading ? '...' : (isAr ? 'إعداد مطلوب' : 'Setup')}
+                                </span>
+                              </div>
+                              <div className="h-2 w-full rounded-full bg-slate-700 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${barClass}`}
+                                  style={{ width: `${Math.min(100, Math.max(0, hasOk ? peakPct : 0))}%` }}
+                                />
+                              </div>
+                              {hasOk ? (
+                                <div className="space-y-0.5 text-[11px] text-slate-300">
+                                  <div className="truncate">
+                                    {isAr ? 'الأعلى:' : 'Top driver:'}{' '}
+                                    <span className="text-white font-bold">
+                                      {isAr
+                                        ? quotaSnapshot.summary.bottleneckLabelAr
+                                        : quotaSnapshot.summary.bottleneckLabelEn}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-400">
+                                    {isAr ? 'تجاوز الشهر المقدر:' : 'Est. MTD overage:'}{' '}
+                                    <span className="text-emerald-300 font-bold">
+                                      ${Number(quotaSnapshot.summary.mtdEstimatedOverageUsd || 0).toFixed(2)}
+                                    </span>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-amber-300 leading-snug">
+                                  {quotaLoading
+                                    ? isAr
+                                      ? 'جاري مزامنة بيانات Google Cloud Monitoring...'
+                                      : 'Syncing Google Cloud Monitoring...'
+                                    : isAr
+                                      ? 'اضغط لعرض حالة الربط والتفاصيل'
+                                      : 'Click to inspect status & details'}
+                                </div>
+                              )}
+                              <div className="pt-1 border-t border-slate-700/80 text-[10px] text-slate-400">
+                                {isAr
+                                  ? 'اضغط لفتح التفاصيل وتحليل استهلاك المهام'
+                                  : 'Click for full details & ERP task insights'}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </>
                 )}
 
                 {/* 2. User Persona Switcher (Admin Only) */}
@@ -1447,28 +1661,6 @@ export default function App() {
                   )}
                 </div>
                 )}
-
-                {/* 3. Language Toggle Button */}
-                <div className="relative group">
-                  <button
-                    type="button"
-                    onClick={toggleLanguage}
-                    className={`w-full flex items-center rounded-xl text-xs font-bold transition cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200 ${
-                      isSidebarExpanded ? 'gap-2.5 px-3 py-2 justify-start' : 'justify-center p-2.5'
-                    }`}
-                    title={isSidebarExpanded ? undefined : (isAr ? 'تبديل اللغة' : 'Toggle Language')}
-                  >
-                    <Globe className="h-4 w-4 text-emerald-600 shrink-0" />
-                    {isSidebarExpanded && (
-                      <span className="truncate">{isAr ? 'English' : 'العربية'}</span>
-                    )}
-                  </button>
-                  {!isSidebarExpanded && (
-                    <div className="absolute start-full top-1/2 -translate-y-1/2 ms-2.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xl whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 z-50">
-                      {isAr ? 'English' : 'العربية'}
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
           </aside>
@@ -1874,6 +2066,19 @@ export default function App() {
         usersList={usersList}
         departmentsList={departmentsList}
       />
+
+      {/* General Admin Only: Firebase Quota & Consumption Details Modal */}
+      {(currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
+        <FirebaseQuotaModal
+          isOpen={showQuotaModal}
+          onClose={() => setShowQuotaModal(false)}
+          snapshot={quotaSnapshot}
+          loading={quotaLoading}
+          errorText={quotaError}
+          onRefresh={(force) => loadFirebaseQuota(Boolean(force))}
+          isAr={isAr}
+        />
+      )}
 
       {/* Global Real-Time Collaborative Comment Overlays (Google Sheets Engine) */}
       <CommentContextMenu />

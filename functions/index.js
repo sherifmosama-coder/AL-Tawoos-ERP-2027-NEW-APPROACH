@@ -111,6 +111,7 @@ import {
   scheduledAggregatesRollup,
 } from "./aggregates/rollupsEngine.js";
 import { systemSoftDeleteDocument } from "./shared/softDeleteEngine.js";
+import { systemGetFirebaseQuota } from "./system/quotaMonitoringEngine.js";
 
 initializeApp();
 const db = getFirestore();
@@ -190,6 +191,7 @@ export {
   aggregatesRebuildAll,
   scheduledAggregatesRollup,
   systemSoftDeleteDocument,
+  systemGetFirebaseQuota,
 };
 
 // Note: Firestore Eventarc triggers (onDocumentCreated / onDocumentWritten) require co-located
