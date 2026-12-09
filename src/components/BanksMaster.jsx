@@ -675,6 +675,13 @@ export default function BanksMaster({
           bankConfig={bankConfig}
           bankTransactions={bankTransactions}
           bankStatements={bankStatements}
+          accountsList={accountsList}
+          clientsList={clientsList}
+          suppliersList={suppliersList}
+          cashSafesList={cashSafesList}
+          costCentersList={costCentersList}
+          accountingLinks={accountingLinks}
+          permissions={permissions}
           canEditBankTx={canEditBankTx}
           currentUser={currentUser}
           onInspectJournalAsOf={({ accountId, endDate }) => {
@@ -713,6 +720,13 @@ export default function BanksMaster({
         bankConfig={bankConfig}
         bankTransactions={bankTransactions}
         bankStatements={bankStatements}
+        accountsList={accountsList}
+        clientsList={clientsList}
+        suppliersList={suppliersList}
+        cashSafesList={cashSafesList}
+        costCentersList={costCentersList}
+        accountingLinks={accountingLinks}
+        permissions={permissions}
         canEditBankTx={canEditBankTx}
         currentUser={currentUser}
         onInspectJournalAsOf={({ accountId, endDate }) => {

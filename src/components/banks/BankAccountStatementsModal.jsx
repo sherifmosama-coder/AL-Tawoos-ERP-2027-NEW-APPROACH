@@ -16,6 +16,13 @@ export default function BankAccountStatementsModal({
   bankConfig = {},
   bankTransactions = [],
   bankStatements = [],
+  accountsList = [],
+  clientsList = [],
+  suppliersList = [],
+  cashSafesList = [],
+  costCentersList = [],
+  accountingLinks = {},
+  permissions = {},
   canEditBankTx = false,
   currentUser = {},
   onInspectJournalAsOf = () => {},
@@ -71,7 +78,7 @@ export default function BankAccountStatementsModal({
         onClose();
       }}
       dir={isAr ? 'rtl' : 'ltr'}
-      className="m-auto w-[min(1120px,calc(100vw-1.5rem))] max-h-[92dvh] rounded-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl p-0 overflow-hidden open:flex open:flex-col"
+      className="m-auto w-[min(1380px,calc(100vw-1.5rem))] max-h-[92dvh] rounded-3xl border border-slate-200 bg-white text-slate-900 shadow-2xl p-0 overflow-hidden open:flex open:flex-col"
     >
       <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-slate-900 text-white shrink-0">
         <div className="flex items-center gap-3 min-w-0">
@@ -109,6 +116,13 @@ export default function BankAccountStatementsModal({
             bankConfig={bankConfig}
             bankTransactions={bankTransactions}
             bankStatements={bankStatements}
+            accountsList={accountsList}
+            clientsList={clientsList}
+            suppliersList={suppliersList}
+            cashSafesList={cashSafesList}
+            costCentersList={costCentersList}
+            accountingLinks={accountingLinks}
+            permissions={permissions}
             lockedAccountId={bankAccount.id}
             canEditBankTx={canEditBankTx}
             currentUser={currentUser}

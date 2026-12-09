@@ -59,6 +59,7 @@ export default function BankTransactionsJournal({
   onClearInitialAccount = () => {},
   initialFilterSeed = null,
   onClearInitialFilterSeed = () => {},
+  reconciliationContext = null, // { bankAccountId, periodStart, periodEnd, addTriggerSeq }
   isAr = true,
 }) {
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
@@ -125,6 +126,36 @@ export default function BankTransactionsJournal({
     window.addEventListener('app_focus_bank_tx', handler);
     return () => window.removeEventListener('app_focus_bank_tx', handler);
   }, []);
+
+  useEffect(() => {
+    if (!reconciliationContext?.bankAccountId) return;
+    setAccountFilter(reconciliationContext.bankAccountId);
+    setGroupFilter('all');
+  }, [reconciliationContext?.bankAccountId]);
+
+  const lastHandledAddSeqRef = useRef(0);
+  useEffect(() => {
+    const seq = Number(reconciliationContext?.addTriggerSeq || 0);
+    if (!seq || seq === lastHandledAddSeqRef.current) return;
+    lastHandledAddSeqRef.current = seq;
+    setIsAddingInline(false);
+    setEditingInlineId(null);
+    setFullModalState({
+      isOpen: true,
+      mode: 'create',
+      seed: {
+        bankAccountId: reconciliationContext.bankAccountId || '',
+        postingDate: reconciliationContext.periodEnd || new Date().toISOString().slice(0, 10),
+        expectedValueDate: reconciliationContext.periodEnd || new Date().toISOString().slice(0, 10),
+        valueDate: reconciliationContext.periodEnd || new Date().toISOString().slice(0, 10),
+        status: 'done',
+      },
+    });
+  }, [
+    reconciliationContext?.addTriggerSeq,
+    reconciliationContext?.bankAccountId,
+    reconciliationContext?.periodEnd,
+  ]);
 
   // Inline / Modal / Popover / Audit States
   const [isAddingInline, setIsAddingInline] = useState(false);
@@ -373,7 +404,8 @@ export default function BankTransactionsJournal({
         </div>
       )}
 
-      {/* Compact Summary Strip */}
+      {/* Compact Summary Strip (hidden in compact reconciliation panel) */}
+      {!reconciliationContext && (
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
         <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs">
           <span className="text-[10px] font-bold text-slate-500 block">{isAr ? 'الوارد المنفذ (Done)' : 'Cleared Inflows'}</span>
@@ -398,6 +430,7 @@ export default function BankTransactionsJournal({
           <span className="font-mono font-black text-sm text-purple-800">{formatMoney(kpis.feesTotal)}</span>
         </div>
       </div>
+      )}
 
       {/* Action & Filter Ribbon */}
       <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs space-y-2.5">
@@ -414,29 +447,33 @@ export default function BankTransactionsJournal({
               />
             </div>
 
-            <div className="w-56 text-xs">
-              <SearchableSelect
-                options={accountSelectOptions}
-                value={accountFilter}
-                onChange={(val) => setAccountFilter(val || 'all')}
-                placeholder={isAr ? 'كل الحسابات' : 'All Accounts'}
-                isAr={isAr}
-              />
-            </div>
+            {!reconciliationContext && (
+              <>
+                <div className="w-56 text-xs">
+                  <SearchableSelect
+                    options={accountSelectOptions}
+                    value={accountFilter}
+                    onChange={(val) => setAccountFilter(val || 'all')}
+                    placeholder={isAr ? 'كل الحسابات' : 'All Accounts'}
+                    isAr={isAr}
+                  />
+                </div>
 
-            <div className="min-w-[120px]">
-              <AdaptiveSelect
-                options={[
-                  { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
-                  ...bankGroups.map((g) => ({ value: g, label: g })),
-                ]}
-                value={groupFilter}
-                onChange={(val) => setGroupFilter(val || 'all')}
-                placeholder={isAr ? 'كل البنوك' : 'All Banks'}
-                isAr={isAr}
-                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
-              />
-            </div>
+                <div className="min-w-[120px]">
+                  <AdaptiveSelect
+                    options={[
+                      { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
+                      ...bankGroups.map((g) => ({ value: g, label: g })),
+                    ]}
+                    value={groupFilter}
+                    onChange={(val) => setGroupFilter(val || 'all')}
+                    placeholder={isAr ? 'كل البنوك' : 'All Banks'}
+                    isAr={isAr}
+                    className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
+                  />
+                </div>
+              </>
+            )}
 
             <select
               value={statusFilter}
@@ -618,6 +655,17 @@ export default function BankTransactionsJournal({
                   const debitVal = Number(tx.debit) || 0;
                   const creditVal = Number(tx.credit) || 0;
                   const isHighlighted = highlightedTxId === tx.id;
+                  const effDate = String(activeDate || '').slice(0, 10);
+                  const hasPeriodCtx = Boolean(
+                    reconciliationContext?.periodStart && reconciliationContext?.periodEnd
+                  );
+                  const isInTargetPeriod =
+                    !hasPeriodCtx ||
+                    Boolean(
+                      effDate &&
+                        effDate >= reconciliationContext.periodStart &&
+                        effDate <= reconciliationContext.periodEnd
+                    );
 
                   return (
                     <tr
@@ -628,6 +676,10 @@ export default function BankTransactionsJournal({
                       className={`transition ${
                         isHighlighted
                           ? 'bg-amber-50 ring-2 ring-amber-400'
+                          : hasPeriodCtx && !isInTargetPeriod
+                          ? 'bg-slate-50/40 opacity-50 hover:opacity-100'
+                          : hasPeriodCtx && isInTargetPeriod
+                          ? 'bg-blue-50/35 hover:bg-blue-50/60 border-s-4 border-s-blue-600'
                           : tx.status === 'cancelled' || tx.status === 'rejected'
                           ? 'bg-slate-50/70 opacity-75'
                           : isFeeRow
