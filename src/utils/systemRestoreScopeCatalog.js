@@ -49,6 +49,7 @@ export const OPERATIONAL_COLLECTIONS_COMPLETE = [
   'fg_daily_stocktakes',
   'cash_transactions',
   'bank_transactions',
+  'bank_statements',
   'cash_count_sessions',
   'journal_entries',
   'custody_ledger',
@@ -966,7 +967,7 @@ function buildTabRelationalDefinition(moduleId, tabId, architecture = APP_ARCHIT
 
   if (moduleId === 'finance' && tabId === 'banks') {
     return {
-      primaryCollections: ['corporate_banks', 'bank_accounts', 'bank_transactions'],
+      primaryCollections: ['corporate_banks', 'bank_accounts', 'bank_transactions', 'bank_statements', 'bank_statement_blobs'],
       cascadeRules: [
         {
           collection: 'cash_transactions',

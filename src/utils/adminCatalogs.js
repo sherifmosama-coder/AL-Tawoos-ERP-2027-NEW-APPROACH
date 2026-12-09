@@ -263,6 +263,8 @@ export const COLLECTION_DISPLAY_NAMES = {
   fg_daily_stocktakes: { ar: 'الجرد اليومي للمنتج التام', en: 'FG Daily Stocktakes' },
   cash_transactions: { ar: 'سجل حركات وسندات الخزينة والبنوك', en: 'Cash & Bank Vouchers' },
   bank_transactions: { ar: 'سجل الحركات البنكية والشيكات (3-Date Journal)', en: 'Bank Transactions & Clearing Journal' },
+  bank_statements: { ar: 'أرشيف كشوف الحساب البنكية (PDF)', en: 'Bank Statements PDF Archive' },
+  bank_statement_blobs: { ar: 'ملفات كشوف الحساب البنكية (Chunks)', en: 'Bank Statement PDF Blobs' },
   cash_count_sessions: { ar: 'محاضر جرد ومطابقة الخزينة', en: 'Cash Count Audit Sessions' },
   journal_entries: { ar: 'دفتر قيود اليومية العامة', en: 'Journal Entries Ledger' },
   custody_ledger: { ar: 'سجل العهد النقدية والسلف', en: 'Custodies & Advances Ledger' },
@@ -828,6 +830,8 @@ export const PURGE_TARGETS_CATALOG = [
     primaryCollections: [
       'cash_transactions',
       'bank_transactions',
+      'bank_statements',
+      'bank_statement_blobs',
       'custody_ledger',
       'custody_advance_drafts',
       'custodies_and_advances',

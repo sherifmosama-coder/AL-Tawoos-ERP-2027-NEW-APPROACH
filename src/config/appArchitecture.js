@@ -803,13 +803,14 @@ export const APP_ARCHITECTURE = {
         },
         banks: {
           id: "banks",
-          collection: "corporate_banks,bank_transactions,system_config",
+          collection: "corporate_banks,bank_transactions,bank_statements,system_config",
           labelAr: "الحسابات البنكية والشيكات",
           labelEn: "Bank Accounts & Cheques",
           icon: "Landmark",
           subtabs: [
             { id: "overview", labelAr: "دليل الحسابات والأرصدة", labelEn: "Accounts Directory Overview", isDefault: true },
             { id: "journal", labelAr: "سجل الحركات البنكية", labelEn: "Transactions Journal" },
+            { id: "statements", labelAr: "كشوف الحساب البنكية", labelEn: "Bank Statements" },
             { id: "configuration", labelAr: "التهيئة والإعدادات", labelEn: "Configuration" }
           ],
           actions: [

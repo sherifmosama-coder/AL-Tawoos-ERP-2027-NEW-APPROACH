@@ -57,6 +57,8 @@ export default function BankTransactionsJournal({
   permissions = {},
   initialAccountFilter = 'all',
   onClearInitialAccount = () => {},
+  initialFilterSeed = null,
+  onClearInitialFilterSeed = () => {},
   isAr = true,
 }) {
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
@@ -84,6 +86,16 @@ export default function BankTransactionsJournal({
       onClearInitialAccount();
     }
   }, [initialAccountFilter, onClearInitialAccount]);
+
+  useEffect(() => {
+    if (!initialFilterSeed) return;
+    if (initialFilterSeed.accountId) setAccountFilter(initialFilterSeed.accountId);
+    if (initialFilterSeed.dateField) setDateField(initialFilterSeed.dateField);
+    if (initialFilterSeed.startDate !== undefined) setStartDate(initialFilterSeed.startDate || '');
+    if (initialFilterSeed.endDate !== undefined) setEndDate(initialFilterSeed.endDate || '');
+    if (initialFilterSeed.statusFilter) setStatusFilter(initialFilterSeed.statusFilter);
+    onClearInitialFilterSeed();
+  }, [initialFilterSeed, onClearInitialFilterSeed]);
 
   useEffect(() => {
     const focusTx = (targetId) => {

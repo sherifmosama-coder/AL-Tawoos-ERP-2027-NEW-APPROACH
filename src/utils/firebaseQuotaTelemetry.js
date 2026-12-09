@@ -53,6 +53,8 @@ const COLLECTION_ERP_LABELS = {
   journal_entries: { en: 'General Ledger Entries', ar: 'قيود اليومية العامة' },
   cash_transactions: { en: 'Cash Safe Vouchers', ar: 'حركات الخزينة النقدية' },
   bank_transactions: { en: 'Bank Transactions', ar: 'الحركات البنكية' },
+  bank_statements: { en: 'Bank Statements Archive', ar: 'أرشيف كشوف الحساب' },
+  bank_statement_blobs: { en: 'Bank Statement PDF Blobs', ar: 'ملفات PDF لكشوف الحساب' },
   dues_settlements: { en: 'Dues Settlements', ar: 'تسويات المستحقات' },
   dues_batches: { en: 'Supplier Payment Batches', ar: 'دفعات سداد الموردين' },
   client_advances: { en: 'Client Advances', ar: 'الدفعات المقدمة للعملاء' },

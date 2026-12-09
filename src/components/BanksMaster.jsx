@@ -6,11 +6,9 @@ import {
   ExternalLink,
   Search,
   BookOpen,
-  CheckCircle2,
-  ShieldCheck,
-  TrendingUp,
-  AlertTriangle,
   FileSpreadsheet,
+  FileText,
+  CalendarDays,
   ArrowRight
 } from 'lucide-react';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
@@ -28,6 +26,8 @@ import {
 import BanksConfigTab from './banks/BanksConfigTab';
 import BankGroupAvatar from './banks/BankGroupAvatar';
 import BankTransactionsJournal from './banks/BankTransactionsJournal';
+import BankStatementsWorkspace from './banks/BankStatementsWorkspace';
+import BankAccountStatementsModal from './banks/BankAccountStatementsModal';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 
 export default function BanksMaster({
@@ -39,20 +39,24 @@ export default function BanksMaster({
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
   const bankPerms = permissions?.actions?.banks || {};
   const canConfigureBanks = isGeneralAdmin || Boolean(bankPerms.canConfigureBanks);
+  const canEditBankTx = isGeneralAdmin || bankPerms.canEditBankTx !== false;
   const canOpenMasterData = isGeneralAdmin || permissions?.modules?.bank_accounts !== false;
 
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
       if (window.__appFocusBankTxId) return 'journal';
       const sub = getScopedHashParams(['banks']).get('subTab');
-      if (['overview', 'journal', 'configuration'].includes(sub)) return sub;
+      if (['overview', 'journal', 'statements', 'configuration'].includes(sub)) return sub;
     }
     return 'overview';
-  }); // 'overview' | 'journal' | 'configuration'
+  }); // 'overview' | 'journal' | 'statements' | 'configuration'
   const [journalAccountSeed, setJournalAccountSeed] = useState('all');
+  const [journalFilterSeed, setJournalFilterSeed] = useState(null);
+  const [statementsModalAccountId, setStatementsModalAccountId] = useState('');
   const [banksList, setBanksList] = useState([]);
   const [bankConfig, setBankConfig] = useState({});
   const [bankTransactions, setBankTransactions] = useState([]);
+  const [bankStatements, setBankStatements] = useState([]);
   const [accountsList, setAccountsList] = useState([]);
   const [clientsList, setClientsList] = useState([]);
   const [suppliersList, setSuppliersList] = useState([]);
@@ -66,7 +70,7 @@ export default function BanksMaster({
   useEffect(() => {
     const syncFromHash = () => {
       const sub = getScopedHashParams(['banks']).get('subTab');
-      if (['overview', 'journal', 'configuration'].includes(sub)) {
+      if (['overview', 'journal', 'statements', 'configuration'].includes(sub)) {
         setActiveSubTab(sub);
       }
     };
@@ -121,6 +125,14 @@ export default function BanksMaster({
       setBankTransactions(list);
     });
 
+    const unsubStatements = onSnapshot(collection(db, 'bank_statements'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((d) => !d.isDeleted);
+      list.sort((a, b) => String(b.periodEnd || '').localeCompare(String(a.periodEnd || '')));
+      setBankStatements(list);
+    });
+
     const unsubCoa = onSnapshot(collection(db, 'chart_of_accounts'), (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.isDeleted);
       list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
@@ -154,6 +166,7 @@ export default function BanksMaster({
       unsubBanks();
       unsubConfig();
       unsubBankTxs();
+      unsubStatements();
       unsubCoa();
       unsubClients();
       unsubSuppliers();
@@ -176,6 +189,16 @@ export default function BanksMaster({
     });
     return map;
   }, [bankConfig.chequeBookRanges]);
+
+  const statementsCountByAccount = useMemo(() => {
+    const map = {};
+    (bankStatements || []).forEach((s) => {
+      if (s && !s.isDeleted && s.bankAccountId) {
+        map[s.bankAccountId] = (map[s.bankAccountId] || 0) + 1;
+      }
+    });
+    return map;
+  }, [bankStatements]);
 
   const bankGroups = useMemo(() => {
     return Array.from(new Set(banksList.map((b) => inferBankGroup(b)))).sort();
@@ -279,6 +302,25 @@ export default function BanksMaster({
                 {pendingBankTxCount} {isAr ? 'معلق' : 'pend'}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectSubTab('statements')}
+            aria-current={activeSubTab === 'statements' ? 'page' : undefined}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+              activeSubTab === 'statements'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <CalendarDays className="h-4 w-4 shrink-0" />
+            <span>{isAr ? 'كشوف الحساب البنكية' : 'Bank Statements'}</span>
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+              activeSubTab === 'statements' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+            }`}>
+              {bankStatements.length}
+            </span>
           </button>
         </div>
 
@@ -468,8 +510,7 @@ export default function BanksMaster({
                 const liveMetrics = computeAccountLiveAndProjectedMetrics(bank, bankTransactions);
                 const bookBalance = getAccountBookBalance(bank);
                 const activeBooksCount = chequeBooksByAccount[bank.id] || 0;
-                const hasAccountOverride = Boolean(bankConfig?.accountRuleOverrides?.[bank.id]);
-                const hasBankRules = Boolean(bankConfig?.bankRules?.[bankGroup]);
+                const stmtCount = statementsCountByAccount[bank.id] || 0;
 
                 return (
                   <div
@@ -502,6 +543,15 @@ export default function BanksMaster({
                               {bank.isCps && (
                                 <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
                                   CPS
+                                </span>
+                              )}
+                              {activeBooksCount > 0 && (
+                                <span
+                                  title={isAr ? `دفاتر الشيكات النشطة: ${activeBooksCount}` : `Active Cheque Books: ${activeBooksCount}`}
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200"
+                                >
+                                  <BookOpen className="h-3 w-3" />
+                                  <span>{activeBooksCount}</span>
                                 </span>
                               )}
                             </div>
@@ -562,43 +612,26 @@ export default function BanksMaster({
                     <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px]">
                       <span className="font-mono text-slate-500">{bank.accountNumber}</span>
                       <div className="flex items-center gap-1.5">
-                        {activeBooksCount > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 font-bold">
-                            <BookOpen className="h-3 w-3" />
-                            <span>{activeBooksCount}</span>
-                          </span>
-                        )}
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-bold border ${
-                          hasAccountOverride
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : hasBankRules
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-slate-100 text-slate-500 border-slate-200'
-                        }`}>
-                          {hasAccountOverride ? (
-                            <>
-                              <AlertTriangle className="h-3 w-3" />
-                              <span>{isAr ? 'قاعدة مخصصة' : 'Override Rule'}</span>
-                            </>
-                          ) : hasBankRules ? (
-                            <>
-                              <CheckCircle2 className="h-3 w-3" />
-                              <span>{isAr ? `قواعد ${bankGroup}` : `${bankGroup} Rules`}</span>
-                            </>
-                          ) : (
-                            <>
-                              <ShieldCheck className="h-3 w-3" />
-                              <span>{isAr ? 'افتراضي' : 'Default'}</span>
-                            </>
+                        <button
+                          type="button"
+                          onClick={() => setStatementsModalAccountId(bank.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 font-bold transition cursor-pointer"
+                        >
+                          <FileText className="h-3 w-3" />
+                          <span>{isAr ? 'كشوف الحساب' : 'Statements'}</span>
+                          {stmtCount > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white font-mono text-[9px]">
+                              {stmtCount}
+                            </span>
                           )}
-                        </span>
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
                             setJournalAccountSeed(bank.id);
                             handleSelectSubTab('journal');
                           }}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer"
                         >
                           <span>{isAr ? 'سجل الحركات' : 'Journal'}</span>
                           <ArrowRight className={`h-2.5 w-2.5 ${isAr ? 'rotate-180' : ''}`} />
@@ -629,11 +662,36 @@ export default function BanksMaster({
           permissions={permissions}
           initialAccountFilter={journalAccountSeed}
           onClearInitialAccount={() => setJournalAccountSeed('all')}
+          initialFilterSeed={journalFilterSeed}
+          onClearInitialFilterSeed={() => setJournalFilterSeed(null)}
           isAr={isAr}
         />
       )}
 
-      {/* VIEW 3: SECONDARY CONFIGURATION TAB */}
+      {/* VIEW 3: BANK STATEMENTS & COVERAGE CALENDAR */}
+      {activeSubTab === 'statements' && (
+        <BankStatementsWorkspace
+          banksList={banksList}
+          bankConfig={bankConfig}
+          bankTransactions={bankTransactions}
+          bankStatements={bankStatements}
+          canEditBankTx={canEditBankTx}
+          currentUser={currentUser}
+          onInspectJournalAsOf={({ accountId, endDate }) => {
+            setJournalFilterSeed({
+              accountId,
+              dateField: 'valueDate',
+              startDate: '',
+              endDate,
+              statusFilter: 'done',
+            });
+            handleSelectSubTab('journal');
+          }}
+          isAr={isAr}
+        />
+      )}
+
+      {/* VIEW 4: SECONDARY CONFIGURATION TAB */}
       {activeSubTab === 'configuration' && (
         <BanksConfigTab
           banksList={banksList}
@@ -645,6 +703,31 @@ export default function BanksMaster({
           isAr={isAr}
         />
       )}
+
+      {/* PER-ACCOUNT STATEMENTS & CALENDAR MODAL (FROM OVERVIEW CARDS) */}
+      <BankAccountStatementsModal
+        isOpen={Boolean(statementsModalAccountId)}
+        onClose={() => setStatementsModalAccountId('')}
+        bankAccount={banksList.find((b) => b.id === statementsModalAccountId) || null}
+        banksList={banksList}
+        bankConfig={bankConfig}
+        bankTransactions={bankTransactions}
+        bankStatements={bankStatements}
+        canEditBankTx={canEditBankTx}
+        currentUser={currentUser}
+        onInspectJournalAsOf={({ accountId, endDate }) => {
+          setStatementsModalAccountId('');
+          setJournalFilterSeed({
+            accountId,
+            dateField: 'valueDate',
+            startDate: '',
+            endDate,
+            statusFilter: 'done',
+          });
+          handleSelectSubTab('journal');
+        }}
+        isAr={isAr}
+      />
     </div>
   );
 }

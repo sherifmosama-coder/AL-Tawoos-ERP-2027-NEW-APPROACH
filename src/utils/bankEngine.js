@@ -809,3 +809,143 @@ export function compressBankLogoFile(file, maxSize = 160) {
     reader.readAsDataURL(file);
   });
 }
+
+/**
+ * Computes the ERP cleared book balance as of a specific YYYY-MM-DD date.
+ * Reverses `done` transactions whose clearing effective date is strictly after `asOfDateStr`,
+ * so live balances and historical statement end dates stay mathematically aligned.
+ */
+export function computeErpBalanceAsOfDate(account = {}, bankTransactions = [], asOfDateStr = '') {
+  const liveBookBalance = Number(getAccountBookBalance(account).toFixed(2));
+  const cleanAsOf = String(asOfDateStr || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanAsOf)) {
+    return {
+      erpAsOfBalance: liveBookBalance,
+      liveBookBalance,
+      postPeriodDoneCount: 0,
+      postPeriodNetDelta: 0,
+      inPeriodDoneCount: 0,
+    };
+  }
+
+  let postPeriodNetDelta = 0;
+  let postPeriodDoneCount = 0;
+  let inPeriodDoneCount = 0;
+
+  (bankTransactions || []).forEach((tx) => {
+    if (!tx || tx.isDeleted) return;
+    if ((tx.bankAccountId || tx.bankId) !== account.id) return;
+    if (tx.status !== 'done') return;
+
+    const effDate = String(tx.valueDate || tx.postingDate || tx.expectedValueDate || '').slice(0, 10);
+    const delta = (Number(tx.debit) || 0) - (Number(tx.credit) || 0);
+    if (effDate && effDate > cleanAsOf) {
+      postPeriodNetDelta += delta;
+      postPeriodDoneCount += 1;
+    } else {
+      inPeriodDoneCount += 1;
+    }
+  });
+
+  const roundedPostDelta = Number(postPeriodNetDelta.toFixed(2));
+  return {
+    erpAsOfBalance: Number((liveBookBalance - roundedPostDelta).toFixed(2)),
+    liveBookBalance,
+    postPeriodDoneCount,
+    postPeriodNetDelta: roundedPostDelta,
+    inPeriodDoneCount,
+  };
+}
+
+export function getDaysInGregorianMonth(year, monthIndex0) {
+  return new Date(Date.UTC(year, monthIndex0 + 1, 0)).getUTCDate();
+}
+
+/**
+ * Builds day-by-day bank statement coverage metrics, overlap indicators, period-end pins,
+ * and uncovered gap ranges for an account in a given Gregorian month (UTC date arithmetic).
+ */
+export function buildMonthCoverageMap(statements = [], bankAccountId = '', year, monthIndex0) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const daysInMonth = getDaysInGregorianMonth(year, monthIndex0);
+  const monthPrefix = `${year}-${pad(monthIndex0 + 1)}`;
+  const monthStartStr = `${monthPrefix}-01`;
+  const monthEndStr = `${monthPrefix}-${pad(daysInMonth)}`;
+  const firstDayOfWeek = new Date(Date.UTC(year, monthIndex0, 1)).getUTCDay(); // 0=Sun..6=Sat
+
+  const accountStatements = (statements || [])
+    .filter((s) => s && !s.isDeleted && s.bankAccountId === bankAccountId && s.periodStart && s.periodEnd)
+    .sort((a, b) => String(b.periodEnd).localeCompare(String(a.periodEnd)) || String(a.periodStart).localeCompare(String(b.periodStart)));
+
+  const monthStatements = accountStatements.filter(
+    (s) => s.periodStart <= monthEndStr && s.periodEnd >= monthStartStr
+  );
+
+  const dayMap = {};
+  const gapRanges = [];
+  let coveredDaysCount = 0;
+  let overlapDaysCount = 0;
+  let currentGapStart = null;
+  let currentGapDays = 0;
+
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const dayStr = `${monthPrefix}-${pad(d)}`;
+    const covering = monthStatements.filter((s) => s.periodStart <= dayStr && dayStr <= s.periodEnd);
+    const endingHere = monthStatements.filter((s) => s.periodEnd === dayStr);
+    const startingHere = monthStatements.filter((s) => s.periodStart === dayStr);
+
+    if (covering.length > 0) {
+      coveredDaysCount += 1;
+      if (covering.length > 1) overlapDaysCount += 1;
+      if (currentGapStart) {
+        gapRanges.push({
+          start: currentGapStart,
+          end: `${monthPrefix}-${pad(d - 1)}`,
+          days: currentGapDays,
+        });
+        currentGapStart = null;
+        currentGapDays = 0;
+      }
+    } else {
+      if (!currentGapStart) {
+        currentGapStart = dayStr;
+        currentGapDays = 1;
+      } else {
+        currentGapDays += 1;
+      }
+    }
+
+    dayMap[dayStr] = {
+      day: d,
+      dateStr: dayStr,
+      covering,
+      endingHere,
+      startingHere,
+    };
+  }
+
+  if (currentGapStart) {
+    gapRanges.push({
+      start: currentGapStart,
+      end: monthEndStr,
+      days: currentGapDays,
+    });
+  }
+
+  return {
+    year,
+    monthIndex0,
+    monthPrefix,
+    monthStartStr,
+    monthEndStr,
+    daysInMonth,
+    firstDayOfWeek,
+    accountStatements,
+    monthStatements,
+    dayMap,
+    coveredDaysCount,
+    overlapDaysCount,
+    coveragePct: daysInMonth > 0 ? Math.round((coveredDaysCount / daysInMonth) * 100) : 0,
+    gapRanges,
+  };
+}

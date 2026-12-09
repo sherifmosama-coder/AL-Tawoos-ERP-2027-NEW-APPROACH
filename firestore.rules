@@ -112,6 +112,9 @@ rules_version = '2';
 //      `delete`) denied (`if false`).
 //    - `sales_orders`, `purchase_orders`, `work_orders`, and `corporate_banks` retain existing
 //      create/update rules alongside Phase 4 `systemSoftDeleteDocument` audited soft-deletes.
+//    - `bank_statements/{docId}` & `bank_statement_blobs/{docId}` store Finance bank statement
+//      metadata and chunked PDF blobs (<= 650 KB/chunk, up to 30 chunks), readable/deletable by
+//      active ERP users (`isSignedIn()`) and schema-validated on both `create` and `update`.
 //
 // ===============================================================
 
@@ -511,6 +514,51 @@ service cloud.firestore {
         isValidOptionalNumber(data, 'targetBalanceAfter');
     }
 
+    function isValidBankStatement(data) {
+      return data is map &&
+        data.keys().size() <= 40 &&
+        'id' in data && data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        'bankAccountId' in data && data.bankAccountId is string && data.bankAccountId.size() >= 1 && data.bankAccountId.size() <= 128 &&
+        isValidOptionalStringOrNull(data, 'bankGroup', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'bankAccountNameAr', 0, 300) &&
+        isValidOptionalStringOrNull(data, 'bankAccountNameEn', 0, 300) &&
+        isValidOptionalStringOrNull(data, 'currency', 0, 20) &&
+        'periodStart' in data && data.periodStart is string && data.periodStart.size() == 10 && data.periodStart.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        'periodEnd' in data && data.periodEnd is string && data.periodEnd.size() == 10 && data.periodEnd.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.periodEnd >= data.periodStart &&
+        'statementClosingBalance' in data && data.statementClosingBalance is number &&
+        isValidOptionalNumber(data, 'erpBalanceAtSave') &&
+        isValidOptionalStringOrNull(data, 'notes', 0, 20000) &&
+        isValidOptionalStringOrNull(data, 'fileType', 0, 100) &&
+        isValidOptionalStringOrNull(data, 'fileName', 0, 500) &&
+        (!('fileSizeBytes' in data) || data.fileSizeBytes == null || (data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 5242880)) &&
+        (!('compressedBytes' in data) || data.compressedBytes == null || (data.compressedBytes is number && data.compressedBytes >= 0)) &&
+        (!('blobEncoding' in data) || data.blobEncoding == null || (data.blobEncoding is string && data.blobEncoding in ['gzip_base64', 'raw_base64'])) &&
+        'blobChunkCount' in data && data.blobChunkCount is int && data.blobChunkCount >= 1 && data.blobChunkCount <= 30 &&
+        'blobId' in data && data.blobId is string && data.blobId.size() >= 1 && data.blobId.size() <= 128 &&
+        isValidOptionalBool(data, 'isDeleted') &&
+        isValidOptionalStringOrNull(data, 'uploadedBy', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'uploadedByUserId', 0, 128) &&
+        isValidOptionalStringOrNull(data, 'updatedBy', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'updatedByUserId', 0, 128) &&
+        isValidOptionalTimestampOrIso(data, 'createdAt') &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidBankStatementBlob(data) {
+      return data is map &&
+        data.keys().size() <= 15 &&
+        isValidOptionalStringOrNull(data, 'id', 0, 160) &&
+        'blobId' in data && data.blobId is string && data.blobId.size() >= 1 && data.blobId.size() <= 128 &&
+        'statementId' in data && data.statementId is string && data.statementId.size() >= 1 && data.statementId.size() <= 128 &&
+        'bankAccountId' in data && data.bankAccountId is string && data.bankAccountId.size() >= 1 && data.bankAccountId.size() <= 128 &&
+        'chunkIndex' in data && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex < 30 &&
+        'totalChunks' in data && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 30 &&
+        data.chunkIndex < data.totalChunks &&
+        'data' in data && data.data is string && data.data.size() > 0 && data.data.size() <= 700000 &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
     // ===============================================================
     // Explicit Default-Deny Baseline
     // ===============================================================
@@ -813,6 +861,14 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create, update: if false;
       allow delete: if isGeneralAdmin();
+    }
+    match /bank_statements/{docId} {
+      allow read, delete: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidBankStatement(request.resource.data);
+    }
+    match /bank_statement_blobs/{docId} {
+      allow read, delete: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidBankStatementBlob(request.resource.data);
     }
     match /cash_count_sessions/{docId} {
       allow read: if isSignedIn();
