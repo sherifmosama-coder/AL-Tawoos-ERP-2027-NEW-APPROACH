@@ -708,8 +708,8 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                 <Cloud className="h-3.5 w-3.5 text-sky-600" />
                 <span>
                   {isAr
-                    ? 'الوضع الهجين: لقطات تلقائية مجانية داخل التطبيق (Spark) + دالة سحابية جاهزة لباقة Blaze (scheduledSystemRestoreSnapshot)'
-                    : 'Hybrid Mode: Free Spark in-app scheduler active + Cloud Function (scheduledSystemRestoreSnapshot) ready for Blaze'}
+                    ? 'جدولة السيرفر السحابية: لقطتان يومياً الساعة 12:00 ظهراً و12:00 منتصف الليل بتوقيت القاهرة (scheduledSystemRestoreSnapshot)'
+                    : 'Cloud Scheduler Active: Twice daily at 12:00 PM & 12:00 AM Cairo time (scheduledSystemRestoreSnapshot)'}
                 </span>
               </span>
             </div>

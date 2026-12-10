@@ -104,20 +104,15 @@ import FinanceUpcomingView from './components/FinanceUpcomingView';
 import AdminControlPanel from './components/AdminControlPanel';
 import ScopedPermissionMatrixModal from './components/ScopedPermissionMatrixModal';
 import FirebaseQuotaModal from './components/FirebaseQuotaModal';
-import {
-  fetchFirebaseQuotaSnapshot,
-  getCachedFirebaseQuotaSnapshot,
-  clearFirebaseQuotaCache,
-  CLIENT_QUOTA_TTL_MS,
-} from './utils/firebaseQuotaClient';
+import { clearFirebaseQuotaCache, CLIENT_QUOTA_TTL_MS, fetchFirebaseQuotaSnapshot, getCachedFirebaseQuotaSnapshot } from './utils/firebaseQuotaClient';
 import { setActiveQuotaModuleContext } from './utils/firebaseQuotaTelemetry';
+import { clearFirestoreSubscriptionPool } from './utils/firestoreSubscriptionPool';
 import { useHeaderAlerts } from './hooks/useHeaderAlerts';
 import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
 import { parseHashLocation, buildCanonicalHash } from './utils/urlRouting';
 import { syncOneSignalUser } from './utils/oneSignalEngine';
-import { startAutoRestoreScheduler } from './utils/systemRestoreEngine';
 import PeacockLoader from './components/PeacockLoader';
 import AuthActionPage from './components/AuthActionPage';
 import { DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions } from './config/appArchitecture';
@@ -406,6 +401,7 @@ export default function App() {
   const markOfflineRef = useRef(async () => {});
 
   const handleSignOut = async () => {
+    clearFirestoreSubscriptionPool();
     try {
       await markOfflineRef.current();
     } catch {
@@ -641,7 +637,10 @@ export default function App() {
 
   // 1. Subscribe to Live Cloud Users, Permissions & Departments ONLY after Firebase Auth + Claims verification
   useEffect(() => {
-    if (authState.status !== 'authenticated') return undefined;
+    if (authState.status !== 'authenticated') {
+      clearFirestoreSubscriptionPool();
+      return undefined;
+    }
 
     const unsubUsers = onSnapshot(
       collection(db, 'users'),
@@ -731,17 +730,6 @@ export default function App() {
     }
   }, [authState.status, currentUser?.id]);
 
-  // Silent Hybrid In-App Automated System Restore Scheduler (General Admin sessions + 24/7 Cloud Function)
-  useEffect(() => {
-    if (
-      authState.status !== 'authenticated' ||
-      !(authState.claims?.isGeneralAdmin || authenticatedErpUser?.isGeneralAdmin)
-    ) {
-      return undefined;
-    }
-    return startAutoRestoreScheduler({ currentUser: authenticatedErpUser });
-  }, [authState.status, authState.claims?.isGeneralAdmin, authenticatedErpUser]);
-
   // Keep zero-cost session attribution tagged with active ERP tab
   useEffect(() => {
     setActiveQuotaModuleContext(activeTab);
@@ -781,8 +769,8 @@ export default function App() {
     departmentsList
   );
 
-  // Live Real-Time Authenticated User Presence & Teammates Tracking
-  const { onlineTeammates, markOfflineNow } = useUserPresence({
+  // Manual Authenticated User Presence & Teammates Check (triggered via Presence Chip Chevron-down)
+  const { onlineTeammates, presenceLoading, refreshPresenceNow, markOfflineNow } = useUserPresence({
     isAuthenticated: authState.status === 'authenticated',
     firebaseUser: authState.firebaseUser,
     authenticatedErpUser,
@@ -1080,6 +1068,8 @@ export default function App() {
         currentUser={currentUser}
         testUsers={usersList}
         onlineTeammates={onlineTeammates}
+        presenceLoading={presenceLoading}
+        onRefreshPresence={refreshPresenceNow}
         onSelectUser={canUsePersonaSwitcher ? handleSwitchUser : null}
         onSignOut={handleSignOut}
         effectivePermissions={effectivePermissions}

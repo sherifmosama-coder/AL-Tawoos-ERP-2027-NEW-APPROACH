@@ -306,6 +306,8 @@ export const RowAuthorAvatar = ({
 // ==========================================
 export const HeaderPresencePill = ({
   onlineUsers = [],
+  presenceLoading = false,
+  onRefreshPresence = null,
   currentUser = null,
   isAr = true,
   className = '',
@@ -378,11 +380,17 @@ export const HeaderPresencePill = ({
       {/* Collapsed Pill Button */}
       <button
         type="button"
-        onClick={() => setIsExpanded(!isExpanded)}
+        onClick={() => {
+          const nextOpen = !isExpanded;
+          setIsExpanded(nextOpen);
+          if (nextOpen && typeof onRefreshPresence === 'function') {
+            onRefreshPresence();
+          }
+        }}
         className={`flex items-center shrink-0 min-h-[38px] gap-2 ps-1.5 pe-2.5 py-1 bg-slate-100 hover:bg-slate-200/90 dark:bg-slate-800/90 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300/80 dark:border-slate-700 rounded-full transition-all duration-200 cursor-pointer shadow-xs ${
           isExpanded ? 'ring-2 ring-emerald-500/50 bg-slate-200 dark:bg-slate-800' : ''
         }`}
-        title={isAr ? `المستخدم وفريق العمل المتواجد (${activeUsers.length})` : `User & Online Teammates (${activeUsers.length})`}
+        title={isAr ? 'اضغط لعرض وتحديث فريق العمل المتواجد' : 'Click to check & refresh online teammates'}
       >
         {/* Current User Avatar */}
         {currentUser && (
@@ -428,18 +436,34 @@ export const HeaderPresencePill = ({
                 {isAr ? 'فريق العمل المتواجد' : 'Active Teammates'}
               </span>
             </div>
-            <span
-              className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
-                activeUsers.length > 0
-                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
-                  : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
-              }`}
-            >
-              {activeUsers.length} {isAr ? 'نشط' : 'Online'}
-            </span>
+            <div className="flex items-center gap-1.5">
+              {typeof onRefreshPresence === 'function' && (
+                <button
+                  type="button"
+                  disabled={presenceLoading}
+                  onClick={() => onRefreshPresence()}
+                  className="px-2 py-0.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-[10px] font-bold text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
+                >
+                  {presenceLoading ? (isAr ? 'جاري الفحص...' : 'Checking...') : isAr ? 'تحديث' : 'Refresh'}
+                </button>
+              )}
+              <span
+                className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                  activeUsers.length > 0
+                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                    : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                }`}
+              >
+                {activeUsers.length} {isAr ? 'نشط' : 'Online'}
+              </span>
+            </div>
           </div>
 
-          {activeUsers.length === 0 ? (
+          {presenceLoading && activeUsers.length === 0 ? (
+            <div className="py-5 px-2 text-center text-xs font-bold text-slate-500">
+              {isAr ? 'جاري فحص المتصلين...' : 'Checking online teammates...'}
+            </div>
+          ) : activeUsers.length === 0 ? (
             <div className="py-5 px-2 text-center space-y-1 text-slate-500 dark:text-slate-400">
               <p className="text-xs font-bold">
                 {isAr ? 'لا يوجد زملاء متصلون حالياً' : 'No other teammates online right now'}

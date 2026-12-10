@@ -1,10 +1,8 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { collection, doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDocs, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { APP_ARCHITECTURE } from '../config/appArchitecture';
 import {
-  PRESENCE_HEARTBEAT_MS,
-  PRESENCE_IDLE_MS,
   resolveTabLabels,
   buildOnlineTeammatesList,
 } from '../utils/presenceUtils';
@@ -37,8 +35,10 @@ function clearSessionStartedMs(uid) {
 }
 
 /**
- * Tracks real-time presence of authenticated Firebase ERP users in `user_presence/{uid}`
- * and subscribes to active/idle teammates for HeaderPresencePill.
+ * Manual On-Demand Presence Hook for Al-Tawoos ERP
+ * - Zero background heartbeats, zero automatic tab-switch writes, and zero continuous onSnapshot listeners.
+ * - Updates self presence once on sign-in / sign-out, and queries `user_presence` on demand when the
+ *   user clicks the Chevron down inside HeaderPresencePill.
  */
 export function useUserPresence({
   isAuthenticated = false,
@@ -52,9 +52,9 @@ export function useUserPresence({
   const erpUserId = String(authenticatedErpUser?.id || '').trim();
 
   const [presenceDocs, setPresenceDocs] = useState([]);
+  const [presenceLoading, setPresenceLoading] = useState(false);
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
 
-  const lastInputMsRef = useRef(Date.now());
   const sessionStartRef = useRef(Date.now());
   const currentTabRef = useRef(activeTab);
   const currentModuleRef = useRef(activeModule);
@@ -67,7 +67,7 @@ export function useUserPresence({
   }, [activeTab, activeModule, authenticatedErpUser, firebaseUser, erpUserId]);
 
   const buildPayload = useCallback(
-    (forcedStatus = null) => {
+    (forcedStatus = 'active') => {
       const { authenticatedErpUser: erpUser, firebaseUser: fbUser, erpUserId: erpId } =
         userMetaRef.current;
       const now = Date.now();
@@ -75,15 +75,9 @@ export function useUserPresence({
       const mod = String(currentModuleRef.current || '').slice(0, 120);
       const labels = resolveTabLabels(tab, mod, APP_ARCHITECTURE);
 
-      let computedStatus = forcedStatus;
-      if (!computedStatus) {
-        const isHidden =
-          typeof document !== 'undefined' && document.visibilityState === 'hidden';
-        const isIdle = now - lastInputMsRef.current >= PRESENCE_IDLE_MS;
-        computedStatus = isHidden || isIdle ? 'idle' : 'active';
-      }
-
-      const rawName = String(erpUser?.name || fbUser?.displayName || fbUser?.email || erpId || 'User').slice(0, 140);
+      const rawName = String(
+        erpUser?.name || fbUser?.displayName || fbUser?.email || erpId || 'User'
+      ).slice(0, 140);
       const rawNameAr = String(erpUser?.nameAr || rawName).slice(0, 140);
       const rawPhoto = erpUser?.photoURL || erpUser?.avatar || fbUser?.photoURL || null;
 
@@ -95,7 +89,7 @@ export function useUserPresence({
         role: String(erpUser?.role || 'standard').slice(0, 80),
         department: String(erpUser?.department || '').slice(0, 120),
         photoURL: typeof rawPhoto === 'string' ? rawPhoto.slice(0, 1800) : null,
-        status: computedStatus,
+        status: forcedStatus,
         activeTab: tab,
         activeModule: mod,
         activeTabLabelAr: String(labels.ar || '').slice(0, 140),
@@ -109,17 +103,31 @@ export function useUserPresence({
   );
 
   const writePresence = useCallback(
-    async (forcedStatus = null) => {
+    async (forcedStatus = 'active') => {
       if (!uid) return;
       try {
         await setDoc(doc(db, 'user_presence', uid), buildPayload(forcedStatus), { merge: true });
       } catch (err) {
-        // Presence failures must never interrupt ERP workflows
         console.debug('Presence update skipped:', err?.message);
       }
     },
     [uid, buildPayload]
   );
+
+  const refreshPresenceNow = useCallback(async () => {
+    if (!uid) return;
+    setPresenceLoading(true);
+    try {
+      await writePresence('active');
+      const snap = await getDocs(collection(db, 'user_presence'));
+      setPresenceDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setClockNowMs(Date.now());
+    } catch (err) {
+      console.debug('On-demand presence refresh note:', err?.message);
+    } finally {
+      setPresenceLoading(false);
+    }
+  }, [uid, writePresence]);
 
   const markOfflineNow = useCallback(async () => {
     if (!uid) return;
@@ -132,96 +140,15 @@ export function useUserPresence({
     }
   }, [uid, buildPayload]);
 
-  // 1. Subscribe to live `user_presence` collection & maintain 30s local clock tick
+  // Reset cached teammates on sign-out and perform single session check-in on sign-in (0 reads)
   useEffect(() => {
     if (!uid) {
       setPresenceDocs([]);
-      return undefined;
+      return;
     }
-
-    const unsub = onSnapshot(
-      collection(db, 'user_presence'),
-      (snap) => {
-        setPresenceDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        setClockNowMs(Date.now());
-      },
-      (err) => {
-        console.debug('Presence subscription note:', err?.message);
-      }
-    );
-
-    const clockTimer = window.setInterval(() => {
-      setClockNowMs(Date.now());
-    }, 30 * 1000);
-
-    return () => {
-      unsub();
-      window.clearInterval(clockTimer);
-    };
-  }, [uid]);
-
-  // 2. Heartbeat, activity idle tracking, visibility, and unload offline best-effort
-  useEffect(() => {
-    if (!uid) return undefined;
-
     sessionStartRef.current = getOrCreateSessionStartedMs(uid);
-    lastInputMsRef.current = Date.now();
     void writePresence('active');
-
-    let throttleTimer = null;
-    const recordActivity = () => {
-      const wasIdle = Date.now() - lastInputMsRef.current >= PRESENCE_IDLE_MS;
-      lastInputMsRef.current = Date.now();
-      if (wasIdle) {
-        void writePresence('active');
-      } else if (!throttleTimer) {
-        throttleTimer = window.setTimeout(() => {
-          throttleTimer = null;
-        }, 15 * 1000);
-      }
-    };
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        lastInputMsRef.current = Date.now();
-        void writePresence('active');
-      } else {
-        void writePresence('idle');
-      }
-    };
-
-    const handlePageHide = () => {
-      void writePresence('offline');
-    };
-
-    const heartbeatTimer = window.setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        void writePresence();
-      }
-    }, PRESENCE_HEARTBEAT_MS);
-
-    const events = ['mousemove', 'keydown', 'mousedown', 'touchstart', 'scroll'];
-    events.forEach((evt) => window.addEventListener(evt, recordActivity, { passive: true }));
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('pagehide', handlePageHide);
-    window.addEventListener('beforeunload', handlePageHide);
-
-    return () => {
-      if (throttleTimer) window.clearTimeout(throttleTimer);
-      window.clearInterval(heartbeatTimer);
-      events.forEach((evt) => window.removeEventListener(evt, recordActivity));
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('pagehide', handlePageHide);
-      window.removeEventListener('beforeunload', handlePageHide);
-    };
   }, [uid, writePresence]);
-
-  // 3. Immediate presence update on active module/tab navigation
-  useEffect(() => {
-    if (!uid) return;
-    lastInputMsRef.current = Date.now();
-    void writePresence('active');
-  }, [uid, activeTab, activeModule, writePresence]);
 
   const onlineTeammates = useMemo(() => {
     if (!uid) return [];
@@ -231,7 +158,12 @@ export function useUserPresence({
       nowMs: clockNowMs,
       isAr,
     });
-  }, [uid, presenceDocs, erpUserId, clockNowMs, isAr]);
+  }, [presenceDocs, uid, erpUserId, clockNowMs, isAr]);
 
-  return { onlineTeammates, markOfflineNow };
+  return {
+    onlineTeammates,
+    presenceLoading,
+    refreshPresenceNow,
+    markOfflineNow,
+  };
 }

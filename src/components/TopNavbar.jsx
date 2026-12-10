@@ -82,6 +82,8 @@ export default function TopNavbar({
   currentUser,
   testUsers,
   onlineTeammates = [],
+  presenceLoading = false,
+  onRefreshPresence = null,
   onSelectUser,
   onSignOut = null,
   effectivePermissions = null,
@@ -952,6 +954,8 @@ export default function TopNavbar({
           {/* 3. Online Teammates Header Presence Pill */}
           <HeaderPresencePill
             onlineUsers={onlineTeammates}
+            presenceLoading={presenceLoading}
+            onRefreshPresence={onRefreshPresence}
             currentUser={currentUser}
             isAr={isAr}
           />

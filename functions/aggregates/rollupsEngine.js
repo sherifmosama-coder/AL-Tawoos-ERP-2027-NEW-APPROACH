@@ -9,7 +9,6 @@
  */
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { assertErpCaller, resolveActorIdentity } from "../shared/serverAuthAndAudit.js";
 
@@ -206,20 +205,5 @@ export const aggregatesRebuildAll = onCall(
     });
 
     return { success: true, summary: res.summary };
-  }
-);
-
-export const scheduledAggregatesRollup = onSchedule(
-  {
-    schedule: "every 6 hours",
-    timeZone: "Africa/Cairo",
-    region: "me-central1",
-    memory: "256MiB",
-    maxInstances: 1,
-    timeoutSeconds: 120,
-  },
-  async () => {
-    const db = getFirestore();
-    await rebuildAllRollups(db);
   }
 );

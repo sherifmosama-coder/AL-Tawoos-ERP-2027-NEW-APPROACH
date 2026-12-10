@@ -70,7 +70,6 @@ import {
   salesResolveDispatchExceptionApproval,
   salesAssignDeferredPallets,
   salesReconcilePendingDispatchStock,
-  scheduledReconcilePendingDispatchStock,
   salesSubmitReturnStep,
   salesFinalizeReturnHandshake,
   salesMintPrintDocNumber,
@@ -91,7 +90,6 @@ import {
   salesSyncEtaDocuments,
   salesVerifyEtaCodes,
   salesArchiveEtaPdf,
-  scheduledEtaSyncAndArchive,
 } from "./sales/etaIntegrationEngine.js";
 import {
   salesSyncOrderDeliveryGl,
@@ -108,7 +106,6 @@ import {
 } from "./finance/clientManyToManyEngine.js";
 import {
   aggregatesRebuildAll,
-  scheduledAggregatesRollup,
 } from "./aggregates/rollupsEngine.js";
 import { systemSoftDeleteDocument } from "./shared/softDeleteEngine.js";
 import { systemGetFirebaseQuota } from "./system/quotaMonitoringEngine.js";
@@ -163,7 +160,6 @@ export {
   salesResolveDispatchExceptionApproval,
   salesAssignDeferredPallets,
   salesReconcilePendingDispatchStock,
-  scheduledReconcilePendingDispatchStock,
   salesSubmitReturnStep,
   salesFinalizeReturnHandshake,
   salesMintPrintDocNumber,
@@ -180,7 +176,6 @@ export {
   salesSyncEtaDocuments,
   salesVerifyEtaCodes,
   salesArchiveEtaPdf,
-  scheduledEtaSyncAndArchive,
   salesSyncOrderDeliveryGl,
   salesBackfillDeliveredInvoicesGl,
   financeSyncOpeningFgInventoryGl,
@@ -189,7 +184,6 @@ export {
   financeApplyClientManyToManySettlement,
   financeReverseClientManyToManySettlement,
   aggregatesRebuildAll,
-  scheduledAggregatesRollup,
   systemSoftDeleteDocument,
   systemGetFirebaseQuota,
 };
@@ -268,7 +262,7 @@ function getCairoDateKey(ms = Date.now()) {
 
 export const scheduledSystemRestoreSnapshot = onSchedule(
   {
-    schedule: "every 15 minutes",
+    schedule: "0 0,12 * * *",
     region: "me-central1",
     timeZone: "Africa/Cairo",
     memory: "512MiB",

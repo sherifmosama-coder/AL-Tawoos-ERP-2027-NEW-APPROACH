@@ -1,70 +1,18 @@
 /**
- * Transparent Firestore Telemetry Shim (Zero-Cost Client Session Attribution)
- * Re-exports every symbol from 'firebase/firestore' unchanged while observing
- * onSnapshot, getDocs, getDoc, and getCountFromServer for active session breakdown.
+ * Transparent Firestore Telemetry & Shared Listener Pool Shim
+ * - Re-exports every symbol from 'firebase/firestore' unchanged.
+ * - Pools identical onSnapshot subscriptions across mounts & tab switches (5m linger window)
+ *   to dramatically cut repeated full-collection reads while keeping real-time deltas live.
+ * - Records zero-cost active browser session attribution for Quota Monitor.
  */
 import * as FirestoreSDK from 'firebase/firestore';
-import {
-  createSessionListenerTracker,
-  recordOneTimeRead,
-} from './firebaseQuotaTelemetry';
+import { recordOneTimeRead } from './firebaseQuotaTelemetry.js';
+import { pooledOnSnapshot } from './firestoreSubscriptionPool.js';
 
 export * from 'firebase/firestore';
 
 export function onSnapshot(target, ...restArgs) {
-  const tracker = createSessionListenerTracker(target);
-  const patchedArgs = [...restArgs];
-
-  try {
-    if (typeof patchedArgs[0] === 'function') {
-      const origNext = patchedArgs[0];
-      patchedArgs[0] = (snap) => {
-        tracker.onSnapshotEvent(snap);
-        return origNext(snap);
-      };
-    } else if (patchedArgs[0] && typeof patchedArgs[0] === 'object') {
-      if (typeof patchedArgs[0].next === 'function') {
-        const origObserver = patchedArgs[0];
-        patchedArgs[0] = {
-          ...origObserver,
-          next: (snap) => {
-            tracker.onSnapshotEvent(snap);
-            return origObserver.next(snap);
-          },
-        };
-      } else if (typeof patchedArgs[1] === 'function') {
-        // (target, options, onNext, ...)
-        const origNext = patchedArgs[1];
-        patchedArgs[1] = (snap) => {
-          tracker.onSnapshotEvent(snap);
-          return origNext(snap);
-        };
-      } else if (patchedArgs[1] && typeof patchedArgs[1] === 'object' && typeof patchedArgs[1].next === 'function') {
-        // (target, options, observer)
-        const origObserver = patchedArgs[1];
-        patchedArgs[1] = {
-          ...origObserver,
-          next: (snap) => {
-            tracker.onSnapshotEvent(snap);
-            return origObserver.next(snap);
-          },
-        };
-      }
-    }
-  } catch {
-    // Fall through with original args if unexpected signature
-  }
-
-  const unsub = FirestoreSDK.onSnapshot(target, ...patchedArgs);
-  return () => {
-    try {
-      tracker.close();
-    } catch {
-      // Ignore tracker close errors
-    }
-    if (typeof unsub === 'function') return unsub();
-    return undefined;
-  };
+  return pooledOnSnapshot(FirestoreSDK, target, ...restArgs);
 }
 
 export async function getDocs(queryRef, ...rest) {

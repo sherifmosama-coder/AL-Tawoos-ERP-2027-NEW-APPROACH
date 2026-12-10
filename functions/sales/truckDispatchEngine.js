@@ -7,7 +7,6 @@
  */
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore } from "firebase-admin/firestore";
 import {
   assertErpCaller,
@@ -1485,14 +1484,6 @@ export const salesReconcilePendingDispatchStock = onCall(
     const actor = resolveActorIdentity(caller, data.currentUser);
     const db = getFirestore();
     return reconcilePendingStockDispatchesCore(db, actor);
-  }
-);
-
-export const scheduledReconcilePendingDispatchStock = onSchedule(
-  { schedule: "every 15 minutes", timeZone: "Africa/Cairo", region: "me-central1", maxInstances: 1 },
-  async () => {
-    const db = getFirestore();
-    await reconcilePendingStockDispatchesCore(db, null);
   }
 );
 
