@@ -449,7 +449,7 @@ export default function BankTransactionModal({
                           }`}
                         >
                           <BankGroupAvatar bankGroup={g} brandOverride={brand} size="xs" />
-                          <span className="font-mono">{g}</span>
+                          <span>{isAr ? brand.nameAr : brand.nameEn}</span>
                         </button>
                       );
                     })}
@@ -469,7 +469,10 @@ export default function BankTransactionModal({
                   <AdaptiveSelect
                     options={[
                       { value: 'ALL', label: isAr ? 'كل البنوك' : 'All Banks' },
-                      ...bankGroups.map((g) => ({ value: g, label: g })),
+                      ...bankGroups.map((g) => {
+                        const br = resolveBankGroupBrand(g, bankConfig);
+                        return { value: g, label: isAr ? br.nameAr : br.nameEn };
+                      }),
                     ]}
                     value={form.selectedBankGroup}
                     onChange={handleSelectBankGroup}

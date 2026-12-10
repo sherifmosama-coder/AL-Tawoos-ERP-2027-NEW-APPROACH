@@ -62,6 +62,7 @@ import {
   deleteCustodyAdvanceDraft,
   updateCustodyOrAdvanceRecord
 } from '../utils/cashLedgerEngine.js';
+import { sortBankAccountsGlobal, getAccountDisplayName } from '../utils/bankEngine.js';
 import AttachmentViewerModal from './AttachmentViewerModal.jsx';
 import { RowCommentButton } from './comments';
 import CustodyAcknowledgmentPrintSlip from './CustodyAcknowledgmentPrintSlip.jsx';
@@ -138,14 +139,29 @@ export default function CustodiesAdvancesMaster({
 
   // Live Drafts Collection Subscription
   const [draftsList, setDraftsList] = useState([]);
+  const [liveCorporateBanks, setLiveCorporateBanks] = useState([]);
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'custody_advance_drafts'), (snap) => {
       const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
       list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
       setDraftsList(list);
     });
-    return () => unsub();
+    const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((b) => !b.isDeleted && b.isActive !== false);
+      setLiveCorporateBanks(sortBankAccountsGlobal(list));
+    });
+    return () => {
+      unsub();
+      unsubBanks();
+    };
   }, []);
+
+  const selectableBankAccounts = useMemo(
+    () => (liveCorporateBanks.length > 0 ? liveCorporateBanks : CORPORATE_BANK_ACCOUNTS),
+    [liveCorporateBanks]
+  );
 
   // Action feedback alert toast
   const [actionAlert, setActionAlert] = useState(null); // { type: 'success' | 'error', text: '' }
@@ -337,7 +353,10 @@ export default function CustodiesAdvancesMaster({
   });
 
   // 1. Issue Modal Resolvers
-  const isIssueBank = Boolean(issueSourceId?.startsWith('BANK-'));
+  const isIssueBank = Boolean(
+    issueSourceId?.startsWith('BANK-') ||
+      selectableBankAccounts.some((b) => b.id === issueSourceId)
+  );
   const selectedIssueSafe = useMemo(() => {
     return allSafes.find((s) => s.id === issueSourceId) || allSafes[0];
   }, [allSafes, issueSourceId]);
@@ -495,7 +514,13 @@ export default function CustodiesAdvancesMaster({
       amount: numIssueAmount,
       currency: 'EGP',
       sourceSafeId: issueSourceId,
-      sourceSafeName: allSafes.find((s) => s.id === issueSourceId)?.nameAr || CORPORATE_BANK_ACCOUNTS.find((b) => b.id === issueSourceId)?.bankNameAr || issueSourceId,
+      sourceSafeName:
+        allSafes.find((s) => s.id === issueSourceId)?.nameAr ||
+        getAccountDisplayName(
+          selectableBankAccounts.find((b) => b.id === issueSourceId) || {},
+          isAr
+        ) ||
+        issueSourceId,
       denominations: isIssueBank ? {} : issueDenoms,
       notes: issueNotes,
       date: new Date().toISOString(),
@@ -2880,9 +2905,9 @@ export default function CustodiesAdvancesMaster({
                     ))}
                   </optgroup>
                   <optgroup label={isAr ? 'الحسابات البنكية المعتمدة (تحويل بنكي / شيك)' : 'Corporate Bank Accounts'}>
-                    {CORPORATE_BANK_ACCOUNTS.map((b) => (
+                    {selectableBankAccounts.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {isAr ? b.bankNameAr : b.bankNameEn} — ({b.accountNumber})
+                        {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
                       </option>
                     ))}
                   </optgroup>
@@ -3445,9 +3470,9 @@ export default function CustodiesAdvancesMaster({
                         ))}
                       </optgroup>
                       <optgroup label={isAr ? 'الحسابات البنكية المعتمدة (إيداع بنكي مباشر)' : 'Corporate Bank Accounts'}>
-                        {CORPORATE_BANK_ACCOUNTS.map((b) => (
+                        {selectableBankAccounts.map((b) => (
                           <option key={b.id} value={b.id}>
-                            {isAr ? b.bankNameAr : b.bankNameEn} — ({b.accountNumber})
+                            {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
                           </option>
                         ))}
                       </optgroup>
@@ -4061,9 +4086,9 @@ export default function CustodiesAdvancesMaster({
                         ))}
                       </optgroup>
                       <optgroup label={isAr ? 'الحسابات البنكية المعتمدة (تحويل أو إيداع بنكي)' : 'Corporate Bank Accounts'}>
-                        {CORPORATE_BANK_ACCOUNTS.map((b) => (
+                        {selectableBankAccounts.map((b) => (
                           <option key={b.id} value={b.id}>
-                            {isAr ? b.bankNameAr : b.bankNameEn} — ({b.accountNumber})
+                            {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
                           </option>
                         ))}
                       </optgroup>

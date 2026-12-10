@@ -469,7 +469,7 @@ export function getAccountDisplayName(account = {}, isAr = true) {
   if (isAr) {
     return account.bankNameAr || account.accountLabel || account.bankNameEn || account.id || '';
   }
-  return account.accountLabel || account.bankNameEn || account.bankNameAr || account.id || '';
+  return account.bankNameEn || account.accountLabel || account.bankNameAr || account.id || '';
 }
 
 export function getAccountBookBalance(account = {}) {
@@ -761,6 +761,10 @@ export const BANK_BRAND_COLOR_PRESETS = [
 
 export function resolveBankGroupBrand(bankGroup = 'OTHER', bankConfig = {}) {
   const code = normalizeBankCode(bankGroup) || 'OTHER';
+  const instOpt = BANK_INSTITUTION_OPTIONS.find((o) => o.code === code);
+  const cpMatch = (Array.isArray(bankConfig?.counterpartyBanks) ? bankConfig.counterpartyBanks : []).find(
+    (c) => normalizeBankCode(c?.code || c?.id) === code
+  );
   const preset = DEFAULT_BANK_BRANDS[code] || {
     primaryColor: '#475569',
     secondaryColor: '#F8FAFC',
@@ -769,15 +773,25 @@ export function resolveBankGroupBrand(bankGroup = 'OTHER', bankConfig = {}) {
     logoDataUrl: '',
   };
   const stored = bankConfig?.bankBrands?.[code] || {};
+  const shortMark = (stored.shortMark || preset.shortMark || code.slice(0, 4)).toUpperCase();
+  const nameAr = String(stored.nameAr || cpMatch?.nameAr || instOpt?.labelAr || shortMark || code).trim();
+  const nameEn = String(stored.nameEn || cpMatch?.nameEn || instOpt?.labelEn || shortMark || code).trim();
   return {
     code,
+    nameAr,
+    nameEn,
     primaryColor: stored.primaryColor || preset.primaryColor,
     secondaryColor: stored.secondaryColor || preset.secondaryColor,
     textColor: stored.textColor || stored.primaryColor || preset.textColor,
-    shortMark: (stored.shortMark || preset.shortMark || code.slice(0, 4)).toUpperCase(),
+    shortMark,
     logoDataUrl: stored.logoDataUrl || '',
     hasCustomBrand: Boolean(bankConfig?.bankBrands?.[code]),
   };
+}
+
+export function resolveBankInstitutionLabel(bankGroup = 'OTHER', bankConfig = {}, isAr = true) {
+  const brand = resolveBankGroupBrand(bankGroup, bankConfig);
+  return isAr ? (brand.nameAr || brand.shortMark || brand.code) : (brand.nameEn || brand.shortMark || brand.code);
 }
 
 /**

@@ -31,6 +31,7 @@ import {
   BANK_TX_STATUS_MAP,
   inferBankGroup,
   resolveBankGroupBrand,
+  resolveBankInstitutionLabel,
   getAccountDisplayName
 } from '../../utils/bankEngine';
 import BankGroupAvatar from './BankGroupAvatar';
@@ -212,7 +213,7 @@ export default function BankTransactionsJournal({
       ...banksList.map((b) => ({
         value: b.id,
         label: getAccountDisplayName(b, isAr),
-        sublabel: `${inferBankGroup(b)} • ${b.currency || 'EGP'}`,
+        sublabel: `${resolveBankInstitutionLabel(inferBankGroup(b), bankConfig, isAr)} • ${b.currency || 'EGP'}`,
       })),
     ];
   }, [banksList, isAr]);
@@ -463,7 +464,7 @@ export default function BankTransactionsJournal({
                   <AdaptiveSelect
                     options={[
                       { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
-                      ...bankGroups.map((g) => ({ value: g, label: g })),
+                      ...bankGroups.map((g) => ({ value: g, label: resolveBankInstitutionLabel(g, bankConfig, isAr) })),
                     ]}
                     value={groupFilter}
                     onChange={(val) => setGroupFilter(val || 'all')}

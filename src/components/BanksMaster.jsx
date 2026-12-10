@@ -25,6 +25,7 @@ import {
   BANK_NATURE_MAP,
   inferBankGroup,
   resolveBankGroupBrand,
+  resolveBankInstitutionLabel,
   getAccountDisplayName,
   getAccountBookBalance,
   getAccountFacilityMetrics,
@@ -502,7 +503,7 @@ export default function BanksMaster({
               <AdaptiveSelect
                 options={[
                   { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
-                  ...bankGroups.map((g) => ({ value: g, label: g })),
+                  ...bankGroups.map((g) => ({ value: g, label: resolveBankInstitutionLabel(g, bankConfig, isAr) })),
                 ]}
                 value={groupFilter}
                 onChange={(val) => setGroupFilter(val || 'all')}
@@ -612,7 +613,7 @@ export default function BanksMaster({
                     }`}
                   >
                     <BankGroupAvatar bankGroup={g} brandOverride={brand} size="xs" />
-                    <span className="font-mono">{g}</span>
+                    <span>{isAr ? brand.nameAr : brand.nameEn}</span>
                   </button>
                 );
               })}
@@ -689,14 +690,15 @@ export default function BanksMaster({
                             </h4>
                             <div className="flex flex-wrap items-center gap-1.5 mt-1">
                               <span
+                                title={bankGroup}
                                 style={{
                                   backgroundColor: brand.secondaryColor,
                                   borderColor: brand.primaryColor,
                                   color: brand.textColor,
                                 }}
-                                className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded border"
+                                className="text-[10px] font-black px-1.5 py-0.5 rounded border max-w-[165px] truncate"
                               >
-                                {bankGroup}
+                                {isAr ? brand.nameAr : brand.nameEn}
                               </span>
                               <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${natureMeta.badgeClass}`}>
                                 {isAr ? natureMeta.labelAr : natureMeta.labelEn}

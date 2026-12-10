@@ -22,6 +22,7 @@ import {
   BANK_INSTITUTION_OPTIONS,
   BANK_TRANX_TYPES,
   inferBankGroup,
+  resolveBankInstitutionLabel,
   getAccountDisplayName,
   resolveTransactionRuleDefaults,
   checkChequeRangeOverlap,
@@ -479,7 +480,7 @@ export default function BanksConfigTab({
                               <BankGroupAvatar bankGroup={inferBankGroup(bank)} bankConfig={bankConfig} size="sm" />
                               <div className="min-w-0">
                                 <div className="font-bold text-slate-900">{getAccountDisplayName(bank, isAr)}</div>
-                                <div className="text-[10px] text-slate-500 font-mono">{inferBankGroup(bank)} • {bank.currency || 'EGP'}</div>
+                                <div className="text-[10px] text-slate-500">{resolveBankInstitutionLabel(inferBankGroup(bank), bankConfig, isAr)} • {bank.currency || 'EGP'}</div>
                               </div>
                             </div>
                           </td>
@@ -599,7 +600,9 @@ export default function BanksConfigTab({
                     className="px-3 py-2 bg-blue-50 border border-blue-200 rounded-xl text-xs font-black text-blue-900 cursor-pointer"
                   >
                     {availableBankGroups.map((code) => (
-                      <option key={code} value={code}>{code}</option>
+                      <option key={code} value={code}>
+                        {resolveBankInstitutionLabel(code, bankConfig, isAr)} ({code})
+                      </option>
                     ))}
                   </select>
                   {canEditConfig && (
@@ -659,7 +662,7 @@ export default function BanksConfigTab({
                       options={banksList.map((acc) => ({
                         value: acc.id,
                         label: getAccountDisplayName(acc, isAr),
-                        sublabel: inferBankGroup(acc),
+                        sublabel: resolveBankInstitutionLabel(inferBankGroup(acc), bankConfig, isAr),
                       }))}
                       value={activeRuleAccount?.id || ''}
                       onChange={(val) => setSelectedOverrideAccountId(val)}
@@ -722,7 +725,7 @@ export default function BanksConfigTab({
                     options={banksList.map((b) => ({
                       value: b.id,
                       label: getAccountDisplayName(b, isAr),
-                      sublabel: inferBankGroup(b),
+                      sublabel: resolveBankInstitutionLabel(inferBankGroup(b), bankConfig, isAr),
                     }))}
                     value={simAccount?.id || ''}
                     onChange={(val) => setSimAccountId(val)}

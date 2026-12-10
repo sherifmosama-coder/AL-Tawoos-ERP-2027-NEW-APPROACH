@@ -29,6 +29,7 @@ import {
   getAccountBookBalance,
   getAccountFacilityMetrics,
   inferBankGroup,
+  resolveBankInstitutionLabel,
 } from '../../utils/bankEngine';
 import {
   mergeFacilityProgramCatalog,
@@ -716,8 +717,8 @@ export default function BankFacilitiesWorkspace({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {inferBankGroup(loan)}
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                        {resolveBankInstitutionLabel(inferBankGroup(loan), bankConfig, isAr)}
                       </span>
                       <span className="font-mono text-xs font-black text-rose-700">
                         {formatMoney(debt)} {loan.currency || 'EGP'}
@@ -1010,8 +1011,8 @@ export default function BankFacilitiesWorkspace({
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {inferBankGroup(od)}
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {resolveBankInstitutionLabel(inferBankGroup(od), bankConfig, isAr)}
                     </span>
                     <span className="font-mono text-xs font-black text-amber-800">
                       {formatMoney(m.drawnAmount)} / {formatMoney(m.creditLimit)}
@@ -1170,8 +1171,8 @@ export default function BankFacilitiesWorkspace({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {inferBankGroup(fund)}
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {resolveBankInstitutionLabel(inferBankGroup(fund), bankConfig, isAr)}
                     </span>
                     <span className="font-mono text-xs font-black text-violet-700">
                       {formatMoney(bal)} {fund.currency || 'EGP'}

@@ -300,7 +300,9 @@ export const financePostCashVoucher = onCall(
 
     const resultStatus = await db.runTransaction(async (tx) => {
       const voucherRef = db.collection("cash_transactions").doc(voucherId);
-      const safeRef = !isBank ? db.collection("cash_safes").doc(safeId) : null;
+      const safeRef = isBank
+        ? db.collection("corporate_banks").doc(safeId)
+        : db.collection("cash_safes").doc(safeId);
       const targetSafeRef =
         !isBank && type === "safe_transfer" && targetSafeId
           ? db.collection("cash_safes").doc(targetSafeId)
@@ -335,14 +337,18 @@ export const financePostCashVoucher = onCall(
           : null;
 
       if (isBank) {
-        const bankAccount = CORPORATE_BANK_ACCOUNTS.find((b) => b.id === safeId);
+        const liveBankDoc = safeSnap?.exists ? safeSnap.data() : null;
+        const bankAccount =
+          liveBankDoc || CORPORATE_BANK_ACCOUNTS.find((b) => b.id === safeId);
+        const bankDisplayAr = bankAccount?.bankNameAr || bankAccount?.accountLabel || bankAccount?.bankNameEn || safeId;
+        const bankDisplayEn = bankAccount?.bankNameEn || bankAccount?.accountLabel || bankAccount?.bankNameAr || safeId;
         const appliedClientAlloc =
           clientPrefetch && clientPreRead
             ? applyClientAllocationWritesInTx(tx, db, {
                 voucherId,
                 voucherDate,
                 safeId,
-                safeName: bankAccount?.bankNameAr || safeId,
+                safeName: bankDisplayAr,
                 amountInEGP: baseVoucherFields.amountInEGP,
                 clientId: subAccountId,
                 clientName: subAccountName,
@@ -356,8 +362,8 @@ export const financePostCashVoucher = onCall(
           ...baseVoucherFields,
           clientAllocation: appliedClientAlloc || baseVoucherFields.clientAllocation || null,
           bankAccountId: safeId,
-          bankAccountNameAr: bankAccount?.bankNameAr || safeId,
-          bankAccountNameEn: bankAccount?.bankNameEn || safeId,
+          bankAccountNameAr: bankDisplayAr,
+          bankAccountNameEn: bankDisplayEn,
           isBank: true,
           status: "posted",
         };
