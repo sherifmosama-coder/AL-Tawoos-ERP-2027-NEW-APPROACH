@@ -37,6 +37,8 @@ import {
   estimateOverdraftPeriodCharges,
   getEffectiveAnnualRatePct,
   matchEgyptianFundProfile,
+  addMonthsIsoDate,
+  diffMonthsBetweenIsoDates,
 } from '../../utils/facilityProgramsEngine';
 import FacilityProgramModal from './FacilityProgramModal';
 import AdaptiveSelect from './AdaptiveSelect';
@@ -216,16 +218,19 @@ export default function BankFacilitiesWorkspace({
   };
 
   const handleAssignProgramToAccount = async (accountId, prog) => {
-    await setDoc(
-      doc(db, 'corporate_banks', accountId),
-      {
-        programId: prog.id,
-        programConfig: prog,
-        interestRate: getEffectiveAnnualRatePct(prog),
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
+    const patch = {
+      programId: prog.id,
+      programConfig: prog,
+      interestRate: getEffectiveAnnualRatePct(prog),
+      monthlyPaymentDay: Number(prog.monthlyPaymentDay || (prog.facilityType === 'overdraft' ? 28 : 1)),
+      updatedAt: new Date().toISOString(),
+    };
+    if (prog.activationDate) patch.loanStartDate = prog.activationDate;
+    if (prog.endDate) {
+      patch.maturityDate = prog.endDate;
+      patch.expiryDate = prog.endDate;
+    }
+    await setDoc(doc(db, 'corporate_banks', accountId), patch, { merge: true });
     showToast(isAr ? 'تم ربط برنامج التمويل بالحساب بنجاح' : 'Program assigned to account.');
   };
 
@@ -235,16 +240,30 @@ export default function BankFacilitiesWorkspace({
     loanStartDate: '',
     maturityDate: '',
     tenorMonths: '',
+    monthlyPaymentDay: '1',
   });
   useEffect(() => {
     if (!activeLoan) return;
     const metrics = getAccountFacilityMetrics(activeLoan);
+    const actDate =
+      activeLoan.loanStartDate ||
+      activeLoan.programConfig?.activationDate ||
+      activeLoan.openingBalanceDate ||
+      getCairoTodayIsoClient();
+    const tenorVal = String(
+      activeLoan.programConfig?.defaultTenorMonths || activeLoan.totalInstallments || 36
+    );
+    const matDate =
+      activeLoan.maturityDate ||
+      activeLoan.programConfig?.endDate ||
+      (actDate && Number(tenorVal) > 0 ? addMonthsIsoDate(actDate, Number(tenorVal)) : '');
     setLoanTermEdit({
       loanPrincipal: String(activeLoan.loanPrincipal || metrics.outstandingDebt || ''),
-      loanStartDate: activeLoan.loanStartDate || activeLoan.openingBalanceDate || getCairoTodayIsoClient(),
-      maturityDate: activeLoan.maturityDate || '',
-      tenorMonths: String(
-        activeLoan.programConfig?.defaultTenorMonths || activeLoan.totalInstallments || ''
+      loanStartDate: actDate,
+      maturityDate: matDate,
+      tenorMonths: tenorVal,
+      monthlyPaymentDay: String(
+        activeLoan.monthlyPaymentDay ?? activeLoan.programConfig?.monthlyPaymentDay ?? 1
       ),
     });
   }, [activeLoan]);
@@ -273,6 +292,7 @@ export default function BankFacilitiesWorkspace({
       startDate: loanTermEdit.loanStartDate || activeLoan.loanStartDate || getCairoTodayIsoClient(),
       maturityDate: loanTermEdit.maturityDate || activeLoan.maturityDate || '',
       tenorMonths: Number(loanTermEdit.tenorMonths || 0),
+      monthlyPaymentDay: Number(loanTermEdit.monthlyPaymentDay || 0) || null,
       program: activeLoanProgram,
       paidInstallmentNos: activeLoan.paidInstallmentNos || [],
     });
@@ -287,6 +307,7 @@ export default function BankFacilitiesWorkspace({
           loanPrincipal: Number(loanTermEdit.loanPrincipal || 0),
           loanStartDate: loanTermEdit.loanStartDate || '',
           maturityDate: loanTermEdit.maturityDate || loanSchedule.summary?.maturityDate || '',
+          monthlyPaymentDay: Math.max(1, Math.min(31, Number(loanTermEdit.monthlyPaymentDay || 1))),
           totalInstallments: loanSchedule.summary?.installmentCount || Number(loanTermEdit.tenorMonths || 0),
           installmentAmount: loanSchedule.summary?.periodicInstallmentEstimate || activeLoan.installmentAmount || 0,
           updatedAt: new Date().toISOString(),
@@ -378,9 +399,7 @@ export default function BankFacilitiesWorkspace({
 
   const [odCalc, setOdCalc] = useState({
     drawnBalance: '',
-    peakDebitBalance: '',
     days: '30',
-    isQuarterEnd: false,
     valueDate: getCairoTodayIsoClient(),
     refNumber: '',
     description: '',
@@ -393,23 +412,19 @@ export default function BankFacilitiesWorkspace({
     setOdCalc((p) => ({
       ...p,
       drawnBalance: String(metrics.drawnAmount || 0),
-      peakDebitBalance: String(metrics.drawnAmount || 0),
     }));
   }, [activeOd]);
 
   const odEstimate = useMemo(() => {
-    if (!activeOd) return { interestAmount: 0, totalFees: 0, totalCharges: 0 };
+    if (!activeOd) return { interestAmount: 0, dailyInterestAmount: 0, totalFees: 0, totalCharges: 0 };
     return estimateOverdraftPeriodCharges(activeOdProgram, {
       drawnBalance: Number(odCalc.drawnBalance || 0),
       days: Number(odCalc.days || 30),
-      creditLimit: Number(activeOd.creditLimit || 0),
-      peakDebitBalance: Number(odCalc.peakDebitBalance || 0),
-      isQuarterEnd: odCalc.isQuarterEnd,
     });
   }, [activeOd, activeOdProgram, odCalc]);
 
   const handlePostOverdraftCharges = async () => {
-    if (!activeOd || odEstimate.totalCharges <= 0) return;
+    if (!activeOd || odEstimate.interestAmount <= 0) return;
     setOdCalc((p) => ({ ...p, isSubmitting: true }));
     try {
       const fn = httpsCallable(functions, 'financePostOverdraftCharges');
@@ -417,16 +432,16 @@ export default function BankFacilitiesWorkspace({
         overdraftAccountId: activeOd.id,
         valueDate: odCalc.valueDate,
         interestAmount: odEstimate.interestAmount,
-        feeAmount: odEstimate.totalFees,
+        feeAmount: 0,
         refNumber: odCalc.refNumber,
         description: odCalc.description,
         currentUser,
       });
       setOdCalc((p) => ({ ...p, isSubmitting: false }));
-      showToast(isAr ? 'تم ترحيل فوائد وعمولات الجاري المدين' : 'Overdraft charges posted.');
+      showToast(isAr ? 'تم ترحيل فوائد الجاري المدين بنجاح' : 'Overdraft interest posted.');
     } catch (err) {
       setOdCalc((p) => ({ ...p, isSubmitting: false }));
-      showErr(err?.message || 'Failed to post overdraft charges');
+      showErr(err?.message || 'Failed to post overdraft interest');
     }
   };
 
@@ -786,7 +801,7 @@ export default function BankFacilitiesWorkspace({
                 </div>
 
                 {/* Inline Contract Inputs */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200/70">
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200/70">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-500 mb-1">
                       {isAr ? 'أصل القرض (EGP)' : 'Loan Principal'}
@@ -803,14 +818,20 @@ export default function BankFacilitiesWorkspace({
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                      {isAr ? 'تاريخ البدء' : 'Start Date'}
+                      {isAr ? 'تاريخ التفعيل' : 'Activation Date'}
                     </label>
                     <input
                       type="date"
                       value={loanTermEdit.loanStartDate}
-                      onChange={(e) =>
-                        setLoanTermEdit((p) => ({ ...p, loanStartDate: e.target.value }))
-                      }
+                      onChange={(e) => {
+                        const nextAct = e.target.value;
+                        const t = Math.max(1, Number(loanTermEdit.tenorMonths || 36));
+                        setLoanTermEdit((p) => ({
+                          ...p,
+                          loanStartDate: nextAct,
+                          maturityDate: nextAct ? addMonthsIsoDate(nextAct, t) : p.maturityDate,
+                        }));
+                      }}
                       className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
                     />
                   </div>
@@ -820,22 +841,54 @@ export default function BankFacilitiesWorkspace({
                     </label>
                     <input
                       type="number"
+                      min="1"
                       value={loanTermEdit.tenorMonths}
-                      onChange={(e) =>
-                        setLoanTermEdit((p) => ({ ...p, tenorMonths: e.target.value }))
-                      }
+                      onChange={(e) => {
+                        const nextTenor = Math.max(1, Number(e.target.value || 1));
+                        setLoanTermEdit((p) => ({
+                          ...p,
+                          tenorMonths: e.target.value,
+                          maturityDate: p.loanStartDate
+                            ? addMonthsIsoDate(p.loanStartDate, nextTenor)
+                            : p.maturityDate,
+                        }));
+                      }}
                       className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
                     />
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                      {isAr ? 'تاريخ الانتهاء' : 'Maturity Date'}
+                      {isAr ? 'تاريخ الانتهاء' : 'Ending Date'}
                     </label>
                     <input
                       type="date"
                       value={loanTermEdit.maturityDate}
+                      onChange={(e) => {
+                        const nextEnd = e.target.value;
+                        const synced =
+                          loanTermEdit.loanStartDate && nextEnd
+                            ? Math.max(1, diffMonthsBetweenIsoDates(loanTermEdit.loanStartDate, nextEnd))
+                            : loanTermEdit.tenorMonths;
+                        setLoanTermEdit((p) => ({
+                          ...p,
+                          maturityDate: nextEnd,
+                          tenorMonths: String(synced),
+                        }));
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                      {isAr ? 'يوم القسط الشهري (1-31)' : 'Payment Day (1-31)'}
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="31"
+                      value={loanTermEdit.monthlyPaymentDay}
                       onChange={(e) =>
-                        setLoanTermEdit((p) => ({ ...p, maturityDate: e.target.value }))
+                        setLoanTermEdit((p) => ({ ...p, monthlyPaymentDay: e.target.value }))
                       }
                       className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
                     />
@@ -873,15 +926,15 @@ export default function BankFacilitiesWorkspace({
                   </div>
                   <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
                     <span className="text-[10px] font-bold text-slate-500 block">
-                      {isAr ? 'مصاريف إدارية/تأمين' : 'Upfront & Periodic Fees'}
+                      {isAr ? 'إجمالي المستحق (أصل + فائدة)' : 'Total Payable (P + I)'}
                     </span>
                     <span className="font-mono font-black text-amber-700 text-sm">
-                      {formatMoney(loanSchedule.summary?.totalFees || 0)}
+                      {formatMoney(loanSchedule.summary?.totalPayable || 0)}
                     </span>
                   </div>
                   <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
                     <span className="text-[10px] font-bold text-slate-500 block">
-                      {isAr ? 'نهاية الجدول' : 'Final Maturity'}
+                      {isAr ? 'تاريخ الانتهاء المجدول' : 'Ending Date'}
                     </span>
                     <span className="font-mono font-black text-slate-900 text-sm">
                       {loanSchedule.summary?.maturityDate || '—'}
@@ -901,16 +954,13 @@ export default function BankFacilitiesWorkspace({
                       <tr>
                         <th className="p-2.5 text-start font-black whitespace-nowrap">#</th>
                         <th className="p-2.5 text-start font-black whitespace-nowrap">
-                          {isAr ? 'تاريخ الاستحقاق' : 'Due Date'}
+                          {isAr ? 'تاريخ القسط' : 'Due Date'}
                         </th>
                         <th className="p-2.5 text-end font-black whitespace-nowrap">
                           {isAr ? 'أصل القسط (20204)' : 'Principal'}
                         </th>
                         <th className="p-2.5 text-end font-black whitespace-nowrap">
                           {isAr ? 'الفائدة (3020302)' : 'Interest'}
-                        </th>
-                        <th className="p-2.5 text-end font-black whitespace-nowrap">
-                          {isAr ? 'مصاريف (3020301)' : 'Fees'}
                         </th>
                         <th className="p-2.5 text-end font-black whitespace-nowrap">
                           {isAr ? 'إجمالي القسط' : 'Total Payment'}
@@ -926,7 +976,7 @@ export default function BankFacilitiesWorkspace({
                     <tbody className="divide-y divide-slate-100">
                       {loanSchedule.rows.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="p-6 text-center text-slate-400 font-bold">
+                          <td colSpan={7} className="p-6 text-center text-slate-400 font-bold">
                             {isAr
                               ? 'أدخل أصل القرض واضغط "حفظ الشروط" لعرض جدول الأقساط.'
                               : 'Enter Loan Principal above to generate amortization schedule.'}
@@ -940,11 +990,6 @@ export default function BankFacilitiesWorkspace({
                           >
                             <td className="p-2.5 font-mono font-bold whitespace-nowrap">
                               {row.installmentNo}
-                              {row.isGracePeriod && (
-                                <span className="ms-1 text-[9px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                                  {isAr ? 'سماح' : 'Grace'}
-                                </span>
-                              )}
                             </td>
                             <td className="p-2.5 font-mono whitespace-nowrap">{row.dueDate}</td>
                             <td className="p-2.5 text-end font-mono font-bold whitespace-nowrap">
@@ -952,9 +997,6 @@ export default function BankFacilitiesWorkspace({
                             </td>
                             <td className="p-2.5 text-end font-mono text-amber-800 whitespace-nowrap">
                               {formatMoney(row.interestAmount)}
-                            </td>
-                            <td className="p-2.5 text-end font-mono text-slate-600 whitespace-nowrap">
-                              {formatMoney(row.adminFeeAmount)}
                             </td>
                             <td className="p-2.5 text-end font-mono font-black text-slate-900 whitespace-nowrap">
                               {formatMoney(row.totalPayment)}
@@ -1054,10 +1096,36 @@ export default function BankFacilitiesWorkspace({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-amber-50/60 border border-amber-200 rounded-2xl p-3.5">
+              <div className="p-3 rounded-2xl bg-amber-50/50 border border-amber-200/70 text-xs flex flex-wrap items-center justify-between gap-2 text-amber-950">
+                <span>
+                  {isAr
+                    ? 'تسهيل بدون أقساط: تُحسب الفائدة يومياً على الرصيد المسحوب الفعلي وتُخصم شهرياً.'
+                    : 'No fixed installments: interest accrues daily on drawn balance and debits monthly.'}
+                </span>
+                <div className="flex flex-wrap items-center gap-3 font-mono font-bold text-[11px]">
+                  {(activeOd.loanStartDate || activeOdProgram.activationDate) && (
+                    <span>
+                      {isAr ? 'التفعيل:' : 'Active:'}{' '}
+                      {activeOd.loanStartDate || activeOdProgram.activationDate}
+                    </span>
+                  )}
+                  {(activeOd.expiryDate || activeOd.maturityDate || activeOdProgram.endDate) && (
+                    <span>
+                      {isAr ? 'الانتهاء:' : 'Ends:'}{' '}
+                      {activeOd.expiryDate || activeOd.maturityDate || activeOdProgram.endDate}
+                    </span>
+                  )}
+                  <span>
+                    {isAr ? 'يوم خصم الفائدة:' : 'Monthly Interest Day:'}{' '}
+                    {activeOd.monthlyPaymentDay ?? activeOdProgram.monthlyPaymentDay ?? 28}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-amber-50/60 border border-amber-200 rounded-2xl p-3.5">
                 <div>
                   <label className="block text-[10px] font-bold text-amber-950 mb-1">
-                    {isAr ? 'متوسط الرصيد المسحوب' : 'Avg Drawn Balance'}
+                    {isAr ? 'متوسط الرصيد المسحوب (EGP)' : 'Avg Drawn Balance (EGP)'}
                   </label>
                   <input
                     type="number"
@@ -1068,18 +1136,7 @@ export default function BankFacilitiesWorkspace({
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-amber-950 mb-1">
-                    {isAr ? 'أعلى رصيد مدين بالشهر' : 'Peak Monthly Debit'}
-                  </label>
-                  <input
-                    type="number"
-                    value={odCalc.peakDebitBalance}
-                    onChange={(e) => setOdCalc((p) => ({ ...p, peakDebitBalance: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 bg-white border border-amber-200 rounded-xl text-xs font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-amber-950 mb-1">
-                    {isAr ? 'عدد الأيام' : 'Days'}
+                    {isAr ? 'عدد الأيام المحتسبة' : 'Accrual Days'}
                   </label>
                   <input
                     type="number"
@@ -1091,7 +1148,7 @@ export default function BankFacilitiesWorkspace({
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-amber-950 mb-1">
-                    {isAr ? 'تاريخ الخصم' : 'Value Date'}
+                    {isAr ? 'تاريخ الخصم' : 'Interest Value Date'}
                   </label>
                   <input
                     type="date"
@@ -1103,45 +1160,29 @@ export default function BankFacilitiesWorkspace({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={odCalc.isQuarterEnd}
-                    onChange={(e) => setOdCalc((p) => ({ ...p, isQuarterEnd: e.target.checked }))}
-                    className="rounded border-slate-300 text-amber-600"
-                  />
-                  <span>
-                    {isAr
-                      ? `تضمين الدمغة النسبية الربع سنوية (${activeOdProgram.stampDutyQuarterlyPct || 0}%)`
-                      : `Include Quarterly Stamp Duty (${activeOdProgram.stampDutyQuarterlyPct || 0}%)`}
-                  </span>
-                </label>
-
-                <div className="flex flex-wrap items-center gap-3 text-xs font-mono">
-                  <span>
-                    {isAr ? 'الفائدة (3020302):' : 'Interest:'}{' '}
-                    <strong className="text-slate-900">{formatMoney(odEstimate.interestAmount)}</strong>
+                <div className="flex flex-wrap items-center gap-4 text-xs font-mono">
+                  <span className="text-slate-600">
+                    {isAr ? 'الفائدة اليومية التقديرية:' : 'Est. Daily Interest:'}{' '}
+                    <strong className="text-slate-900">{formatMoney(odEstimate.dailyInterestAmount)}</strong>
                   </span>
                   <span>
-                    {isAr ? 'عمولات ودمغة (3020301):' : 'Comm. & Stamp:'}{' '}
-                    <strong className="text-slate-900">{formatMoney(odEstimate.totalFees)}</strong>
+                    {isAr ? 'فائدة الفترة (3020302):' : 'Period Interest (3020302):'}{' '}
+                    <strong className="text-amber-800 text-sm">{formatMoney(odEstimate.interestAmount)} EGP</strong>
                   </span>
                 </div>
-              </div>
 
-              <div className="flex justify-end">
                 {canTransact && (
                   <button
                     type="button"
-                    disabled={odCalc.isSubmitting || odEstimate.totalCharges <= 0}
+                    disabled={odCalc.isSubmitting || odEstimate.interestAmount <= 0}
                     onClick={handlePostOverdraftCharges}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
                   >
                     <Percent className="h-4 w-4" />
                     <span>
                       {isAr
-                        ? `ترحيل فوائد وعمولات (${formatMoney(odEstimate.totalCharges)} ج.م)`
-                        : `Post Overdraft Charges (${formatMoney(odEstimate.totalCharges)} EGP)`}
+                        ? `ترحيل فائدة الفترة (${formatMoney(odEstimate.interestAmount)} ج.م)`
+                        : `Post Monthly Interest (${formatMoney(odEstimate.interestAmount)} EGP)`}
                     </span>
                   </button>
                 )}

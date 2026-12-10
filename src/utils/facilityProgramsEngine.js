@@ -13,7 +13,7 @@ export const DEFAULT_FACILITY_PROGRAMS = [
     facilityType: 'loan',
     programCategory: 'cbe_initiative',
     isSystemPreset: true,
-    nameAr: 'مبادرة المركزي 5% للشركات الصغيرة (قرض متوسط/طويل الأجل)',
+    nameAr: 'مبادرة المركزي 5% للشركات الصغيرة (قرض)',
     nameEn: 'CBE 5% SME Initiative — Term Loan',
     rateType: 'fixed',
     interestMethod: 'declining',
@@ -22,20 +22,13 @@ export const DEFAULT_FACILITY_PROGRAMS = [
     marginRate: 0,
     cadence: 'monthly',
     defaultTenorMonths: 48,
-    gracePeriodMonths: 3,
-    graceInterestMode: 'interestOnly',
-    upfrontAdminFeePct: 0.5,
-    annualAdminFeePct: 0,
-    fixedAdminFeeAmount: 0,
-    cgcInsuranceFeePct: 0,
-    stampDutyQuarterlyPct: 0,
-    highestDebitCommissionPct: 0,
-    unusedCommitmentFeePct: 0,
-    earlySettlementFeePct: 1,
+    activationDate: '',
+    endDate: '',
+    monthlyPaymentDay: 1,
     notesAr:
-      'تمويل مدعوم بفائدة 5% متناقصة سنوياً للمشروعات الصغيرة (مبيعات سنوية 1 إلى أقل من 50 مليون ج.م). تُضاف مصاريف إدارية مخفضة بحد أقصى 0.5%.',
+      'تمويل مدعوم بفائدة 5% متناقصة سنوياً للمشروعات الصغيرة (مبيعات سنوية 1 إلى أقل من 50 مليون ج.م).',
     notesEn:
-      'Subsidized 5% declining annual interest for SMEs (1M–50M EGP annual turnover) with low capped upfront admin fees.',
+      'Subsidized 5% declining annual interest for SMEs (1M–50M EGP annual turnover).',
   },
   {
     id: 'CBE_5_SME_OD',
@@ -43,29 +36,21 @@ export const DEFAULT_FACILITY_PROGRAMS = [
     facilityType: 'overdraft',
     programCategory: 'cbe_initiative',
     isSystemPreset: true,
-    nameAr: 'مبادرة المركزي 5% للشركات الصغيرة (تسهيل جاري مدين)',
+    nameAr: 'مبادرة المركزي 5% للشركات الصغيرة (جاري مدين)',
     nameEn: 'CBE 5% SME Initiative — Revolving Overdraft',
     rateType: 'fixed',
     interestMethod: 'declining',
-    amortizationMode: 'equal_installment',
     baseRate: 5,
     marginRate: 0,
     cadence: 'monthly',
     defaultTenorMonths: 12,
-    gracePeriodMonths: 0,
-    graceInterestMode: 'interestOnly',
-    upfrontAdminFeePct: 0.5,
-    annualAdminFeePct: 0.25,
-    fixedAdminFeeAmount: 0,
-    cgcInsuranceFeePct: 0,
-    stampDutyQuarterlyPct: 0.05,
-    highestDebitCommissionPct: 0.05,
-    unusedCommitmentFeePct: 0,
-    earlySettlementFeePct: 0,
+    activationDate: '',
+    endDate: '',
+    monthlyPaymentDay: 28,
     notesAr:
-      'تسهيل ائتماني متجدد لرأس المال العامل بمعدل 5% متناقص على الرصيد المسحوب يومياً + عمولة أعلى رصيد مدين + دمغة نسبية ربع سنوية.',
+      'تسهيل ائتماني متجدد (جاري مدين / تمويل مشتريات) بمعدل 5%؛ تُحتسب الفائدة يومياً على الرصيد المسحوب وتُخصم شهرياً بدون أقساط.',
     notesEn:
-      'Revolving working-capital overdraft at 5% declining rate on drawn daily balance plus monthly peak-debit commission & quarterly stamp duty.',
+      'Revolving overdraft facility at 5% annual rate; interest accrues daily on the drawn balance and debits monthly without fixed installments.',
   },
   {
     id: 'CBE_11_INDUSTRIAL',
@@ -82,16 +67,9 @@ export const DEFAULT_FACILITY_PROGRAMS = [
     marginRate: 0,
     cadence: 'quarterly',
     defaultTenorMonths: 60,
-    gracePeriodMonths: 6,
-    graceInterestMode: 'interestOnly',
-    upfrontAdminFeePct: 0.5,
-    annualAdminFeePct: 0,
-    fixedAdminFeeAmount: 0,
-    cgcInsuranceFeePct: 0,
-    stampDutyQuarterlyPct: 0,
-    highestDebitCommissionPct: 0,
-    unusedCommitmentFeePct: 0,
-    earlySettlementFeePct: 2,
+    activationDate: '',
+    endDate: '',
+    monthlyPaymentDay: 1,
     notesAr:
       'مبادرة تمويل الآلات والمعدات والتوسعات الصناعية بفائدة مدعومة 11% متناقصة.',
     notesEn:
@@ -112,16 +90,9 @@ export const DEFAULT_FACILITY_PROGRAMS = [
     marginRate: 0,
     cadence: 'monthly',
     defaultTenorMonths: 36,
-    gracePeriodMonths: 3,
-    graceInterestMode: 'interestOnly',
-    upfrontAdminFeePct: 0.75,
-    annualAdminFeePct: 0.25,
-    fixedAdminFeeAmount: 0,
-    cgcInsuranceFeePct: 0,
-    stampDutyQuarterlyPct: 0,
-    highestDebitCommissionPct: 0,
-    unusedCommitmentFeePct: 0,
-    earlySettlementFeePct: 2,
+    activationDate: '',
+    endDate: '',
+    monthlyPaymentDay: 1,
     notesAr:
       'تمويل مدعوم لرأس المال العامل ومستلزمات الإنتاج بسعر عائد 15% متناقص سنوياً.',
     notesEn:
@@ -142,16 +113,9 @@ export const DEFAULT_FACILITY_PROGRAMS = [
     marginRate: 3,
     cadence: 'monthly',
     defaultTenorMonths: 36,
-    gracePeriodMonths: 0,
-    graceInterestMode: 'interestOnly',
-    upfrontAdminFeePct: 1,
-    annualAdminFeePct: 0.5,
-    fixedAdminFeeAmount: 0,
-    cgcInsuranceFeePct: 0,
-    stampDutyQuarterlyPct: 0,
-    highestDebitCommissionPct: 0,
-    unusedCommitmentFeePct: 0,
-    earlySettlementFeePct: 3,
+    activationDate: '',
+    endDate: '',
+    monthlyPaymentDay: 1,
     notesAr:
       'تمويل تجاري غير مدعوم يُسعر بسعر إقراض البنك المركزي (الكوريدور) + هامش البنك السنوي، قابل للتعديل بالكامل.',
     notesEn:
@@ -172,16 +136,9 @@ export const DEFAULT_FACILITY_PROGRAMS = [
     marginRate: 0,
     cadence: 'monthly',
     defaultTenorMonths: 36,
-    gracePeriodMonths: 0,
-    graceInterestMode: 'none',
-    upfrontAdminFeePct: 1.25,
-    annualAdminFeePct: 0,
-    fixedAdminFeeAmount: 0,
-    cgcInsuranceFeePct: 0,
-    stampDutyQuarterlyPct: 0,
-    highestDebitCommissionPct: 0,
-    unusedCommitmentFeePct: 0,
-    earlySettlementFeePct: 3,
+    activationDate: '',
+    endDate: '',
+    monthlyPaymentDay: 1,
     notesAr:
       'تمويل سيارات / معدات بعائد ثابت مقطوع يحسب على كامل أصل التمويل طوال المدة.',
     notesEn:
@@ -197,25 +154,17 @@ export const DEFAULT_FACILITY_PROGRAMS = [
     nameEn: 'Commercial Overdraft Facility (Corridor + Margin)',
     rateType: 'corridor_plus_margin',
     interestMethod: 'declining',
-    amortizationMode: 'equal_installment',
     baseRate: 21,
     marginRate: 2.5,
     cadence: 'monthly',
     defaultTenorMonths: 12,
-    gracePeriodMonths: 0,
-    graceInterestMode: 'interestOnly',
-    upfrontAdminFeePct: 0.75,
-    annualAdminFeePct: 0.5,
-    fixedAdminFeeAmount: 0,
-    cgcInsuranceFeePct: 0,
-    stampDutyQuarterlyPct: 0.05,
-    highestDebitCommissionPct: 0.1,
-    unusedCommitmentFeePct: 0.5,
-    earlySettlementFeePct: 0,
+    activationDate: '',
+    endDate: '',
+    monthlyPaymentDay: 28,
     notesAr:
-      'حساب جاري مدين تجاري بسعر الكوريدور + هامش، شامل عمولة أعلى رصيد مدين ورسوم التزام والدمغة النسبية.',
+      'حساب جاري مدين تجاري بسعر الكوريدور + هامش؛ تُحتسب الفائدة يومياً على الرصيد المسحوب وتُخصم شهرياً.',
     notesEn:
-      'Commercial revolving overdraft priced at CBE Corridor + margin with peak-debit commission & quarterly stamp duty.',
+      'Commercial revolving overdraft priced at CBE Corridor + margin; interest accrues daily on drawn balance and debits monthly.',
   },
 ];
 
@@ -236,13 +185,16 @@ export function getEffectiveAnnualRatePct(program = {}) {
   return roundMoney2((Number.isFinite(base) ? base : 0) + (Number.isFinite(margin) ? margin : 0));
 }
 
-export function addMonthsIsoDate(isoDate, monthsToAdd) {
+export function addMonthsIsoDate(isoDate, monthsToAdd, overrideDayOfMonth = null) {
   const clean = String(isoDate || '').slice(0, 10);
   const base = /^\d{4}-\d{2}-\d{2}$/.test(clean) ? new Date(`${clean}T00:00:00Z`) : new Date();
-  const origDay = base.getUTCDate();
+  const desiredDay =
+    overrideDayOfMonth != null && Number(overrideDayOfMonth) >= 1 && Number(overrideDayOfMonth) <= 31
+      ? Math.floor(Number(overrideDayOfMonth))
+      : base.getUTCDate();
   const target = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + Number(monthsToAdd || 0), 1));
   const lastDayOfTargetMonth = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
-  target.setUTCDate(Math.min(origDay, lastDayOfTargetMonth));
+  target.setUTCDate(Math.min(desiredDay, lastDayOfTargetMonth));
   return target.toISOString().slice(0, 10);
 }
 
@@ -272,7 +224,8 @@ export function mergeFacilityProgramCatalog(customPrograms = []) {
 }
 
 /**
- * Generates an exact principal + interest + admin fee amortization schedule for a Loan account.
+ * Generates a pure Principal + Interest amortization schedule for a Loan account,
+ * respecting activation date, ending date/tenor, and monthly payment day (1–31).
  * Ensures sum(principalAmount) === loanPrincipal exactly.
  */
 export function generateLoanAmortizationSchedule({
@@ -280,45 +233,38 @@ export function generateLoanAmortizationSchedule({
   startDate = '',
   maturityDate = '',
   tenorMonths = 0,
+  monthlyPaymentDay = null,
   program = {},
   paidInstallmentNos = [],
 } = {}) {
   const principal = roundMoney2(Math.max(0, Number(loanPrincipal || 0)));
-  const cleanStart = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate || ''))
-    ? String(startDate).slice(0, 10)
+  const cleanStart = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate || program?.activationDate || ''))
+    ? String(startDate || program?.activationDate).slice(0, 10)
     : new Date().toISOString().slice(0, 10);
+  const resolvedEndDateInput = String(maturityDate || program?.endDate || '').slice(0, 10);
   const cadence = CADENCE_MONTH_STEP[program?.cadence] ? program.cadence : 'monthly';
   const stepMonths = CADENCE_MONTH_STEP[cadence];
 
   let resolvedTenorMonths = Number(tenorMonths || 0);
-  if (resolvedTenorMonths <= 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(maturityDate || ''))) {
-    resolvedTenorMonths = diffMonthsBetweenIsoDates(cleanStart, String(maturityDate).slice(0, 10));
+  if (resolvedTenorMonths <= 0 && /^\d{4}-\d{2}-\d{2}$/.test(resolvedEndDateInput)) {
+    resolvedTenorMonths = diffMonthsBetweenIsoDates(cleanStart, resolvedEndDateInput);
   }
   if (resolvedTenorMonths <= 0) {
     resolvedTenorMonths = Number(program?.defaultTenorMonths || 36);
   }
   resolvedTenorMonths = Math.max(stepMonths, resolvedTenorMonths);
 
-  const totalPeriods = Math.max(1, Math.round(resolvedTenorMonths / stepMonths));
-  const graceMonths = Math.max(0, Number(program?.gracePeriodMonths || 0));
-  const gracePeriods = Math.min(Math.max(0, totalPeriods - 1), Math.floor(graceMonths / stepMonths));
-  const amortPeriods = Math.max(1, totalPeriods - gracePeriods);
+  const preferredDayRaw = Number(monthlyPaymentDay ?? program?.monthlyPaymentDay ?? 0);
+  const preferredDay =
+    Number.isFinite(preferredDayRaw) && preferredDayRaw >= 1 && preferredDayRaw <= 31
+      ? Math.floor(preferredDayRaw)
+      : null;
 
+  const totalPeriods = Math.max(1, Math.round(resolvedTenorMonths / stepMonths));
   const effectiveAnnualRatePct = getEffectiveAnnualRatePct(program);
   const periodRate = (effectiveAnnualRatePct / 100) * (stepMonths / 12);
   const interestMethod = program?.interestMethod === 'flat' ? 'flat' : 'declining';
   const amortizationMode = program?.amortizationMode === 'equal_principal' ? 'equal_principal' : 'equal_installment';
-  const graceMode = program?.graceInterestMode || 'interestOnly';
-
-  const upfrontAdminFeePct = Math.max(0, Number(program?.upfrontAdminFeePct || 0));
-  const annualAdminFeePct = Math.max(0, Number(program?.annualAdminFeePct || 0));
-  const cgcInsuranceFeePct = Math.max(0, Number(program?.cgcInsuranceFeePct || 0));
-  const fixedAdminFeeAmount = Math.max(0, Number(program?.fixedAdminFeeAmount || 0));
-  const stampDutyQuarterlyPct = Math.max(0, Number(program?.stampDutyQuarterlyPct || 0));
-
-  const upfrontFeeAmount = roundMoney2(
-    principal * ((upfrontAdminFeePct + cgcInsuranceFeePct) / 100) + fixedAdminFeeAmount
-  );
 
   const paidSet = new Set((paidInstallmentNos || []).map((n) => Number(n)));
 
@@ -329,13 +275,13 @@ export function generateLoanAmortizationSchedule({
       summary: {
         totalPrincipal: 0,
         totalInterest: 0,
-        totalFees: upfrontFeeAmount,
-        totalPayable: upfrontFeeAmount,
+        totalFees: 0,
+        totalPayable: 0,
         periodicInstallmentEstimate: 0,
         effectiveAnnualRatePct,
         installmentCount: 0,
-        maturityDate: addMonthsIsoDate(cleanStart, resolvedTenorMonths),
-        upfrontFeeAmount,
+        maturityDate: addMonthsIsoDate(cleanStart, resolvedTenorMonths, preferredDay),
+        upfrontFeeAmount: 0,
         cadence,
         tenorMonths: resolvedTenorMonths,
       },
@@ -343,102 +289,58 @@ export function generateLoanAmortizationSchedule({
   }
 
   let balance = principal;
-  let deferredGraceInterestPool = 0;
-
-  // Compute flat rate interest per amortization period
   const totalFlatInterest =
     interestMethod === 'flat'
       ? roundMoney2(principal * (effectiveAnnualRatePct / 100) * (resolvedTenorMonths / 12))
       : 0;
   const flatInterestPerPeriod = roundMoney2(totalFlatInterest / totalPeriods);
 
-  // Equal installment EMI on declining principal after grace period
   let fixedDecliningEmi = 0;
   if (interestMethod === 'declining' && amortizationMode === 'equal_installment') {
-    const baseAfterGrace =
-      graceMode === 'deferred'
-        ? roundMoney2(balance + balance * periodRate * gracePeriods)
-        : balance;
     if (periodRate > 0) {
-      const pow = Math.pow(1 + periodRate, amortPeriods);
-      fixedDecliningEmi = roundMoney2((baseAfterGrace * periodRate * pow) / (pow - 1));
+      const pow = Math.pow(1 + periodRate, totalPeriods);
+      fixedDecliningEmi = roundMoney2((principal * periodRate * pow) / (pow - 1));
     } else {
-      fixedDecliningEmi = roundMoney2(baseAfterGrace / amortPeriods);
+      fixedDecliningEmi = roundMoney2(principal / totalPeriods);
     }
   }
 
-  const equalPrincipalStep = roundMoney2(principal / amortPeriods);
+  const equalPrincipalStep = roundMoney2(principal / totalPeriods);
 
   for (let i = 1; i <= totalPeriods; i++) {
-    const dueDate = addMonthsIsoDate(cleanStart, i * stepMonths);
+    const dueDate = addMonthsIsoDate(cleanStart, i * stepMonths, preferredDay);
     const openingPrincipal = roundMoney2(balance);
-    const isGrace = i <= gracePeriods;
     const isLast = i === totalPeriods;
 
     let principalAmount = 0;
     let interestAmount = 0;
 
-    if (isGrace) {
-      if (graceMode === 'none') {
-        interestAmount = 0;
-      } else if (graceMode === 'deferred') {
-        const accrued = roundMoney2(openingPrincipal * periodRate);
-        deferredGraceInterestPool = roundMoney2(deferredGraceInterestPool + accrued);
-        interestAmount = 0;
-      } else {
-        // interestOnly during grace period
-        interestAmount =
-          interestMethod === 'flat'
-            ? flatInterestPerPeriod
-            : roundMoney2(openingPrincipal * periodRate);
-      }
-      principalAmount = 0;
+    if (interestMethod === 'flat') {
+      interestAmount = flatInterestPerPeriod;
+      principalAmount = isLast ? roundMoney2(openingPrincipal) : roundMoney2(principal / totalPeriods);
     } else {
-      if (interestMethod === 'flat') {
-        interestAmount = flatInterestPerPeriod;
-        principalAmount = isLast ? roundMoney2(openingPrincipal) : roundMoney2(principal / amortPeriods);
+      interestAmount = roundMoney2(openingPrincipal * periodRate);
+      if (isLast) {
+        principalAmount = roundMoney2(openingPrincipal);
+      } else if (amortizationMode === 'equal_principal') {
+        principalAmount = Math.min(openingPrincipal, equalPrincipalStep);
       } else {
-        const deferredSlice =
-          deferredGraceInterestPool > 0
-            ? isLast
-              ? roundMoney2(deferredGraceInterestPool)
-              : roundMoney2(deferredGraceInterestPool / amortPeriods)
-            : 0;
-        const baseInterest = roundMoney2(openingPrincipal * periodRate);
-        interestAmount = roundMoney2(baseInterest + deferredSlice);
-        if (deferredGraceInterestPool > 0) {
-          deferredGraceInterestPool = Math.max(0, roundMoney2(deferredGraceInterestPool - deferredSlice));
-        }
-        if (isLast) {
-          principalAmount = roundMoney2(openingPrincipal);
-        } else if (amortizationMode === 'equal_principal') {
-          principalAmount = Math.min(openingPrincipal, equalPrincipalStep);
-        } else {
-          principalAmount = Math.max(0, Math.min(openingPrincipal, roundMoney2(fixedDecliningEmi - baseInterest)));
-        }
+        principalAmount = Math.max(0, Math.min(openingPrincipal, roundMoney2(fixedDecliningEmi - interestAmount)));
       }
     }
 
-    const periodicAnnualFee =
-      annualAdminFeePct > 0 ? roundMoney2(openingPrincipal * (annualAdminFeePct / 100) * (stepMonths / 12)) : 0;
-    const periodicStampFee =
-      stampDutyQuarterlyPct > 0
-        ? roundMoney2(openingPrincipal * (stampDutyQuarterlyPct / 100) * (stepMonths / 3))
-        : 0;
-    const adminFeeAmount = roundMoney2(periodicAnnualFee + periodicStampFee);
-
     const closingPrincipal = Math.max(0, roundMoney2(openingPrincipal - principalAmount));
-    const totalPayment = roundMoney2(principalAmount + interestAmount + adminFeeAmount);
+    const totalPayment = roundMoney2(principalAmount + interestAmount);
     balance = closingPrincipal;
 
     rows.push({
       installmentNo: i,
       dueDate,
-      isGracePeriod: isGrace,
+      isGracePeriod: false,
       openingPrincipal,
       principalAmount,
       interestAmount,
-      adminFeeAmount,
+      adminFeeAmount: 0,
       totalPayment,
       closingPrincipal,
       status: paidSet.has(i) ? 'paid' : 'scheduled',
@@ -447,22 +349,20 @@ export function generateLoanAmortizationSchedule({
 
   const totalPrincipal = roundMoney2(rows.reduce((s, r) => s + r.principalAmount, 0));
   const totalInterest = roundMoney2(rows.reduce((s, r) => s + r.interestAmount, 0));
-  const recurringFees = roundMoney2(rows.reduce((s, r) => s + r.adminFeeAmount, 0));
-  const totalFees = roundMoney2(upfrontFeeAmount + recurringFees);
-  const firstAmortRow = rows.find((r) => !r.isGracePeriod) || rows[0];
+  const firstRow = rows[0];
 
   return {
     rows,
     summary: {
       totalPrincipal,
       totalInterest,
-      totalFees,
-      totalPayable: roundMoney2(totalPrincipal + totalInterest + totalFees),
-      periodicInstallmentEstimate: firstAmortRow ? firstAmortRow.totalPayment : 0,
+      totalFees: 0,
+      totalPayable: roundMoney2(totalPrincipal + totalInterest),
+      periodicInstallmentEstimate: firstRow ? firstRow.totalPayment : 0,
       effectiveAnnualRatePct,
       installmentCount: rows.length,
-      maturityDate: rows.length > 0 ? rows[rows.length - 1].dueDate : addMonthsIsoDate(cleanStart, resolvedTenorMonths),
-      upfrontFeeAmount,
+      maturityDate: rows.length > 0 ? rows[rows.length - 1].dueDate : addMonthsIsoDate(cleanStart, resolvedTenorMonths, preferredDay),
+      upfrontFeeAmount: 0,
       cadence,
       tenorMonths: resolvedTenorMonths,
     },
@@ -470,48 +370,33 @@ export function generateLoanAmortizationSchedule({
 }
 
 /**
- * Estimates Overdraft period interest, peak-debit commission, stamp duty & commitment fees.
+ * Estimates Overdraft daily-accrued period interest (debited monthly, no fixed installments).
  */
 export function estimateOverdraftPeriodCharges(
   program = {},
   {
     drawnBalance = 0,
     days = 30,
-    creditLimit = 0,
-    peakDebitBalance = 0,
-    isQuarterEnd = false,
   } = {}
 ) {
   const drawn = Math.max(0, Number(drawnBalance || 0));
-  const peak = Math.max(drawn, Number(peakDebitBalance || 0));
-  const limit = Math.max(drawn, Number(creditLimit || 0));
   const periodDays = Math.max(1, Math.min(366, Number(days || 30)));
   const effectiveAnnualRatePct = getEffectiveAnnualRatePct(program);
 
+  const dailyInterestAmount = roundMoney2((drawn * (effectiveAnnualRatePct / 100)) / 365);
   const interestAmount = roundMoney2((drawn * (effectiveAnnualRatePct / 100) * periodDays) / 365);
-  const peakDebitCommission = roundMoney2(
-    peak * (Math.max(0, Number(program?.highestDebitCommissionPct || 0)) / 100)
-  );
-  const unusedHeadroom = Math.max(0, limit - drawn);
-  const commitmentFee = roundMoney2(
-    (unusedHeadroom * (Math.max(0, Number(program?.unusedCommitmentFeePct || 0)) / 100) * periodDays) / 365
-  );
-  const stampDuty = isQuarterEnd
-    ? roundMoney2(drawn * (Math.max(0, Number(program?.stampDutyQuarterlyPct || 0)) / 100))
-    : 0;
-  const totalFees = roundMoney2(peakDebitCommission + commitmentFee + stampDuty);
-  const totalCharges = roundMoney2(interestAmount + totalFees);
 
   return {
     effectiveAnnualRatePct,
     drawnBalance: drawn,
     days: periodDays,
+    dailyInterestAmount,
     interestAmount,
-    peakDebitCommission,
-    commitmentFee,
-    stampDuty,
-    totalFees,
-    totalCharges,
+    peakDebitCommission: 0,
+    commitmentFee: 0,
+    stampDuty: 0,
+    totalFees: 0,
+    totalCharges: interestAmount,
   };
 }
 

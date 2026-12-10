@@ -15,6 +15,8 @@ import {
   FACILITY_PROGRAM_MAP,
   mergeFacilityProgramCatalog,
   getEffectiveAnnualRatePct,
+  addMonthsIsoDate,
+  diffMonthsBetweenIsoDates,
 } from '../../utils/facilityProgramsEngine';
 
 function buildEmptyCustomProgram(facilityType = 'loan') {
@@ -33,16 +35,9 @@ function buildEmptyCustomProgram(facilityType = 'loan') {
     marginRate: 0,
     cadence: 'monthly',
     defaultTenorMonths: facilityType === 'overdraft' ? 12 : 36,
-    gracePeriodMonths: 0,
-    graceInterestMode: 'interestOnly',
-    upfrontAdminFeePct: 0.5,
-    annualAdminFeePct: 0,
-    fixedAdminFeeAmount: 0,
-    cgcInsuranceFeePct: 0,
-    stampDutyQuarterlyPct: facilityType === 'overdraft' ? 0.05 : 0,
-    highestDebitCommissionPct: facilityType === 'overdraft' ? 0.05 : 0,
-    unusedCommitmentFeePct: 0,
-    earlySettlementFeePct: facilityType === 'loan' ? 1 : 0,
+    activationDate: '',
+    endDate: '',
+    monthlyPaymentDay: facilityType === 'overdraft' ? 28 : 1,
     notesAr: '',
     notesEn: '',
   };
@@ -120,13 +115,49 @@ export default function FacilityProgramModal({
       allPrograms.find((p) => p.facilityType === targetNature) ||
       allPrograms[0] ||
       buildEmptyCustomProgram(targetNature);
+    const seedAct =
+      initialProg.activationDate ||
+      targetAccount?.loanStartDate ||
+      targetAccount?.openingBalanceDate ||
+      '';
+    const seedTenor = Math.max(1, Number(initialProg.defaultTenorMonths || (targetNature === 'overdraft' ? 12 : 36)));
+    const seedEnd =
+      initialProg.endDate ||
+      targetAccount?.maturityDate ||
+      targetAccount?.expiryDate ||
+      (seedAct ? addMonthsIsoDate(seedAct, seedTenor) : '');
+    const seedPayDay =
+      Number(
+        initialProg.monthlyPaymentDay ??
+          targetAccount?.monthlyPaymentDay ??
+          (targetNature === 'overdraft' ? 28 : 1)
+      ) || 1;
     setSelectedId(initialProg.id);
-    setDraft({ ...initialProg });
+    setDraft({
+      ...initialProg,
+      activationDate: seedAct,
+      endDate: seedEnd,
+      defaultTenorMonths: seedTenor,
+      monthlyPaymentDay: seedPayDay,
+    });
   }, [isOpen, targetAccount, allPrograms]);
 
   const handleSelectProgram = (prog) => {
     setSelectedId(prog.id);
-    setDraft({ ...prog });
+    const act =
+      prog.activationDate ||
+      draft.activationDate ||
+      targetAccount?.loanStartDate ||
+      targetAccount?.openingBalanceDate ||
+      '';
+    const tenor = Math.max(1, Number(prog.defaultTenorMonths || 12));
+    const end = prog.endDate || (act ? addMonthsIsoDate(act, tenor) : '');
+    setDraft({
+      ...prog,
+      activationDate: act,
+      endDate: end,
+      monthlyPaymentDay: Number(prog.monthlyPaymentDay ?? (prog.facilityType === 'overdraft' ? 28 : 1)),
+    });
     setErrMsg('');
   };
 
@@ -160,6 +191,25 @@ export default function FacilityProgramModal({
     return [...existingCustom, progToSave];
   };
 
+  const normalizeDraftForSave = () => {
+    const tenor = Math.max(1, Number(draft.defaultTenorMonths || 12));
+    const payDay = Math.max(1, Math.min(31, Math.floor(Number(draft.monthlyPaymentDay || 1))));
+    const act = String(draft.activationDate || '').slice(0, 10);
+    const computedEnd = act ? addMonthsIsoDate(act, tenor) : '';
+    const end = String(draft.endDate || computedEnd || '').slice(0, 10);
+    return {
+      ...draft,
+      baseRate: Number(draft.baseRate || 0),
+      marginRate: Number(draft.marginRate || 0),
+      defaultTenorMonths: tenor,
+      activationDate: act,
+      endDate: end,
+      monthlyPaymentDay: payDay,
+      isSystemPreset: Boolean(FACILITY_PROGRAM_MAP[draft.id]),
+      updatedAt: new Date().toISOString(),
+    };
+  };
+
   const handleSaveProgramOnly = async () => {
     if (!String(draft.nameAr || '').trim() && !String(draft.nameEn || '').trim()) {
       setErrMsg(isAr ? 'يرجى إدخال اسم البرنامج' : 'Program name is required');
@@ -168,23 +218,7 @@ export default function FacilityProgramModal({
     setIsSaving(true);
     setErrMsg('');
     try {
-      const normalized = {
-        ...draft,
-        baseRate: Number(draft.baseRate || 0),
-        marginRate: Number(draft.marginRate || 0),
-        defaultTenorMonths: Math.max(1, Number(draft.defaultTenorMonths || 12)),
-        gracePeriodMonths: Math.max(0, Number(draft.gracePeriodMonths || 0)),
-        upfrontAdminFeePct: Math.max(0, Number(draft.upfrontAdminFeePct || 0)),
-        annualAdminFeePct: Math.max(0, Number(draft.annualAdminFeePct || 0)),
-        fixedAdminFeeAmount: Math.max(0, Number(draft.fixedAdminFeeAmount || 0)),
-        cgcInsuranceFeePct: Math.max(0, Number(draft.cgcInsuranceFeePct || 0)),
-        stampDutyQuarterlyPct: Math.max(0, Number(draft.stampDutyQuarterlyPct || 0)),
-        highestDebitCommissionPct: Math.max(0, Number(draft.highestDebitCommissionPct || 0)),
-        unusedCommitmentFeePct: Math.max(0, Number(draft.unusedCommitmentFeePct || 0)),
-        earlySettlementFeePct: Math.max(0, Number(draft.earlySettlementFeePct || 0)),
-        isSystemPreset: Boolean(FACILITY_PROGRAM_MAP[draft.id]),
-        updatedAt: new Date().toISOString(),
-      };
+      const normalized = normalizeDraftForSave();
       await onSaveCatalog(buildUpdatedCustomList(normalized), normalized);
       if (!targetAccount) {
         onClose();
@@ -201,23 +235,7 @@ export default function FacilityProgramModal({
     setIsSaving(true);
     setErrMsg('');
     try {
-      const normalized = {
-        ...draft,
-        baseRate: Number(draft.baseRate || 0),
-        marginRate: Number(draft.marginRate || 0),
-        defaultTenorMonths: Math.max(1, Number(draft.defaultTenorMonths || 12)),
-        gracePeriodMonths: Math.max(0, Number(draft.gracePeriodMonths || 0)),
-        upfrontAdminFeePct: Math.max(0, Number(draft.upfrontAdminFeePct || 0)),
-        annualAdminFeePct: Math.max(0, Number(draft.annualAdminFeePct || 0)),
-        fixedAdminFeeAmount: Math.max(0, Number(draft.fixedAdminFeeAmount || 0)),
-        cgcInsuranceFeePct: Math.max(0, Number(draft.cgcInsuranceFeePct || 0)),
-        stampDutyQuarterlyPct: Math.max(0, Number(draft.stampDutyQuarterlyPct || 0)),
-        highestDebitCommissionPct: Math.max(0, Number(draft.highestDebitCommissionPct || 0)),
-        unusedCommitmentFeePct: Math.max(0, Number(draft.unusedCommitmentFeePct || 0)),
-        earlySettlementFeePct: Math.max(0, Number(draft.earlySettlementFeePct || 0)),
-        isSystemPreset: Boolean(FACILITY_PROGRAM_MAP[draft.id]),
-        updatedAt: new Date().toISOString(),
-      };
+      const normalized = normalizeDraftForSave();
       await onSaveCatalog(buildUpdatedCustomList(normalized), normalized);
       await onAssignToAccount(targetAccount.id, normalized);
       onClose();
@@ -499,157 +517,142 @@ export default function FacilityProgramModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'طريقة الحساب' : 'Interest Basis'}
-                </label>
-                <select
-                  value={draft.interestMethod || 'declining'}
-                  onChange={(e) => setDraft((p) => ({ ...p, interestMethod: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
-                >
-                  <option value="declining">{isAr ? 'متناقصة (Declining)' : 'Declining'}</option>
-                  <option value="flat">{isAr ? 'مقطوعة (Flat)' : 'Flat'}</option>
-                </select>
+            {draft.facilityType === 'overdraft' ? (
+              <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs font-bold text-amber-950">
+                {isAr
+                  ? 'تسهيل جاري مدين متجدد: لا توجد أقساط مجدولة — تُحتسب الفائدة يومياً على الرصيد المسحوب وتُخصم شهرياً.'
+                  : 'Revolving Overdraft: No fixed installments — interest accrues daily on drawn balance and debits monthly.'}
               </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'هيكل القسط' : 'Amortization'}
-                </label>
-                <select
-                  value={draft.amortizationMode || 'equal_installment'}
-                  onChange={(e) => setDraft((p) => ({ ...p, amortizationMode: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
-                >
-                  <option value="equal_installment">{isAr ? 'أقساط متساوية (EMI)' : 'Equal Installment'}</option>
-                  <option value="equal_principal">{isAr ? 'أصل ثابت + فائدة متناقصة' : 'Equal Principal'}</option>
-                </select>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    {isAr ? 'طريقة حساب الفائدة' : 'Interest Basis'}
+                  </label>
+                  <select
+                    value={draft.interestMethod || 'declining'}
+                    onChange={(e) => setDraft((p) => ({ ...p, interestMethod: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
+                  >
+                    <option value="declining">{isAr ? 'متناقصة (Declining)' : 'Declining'}</option>
+                    <option value="flat">{isAr ? 'مقطوعة (Flat)' : 'Flat'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    {isAr ? 'هيكل القسط' : 'Amortization'}
+                  </label>
+                  <select
+                    value={draft.amortizationMode || 'equal_installment'}
+                    onChange={(e) => setDraft((p) => ({ ...p, amortizationMode: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
+                  >
+                    <option value="equal_installment">{isAr ? 'أقساط متساوية (EMI)' : 'Equal Installment'}</option>
+                    <option value="equal_principal">{isAr ? 'أصل ثابت + فائدة متناقصة' : 'Equal Principal'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    {isAr ? 'دورية السداد' : 'Cadence'}
+                  </label>
+                  <select
+                    value={draft.cadence || 'monthly'}
+                    onChange={(e) => setDraft((p) => ({ ...p, cadence: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
+                  >
+                    <option value="monthly">{isAr ? 'شهري' : 'Monthly'}</option>
+                    <option value="quarterly">{isAr ? 'ربع سنوي' : 'Quarterly'}</option>
+                    <option value="semi_annual">{isAr ? 'نصف سنوي' : 'Semi-Annual'}</option>
+                  </select>
+                </div>
               </div>
+            )}
+
+            {/* Activation Date, Auto-Calculated Ending Date, Tenor & Preferred Monthly Payment Day */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-blue-50/50 border border-blue-200/70 rounded-2xl p-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'دورية السداد' : 'Cadence'}
+                <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                  {draft.facilityType === 'overdraft'
+                    ? isAr ? 'تاريخ تفعيل التسهيل' : 'Activation Date'
+                    : isAr ? 'تاريخ تفعيل القرض' : 'Loan Activation Date'}
                 </label>
-                <select
-                  value={draft.cadence || 'monthly'}
-                  onChange={(e) => setDraft((p) => ({ ...p, cadence: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
-                >
-                  <option value="monthly">{isAr ? 'شهري' : 'Monthly'}</option>
-                  <option value="quarterly">{isAr ? 'ربع سنوي' : 'Quarterly'}</option>
-                  <option value="semi_annual">{isAr ? 'نصف سنوي' : 'Semi-Annual'}</option>
-                </select>
+                <input
+                  type="date"
+                  value={draft.activationDate || ''}
+                  onChange={(e) => {
+                    const nextAct = e.target.value;
+                    const tenor = Math.max(1, Number(draft.defaultTenorMonths || 12));
+                    setDraft((p) => ({
+                      ...p,
+                      activationDate: nextAct,
+                      endDate: nextAct ? addMonthsIsoDate(nextAct, tenor) : p.endDate,
+                    }));
+                  }}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
+                />
               </div>
+
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'المدة الافتراضية (شهور)' : 'Default Tenor (Months)'}
+                <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                  {isAr ? 'المدة (بالشهور)' : 'Tenor (Months)'}
                 </label>
                 <input
                   type="number"
                   min="1"
-                  value={draft.defaultTenorMonths ?? 36}
-                  onChange={(e) => setDraft((p) => ({ ...p, defaultTenorMonths: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-mono font-bold"
+                  value={draft.defaultTenorMonths ?? 12}
+                  onChange={(e) => {
+                    const nextTenor = Math.max(1, Number(e.target.value || 1));
+                    setDraft((p) => ({
+                      ...p,
+                      defaultTenorMonths: e.target.value,
+                      endDate: p.activationDate
+                        ? addMonthsIsoDate(p.activationDate, nextTenor)
+                        : p.endDate,
+                    }));
+                  }}
+                  className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
                 />
               </div>
-            </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 border border-slate-200/80 rounded-2xl p-3">
               <div>
-                <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'فترة السماح (شهور)' : 'Grace Period (Months)'}
+                <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                  {draft.facilityType === 'overdraft'
+                    ? isAr ? 'تاريخ انتهاء/تجديد التسهيل' : 'Facility Ending Date'
+                    : isAr ? 'تاريخ انتهاء القرض' : 'Loan Ending Date'}
                 </label>
                 <input
-                  type="number"
-                  min="0"
-                  value={draft.gracePeriodMonths ?? 0}
-                  onChange={(e) => setDraft((p) => ({ ...p, gracePeriodMonths: e.target.value }))}
+                  type="date"
+                  value={draft.endDate || ''}
+                  onChange={(e) => {
+                    const nextEnd = e.target.value;
+                    const syncedTenor =
+                      draft.activationDate && nextEnd
+                        ? Math.max(1, diffMonthsBetweenIsoDates(draft.activationDate, nextEnd))
+                        : draft.defaultTenorMonths;
+                    setDraft((p) => ({
+                      ...p,
+                      endDate: nextEnd,
+                      defaultTenorMonths: syncedTenor,
+                    }));
+                  }}
                   className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
                 />
               </div>
+
               <div>
-                <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'فائدة فترة السماح' : 'Grace Interest'}
-                </label>
-                <select
-                  value={draft.graceInterestMode || 'interestOnly'}
-                  onChange={(e) => setDraft((p) => ({ ...p, graceInterestMode: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-bold"
-                >
-                  <option value="interestOnly">{isAr ? 'سداد الفائدة فقط' : 'Interest Only'}</option>
-                  <option value="deferred">{isAr ? 'ترحيل للأقساط' : 'Deferred'}</option>
-                  <option value="none">{isAr ? 'إعفاء كامل' : 'None'}</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'مصاريف إدارية مقدماً (%)' : 'Upfront Admin Fee (%)'}
+                <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                  {draft.facilityType === 'overdraft'
+                    ? isAr ? 'يوم خصم الفائدة شهرياً (1-31)' : 'Monthly Interest Debit Day'
+                    : isAr ? 'يوم السداد الشهري المفضل (1-31)' : 'Preferred Payment Day (1-31)'}
                 </label>
                 <input
                   type="number"
-                  step="0.01"
-                  value={draft.upfrontAdminFeePct ?? 0}
-                  onChange={(e) => setDraft((p) => ({ ...p, upfrontAdminFeePct: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'مصاريف متابعة سنوية (%)' : 'Annual Admin Fee (%)'}
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={draft.annualAdminFeePct ?? 0}
-                  onChange={(e) => setDraft((p) => ({ ...p, annualAdminFeePct: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'عمولة أعلى رصيد مدين (%)' : 'Peak Debit Comm. (%)'}
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={draft.highestDebitCommissionPct ?? 0}
-                  onChange={(e) => setDraft((p) => ({ ...p, highestDebitCommissionPct: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'الدمغة النسبية الربع سنوية (%)' : 'Quarterly Stamp Duty (%)'}
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={draft.stampDutyQuarterlyPct ?? 0}
-                  onChange={(e) => setDraft((p) => ({ ...p, stampDutyQuarterlyPct: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'رسوم تأمين / CGC (%)' : 'Insurance / CGC (%)'}
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={draft.cgcInsuranceFeePct ?? 0}
-                  onChange={(e) => setDraft((p) => ({ ...p, cgcInsuranceFeePct: e.target.value }))}
-                  className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'عمولة السداد المعجل (%)' : 'Early Settlement (%)'}
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={draft.earlySettlementFeePct ?? 0}
-                  onChange={(e) => setDraft((p) => ({ ...p, earlySettlementFeePct: e.target.value }))}
+                  min="1"
+                  max="31"
+                  value={draft.monthlyPaymentDay ?? (draft.facilityType === 'overdraft' ? 28 : 1)}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, monthlyPaymentDay: e.target.value }))
+                  }
                   className="w-full px-2.5 py-1.5 border border-slate-200 bg-white rounded-xl text-xs font-mono font-bold"
                 />
               </div>
