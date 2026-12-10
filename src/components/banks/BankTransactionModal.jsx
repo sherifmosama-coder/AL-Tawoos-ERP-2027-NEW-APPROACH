@@ -262,7 +262,7 @@ export default function BankTransactionModal({
     setForm((p) => ({
       ...p,
       selectedBankGroup: nextGroup,
-      bankAccountId: currentStillValid ? p.bankAccountId : (matching[0]?.id || ''),
+      bankAccountId: currentStillValid ? p.bankAccountId : '',
       chequeBookId: currentStillValid ? p.chequeBookId : '',
       feeManuallyEdited: false,
       expectedManuallyEdited: false,

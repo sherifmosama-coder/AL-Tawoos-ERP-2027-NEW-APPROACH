@@ -356,6 +356,46 @@ const ERP_FUNCTION_CATALOG = {
     labelEn: "Reverse Bank Transaction",
     labelAr: "عكس حركة بنكية",
   },
+  financeSaveGlobalBankOrdering: {
+    category: "finance",
+    labelEn: "Save Global Bank Priority Order",
+    labelAr: "حفظ أولوية وترتيب الحسابات البنكية",
+  },
+  financePostLoanInstallment: {
+    category: "finance",
+    labelEn: "Post Loan Installment (Split GL)",
+    labelAr: "ترحيل سداد قسط قرض",
+  },
+  financePostOverdraftCharges: {
+    category: "finance",
+    labelEn: "Post Overdraft Interest & Fees",
+    labelAr: "ترحيل فوائد وعمولات الجاري المدين",
+  },
+  financeGetAiNavConfigStatus: {
+    category: "finance",
+    labelEn: "Inspect AI NAV Provider Status",
+    labelAr: "فحص حالة مزود ذكاء أسعار الوثائق",
+  },
+  financeSaveAiNavConfig: {
+    category: "finance",
+    labelEn: "Save AI NAV Provider Secret",
+    labelAr: "حفظ إعدادات مزود أسعار الوثائق",
+  },
+  financeFetchInvestmentFundNav: {
+    category: "finance",
+    labelEn: "Manual Investment Fund NAV Fetch",
+    labelAr: "جلب سعر وثيقة الصندوق يدوياً",
+  },
+  scheduledFetchInvestmentNavs: {
+    category: "scheduled",
+    labelEn: "11:00 AM Cairo Daily Fund NAV Lookup",
+    labelAr: "جلب أسعار صناديق الاستثمار 11 صباحاً",
+  },
+  financeApplyInvestmentNavUpdate: {
+    category: "finance",
+    labelEn: "Confirm & Post Daily Fund NAV / Trade",
+    labelAr: "اعتماد وتحديث حركة العائد اليومي للصندوق",
+  },
   financeReleaseDuesBatchPayment: {
     category: "finance",
     labelEn: "Release Supplier Dues Batch",

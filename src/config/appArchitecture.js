@@ -809,6 +809,7 @@ export const APP_ARCHITECTURE = {
           icon: "Landmark",
           subtabs: [
             { id: "overview", labelAr: "دليل الحسابات والأرصدة", labelEn: "Accounts Directory Overview", isDefault: true },
+            { id: "facilities", labelAr: "القروض والتسهيلات وصناديق الاستثمار", labelEn: "Loans, Overdrafts & Funds" },
             { id: "journal", labelAr: "سجل الحركات البنكية", labelEn: "Transactions Journal" },
             { id: "statements", labelAr: "كشوف الحساب البنكية", labelEn: "Bank Statements" },
             { id: "configuration", labelAr: "التهيئة والإعدادات", labelEn: "Configuration" }

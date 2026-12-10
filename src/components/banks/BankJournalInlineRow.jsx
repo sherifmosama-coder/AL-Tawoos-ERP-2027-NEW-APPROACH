@@ -87,11 +87,14 @@ export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId =
     };
   }
 
-  const firstBank = sortedBanks.find((b) => b.id === defaultBankId) || sortedBanks[0] || {};
+  const targetBank =
+    defaultBankId && defaultBankId !== 'all'
+      ? sortedBanks.find((b) => b.id === defaultBankId) || {}
+      : {};
   return {
     id: '',
-    selectedBankGroup: firstBank.id ? inferBankGroup(firstBank) : '',
-    bankAccountId: firstBank.id || '',
+    selectedBankGroup: targetBank.id ? inferBankGroup(targetBank) : 'ALL',
+    bankAccountId: targetBank.id || '',
     baseType: 'cheque',
     tranxType: 'cheque_in',
     direction: 'in',

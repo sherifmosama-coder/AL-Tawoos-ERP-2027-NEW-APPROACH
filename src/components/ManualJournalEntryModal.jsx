@@ -20,6 +20,7 @@ import { db, functions, fileToDataUrl } from '../firebase.js';
 import { doc, onSnapshot, getDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import SearchableSelect from './SearchableSelect.jsx';
+import { sortBankAccountsGlobal } from '../utils/bankEngine.js';
 
 export const MANUAL_ENTRY_CATEGORIES = [
   { id: 'adjustment', labelAr: 'تسوية حسابات عامة', labelEn: 'General Adjustment' },
@@ -465,7 +466,7 @@ export default function ManualJournalEntryModal({
       return safesList.map((s) => ({ value: s.id, label: s.nameAr || s.name, sublabel: s.id }));
     }
     if (subType === 'bank') {
-      return banksList.map((b) => ({ value: b.id, label: b.nameAr || b.name, sublabel: b.id }));
+      return sortBankAccountsGlobal(banksList).map((b) => ({ value: b.id, label: b.nameAr || b.name, sublabel: b.id }));
     }
     return [];
   };

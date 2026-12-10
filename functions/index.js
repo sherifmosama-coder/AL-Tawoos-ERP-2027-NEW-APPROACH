@@ -37,6 +37,16 @@ import {
   financeReverseBankTransaction,
 } from "./finance/bankTransactionsEngine.js";
 import {
+  financeSaveGlobalBankOrdering,
+  financePostLoanInstallment,
+  financePostOverdraftCharges,
+  financeGetAiNavConfigStatus,
+  financeSaveAiNavConfig,
+  financeFetchInvestmentFundNav,
+  scheduledFetchInvestmentNavs,
+  financeApplyInvestmentNavUpdate,
+} from "./finance/facilitiesAndFundsEngine.js";
+import {
   financeReleaseDuesBatchPayment,
   financeIssueWhtNote,
 } from "./finance/duesSettlementEngine.js";
@@ -137,6 +147,14 @@ export {
   financeUpdateBankTransaction,
   financeToggleBankTxRevised,
   financeReverseBankTransaction,
+  financeSaveGlobalBankOrdering,
+  financePostLoanInstallment,
+  financePostOverdraftCharges,
+  financeGetAiNavConfigStatus,
+  financeSaveAiNavConfig,
+  financeFetchInvestmentFundNav,
+  scheduledFetchInvestmentNavs,
+  financeApplyInvestmentNavUpdate,
   financeReleaseDuesBatchPayment,
   financeIssueWhtNote,
   inventoryPostGoodsReceiptOrReturn,

@@ -33,7 +33,8 @@ import {
   inferBankGroup,
   resolveBankGroupBrand,
   getAccountBookBalance,
-  getAccountFacilityMetrics
+  getAccountFacilityMetrics,
+  sortBankAccountsGlobal
 } from '../utils/bankEngine.js';
 import BankGroupAvatar from './banks/BankGroupAvatar.jsx';
 import SearchableSelect from './SearchableSelect.jsx';
@@ -112,8 +113,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       const list = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .filter((d) => !d.isDeleted);
-      list.sort((a, b) => (a.code || a.id).localeCompare(b.code || b.id));
-      setBanksList(list);
+      setBanksList(sortBankAccountsGlobal(list));
     });
 
     const unsubConfig = onSnapshot(doc(db, 'system_config', 'bank_configuration'), (snap) => {

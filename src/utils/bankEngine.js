@@ -265,7 +265,11 @@ export function splitTranxTypeToBaseAndDirection(tranxType = 'cheque_in', debit 
   }
 }
 
-export function sortBankAccountsCurrentNonCpsFirst(accounts = []) {
+/**
+ * Pure global priority comparator honoring manual `displayOrder` (1, 2, 3...) first,
+ * falling back to standard nature ranking for unordered accounts without changing selections.
+ */
+export function sortBankAccountsGlobal(accounts = []) {
   const rank = (acc) => {
     const nature = acc.accountType || 'current';
     if (nature === 'current' && !acc.isCps) return 0;
@@ -277,12 +281,22 @@ export function sortBankAccountsCurrentNonCpsFirst(accounts = []) {
     return 6;
   };
   return [...(accounts || [])].sort((a, b) => {
+    const orderA = Number(a?.displayOrder);
+    const orderB = Number(b?.displayOrder);
+    const hasA = Number.isFinite(orderA) && orderA > 0;
+    const hasB = Number.isFinite(orderB) && orderB > 0;
+    if (hasA && hasB && orderA !== orderB) return orderA - orderB;
+    if (hasA !== hasB) return hasA ? -1 : 1;
     const diff = rank(a) - rank(b);
     if (diff !== 0) return diff;
     return String(a.accountLabel || a.bankNameEn || a.id || '').localeCompare(
       String(b.accountLabel || b.bankNameEn || b.id || '')
     );
   });
+}
+
+export function sortBankAccountsCurrentNonCpsFirst(accounts = []) {
+  return sortBankAccountsGlobal(accounts);
 }
 
 export const BANK_TX_STATUSES = [

@@ -102,6 +102,7 @@ import {
   resolveAccountMasterRole
 } from '../utils/cashLedgerEngine.js';
 import { UPLOADED_CHART_OF_ACCOUNTS_ROWS } from '../utils/preconfiguredChartOfAccounts.js';
+import { sortBankAccountsGlobal } from '../utils/bankEngine.js';
 
 export default function ChartOfAccountsMaster({
   currentUser,
@@ -483,7 +484,7 @@ export default function ChartOfAccountsMaster({
       setSafesList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
     const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
-      setBanksList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setBanksList(sortBankAccountsGlobal(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
     });
     const unsubWh = onSnapshot(collection(db, 'warehouses'), (snap) => {
       setWarehousesList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));

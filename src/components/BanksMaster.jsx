@@ -9,10 +9,17 @@ import {
   FileSpreadsheet,
   FileText,
   CalendarDays,
-  ArrowRight
+  ArrowRight,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  TrendingUp,
+  Save,
+  X,
 } from 'lucide-react';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebase';
 import {
   BANK_ACCOUNT_NATURES,
   BANK_NATURE_MAP,
@@ -22,12 +29,14 @@ import {
   getAccountBookBalance,
   getAccountFacilityMetrics,
   computeAccountLiveAndProjectedMetrics,
+  sortBankAccountsGlobal,
 } from '../utils/bankEngine';
 import BanksConfigTab from './banks/BanksConfigTab';
 import BankGroupAvatar from './banks/BankGroupAvatar';
 import BankTransactionsJournal from './banks/BankTransactionsJournal';
 import BankStatementsWorkspace from './banks/BankStatementsWorkspace';
 import BankAccountStatementsModal from './banks/BankAccountStatementsModal';
+import BankFacilitiesWorkspace from './banks/BankFacilitiesWorkspace';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 
 export default function BanksMaster({
@@ -46,14 +55,20 @@ export default function BanksMaster({
     if (typeof window !== 'undefined') {
       if (window.__appFocusBankTxId) return 'journal';
       const sub = getScopedHashParams(['banks']).get('subTab');
-      if (['overview', 'journal', 'statements', 'configuration'].includes(sub)) return sub;
+      if (['overview', 'facilities', 'journal', 'statements', 'configuration'].includes(sub)) return sub;
     }
     return 'overview';
-  }); // 'overview' | 'journal' | 'statements' | 'configuration'
+  }); // 'overview' | 'facilities' | 'journal' | 'statements' | 'configuration'
+  const [facilitiesFocusAccountId, setFacilitiesFocusAccountId] = useState('');
   const [journalAccountSeed, setJournalAccountSeed] = useState('all');
   const [journalFilterSeed, setJournalFilterSeed] = useState(null);
   const [statementsModalAccountId, setStatementsModalAccountId] = useState('');
   const [banksList, setBanksList] = useState([]);
+  const [isReorderMode, setIsReorderMode] = useState(false);
+  const [draftOrderIds, setDraftOrderIds] = useState([]);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
+  const [draggedOrderId, setDraggedOrderId] = useState('');
+  const [reorderStatusAnnouncement, setReorderStatusAnnouncement] = useState('');
   const [bankConfig, setBankConfig] = useState({});
   const [bankTransactions, setBankTransactions] = useState([]);
   const [bankStatements, setBankStatements] = useState([]);
@@ -70,7 +85,7 @@ export default function BanksMaster({
   useEffect(() => {
     const syncFromHash = () => {
       const sub = getScopedHashParams(['banks']).get('subTab');
-      if (['overview', 'journal', 'statements', 'configuration'].includes(sub)) {
+      if (['overview', 'facilities', 'journal', 'statements', 'configuration'].includes(sub)) {
         setActiveSubTab(sub);
       }
     };
@@ -103,8 +118,7 @@ export default function BanksMaster({
       const list = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .filter((d) => !d.isDeleted);
-      list.sort((a, b) => (a.code || a.id).localeCompare(b.code || b.id));
-      setBanksList(list);
+      setBanksList(sortBankAccountsGlobal(list));
     });
 
     const unsubConfig = onSnapshot(doc(db, 'system_config', 'bank_configuration'), (snap) => {
@@ -256,6 +270,63 @@ export default function BanksMaster({
   const formatMoney = (n) =>
     Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  const orderedBanksInReorderMode = useMemo(() => {
+    if (!isReorderMode) return filteredBanks;
+    const byId = new Map(banksList.map((b) => [b.id, b]));
+    const mapped = draftOrderIds.map((id) => byId.get(id)).filter(Boolean);
+    const seen = new Set(mapped.map((b) => b.id));
+    banksList.forEach((b) => {
+      if (!seen.has(b.id)) mapped.push(b);
+    });
+    return mapped;
+  }, [isReorderMode, filteredBanks, banksList, draftOrderIds]);
+
+  const enterReorderMode = () => {
+    setDraftOrderIds(sortBankAccountsGlobal(banksList).map((b) => b.id));
+    setIsReorderMode(true);
+    setReorderStatusAnnouncement(
+      isAr
+        ? `تم تفعيل وضع إعادة ترتيب الحسابات (${banksList.length} حساب)`
+        : `Account priority reorder mode enabled (${banksList.length} accounts)`
+    );
+  };
+
+  const moveReorderItem = (id, deltaOrTargetIdx, isAbsolute = false) => {
+    setDraftOrderIds((prev) => {
+      const idx = prev.indexOf(id);
+      if (idx === -1) return prev;
+      const targetIdx = isAbsolute
+        ? Math.max(0, Math.min(prev.length - 1, Number(deltaOrTargetIdx) - 1))
+        : Math.max(0, Math.min(prev.length - 1, idx + deltaOrTargetIdx));
+      if (targetIdx === idx) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(targetIdx, 0, moved);
+      const bank = banksList.find((b) => b.id === id);
+      const label = bank ? getAccountDisplayName(bank, isAr) : id;
+      setReorderStatusAnnouncement(
+        isAr
+          ? `تم نقل ${label} إلى الترتيب ${targetIdx + 1} من ${copy.length}`
+          : `Moved ${label} to rank ${targetIdx + 1} of ${copy.length}`
+      );
+      return copy;
+    });
+  };
+
+  const handleSaveGlobalOrder = async () => {
+    if (draftOrderIds.length === 0) return;
+    setIsSavingOrder(true);
+    try {
+      const fn = httpsCallable(functions, 'financeSaveGlobalBankOrdering');
+      await fn({ orderedIds: draftOrderIds, currentUser });
+      setIsReorderMode(false);
+    } catch (err) {
+      window.alert(err?.message || 'Failed to save bank priority ordering');
+    } finally {
+      setIsSavingOrder(false);
+    }
+  };
+
   return (
     <div className={`space-y-5 ${isAr ? 'text-right' : 'text-left'}`}>
       {/* Navigation Bar: Primary Accounts Directory + Transactions Journal + Trailing Secondary Configuration Tab */}
@@ -278,6 +349,20 @@ export default function BanksMaster({
             }`}>
               {banksList.length}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectSubTab('facilities')}
+            aria-current={activeSubTab === 'facilities' ? 'page' : undefined}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+              activeSubTab === 'facilities'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <TrendingUp className="h-4 w-4 shrink-0" />
+            <span>{isAr ? 'القروض والتسهيلات وصناديق الاستثمار' : 'Loans, Overdrafts & Funds'}</span>
           </button>
 
           <button
@@ -430,14 +515,70 @@ export default function BanksMaster({
             <select
               value={natureFilter}
               onChange={(e) => setNatureFilter(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+              disabled={isReorderMode}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-50"
             >
               <option value="all">{isAr ? 'كل الأنواع' : 'All Natures'}</option>
               {BANK_ACCOUNT_NATURES.map((nat) => (
                 <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
               ))}
             </select>
+
+            {canConfigureBanks && banksList.length > 1 && (
+              <div className="flex items-center gap-2 ms-auto">
+                {!isReorderMode ? (
+                  <button
+                    type="button"
+                    onClick={enterReorderMode}
+                    aria-pressed={false}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
+                  >
+                    <ArrowUpDown className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>{isAr ? 'ترتيب أولوية الحسابات' : 'Reorder Priority'}</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={isSavingOrder}
+                      onClick={() => setIsReorderMode(false)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'إلغاء' : 'Cancel'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingOrder}
+                      onClick={handleSaveGlobalOrder}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>
+                        {isSavingOrder
+                          ? isAr ? 'جاري الحفظ...' : 'Saving...'
+                          : isAr ? 'حفظ الترتيب العالمي' : 'Save Priority Order'}
+                      </span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
+
+          <p role="status" className="sr-only">
+            {reorderStatusAnnouncement}
+          </p>
+
+          {isReorderMode && (
+            <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-950 flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {isAr
+                  ? 'وضع تحديد الأولوية العالمية: اسحب البطاقات أو استخدم أزرار الأسهم/الرقم. الحساب رقم (#1) يتم تعيينه كـ "الحساب الرئيسي للتشغيل اليومي (MAIN ACCOUNT)"، ويظهر أولاً في جميع قوائم النظام.'
+                  : 'Global Priority Reorder Mode: Drag cards or use arrows/rank controls. Rank #1 is assigned as MAIN ACCOUNT for daily operations and placed first in all lists across the ERP.'}
+              </span>
+            </div>
+          )}
 
           {/* Bank Group Visual Quick Filter Pills */}
           {bankGroups.length > 0 && (
@@ -502,7 +643,7 @@ export default function BanksMaster({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredBanks.map((bank) => {
+              {orderedBanksInReorderMode.map((bank, cardIndex) => {
                 const bankGroup = inferBankGroup(bank);
                 const brand = resolveBankGroupBrand(bankGroup, bankConfig);
                 const natureMeta = BANK_NATURE_MAP[bank.accountType || 'current'] || BANK_NATURE_MAP.current;
@@ -515,8 +656,28 @@ export default function BanksMaster({
                 return (
                   <div
                     key={bank.id}
+                    draggable={isReorderMode}
+                    onDragStart={isReorderMode ? () => setDraggedOrderId(bank.id) : undefined}
+                    onDragOver={isReorderMode ? (e) => e.preventDefault() : undefined}
+                    onDrop={
+                      isReorderMode
+                        ? (e) => {
+                            e.preventDefault();
+                            if (draggedOrderId && draggedOrderId !== bank.id) {
+                              moveReorderItem(draggedOrderId, cardIndex + 1, true);
+                            }
+                            setDraggedOrderId('');
+                          }
+                        : undefined
+                    }
                     style={{ borderTopColor: brand.primaryColor }}
-                    className="bg-white border border-slate-200 border-t-4 rounded-3xl p-4 shadow-2xs hover:shadow-md transition flex flex-col justify-between space-y-3.5"
+                    className={`bg-white border border-t-4 rounded-3xl p-4 shadow-2xs transition flex flex-col justify-between space-y-3.5 ${
+                      isReorderMode
+                        ? cardIndex === 0
+                          ? 'border-emerald-400 ring-2 ring-emerald-200 cursor-grab'
+                          : 'border-indigo-300 hover:shadow-md cursor-grab'
+                        : 'border-slate-200 hover:shadow-md'
+                    }`}
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
@@ -609,34 +770,96 @@ export default function BanksMaster({
                       )}
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px]">
-                      <span className="font-mono text-slate-500">{bank.accountNumber}</span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setStatementsModalAccountId(bank.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 font-bold transition cursor-pointer"
-                        >
-                          <FileText className="h-3 w-3" />
-                          <span>{isAr ? 'كشوف الحساب' : 'Statements'}</span>
-                          {stmtCount > 0 && (
-                            <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white font-mono text-[9px]">
-                              {stmtCount}
+                    {isReorderMode && (
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-slate-900 text-white text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-black text-sm">#{cardIndex + 1}</span>
+                          {cardIndex === 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black">
+                              {isAr ? 'MAIN ACCOUNT (الرئيسي)' : 'MAIN ACCOUNT'}
                             </span>
                           )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setJournalAccountSeed(bank.id);
-                            handleSelectSubTab('journal');
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer"
-                        >
-                          <span>{isAr ? 'سجل الحركات' : 'Journal'}</span>
-                          <ArrowRight className={`h-2.5 w-2.5 ${isAr ? 'rotate-180' : ''}`} />
-                        </button>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={1}
+                            max={orderedBanksInReorderMode.length}
+                            value={cardIndex + 1}
+                            onChange={(e) => {
+                              const nextRank = Number(e.target.value);
+                              if (Number.isFinite(nextRank) && nextRank >= 1) {
+                                moveReorderItem(bank.id, nextRank, true);
+                              }
+                            }}
+                            aria-label={isAr ? 'ترتيب الحساب' : 'Account Rank'}
+                            className="w-12 px-1.5 py-0.5 rounded-lg bg-white/15 border border-white/25 text-center font-mono text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={cardIndex === 0}
+                            onClick={() => moveReorderItem(bank.id, -1, false)}
+                            aria-label={isAr ? 'تحريك لأعلى' : 'Move Up'}
+                            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cardIndex === orderedBanksInReorderMode.length - 1}
+                            onClick={() => moveReorderItem(bank.id, 1, false)}
+                            aria-label={isAr ? 'تحريك لأسفل' : 'Move Down'}
+                            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-30 cursor-pointer"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
+                    )}
+
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                      <span className="font-mono text-slate-500">{bank.accountNumber}</span>
+                      {!isReorderMode && (
+                        <div className="flex items-center gap-1.5">
+                          {['loan', 'overdraft', 'investment'].includes(bank.accountType) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFacilitiesFocusAccountId(bank.id);
+                                handleSelectSubTab('facilities');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 font-bold transition cursor-pointer"
+                            >
+                              <TrendingUp className="h-3 w-3" />
+                              <span>{isAr ? 'إدارة' : 'Manage'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setStatementsModalAccountId(bank.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 font-bold transition cursor-pointer"
+                          >
+                            <FileText className="h-3 w-3" />
+                            <span>{isAr ? 'كشوف الحساب' : 'Statements'}</span>
+                            {stmtCount > 0 && (
+                              <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white font-mono text-[9px]">
+                                {stmtCount}
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setJournalAccountSeed(bank.id);
+                              handleSelectSubTab('journal');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer"
+                          >
+                            <span>{isAr ? 'سجل الحركات' : 'Journal'}</span>
+                            <ArrowRight className={`h-2.5 w-2.5 ${isAr ? 'rotate-180' : ''}`} />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -644,6 +867,23 @@ export default function BanksMaster({
             </div>
           )}
         </div>
+      )}
+
+      {/* VIEW 1B: LOANS, OVERDRAFTS & INVESTMENT FUNDS */}
+      {activeSubTab === 'facilities' && (
+        <BankFacilitiesWorkspace
+          banksList={banksList}
+          bankConfig={bankConfig}
+          currentUser={currentUser}
+          permissions={permissions}
+          initialFocusAccountId={facilitiesFocusAccountId}
+          onClearInitialFocusAccount={() => setFacilitiesFocusAccountId('')}
+          onOpenJournalForAccount={(accountId) => {
+            setJournalAccountSeed(accountId);
+            handleSelectSubTab('journal');
+          }}
+          isAr={isAr}
+        />
       )}
 
       {/* VIEW 2: BANK TRANSACTIONS JOURNAL */}

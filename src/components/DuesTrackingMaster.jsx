@@ -670,7 +670,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     setPaymentDate(new Date().toISOString().slice(0, 10));
     setPaymentMethod('transfer');
     setSourceSafeId(cashSafes[0]?.id || '');
-    setSourceBankId(bankAccounts[0]?.id || '');
+    setSourceBankId('');
     setTransferRefNumber('');
     setChequeBookId('');
     setChequeNumber('');
@@ -871,6 +871,10 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       resolvedSourceLabel = `${isAr ? safeObj.nameAr : (safeObj.nameEn || safeObj.nameAr)} (${safeObj.id})`;
     } else if (paymentMethod === 'transfer') {
       const bankObj = bankAccounts.find((b) => b.id === sourceBankId);
+      if (!bankObj) {
+        showAlert(isAr ? 'اختر الحساب البنكي' : 'Select Bank Account', isAr ? 'يرجى اختيار الحساب البنكي المحوّل منه.' : 'Please select the source bank account.');
+        return;
+      }
       const bankTitle = bankObj
         ? (isAr ? (bankObj.bankNameAr || bankObj.accountLabel || bankObj.bankNameEn) : (bankObj.accountLabel || bankObj.bankNameEn || bankObj.bankNameAr))
         : (isAr ? 'تحويل بنكي' : 'Bank Transfer');
@@ -883,6 +887,10 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         return;
       }
       const bankObj = bankAccounts.find((b) => b.id === sourceBankId);
+      if (!bankObj) {
+        showAlert(isAr ? 'اختر الحساب البنكي' : 'Select Bank Account', isAr ? 'يرجى اختيار الحساب البنكي الصادر عليه الشيك.' : 'Please select the bank account for this cheque.');
+        return;
+      }
       const bankTitle = bankObj
         ? (isAr ? (bankObj.bankNameAr || bankObj.accountLabel || bankObj.bankNameEn) : (bankObj.accountLabel || bankObj.bankNameEn || bankObj.bankNameAr))
         : (isAr ? 'بنك' : 'Bank');
