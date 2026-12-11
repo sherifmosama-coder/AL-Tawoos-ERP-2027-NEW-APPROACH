@@ -13,7 +13,8 @@ import {
   AlertTriangle,
   Calculator,
   RotateCcw,
-  Palette
+  Palette,
+  Sparkles
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -31,6 +32,7 @@ import {
 import BankFeeRuleEditorRow from './BankFeeRuleEditorRow';
 import BankSeedImportModal from './BankSeedImportModal';
 import BankBrandingSection from './BankBrandingSection';
+import FacilitiesAndFundsConfigSection from './FacilitiesAndFundsConfigSection';
 import BankGroupAvatar from './BankGroupAvatar';
 import AdaptiveSelect from './AdaptiveSelect';
 
@@ -354,6 +356,7 @@ export default function BanksConfigTab({
   const SUB_TABS = [
     { id: 'accounts', labelAr: 'الحسابات والأرصدة الافتتاحية', labelEn: 'Accounts & Opening Balances', icon: Landmark },
     { id: 'branding', labelAr: 'الشعارات والألوان', labelEn: 'Logos & Color Schemes', icon: Palette },
+    { id: 'facilities', labelAr: 'التسهيلات والصناديق', labelEn: 'Facilities and Funds', icon: Sparkles },
     { id: 'rules', labelAr: 'قواعد العمولات وأيام التسوية', labelEn: 'Fee & Clearing Rules', icon: SlidersHorizontal },
     { id: 'cheque_books', labelAr: 'دفاتر ومسلسلات الشيكات', labelEn: 'Cheque Book Serials', icon: BookOpen },
     { id: 'counterparties', labelAr: 'دليل البنوك الأخرى', labelEn: 'Counterparty Banks', icon: Building2 },
@@ -555,6 +558,19 @@ export default function BanksConfigTab({
           bankConfig={bankConfig}
           canEditConfig={canEditConfig}
           onSaveBrandsMap={(nextBrands) => persistBankConfigPatch({ bankBrands: nextBrands })}
+          onToast={showToast}
+          onError={(msg) => setErrorMsg(msg)}
+          isAr={isAr}
+        />
+      )}
+
+      {/* SECTION 1.75: Facilities and Funds (CBE Programs & Daily NAV AI Provider) */}
+      {subSection === 'facilities' && (
+        <FacilitiesAndFundsConfigSection
+          customPrograms={bankConfig?.facilityPrograms || []}
+          onSaveProgramsCatalog={(nextPrograms) => persistBankConfigPatch({ facilityPrograms: nextPrograms })}
+          canEditConfig={canEditConfig}
+          isGeneralAdmin={Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin')}
           onToast={showToast}
           onError={(msg) => setErrorMsg(msg)}
           isAr={isAr}

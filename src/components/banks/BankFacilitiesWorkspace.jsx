@@ -554,60 +554,6 @@ export default function BankFacilitiesWorkspace({
     }
   };
 
-  // ─── AI Provider Settings Modal (Admin Only — Any Free AI API) ────────────
-  const [aiModal, setAiModal] = useState({
-    isOpen: false,
-    loading: false,
-    saving: false,
-    configured: false,
-    provider: 'gemini',
-    model: 'gemini-2.5-flash',
-    baseUrl: '',
-    apiKey: '',
-  });
-  const aiDialogRef = useNativeDialogController(aiModal.isOpen, () =>
-    setAiModal((p) => ({ ...p, isOpen: false }))
-  );
-
-  const openAiSettingsModal = async () => {
-    setAiModal((p) => ({ ...p, isOpen: true, loading: true, apiKey: '' }));
-    try {
-      const fn = httpsCallable(functions, 'financeGetAiNavConfigStatus');
-      const res = await fn();
-      const d = res?.data || {};
-      setAiModal((p) => ({
-        ...p,
-        loading: false,
-        configured: Boolean(d.configured),
-        provider: d.provider || 'gemini',
-        model: d.model || (d.provider === 'groq' ? 'groq/compound' : 'gemini-2.5-flash'),
-        baseUrl: d.baseUrl || '',
-      }));
-    } catch (err) {
-      setAiModal((p) => ({ ...p, loading: false }));
-      showErr(err?.message || 'Failed to inspect AI provider config');
-    }
-  };
-
-  const handleSaveAiConfig = async (e) => {
-    e.preventDefault();
-    setAiModal((p) => ({ ...p, saving: true }));
-    try {
-      const fn = httpsCallable(functions, 'financeSaveAiNavConfig');
-      await fn({
-        provider: aiModal.provider,
-        model: aiModal.model,
-        baseUrl: aiModal.baseUrl,
-        apiKey: aiModal.apiKey,
-      });
-      setAiModal((p) => ({ ...p, isOpen: false, saving: false, configured: true, apiKey: '' }));
-      showToast(isAr ? 'تم حفظ إعدادات مزود الذكاء الاصطناعي بأمان على الخادم' : 'AI NAV provider config saved securely.');
-    } catch (err) {
-      setAiModal((p) => ({ ...p, saving: false }));
-      showErr(err?.message || 'Failed to save AI config');
-    }
-  };
-
   const formatMoney = (n) =>
     Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -680,29 +626,6 @@ export default function BankFacilitiesWorkspace({
             </span>
           </button>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 ms-auto">
-          {canConfigure && (
-            <button
-              type="button"
-              onClick={() => setProgramModalState({ isOpen: true, targetAccount: null })}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-              <span>{isAr ? 'مكتبة وبناء البرامج (CBE 5% / تجاري)' : 'Programs & CBE 5% Presets'}</span>
-            </button>
-          )}
-          {isGeneralAdmin && (
-            <button
-              type="button"
-              onClick={openAiSettingsModal}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold transition cursor-pointer"
-            >
-              <Bot className="h-3.5 w-3.5" />
-              <span>{isAr ? 'إعداد جلب الأسعار التلقائي (AI)' : 'Daily Auto-NAV AI Settings'}</span>
-            </button>
-          )}
-        </div>
       </div>
 
       {/* SECTION 1: LOANS & AMORTIZATION */}
@@ -721,10 +644,17 @@ export default function BankFacilitiesWorkspace({
                 const prog =
                   loan.programConfig || allPrograms.find((p) => p.id === loan.programId);
                 return (
-                  <button
+                  <div
                     key={loan.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedLoanId(loan.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedLoanId(loan.id);
+                      }
+                    }}
                     className={`w-full text-start p-3.5 rounded-2xl border transition cursor-pointer ${
                       active
                         ? 'bg-rose-50 border-rose-400 ring-1 ring-rose-400'
@@ -735,9 +665,25 @@ export default function BankFacilitiesWorkspace({
                       <span className="text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                         {resolveBankInstitutionLabel(inferBankGroup(loan), bankConfig, isAr)}
                       </span>
-                      <span className="font-mono text-xs font-black text-rose-700">
-                        {formatMoney(debt)} {loan.currency || 'EGP'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-xs font-black text-rose-700">
+                          {formatMoney(debt)} {loan.currency || 'EGP'}
+                        </span>
+                        {canConfigure && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setProgramModalState({ isOpen: true, targetAccount: loan });
+                            }}
+                            title={isAr ? 'تخصيص / تعديل برنامج القرض' : 'Change / Tune Program'}
+                            aria-label={isAr ? 'تخصيص / تعديل برنامج القرض' : 'Change / Tune Program'}
+                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-800 transition cursor-pointer"
+                          >
+                            <Settings2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="font-extrabold text-sm text-slate-900 mt-1.5">
                       {getAccountDisplayName(loan, isAr)}
@@ -750,7 +696,7 @@ export default function BankFacilitiesWorkspace({
                         </span>
                       )}
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -775,18 +721,6 @@ export default function BankFacilitiesWorkspace({
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {canConfigure && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setProgramModalState({ isOpen: true, targetAccount: activeLoan })
-                        }
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
-                      >
-                        <Settings2 className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'تغيير / تعديل البرنامج' : 'Change / Tune Program'}</span>
-                      </button>
-                    )}
                     {canTransact && (
                       <button
                         type="button"
@@ -1042,28 +976,51 @@ export default function BankFacilitiesWorkspace({
               const active = od.id === activeOd?.id;
               const m = getAccountFacilityMetrics(od);
               return (
-                <button
+                <div
                   key={od.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => setSelectedOdId(od.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedOdId(od.id);
+                    }
+                  }}
                   className={`w-full text-start p-3.5 rounded-2xl border transition cursor-pointer ${
                     active
                       ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-400'
                       : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-black px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                       {resolveBankInstitutionLabel(inferBankGroup(od), bankConfig, isAr)}
                     </span>
-                    <span className="font-mono text-xs font-black text-amber-800">
-                      {formatMoney(m.drawnAmount)} / {formatMoney(m.creditLimit)}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-xs font-black text-amber-800">
+                        {formatMoney(m.drawnAmount)} / {formatMoney(m.creditLimit)}
+                      </span>
+                      {canConfigure && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setProgramModalState({ isOpen: true, targetAccount: od });
+                          }}
+                          title={isAr ? 'ضبط برنامج التسهيل' : 'Configure OD Program'}
+                          aria-label={isAr ? 'ضبط برنامج التسهيل' : 'Configure OD Program'}
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-800 transition cursor-pointer"
+                        >
+                          <Settings2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="font-extrabold text-sm text-slate-900 mt-1.5">
                     {getAccountDisplayName(od, isAr)}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -1082,18 +1039,6 @@ export default function BankFacilitiesWorkspace({
                     </span>
                   </p>
                 </div>
-                {canConfigure && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setProgramModalState({ isOpen: true, targetAccount: activeOd })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
-                  >
-                    <Settings2 className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'ضبط برنامج التسهيل' : 'Configure OD Program'}</span>
-                  </button>
-                )}
               </div>
 
               <div className="p-3 rounded-2xl bg-amber-50/50 border border-amber-200/70 text-xs flex flex-wrap items-center justify-between gap-2 text-amber-950">
@@ -1826,139 +1771,6 @@ export default function BankFacilitiesWorkspace({
                     ? 'تأكيد وتحديث الرصيد اليومي'
                     : 'Confirm & Update Daily Ledger'}
               </span>
-            </button>
-          </div>
-        </form>
-      </dialog>
-
-      {/* Native Modal 3: Admin Free AI Provider Config */}
-      <dialog
-        ref={aiDialogRef}
-        closedby="any"
-        aria-labelledby="ai-nav-settings-title"
-        className="m-auto w-[95vw] max-w-lg rounded-3xl p-0 bg-white text-slate-900 shadow-2xl border border-slate-200 overflow-hidden overscroll-contain backdrop:bg-slate-900/60 backdrop:backdrop-blur-xs"
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        <form onSubmit={handleSaveAiConfig} className="p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h1 id="ai-nav-settings-title" className="text-sm font-black text-slate-900 flex items-center gap-2">
-              <Bot className="h-4 w-4 text-indigo-600" />
-              <span>{isAr ? 'إعداد أي مزود AI مجاني لجلب أسعار الصناديق (11 ص)' : 'Configure Any Free AI API for 11 AM NAV Check'}</span>
-            </h1>
-            <button
-              type="button"
-              onClick={() => setAiModal((p) => ({ ...p, isOpen: false }))}
-              aria-label="Close"
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <p className="text-[11px] text-slate-600 leading-relaxed">
-            {isAr
-              ? 'يُحفظ المفتاح في Firestore داخل system_secrets (خادمي فقط وممنوع قراءته من المتصفح). يمكنك استخدام Gemini Free Tier (موصى به لوجود بحث جوجل المدمج)، أو Groq (groq/compound المجاني مع البحث)، أو OpenRouter (:free)، أو أي رابط OpenAI متوافق.'
-              : 'Stored server-only in system_secrets (blocked from browsers). Supports Gemini Free Tier (Google Search Grounding), Groq (free groq/compound web search), OpenRouter (:free), or any OpenAI-compatible free endpoint.'}
-          </p>
-
-          <div className="space-y-3">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                {isAr ? 'المزود (Provider)' : 'AI Provider'}
-              </label>
-              <select
-                value={aiModal.provider}
-                onChange={(e) => {
-                  const p = e.target.value;
-                  setAiModal((prev) => ({
-                    ...prev,
-                    provider: p,
-                    model:
-                      p === 'gemini'
-                        ? 'gemini-2.5-flash'
-                        : p === 'groq'
-                          ? 'groq/compound'
-                          : p === 'openrouter'
-                            ? 'google/gemini-2.0-flash-exp:free'
-                            : prev.model,
-                  }));
-                }}
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-white"
-              >
-                <option value="gemini">Google Gemini Free Tier (aistudio.google.com — Search Grounding)</option>
-                <option value="groq">Groq Free API (console.groq.com — groq/compound Web Search)</option>
-                <option value="openrouter">OpenRouter Free (:free / :online)</option>
-                <option value="custom_openai">Custom OpenAI-Compatible URL (Mistral / Cerebras / DeepSeek)</option>
-              </select>
-            </div>
-
-            {aiModal.provider === 'custom_openai' && (
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Base Chat Completions URL *
-                </label>
-                <input
-                  type="url"
-                  required
-                  placeholder="https://api.mistral.ai/v1/chat/completions"
-                  value={aiModal.baseUrl}
-                  onChange={(e) => setAiModal((p) => ({ ...p, baseUrl: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-mono"
-                />
-              </div>
-            )}
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                {isAr ? 'اسم الموديل (Model)' : 'Model ID'}
-              </label>
-              <input
-                type="text"
-                value={aiModal.model}
-                onChange={(e) => setAiModal((p) => ({ ...p, model: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-mono font-bold"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                {aiModal.configured
-                  ? isAr
-                    ? 'مفتاح API جديد (اتركه فارغاً للإبقاء على المفتاح المحفوظ)'
-                    : 'New API Key (leave blank to keep stored key)'
-                  : 'API Key *'}
-              </label>
-              <input
-                type="password"
-                required={!aiModal.configured}
-                placeholder="AIza... / gsk_... / sk-or-..."
-                value={aiModal.apiKey}
-                onChange={(e) => setAiModal((p) => ({ ...p, apiKey: e.target.value }))}
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setAiModal((p) => ({ ...p, isOpen: false }))}
-              className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
-            >
-              {isAr ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              disabled={aiModal.saving}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
-            >
-              {aiModal.saving
-                ? isAr
-                  ? 'جاري الحفظ...'
-                  : 'Saving...'
-                : isAr
-                  ? 'حفظ وتشغيل المزود'
-                  : 'Save AI Provider'}
             </button>
           </div>
         </form>

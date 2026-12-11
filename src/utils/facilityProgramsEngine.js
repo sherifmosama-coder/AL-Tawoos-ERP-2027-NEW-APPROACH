@@ -411,7 +411,7 @@ export const KNOWN_EGYPTIAN_FUND_FEEDS = [
     fundNameAr: 'صندوق أصول النقدي (CIB Osoul)',
     fundNameEn: 'CIB Osoul Money Market Fund',
     searchQuery: 'CIB Osoul mutual fund Egypt EGP NAV unit price today',
-    officialPortalUrl: 'https://www.cibeg.com/en/business/treasury-and-capital-markets/mutual-funds',
+    officialPortalUrl: 'https://www.cibeg.com/en/personal/fund-prices',
     mubasherUrl: 'https://www.mubasher.info/countries/eg/funds',
     cutOffTimeCairo: '12:00 PM Sun–Thu',
     typicalYieldAnnualPct: 21.5,

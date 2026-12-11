@@ -749,12 +749,41 @@ async function resolveActiveAiConfig(db) {
   return { provider: "none", apiKey: "", model: "", baseUrl: "" };
 }
 
-async function lookupFundNavViaConfiguredProvider({ fundName, bankGroup, config }) {
+function resolveFundPortalHint(fundName = "", bankGroup = "", bankAccountId = "") {
+  const hay = `${fundName} ${bankGroup} ${bankAccountId}`.toLowerCase();
+  if (hay.includes("osoul") || hay.includes("أصول") || bankAccountId === "BANK-12" || String(bankGroup).toUpperCase() === "CIB") {
+    return "https://www.cibeg.com/en/personal/fund-prices";
+  }
+  if (hay.includes("themar") || hay.includes("ثمار") || bankAccountId === "BANK-02" || String(bankGroup).toUpperCase() === "QNB") {
+    return "https://www.qnb.com.eg/sites/qnb/qnbegypt/page/en/enmutualfunds.html";
+  }
+  return "";
+}
+
+function normalizeProviderModel(provider, rawModel) {
+  const m = String(rawModel || "").trim();
+  if (provider === "groq") {
+    if (!m || m === "groq/compound" || m === "groq/compound-mini" || m === "llama-3.3-70b-versatile") {
+      return "openai/gpt-oss-120b";
+    }
+    return m;
+  }
+  if (provider === "openrouter") {
+    return m || "openrouter/free";
+  }
+  if (provider === "gemini") {
+    return m || "gemini-2.5-flash";
+  }
+  return m || "gpt-4o-mini";
+}
+
+async function lookupFundNavViaConfiguredProvider({ fundName, bankGroup, bankAccountId = "", config }) {
   const todayIso = getCairoTodayIso();
+  const portalHint = resolveFundPortalHint(fundName, bankGroup, bankAccountId);
   const query = `${fundName} ${bankGroup || ""} Egypt mutual fund EGP NAV unit price`;
   const prompt = `Find the most recent published Net Asset Value (NAV / unit price) in EGP for the Egyptian mutual fund "${fundName}" (${bankGroup || "Egypt"}).
-Today in Cairo is ${todayIso}.
-Return ONLY valid JSON with these exact keys:
+${portalHint ? `Official bank page reference: ${portalHint}\n` : ""}Today in Cairo is ${todayIso}.
+Return ONLY valid JSON with these exact keys (no extra prose outside JSON):
 {
   "price": <number or null>,
   "asOfDate": "<YYYY-MM-DD exact date the price is published for, or empty string>",
@@ -807,29 +836,51 @@ Return ONLY valid JSON with these exact keys:
     ["groq", "openrouter", "custom_openai"].includes(config.provider) &&
     config.apiKey
   ) {
-    const snippets = await fetchPublicSearchRssSnippets(query);
+    const resolvedModel = normalizeProviderModel(config.provider, config.model);
+    const useGroqBrowserSearch =
+      config.provider === "groq" && resolvedModel.includes("gpt-oss");
+    const snippets = useGroqBrowserSearch ? [] : await fetchPublicSearchRssSnippets(query);
     const defaultUrl =
       config.provider === "groq"
         ? "https://api.groq.com/openai/v1/chat/completions"
         : config.provider === "openrouter"
           ? "https://openrouter.ai/api/v1/chat/completions"
           : String(config.baseUrl || "").trim();
-    const defaultModel =
-      config.provider === "groq"
-        ? "groq/compound"
-        : config.provider === "openrouter"
-          ? "google/gemini-2.0-flash-exp:free"
-          : "gpt-4o-mini";
 
     if (!defaultUrl) {
       throw new Error("Custom OpenAI-compatible Base URL is missing.");
     }
 
-    const snippetBlock = snippets.length
-      ? `\n\nPublic web search snippets:\n${snippets
-          .map((s, idx) => `${idx + 1}. ${s.title} (${s.link})\n   ${s.description}`)
-          .join("\n")}`
-      : "\n\n(No RSS snippets matched; use verified built-in web tools if supported, otherwise return price: null.)";
+    const snippetBlock = useGroqBrowserSearch
+      ? "\n\nUse the browser_search tool to look up the latest published EGP NAV/unit price and its exact date (e.g., on the official bank portal or Mubasher) before answering."
+      : snippets.length
+        ? `\n\nPublic web search snippets:\n${snippets
+            .map((s, idx) => `${idx + 1}. ${s.title} (${s.link})\n   ${s.description}`)
+            .join("\n")}`
+        : "\n\n(No RSS snippets matched; use verified built-in web tools if supported, otherwise return price: null.)";
+
+    const requestBody = {
+      model: resolvedModel,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You extract latest Egyptian mutual fund EGP unit prices strictly as JSON. Never invent numbers.",
+        },
+        { role: "user", content: `${prompt}${snippetBlock}` },
+      ],
+    };
+
+    if (useGroqBrowserSearch) {
+      requestBody.temperature = 1;
+      requestBody.max_completion_tokens = 2048;
+      requestBody.top_p = 1;
+      requestBody.stream = false;
+      requestBody.tool_choice = "required";
+      requestBody.tools = [{ type: "browser_search" }];
+    } else {
+      requestBody.temperature = 0.1;
+    }
 
     const res = await fetch(defaultUrl, {
       method: "POST",
@@ -837,35 +888,24 @@ Return ONLY valid JSON with these exact keys:
         "Content-Type": "application/json",
         Authorization: `Bearer ${config.apiKey}`,
       },
-      body: JSON.stringify({
-        model: config.model || defaultModel,
-        temperature: 0.1,
-        messages: [
-          {
-            role: "system",
-            content:
-              "You extract latest Egyptian mutual fund EGP unit prices strictly as JSON. Never invent numbers.",
-          },
-          { role: "user", content: `${prompt}${snippetBlock}` },
-        ],
-      }),
-      signal: AbortSignal.timeout(20000),
+      body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(useGroqBrowserSearch ? 35000 : 20000),
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new Error(`${config.provider} HTTP ${res.status}: ${errText.slice(0, 180)}`);
+      throw new Error(`${config.provider} HTTP ${res.status}: ${errText.slice(0, 220)}`);
     }
     const json = await res.json();
     const text = json?.choices?.[0]?.message?.content || "";
     const parsed = parseStrictJsonFromModelText(text) || {};
     const priceNum = Number(parsed.price);
     return {
-      providerUsed: `${config.provider} (${config.model || defaultModel})`,
+      providerUsed: `${config.provider} (${resolvedModel}${useGroqBrowserSearch ? " + browser_search" : ""})`,
       price: Number.isFinite(priceNum) && priceNum > 0 ? round4(priceNum) : null,
       asOfDate: /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.asOfDate || ""))
         ? parsed.asOfDate
         : "",
-      sourceUrl: parsed.sourceUrl || snippets[0]?.link || "",
+      sourceUrl: parsed.sourceUrl || portalHint || snippets[0]?.link || "",
       sourceLabel: parsed.sourceLabel || config.provider,
       confidence: parsed.confidence || "medium",
       notes: parsed.notes || "",
@@ -898,7 +938,10 @@ export const financeGetAiNavConfigStatus = onCall(
       configured: Boolean(data.apiKey) || hasEnvFallback,
       source: data.apiKey ? "system_secrets" : hasEnvFallback ? "env" : "none",
       provider: data.provider || (process.env.GEMINI_API_KEY ? "gemini" : "gemini"),
-      model: data.model || (data.provider === "groq" ? "groq/compound" : "gemini-2.5-flash"),
+      model: normalizeProviderModel(
+        data.provider || (process.env.GEMINI_API_KEY ? "gemini" : "gemini"),
+        data.model
+      ),
       baseUrl: data.baseUrl || "",
       updatedAt: data.updatedAt || null,
     };
@@ -979,6 +1022,7 @@ async function runFundCandidateFetch({ db, bankAccountId = null, actor = null })
       const lookup = await lookupFundNavViaConfiguredProvider({
         fundName,
         bankGroup: acc.bankGroup,
+        bankAccountId: snap.id,
         config,
       });
       candidate = {

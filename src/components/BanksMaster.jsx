@@ -329,10 +329,39 @@ export default function BanksMaster({
   };
 
   return (
-    <div className={`space-y-5 ${isAr ? 'text-right' : 'text-left'}`}>
-      {/* Navigation Bar: Primary Accounts Directory + Transactions Journal + Trailing Secondary Configuration Tab */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className={`space-y-4 ${isAr ? 'text-right' : 'text-left'}`}>
+      {/* Dedicated Subtle Utility Strip (Above Primary Subtabs) */}
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        {canOpenMasterData && (
+          <button
+            type="button"
+            onClick={onNavigateToBankMaster}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/70 hover:bg-blue-50/70 text-slate-500 hover:text-blue-700 border border-slate-200/80 hover:border-blue-200 text-[11px] font-semibold transition cursor-pointer"
+            title={isAr ? 'فتح سجل الحسابات في البيانات الأساسية لإضافة أو تعديل الحسابات' : 'Open Master Data → Bank Accounts Master'}
+          >
+            <ExternalLink className="h-3 w-3 shrink-0" />
+            <span>{isAr ? 'إدارة الحسابات (البيانات الأساسية)' : 'Master Data Accounts'}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => handleSelectSubTab('configuration')}
+          aria-current={activeSubTab === 'configuration' ? 'page' : undefined}
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
+            activeSubTab === 'configuration'
+              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+              : 'bg-white/70 text-slate-500 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900'
+          }`}
+        >
+          <Settings className={`h-3 w-3 shrink-0 ${activeSubTab === 'configuration' ? 'text-emerald-400' : 'text-slate-400'}`} />
+          <span>{isAr ? 'التهيئة والإعدادات' : 'Configuration'}</span>
+        </button>
+      </div>
+
+      {/* Primary Subtabs Navigation Bar */}
+      <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-200">
+        <div className="flex flex-wrap items-center gap-2 w-full">
           <button
             type="button"
             onClick={() => handleSelectSubTab('overview')}
@@ -407,34 +436,6 @@ export default function BanksMaster({
             }`}>
               {bankStatements.length}
             </span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 ms-auto">
-          {canOpenMasterData && (
-            <button
-              type="button"
-              onClick={onNavigateToBankMaster}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-200 text-xs font-bold transition cursor-pointer min-h-[38px]"
-              title={isAr ? 'فتح سجل الحسابات في البيانات الأساسية لإضافة أو تعديل الحسابات' : 'Open Master Data → Bank Accounts Master'}
-            >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-              <span>{isAr ? 'إدارة الحسابات (البيانات الأساسية)' : 'Master Data Accounts'}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => handleSelectSubTab('configuration')}
-            aria-current={activeSubTab === 'configuration' ? 'page' : undefined}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer border min-h-[38px] ${
-              activeSubTab === 'configuration'
-                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-          >
-            <Settings className={`h-3.5 w-3.5 shrink-0 ${activeSubTab === 'configuration' ? 'text-emerald-400' : 'text-slate-500'}`} />
-            <span>{isAr ? 'التهيئة والإعدادات' : 'Configuration'}</span>
           </button>
         </div>
       </div>
