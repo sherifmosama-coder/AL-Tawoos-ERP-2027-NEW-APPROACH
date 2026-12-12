@@ -49,18 +49,23 @@ rules_version = '2';
 //              color, isActive, createdAt, updatedAt.
 //
 // 5. system_config/{docId}
-//    - Access: Read by active ERP users.
-//              Write by General Admin, OR active ERP users ONLY for non-privileged operational
-//              config documents (explicitly excluding 'permissions', 'app_architecture',
-//              'notifications_config', 'ledger_security', 'company_profile',
-//              'dispatch_doc_counter', 'return_doc_counter', and 'smtp_config').
+//    - `system_config/ledger_security`: Strictly server-only (`allow read, write: if false;`).
+//      Passcode verification and rotation run via Cloud Functions storing salted scrypt hashes
+//      in `system_secrets/ledger_security`.
+//    - All other docs (`docId != 'ledger_security'`): Read by active ERP users (`isSignedIn()`).
+//      Write by General Admin, OR active ERP users ONLY for non-privileged operational
+//      config documents (explicitly excluding 'permissions', 'app_architecture',
+//      'notifications_config', 'ledger_security', 'company_profile',
+//      'dispatch_doc_counter', 'return_doc_counter', and 'smtp_config').
 //
 // 5b. system_counters/{counterId}
 //    - Access: General Admin read-only; all client writes denied (Cloud Functions only).
 //
-// 5c. system_secrets/{secretId}
+// 5c. system_secrets/{secretId}, system_private_config/{docId}, _system_rate_limits/{docId}
 //    - Access: Strictly server-only (Admin SDK / Cloud Functions only); all client reads & writes
-//              denied (`if false`). Stores sensitive API secrets (e.g., `system_secrets/eta_credentials`).
+//              denied (`if false`). Stores sensitive API secrets (e.g., `system_secrets/eta_credentials`,
+//              `system_secrets/ledger_security`), SMTP credentials (`system_private_config/smtp`),
+//              and Cloud Function rate-limit counters (`_system_rate_limits`).
 //
 // 6. record_comments/{commentId}
 //    - Document ID: `th_<tab>_<docId>_<field>_<ts>`.
@@ -110,10 +115,18 @@ rules_version = '2';
 //      exclusively via Admin SDK Cloud Functions (`salesArchiveEtaPdf` / `salesSyncEtaDocuments`):
 //      readable by active ERP users (`isSignedIn()`), with all client writes (`create`, `update`,
 //      `delete`) denied (`if false`).
-//    - `sales_orders`, `purchase_orders`, `work_orders`, and `corporate_banks` retain existing
-//      create/update rules alongside Phase 4 `systemSoftDeleteDocument` audited soft-deletes.
+//    - `corporate_banks`, `bank_transactions`, `bank_statements`, `sales_orders`,
+//      `purchase_orders`, `work_orders`, `sales_invoices`, `dues_settlements`, `journal_entries`,
+//      `cash_transactions` (cash vouchers), `truck_dispatches`, `dispatch_documents`,
+//      `goods_receipts`, and `stock_transfers` block client hard-deletes (`allow delete: if false;`)
+//      and must only be soft-deleted, cancelled, or reversed via Cloud Functions.
+//    - Master collections restrict `allow delete` to `isGeneralAdmin()`.
+//    - Non-admin `allow delete: if isSignedIn()` is retained ONLY for operational floor/scratch
+//      collections (`staged_floor_pallets`, `production_transformations`, `production_shifts`,
+//      `custody_advance_drafts`), while `record_comments` restricts delete to General Admin or
+//      thread author (`isDocOwner()`).
 //    - `bank_statements/{docId}` & `bank_statement_blobs/{docId}` store Finance bank statement
-//      metadata and chunked PDF blobs (<= 650 KB/chunk, up to 30 chunks), readable/deletable by
+//      metadata and chunked PDF blobs (<= 650 KB/chunk, up to 30 chunks), readable by
 //      active ERP users (`isSignedIn()`) and schema-validated on both `create` and `update`.
 //
 // ===============================================================
@@ -626,13 +639,19 @@ service cloud.firestore {
       allow delete: if isGeneralAdmin();
     }
 
+    match /system_config/ledger_security {
+      allow read, write: if false;
+    }
+
     match /system_config/{docId} {
-      allow read: if isSignedIn();
-      allow create, update: if (isGeneralAdmin() ||
+      allow read: if isSignedIn() && docId != 'ledger_security';
+      allow create, update: if docId != 'ledger_security' &&
+        (isGeneralAdmin() ||
         (isSignedIn() && !isPrivilegedSystemConfigDoc(docId))) &&
         isValidSystemConfig(request.resource.data);
-      allow delete: if isGeneralAdmin() ||
-        (isSignedIn() && !isPrivilegedSystemConfigDoc(docId));
+      allow delete: if docId != 'ledger_security' &&
+        (isGeneralAdmin() ||
+        (isSignedIn() && !isPrivilegedSystemConfigDoc(docId)));
     }
 
     match /system_counters/{counterId} {
@@ -642,6 +661,14 @@ service cloud.firestore {
 
     match /system_secrets/{secretId} {
       allow read, create, update, delete: if false;
+    }
+
+    match /system_private_config/{docId} {
+      allow read, write: if false;
+    }
+
+    match /_system_rate_limits/{docId} {
+      allow read, write: if false;
     }
 
     // ===============================================================
@@ -693,80 +720,99 @@ service cloud.firestore {
     // ===============================================================
 
     match /employees/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /items/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /suppliers/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /clients/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /client_segments/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /categories/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /finished_products/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /finished_product_categories/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /warehouses/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /bom_recipes/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /intermediate_recipes/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /production_processes/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /production_workers/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /cash_safes/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /corporate_banks/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if false;
     }
     match /bank_accounts/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /vehicles/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /chart_of_accounts/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /floor_liquid_vessels/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
 
     // ===============================================================
@@ -774,28 +820,34 @@ service cloud.firestore {
     // ===============================================================
 
     match /purchase_orders/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if false;
     }
     match /goods_receipts/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if false;
     }
     match /stock_transfers/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if false;
     }
     match /transfers/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /stock_ledger/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /stock_counts/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /fg_daily_stocktakes/{docId} {
       allow read: if isSignedIn();
@@ -808,67 +860,77 @@ service cloud.firestore {
       allow delete: if isGeneralAdmin();
     }
     match /work_orders/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if false;
     }
     match /production_work_orders/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /staged_floor_pallets/{docId} {
       allow read, delete: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
     }
     match /staged_floor_materials/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /production_breaks/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /production_shifts/{docId} {
       allow read, delete: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
     }
     match /liquid_tanks/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /production_transformations/{docId} {
       allow read, delete: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
     }
     match /shift_handovers/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /faulty_fg_returns/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /fg_receipts/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /cash_transactions/{docId} {
       allow read: if isSignedIn();
       allow create: if false;
       allow update: if isSignedIn() && isValidCashTransactionMetadataUpdate(request.resource.data);
-      allow delete: if isGeneralAdmin();
+      allow delete: if false;
     }
     match /bank_transactions/{docId} {
       allow read: if isSignedIn();
       allow create, update: if false;
-      allow delete: if isGeneralAdmin();
+      allow delete: if false;
     }
     match /bank_statements/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidBankStatement(request.resource.data);
+      allow delete: if false;
     }
     match /bank_statement_blobs/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidBankStatementBlob(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /cash_count_sessions/{docId} {
       allow read: if isSignedIn();
@@ -879,23 +941,26 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create: if false;
       allow update: if isSignedIn() && isValidJournalEntryMetadataUpdate(request.resource.data);
-      allow delete: if isGeneralAdmin();
+      allow delete: if false;
     }
     match /custody_ledger/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /custody_advance_drafts/{docId} {
       allow read, delete: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
     }
     match /custodies_and_advances/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /dues_settlements/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if false;
     }
     match /dues_batches/{docId} {
       allow read: if isSignedIn();
@@ -909,17 +974,19 @@ service cloud.firestore {
       allow delete: if isGeneralAdmin();
     }
     match /sales_orders/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if false;
     }
     match /truck_dispatches/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if false;
     }
     match /dispatch_documents/{docId} {
       allow read: if isSignedIn();
       allow create, update: if false;
-      allow delete: if isGeneralAdmin();
+      allow delete: if false;
     }
     match /sales_invoices/{docId} {
       allow read: if isSignedIn();
@@ -943,16 +1010,19 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
     match /price_lists/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /pricing_strategies/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /client_contracts/{docId} {
-      allow read, delete: if isSignedIn();
+      allow read: if isSignedIn();
       allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow delete: if isGeneralAdmin();
     }
     match /aggregates/{docId} {
       allow read: if isSignedIn();
