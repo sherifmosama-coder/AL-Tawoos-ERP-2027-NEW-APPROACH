@@ -1,19 +1,16 @@
 /**
- * Lazy-loaded Excel (.xlsx) Import / Export Utility backed by `exceljs`.
- * Replaces unmaintained/vulnerable `xlsx` (SheetJS 0.18.x) and keeps the
- * main bundle small via dynamic `import('exceljs')`.
+ * Lazy-loaded Excel (.xlsx) Import / Export Utility backed by
+ * `write-excel-file/universal` & `read-excel-file/universal`.
+ * Replaces unmaintained/vulnerable `xlsx` and heavy `exceljs` while keeping
+ * bundle size small via dynamic imports and pure in-memory `fflate` ZIP handling.
  */
 
-async function loadExcelJs() {
-  const mod = await import('exceljs');
-  return mod?.default || mod;
-}
-
 function sanitizeSheetName(rawName, usedNames) {
-  const cleaned = String(rawName || 'Sheet')
-    .replace(/[\[\]:*?/\\]/g, '_')
-    .trim()
-    .slice(0, 31) || 'Sheet';
+  const cleaned =
+    String(rawName || 'Sheet')
+      .replace(/[\[\]:*?/\\]/g, '_')
+      .trim()
+      .slice(0, 31) || 'Sheet';
   let candidate = cleaned;
   let n = 2;
   while (usedNames.has(candidate.toLowerCase())) {
@@ -25,68 +22,87 @@ function sanitizeSheetName(rawName, usedNames) {
   return candidate;
 }
 
-function normalizeCellValue(val) {
-  if (val === null || val === undefined) return '';
-  if (typeof val === 'object') {
-    if (val instanceof Date) return val.toISOString();
-    if (Array.isArray(val.richText)) {
-      return val.richText.map((part) => part?.text || '').join('');
-    }
-    if ('result' in val && val.result !== undefined) return val.result;
-    if ('text' in val && val.text !== undefined) return val.text;
-    if ('hyperlink' in val && val.text === undefined) return val.hyperlink;
+function toTypedCell(rawVal) {
+  if (rawVal === null || rawVal === undefined || rawVal === '') {
+    return { value: null };
   }
-  return val;
+  if (typeof rawVal === 'number') {
+    return Number.isFinite(rawVal)
+      ? { value: rawVal, type: Number }
+      : { value: String(rawVal), type: String };
+  }
+  if (typeof rawVal === 'boolean') {
+    return { value: rawVal, type: Boolean };
+  }
+  if (rawVal instanceof Date) {
+    return Number.isNaN(rawVal.getTime())
+      ? { value: null }
+      : { value: rawVal, type: Date };
+  }
+  return { value: String(rawVal), type: String };
 }
 
 /**
- * Builds an .xlsx buffer from `{ name, rows, rtl, colWidths }` definitions.
+ * Builds an .xlsx ArrayBuffer from `{ name, rows, rtl, colWidths }` definitions.
  */
 export async function buildWorkbookBuffer(sheets = []) {
-  const ExcelJS = await loadExcelJs();
-  const wb = new ExcelJS.Workbook();
+  const mod = await import('write-excel-file/universal');
+  const writeXlsxFile = mod?.default || mod;
   const usedNames = new Set();
 
-  for (const sheetDef of sheets) {
-    const {
-      name = 'Sheet',
-      rows = [],
-      rtl = false,
-      colWidths = [],
-    } = sheetDef || {};
+  const sheetEntries = (sheets.length > 0 ? sheets : [{ name: 'Sheet1', rows: [] }]).map(
+    (sheetDef) => {
+      const {
+        name = 'Sheet',
+        rows = [],
+        rtl = false,
+        colWidths = [],
+      } = sheetDef || {};
 
-    const safeName = sanitizeSheetName(name, usedNames);
-    const ws = wb.addWorksheet(safeName, {
-      ...(rtl ? { views: [{ rightToLeft: true }] } : {}),
-    });
+      const safeName = sanitizeSheetName(name, usedNames);
 
-    const headerOrder = [];
-    const seenHeaders = new Set();
-    for (const row of rows) {
-      if (!row || typeof row !== 'object') continue;
-      for (const key of Object.keys(row)) {
-        if (!seenHeaders.has(key)) {
-          seenHeaders.add(key);
-          headerOrder.push(key);
-        }
-      }
-    }
-
-    if (headerOrder.length > 0) {
-      ws.columns = headerOrder.map((header, idx) => ({
-        header,
-        key: header,
-        width: Number(colWidths[idx]) || 18,
-      }));
-
+      const headerOrder = [];
+      const seenHeaders = new Set();
       for (const row of rows) {
         if (!row || typeof row !== 'object') continue;
-        ws.addRow(row);
+        for (const key of Object.keys(row)) {
+          if (!seenHeaders.has(key)) {
+            seenHeaders.add(key);
+            headerOrder.push(key);
+          }
+        }
       }
-    }
-  }
 
-  return wb.xlsx.writeBuffer();
+      if (headerOrder.length === 0) {
+        return {
+          sheet: safeName,
+          data: [[{ value: null }]],
+          ...(rtl ? { rightToLeft: true } : {}),
+        };
+      }
+
+      const headerRow = headerOrder.map((header) => ({
+        value: header,
+        type: String,
+        fontWeight: 'bold',
+      }));
+
+      const dataRows = rows
+        .filter((row) => row && typeof row === 'object')
+        .map((row) => headerOrder.map((header) => toTypedCell(row[header])));
+
+      return {
+        sheet: safeName,
+        data: [headerRow, ...dataRows],
+        ...(rtl ? { rightToLeft: true } : {}),
+        columns: headerOrder.map((_, idx) => ({
+          width: Number(colWidths[idx]) || 18,
+        })),
+      };
+    }
+  );
+
+  return writeXlsxFile(sheetEntries).toArrayBuffer();
 }
 
 /**
@@ -117,41 +133,43 @@ export async function exportSheetsToXlsx({ fileName, sheets = [] }) {
 }
 
 /**
- * Reads an ArrayBuffer/Uint8Array `.xlsx` workbook into flat row objects
+ * Reads an ArrayBuffer/Uint8Array/Blob `.xlsx` workbook into flat row objects
  * matching `XLSX.utils.sheet_to_json` conventions across all worksheets.
  */
-export async function readXlsxBufferToRows(arrayBuffer) {
-  const ExcelJS = await loadExcelJs();
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(arrayBuffer);
+export async function readXlsxBufferToRows(input) {
+  const mod = await import('read-excel-file/universal');
+  const readXlsxFile = mod?.default || mod;
+  const parsedSheets = await readXlsxFile(input);
 
   const importedRows = [];
-  wb.eachSheet((ws) => {
-    const headerRow = ws.getRow(1);
-    const headersByCol = new Map();
-    headerRow.eachCell({ includeEmpty: false }, (cell, colNumber) => {
-      const header = String(normalizeCellValue(cell.value) || '').trim();
-      if (header) headersByCol.set(colNumber, header);
+  for (const sheetObj of parsedSheets || []) {
+    const matrix = Array.isArray(sheetObj?.data) ? sheetObj.data : [];
+    if (matrix.length < 2) continue;
+
+    const rawHeaderRow = Array.isArray(matrix[0]) ? matrix[0] : [];
+    const headersByIdx = [];
+    rawHeaderRow.forEach((cellVal, colIdx) => {
+      const header = cellVal === null || cellVal === undefined ? '' : String(cellVal).trim();
+      if (header) headersByIdx.push([colIdx, header]);
     });
+    if (headersByIdx.length === 0) continue;
 
-    if (headersByCol.size === 0) return;
-
-    ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-      if (rowNumber === 1) return;
+    for (let r = 1; r < matrix.length; r += 1) {
+      const row = Array.isArray(matrix[r]) ? matrix[r] : [];
       const obj = {};
       let hasAnyValue = false;
-      for (const [colNumber, header] of headersByCol.entries()) {
-        const val = normalizeCellValue(row.getCell(colNumber).value);
-        if (val !== '' && val !== null && val !== undefined) {
-          obj[header] = val;
+      for (const [colIdx, header] of headersByIdx) {
+        const val = row[colIdx];
+        if (val !== null && val !== undefined && val !== '') {
+          obj[header] = val instanceof Date ? val.toISOString() : val;
           hasAnyValue = true;
         }
       }
       if (hasAnyValue) {
         importedRows.push(obj);
       }
-    });
-  });
+    }
+  }
 
   return importedRows;
 }
