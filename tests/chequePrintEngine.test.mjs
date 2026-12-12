@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CHEQUE_PAGE_WIDTH_IN,
   CHEQUE_PAGE_HEIGHT_IN,
+  CHEQUE_TEMPLATE_VERSION,
   resolveChequePrintTemplate,
   formatChequeDate,
   formatChequeNumericAmount,
@@ -10,19 +11,26 @@ import {
   buildBookSerialGrid,
 } from '../src/utils/chequePrintEngine.js';
 
-test('resolveChequePrintTemplate loads QNB, CIB, UNB spreadsheet dimensions and merges overrides', () => {
+test('resolveChequePrintTemplate loads RTL QNB/CIB/UNB presets with large crossings and merges v2 overrides', () => {
   const qnb = resolveChequePrintTemplate('QNB');
+  assert.equal(qnb.templateVersion, CHEQUE_TEMPLATE_VERSION);
   assert.equal(qnb.pageWidthIn, CHEQUE_PAGE_WIDTH_IN);
   assert.equal(qnb.pageHeightIn, CHEQUE_PAGE_HEIGHT_IN);
   assert.equal(qnb.dateFormat, 'qnb_d_mmm_yyyy');
+  assert.equal(qnb.fields.crossing.fontSizePt, 64);
+  assert.equal(qnb.fields.payee.dir, 'rtl');
+  assert.equal(qnb.fields.payee.align, 'right');
+  assert.equal(qnb.fields.amountWords.dir, 'rtl');
+  assert.equal(qnb.fields.amountWords.align, 'right');
+  assert.ok(qnb.fields.amountNum.xIn > qnb.fields.amountWords.xIn); // Numeric box on right edge in RTL sheet
 
   const cibCustom = resolveChequePrintTemplate('cib', {
-    CIB: { offsetXMm: 2.5, fields: { payee: { xIn: 1.1 } } },
+    CIB: { templateVersion: CHEQUE_TEMPLATE_VERSION, offsetXMm: 2.5, fields: { payee: { xIn: 0.25 } } },
   });
   assert.equal(cibCustom.bankGroup, 'CIB');
   assert.equal(cibCustom.offsetXMm, 2.5);
-  assert.equal(cibCustom.fields.payee.xIn, 1.1);
-  assert.equal(cibCustom.fields.amountNum.xIn, 0.55);
+  assert.equal(cibCustom.fields.payee.xIn, 0.25);
+  assert.equal(cibCustom.fields.crossing.fontSizePt, 48);
 });
 
 test('formatChequeDate formats QNB, CIB digit boxes, UNB slash, and blanks undated cheques', () => {

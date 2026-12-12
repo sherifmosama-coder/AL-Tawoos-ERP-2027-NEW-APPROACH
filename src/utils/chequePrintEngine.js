@@ -2,6 +2,7 @@ import { tafqeetArabic } from './tafqeet.js';
 
 export const CHEQUE_PAGE_WIDTH_IN = 6.435;
 export const CHEQUE_PAGE_HEIGHT_IN = 3.12;
+export const CHEQUE_TEMPLATE_VERSION = 2;
 
 export const CHEQUE_DATE_FORMATS = [
   { id: 'qnb_d_mmm_yyyy', labelEn: 'QNB (2  Feb  2027)', labelAr: 'QNB (2  Feb  2027)' },
@@ -12,11 +13,17 @@ export const CHEQUE_DATE_FORMATS = [
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/**
+ * Coordinates mapped directly from `🏦 BANKS 25-26` (rightToLeft=1 RTL sheets)
+ * converted into physical inches (left-origin X over 6.435" × 3.12" landscape)
+ * with authentic RTL & right-alignment per Egyptian bank cheque leaves.
+ */
 export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
   QNB: {
+    templateVersion: CHEQUE_TEMPLATE_VERSION,
     bankGroup: 'QNB',
-    labelEn: 'QNB (BANKS 25-26 Preset)',
-    labelAr: 'بنك QNB (قالب شيت البنوك)',
+    labelEn: 'QNB (BANKS 25-26 RTL Preset)',
+    labelAr: 'بنك QNB (قالب شيت البنوك RTL)',
     pageWidthIn: CHEQUE_PAGE_WIDTH_IN,
     pageHeightIn: CHEQUE_PAGE_HEIGHT_IN,
     offsetXMm: 0,
@@ -27,18 +34,19 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     crossingText: '//',
     frameChar: '#',
     fields: {
-      crossing: { xIn: 3.4, yIn: 0.14, fontSizePt: 11, fontWeight: '700' },
-      date: { xIn: 0.45, yIn: 0.42, fontSizePt: 10.5, fontWeight: '600', letterSpacingPx: 0.5 },
-      firstBeneficiary: { xIn: 1.75, yIn: 0.72, fontSizePt: 10, fontWeight: '700' },
-      payee: { xIn: 0.95, yIn: 1.04, widthIn: 3.8, fontSizePt: 11, fontWeight: '700' },
-      amountNum: { xIn: 0.18, yIn: 1.62, widthIn: 1.45, fontSizePt: 11, fontWeight: '700' },
-      amountWords: { xIn: 2.35, yIn: 1.62, widthIn: 3.85, fontSizePt: 10.5, fontWeight: '600' },
+      crossing: { xIn: 2.17, yIn: 0.0, widthIn: 0.87, fontSizePt: 64, fontWeight: '400', align: 'center', dir: 'ltr' },
+      date: { xIn: 4.34, yIn: 0.54, widthIn: 1.95, fontSizePt: 14, fontWeight: '700', align: 'center', dir: 'ltr', letterSpacingPx: 0.5 },
+      firstBeneficiary: { xIn: 2.17, yIn: 0.78, widthIn: 3.13, fontSizePt: 13, fontWeight: '700', align: 'center', dir: 'rtl' },
+      payee: { xIn: 0.12, yIn: 1.06, widthIn: 5.52, fontSizePt: 12, fontWeight: '700', align: 'right', dir: 'rtl' },
+      amountNum: { xIn: 5.2, yIn: 1.54, widthIn: 1.23, fontSizePt: 14, fontWeight: '700', align: 'center', dir: 'ltr' },
+      amountWords: { xIn: 1.37, yIn: 1.54, widthIn: 2.97, fontSizePt: 10, fontWeight: '400', align: 'right', dir: 'rtl' },
     },
   },
   CIB: {
+    templateVersion: CHEQUE_TEMPLATE_VERSION,
     bankGroup: 'CIB',
-    labelEn: 'CIB (BANKS 25-26 Digit-Boxes Preset)',
-    labelAr: 'بنك CIB (قالب مربعات التاريخ)',
+    labelEn: 'CIB (BANKS 25-26 RTL Digit-Boxes)',
+    labelAr: 'بنك CIB (قالب مربعات التاريخ RTL)',
     pageWidthIn: CHEQUE_PAGE_WIDTH_IN,
     pageHeightIn: CHEQUE_PAGE_HEIGHT_IN,
     offsetXMm: 0,
@@ -49,18 +57,19 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     crossingText: '//',
     frameChar: '#',
     fields: {
-      crossing: { xIn: 1.35, yIn: 0.14, fontSizePt: 11, fontWeight: '700' },
-      date: { xIn: 0.42, yIn: 0.18, fontSizePt: 10.5, fontWeight: '700', boxGapPx: 6, groupGapPx: 10 },
-      firstBeneficiary: { xIn: 2.15, yIn: 0.46, fontSizePt: 10, fontWeight: '700' },
-      payee: { xIn: 0.95, yIn: 0.78, widthIn: 3.8, fontSizePt: 11, fontWeight: '700' },
-      amountNum: { xIn: 0.55, yIn: 1.36, widthIn: 1.45, fontSizePt: 11, fontWeight: '700' },
-      amountWords: { xIn: 2.15, yIn: 1.36, widthIn: 4.0, fontSizePt: 10.5, fontWeight: '600' },
+      crossing: { xIn: 3.88, yIn: 0.0, widthIn: 0.74, fontSizePt: 48, fontWeight: '400', align: 'right', dir: 'ltr' },
+      date: { xIn: 4.96, yIn: 0.08, widthIn: 1.28, fontSizePt: 15, fontWeight: '700', align: 'left', dir: 'ltr', boxGapPx: 5, groupGapPx: 9 },
+      firstBeneficiary: { xIn: 1.98, yIn: 0.44, widthIn: 1.9, fontSizePt: 13, fontWeight: '700', align: 'right', dir: 'rtl' },
+      payee: { xIn: 0.1, yIn: 0.69, widthIn: 4.86, fontSizePt: 13, fontWeight: '700', align: 'right', dir: 'rtl' },
+      amountNum: { xIn: 4.96, yIn: 1.24, widthIn: 1.28, fontSizePt: 14, fontWeight: '700', align: 'right', dir: 'ltr' },
+      amountWords: { xIn: 1.15, yIn: 1.24, widthIn: 3.18, fontSizePt: 12, fontWeight: '400', align: 'right', dir: 'rtl' },
     },
   },
   UNB: {
+    templateVersion: CHEQUE_TEMPLATE_VERSION,
     bankGroup: 'UNB',
-    labelEn: 'UNB (BANKS 25-26 Preset)',
-    labelAr: 'بنك UNB (قالب شيت البنوك)',
+    labelEn: 'UNB (BANKS 25-26 RTL Preset)',
+    labelAr: 'بنك UNB (قالب شيت البنوك RTL)',
     pageWidthIn: CHEQUE_PAGE_WIDTH_IN,
     pageHeightIn: CHEQUE_PAGE_HEIGHT_IN,
     offsetXMm: 0,
@@ -71,18 +80,19 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     crossingText: '//',
     frameChar: '#',
     fields: {
-      crossing: { xIn: 1.75, yIn: 0.14, fontSizePt: 11, fontWeight: '700' },
-      date: { xIn: 0.22, yIn: 0.18, fontSizePt: 10.5, fontWeight: '700', letterSpacingPx: 0.5 },
-      firstBeneficiary: { xIn: 2.25, yIn: 0.44, fontSizePt: 10, fontWeight: '700' },
-      payee: { xIn: 0.95, yIn: 0.76, widthIn: 3.8, fontSizePt: 11, fontWeight: '700' },
-      amountNum: { xIn: 0.55, yIn: 1.36, widthIn: 1.45, fontSizePt: 11, fontWeight: '700' },
-      amountWords: { xIn: 2.15, yIn: 1.36, widthIn: 4.0, fontSizePt: 10.5, fontWeight: '600' },
+      crossing: { xIn: 4.15, yIn: 0.0, widthIn: 0.6, fontSizePt: 48, fontWeight: '400', align: 'right', dir: 'ltr' },
+      date: { xIn: 4.75, yIn: 0.35, widthIn: 1.68, fontSizePt: 14, fontWeight: '700', align: 'center', dir: 'ltr', letterSpacingPx: 0.5 },
+      firstBeneficiary: { xIn: 2.17, yIn: 0.81, widthIn: 2.08, fontSizePt: 13, fontWeight: '700', align: 'right', dir: 'rtl' },
+      payee: { xIn: 0.11, yIn: 0.98, widthIn: 5.42, fontSizePt: 13, fontWeight: '700', align: 'right', dir: 'rtl' },
+      amountNum: { xIn: 4.75, yIn: 1.48, widthIn: 1.47, fontSizePt: 12, fontWeight: '700', align: 'center', dir: 'ltr' },
+      amountWords: { xIn: 1.26, yIn: 1.48, widthIn: 3.49, fontSizePt: 11, fontWeight: '400', align: 'right', dir: 'rtl' },
     },
   },
   NBE: {
+    templateVersion: CHEQUE_TEMPLATE_VERSION,
     bankGroup: 'NBE',
-    labelEn: 'NBE (Default Calibratable)',
-    labelAr: 'البنك الأهلي المصري NBE',
+    labelEn: 'NBE (RTL Calibratable)',
+    labelAr: 'البنك الأهلي المصري NBE (RTL)',
     pageWidthIn: CHEQUE_PAGE_WIDTH_IN,
     pageHeightIn: CHEQUE_PAGE_HEIGHT_IN,
     offsetXMm: 0,
@@ -93,18 +103,19 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     crossingText: '//',
     frameChar: '#',
     fields: {
-      crossing: { xIn: 1.6, yIn: 0.14, fontSizePt: 11, fontWeight: '700' },
-      date: { xIn: 0.35, yIn: 0.22, fontSizePt: 10.5, fontWeight: '700', letterSpacingPx: 0.5 },
-      firstBeneficiary: { xIn: 2.0, yIn: 0.5, fontSizePt: 10, fontWeight: '700' },
-      payee: { xIn: 0.95, yIn: 0.85, widthIn: 3.8, fontSizePt: 11, fontWeight: '700' },
-      amountNum: { xIn: 0.35, yIn: 1.42, widthIn: 1.45, fontSizePt: 11, fontWeight: '700' },
-      amountWords: { xIn: 2.15, yIn: 1.42, widthIn: 4.0, fontSizePt: 10.5, fontWeight: '600' },
+      crossing: { xIn: 3.9, yIn: 0.0, widthIn: 0.75, fontSizePt: 48, fontWeight: '400', align: 'center', dir: 'ltr' },
+      date: { xIn: 4.75, yIn: 0.35, widthIn: 1.6, fontSizePt: 14, fontWeight: '700', align: 'center', dir: 'ltr', letterSpacingPx: 0.5 },
+      firstBeneficiary: { xIn: 2.0, yIn: 0.65, widthIn: 2.3, fontSizePt: 13, fontWeight: '700', align: 'right', dir: 'rtl' },
+      payee: { xIn: 0.15, yIn: 0.98, widthIn: 5.2, fontSizePt: 13, fontWeight: '700', align: 'right', dir: 'rtl' },
+      amountNum: { xIn: 4.85, yIn: 1.48, widthIn: 1.4, fontSizePt: 13, fontWeight: '700', align: 'center', dir: 'ltr' },
+      amountWords: { xIn: 1.2, yIn: 1.48, widthIn: 3.4, fontSizePt: 11, fontWeight: '400', align: 'right', dir: 'rtl' },
     },
   },
   AAIB: {
+    templateVersion: CHEQUE_TEMPLATE_VERSION,
     bankGroup: 'AAIB',
-    labelEn: 'AAIB (Default Calibratable)',
-    labelAr: 'البنك العربي الأفريقي AAIB',
+    labelEn: 'AAIB (RTL Calibratable)',
+    labelAr: 'البنك العربي الأفريقي AAIB (RTL)',
     pageWidthIn: CHEQUE_PAGE_WIDTH_IN,
     pageHeightIn: CHEQUE_PAGE_HEIGHT_IN,
     offsetXMm: 0,
@@ -115,24 +126,31 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     crossingText: '//',
     frameChar: '#',
     fields: {
-      crossing: { xIn: 1.6, yIn: 0.14, fontSizePt: 11, fontWeight: '700' },
-      date: { xIn: 0.35, yIn: 0.22, fontSizePt: 10.5, fontWeight: '700', letterSpacingPx: 0.5 },
-      firstBeneficiary: { xIn: 2.0, yIn: 0.5, fontSizePt: 10, fontWeight: '700' },
-      payee: { xIn: 0.95, yIn: 0.85, widthIn: 3.8, fontSizePt: 11, fontWeight: '700' },
-      amountNum: { xIn: 0.35, yIn: 1.42, widthIn: 1.45, fontSizePt: 11, fontWeight: '700' },
-      amountWords: { xIn: 2.15, yIn: 1.42, widthIn: 4.0, fontSizePt: 10.5, fontWeight: '600' },
+      crossing: { xIn: 3.9, yIn: 0.0, widthIn: 0.75, fontSizePt: 48, fontWeight: '400', align: 'center', dir: 'ltr' },
+      date: { xIn: 4.75, yIn: 0.35, widthIn: 1.6, fontSizePt: 14, fontWeight: '700', align: 'center', dir: 'ltr', letterSpacingPx: 0.5 },
+      firstBeneficiary: { xIn: 2.0, yIn: 0.65, widthIn: 2.3, fontSizePt: 13, fontWeight: '700', align: 'right', dir: 'rtl' },
+      payee: { xIn: 0.15, yIn: 0.98, widthIn: 5.2, fontSizePt: 13, fontWeight: '700', align: 'right', dir: 'rtl' },
+      amountNum: { xIn: 4.85, yIn: 1.48, widthIn: 1.4, fontSizePt: 13, fontWeight: '700', align: 'center', dir: 'ltr' },
+      amountWords: { xIn: 1.2, yIn: 1.48, widthIn: 3.4, fontSizePt: 11, fontWeight: '400', align: 'right', dir: 'rtl' },
     },
   },
 };
+
+function structuredCloneCompat(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
 
 export function resolveChequePrintTemplate(bankGroup = 'QNB', savedTemplates = {}) {
   const key = String(bankGroup || 'QNB').trim().toUpperCase();
   const base = DEFAULT_CHEQUE_PRINT_TEMPLATES[key] || DEFAULT_CHEQUE_PRINT_TEMPLATES.QNB;
   const saved = savedTemplates && typeof savedTemplates === 'object' ? savedTemplates[key] : null;
-  if (!saved) {
+  if (!saved || Number(saved.templateVersion || 1) < CHEQUE_TEMPLATE_VERSION) {
     return {
       ...base,
       bankGroup: key,
+      offsetXMm: saved?.offsetXMm ?? base.offsetXMm,
+      offsetYMm: saved?.offsetYMm ?? base.offsetYMm,
+      scalePercent: saved?.scalePercent ?? base.scalePercent,
       fields: structuredCloneCompat(base.fields),
     };
   }
@@ -149,10 +167,6 @@ export function resolveChequePrintTemplate(bankGroup = 'QNB', savedTemplates = {
     bankGroup: key,
     fields: mergedFields,
   };
-}
-
-function structuredCloneCompat(obj) {
-  return JSON.parse(JSON.stringify(obj));
 }
 
 export function formatChequeDate(dateStr, formatKey = 'qnb_d_mmm_yyyy', isUndated = false) {
@@ -216,7 +230,6 @@ export function buildBookSerialGrid(book, outgoingCheques = []) {
     };
   }
 
-  // Cap grid expansion defensively to 250 leaves per book
   const safeEnd = Math.min(to, from + 249);
   const padLen = Math.max(
     String(book?.fromSerial || '').trim().length,

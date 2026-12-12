@@ -910,22 +910,6 @@ export default function BanksMaster({
         />
       )}
 
-      {/* VIEW 3B: OUTGOING CHEQUES & PRINTING */}
-      {activeSubTab === 'cheques' && (
-        <BankChequesWorkspace
-          banksList={banksList}
-          bankConfig={bankConfig}
-          bankTransactions={bankTransactions}
-          suppliersList={suppliersList}
-          currentUser={currentUser}
-          canCreateBankTx={isGeneralAdmin || bankPerms.canCreateBankTx !== false}
-          canEditBankTx={canEditBankTx}
-          canConfigureBanks={canConfigureBanks}
-          onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
-          isAr={isAr}
-        />
-      )}
-
       {/* VIEW 2: BANK TRANSACTIONS JOURNAL */}
       {activeSubTab === 'journal' && (
         <BankTransactionsJournal
@@ -944,22 +928,6 @@ export default function BanksMaster({
           onClearInitialAccount={() => setJournalAccountSeed('all')}
           initialFilterSeed={journalFilterSeed}
           onClearInitialFilterSeed={() => setJournalFilterSeed(null)}
-          isAr={isAr}
-        />
-      )}
-
-      {/* VIEW 3B: OUTGOING CHEQUES & PRINTING */}
-      {activeSubTab === 'cheques' && (
-        <BankChequesWorkspace
-          banksList={banksList}
-          bankConfig={bankConfig}
-          bankTransactions={bankTransactions}
-          suppliersList={suppliersList}
-          currentUser={currentUser}
-          canCreateBankTx={isGeneralAdmin || bankPerms.canCreateBankTx !== false}
-          canEditBankTx={canEditBankTx}
-          canConfigureBanks={canConfigureBanks}
-          onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
           isAr={isAr}
         />
       )}
@@ -1019,22 +987,6 @@ export default function BanksMaster({
           canEditConfig={canConfigureBanks}
           canOpenMasterData={canOpenMasterData}
           onNavigateToBankMaster={onNavigateToBankMaster}
-          isAr={isAr}
-        />
-      )}
-
-      {/* VIEW 3B: OUTGOING CHEQUES & PRINTING */}
-      {activeSubTab === 'cheques' && (
-        <BankChequesWorkspace
-          banksList={banksList}
-          bankConfig={bankConfig}
-          bankTransactions={bankTransactions}
-          suppliersList={suppliersList}
-          currentUser={currentUser}
-          canCreateBankTx={isGeneralAdmin || bankPerms.canCreateBankTx !== false}
-          canEditBankTx={canEditBankTx}
-          canConfigureBanks={canConfigureBanks}
-          onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
           isAr={isAr}
         />
       )}

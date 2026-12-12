@@ -1,11 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Printer,
   Plus,
   BookOpen,
   Sliders,
   CheckCircle2,
-  Clock,
   AlertTriangle,
   Ban,
   Search,
@@ -17,6 +16,11 @@ import {
   X,
   FileText,
   Settings,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Move,
+  ZoomIn,
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -62,6 +66,15 @@ const STATUS_BADGE = {
   },
 };
 
+const FIELD_META = {
+  crossing: { ar: 'التسطير (//)', en: 'Crossing (//)', defaultW: 0.85 },
+  date: { ar: 'التاريخ', en: 'Date', defaultW: 1.8 },
+  firstBeneficiary: { ar: 'المستفيد الأول', en: 'First Beneficiary', defaultW: 2.5 },
+  payee: { ar: 'اسم المستفيد', en: 'Payee Name', defaultW: 5.0 },
+  amountNum: { ar: 'المبلغ بالأرقام', en: 'Numeric Amount', defaultW: 1.35 },
+  amountWords: { ar: 'المبلغ بالحروف (تفقيط)', en: 'Amount in Words', defaultW: 3.2 },
+};
+
 const DUMMY_CHEQUE = {
   id: '__DUMMY__',
   isDummy: true,
@@ -71,13 +84,16 @@ const DUMMY_CHEQUE = {
   chequeDueDate: '2027-02-02',
   postingDate: '2026-12-12',
   credit: 223472.37,
-  partnerName: 'شركة الطاووس للتجارة والتوريدات',
-  payeeDisplayName: 'شركة الطاووس للتجارة والتوريدات',
+  partnerName: 'مترو تريد للتجارة - فتحي عبد الغني حامد و شركاه',
+  payeeDisplayName: 'مترو تريد للتجارة - فتحي عبد الغني حامد و شركاه',
   isCrossed: true,
   firstBeneficiaryOnly: true,
   isUndated: false,
   tafqeetOverride: '',
 };
+
+const round2 = (n) => Math.round(Number(n) * 100) / 100;
+const round1 = (n) => Math.round(Number(n) * 10) / 10;
 
 export default function BankChequesWorkspace({
   banksList = [],
@@ -128,14 +144,20 @@ export default function BankChequesWorkspace({
   const [studioBankGroup, setStudioBankGroup] = useState('QNB');
   const [showCalibration, setShowCalibration] = useState(false);
   const [showGuides, setShowGuides] = useState(true);
+  const [previewZoom, setPreviewZoom] = useState(1.2); // Screen preview scale only
+  const [selectedFieldKey, setSelectedFieldKey] = useState('payee');
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
   const [studioOverrides, setStudioOverrides] = useState({
     isCrossed: true,
     firstBeneficiaryOnly: true,
     isUndated: false,
-    payeeDisplayName: '',
+    payeeDisplayName: DUMMY_CHEQUE.payeeDisplayName,
     tafqeetOverride: '',
   });
+
+  // Mouse interaction ref/state for drag & resize on canvas
+  const sheetRef = useRef(null);
+  const dragSessionRef = useRef(null);
 
   const showToast = (msg) => {
     setToastMsg(msg);
@@ -148,9 +170,10 @@ export default function BankChequesWorkspace({
   );
 
   const savedTemplates = useMemo(
-    () => (bankConfig.chequePrintTemplates && typeof bankConfig.chequePrintTemplates === 'object'
-      ? bankConfig.chequePrintTemplates
-      : {}),
+    () =>
+      bankConfig.chequePrintTemplates && typeof bankConfig.chequePrintTemplates === 'object'
+        ? bankConfig.chequePrintTemplates
+        : {},
     [bankConfig.chequePrintTemplates]
   );
 
@@ -231,6 +254,93 @@ export default function BankChequesWorkspace({
     };
   }, [outgoingCheques]);
 
+  // AdaptiveSelect Option Arrays
+  const filterAccountOptions = useMemo(
+    () => [
+      { value: 'all', label: isAr ? 'كل الحسابات البنكية' : 'All Bank Accounts' },
+      ...banksList.map((b) => ({
+        value: b.id,
+        label: getAccountDisplayName(b, isAr),
+      })),
+    ],
+    [banksList, isAr]
+  );
+
+  const issueAccountOptions = useMemo(
+    () => [
+      { value: '', label: isAr ? '-- اختر الحساب --' : '-- Select Account --' },
+      ...banksList.map((b) => ({
+        value: b.id,
+        label: getAccountDisplayName(b, isAr),
+      })),
+    ],
+    [banksList, isAr]
+  );
+
+  const statusFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: isAr ? 'كل الحالات' : 'All Statuses' },
+      { value: 'not_yet', label: isAr ? 'بانتظار الصرف' : 'Pending' },
+      { value: 'expected', label: isAr ? 'متوقع الصرف' : 'Expected' },
+      { value: 'done', label: isAr ? 'تم الصرف' : 'Cleared' },
+      { value: 'bounced', label: isAr ? 'مرتد' : 'Bounced' },
+      { value: 'cancelled', label: isAr ? 'ملغي' : 'Cancelled' },
+    ],
+    [isAr]
+  );
+
+  const printFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: isAr ? 'الكل (الطباعة)' : 'All Print States' },
+      { value: 'unprinted', label: isAr ? 'غير مطبوع' : 'Not Printed' },
+      { value: 'printed', label: isAr ? 'مطبوع' : 'Printed' },
+    ],
+    [isAr]
+  );
+
+  const supplierOptions = useMemo(
+    () => [
+      { value: '', label: isAr ? '— مستفيد حر —' : '— Free-text Payee —' },
+      ...suppliersList.map((s) => ({
+        value: s.id,
+        label: s.nameAr || s.name || s.id,
+      })),
+    ],
+    [suppliersList, isAr]
+  );
+
+  const studioChequeOptions = useMemo(
+    () => [
+      {
+        value: '__DUMMY__',
+        label: isAr ? '★ شيك تجريبي للمحاذاة (بدون استهلاك)' : '★ Dummy Alignment Cheque',
+      },
+      ...outgoingCheques.map((c) => ({
+        value: c.id,
+        label: `#${c.chequeSerial || c.refNumber || c.id} — ${c.payeeDisplayName || c.partnerName} (${Number(c.credit || 0).toLocaleString('en-US')})`,
+      })),
+    ],
+    [outgoingCheques, isAr]
+  );
+
+  const templateOptions = useMemo(
+    () =>
+      Object.keys(DEFAULT_CHEQUE_PRINT_TEMPLATES).map((grp) => ({
+        value: grp,
+        label: `${grp} — ${isAr ? DEFAULT_CHEQUE_PRINT_TEMPLATES[grp].labelAr : DEFAULT_CHEQUE_PRINT_TEMPLATES[grp].labelEn}`,
+      })),
+    [isAr]
+  );
+
+  const dateFormatOptions = useMemo(
+    () =>
+      CHEQUE_DATE_FORMATS.map((df) => ({
+        value: df.id,
+        label: isAr ? df.labelAr : df.labelEn,
+      })),
+    [isAr]
+  );
+
   // Books enriched with visual grid data
   const booksWithGrids = useMemo(() => {
     return chequeBookRanges.map((book) => {
@@ -249,14 +359,89 @@ export default function BankChequesWorkspace({
     setTemplateDraft(resolveChequePrintTemplate(studioBankGroup, savedTemplates));
   }, [studioBankGroup, savedTemplates]);
 
+  // Pointer drag / resize listeners for canvas mouse interaction
+  useEffect(() => {
+    const handlePointerMove = (e) => {
+      const sess = dragSessionRef.current;
+      if (!sess || !sheetRef.current) return;
+
+      const rect = sheetRef.current.getBoundingClientRect();
+      const pageW = Number(sess.pageWidthIn) || 6.435;
+      const pageH = Number(sess.pageHeightIn) || 3.12;
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const dxIn = ((e.clientX - sess.startClientX) / rect.width) * pageW;
+      const dyIn = ((e.clientY - sess.startClientY) / rect.height) * pageH;
+
+      setTemplateDraft((prev) => {
+        const curField = prev.fields?.[sess.fieldKey] || {};
+        const nextField = { ...curField };
+
+        if (sess.mode === 'move') {
+          nextField.xIn = round2(Math.max(0, Math.min(pageW - 0.3, sess.origX + dxIn)));
+          nextField.yIn = round2(Math.max(0, Math.min(pageH - 0.15, sess.origY + dyIn)));
+        } else if (sess.mode === 'resize-right') {
+          nextField.widthIn = round2(Math.max(0.4, Math.min(pageW - sess.origX, sess.origW + dxIn)));
+        } else if (sess.mode === 'resize-left') {
+          const clampedDx = Math.min(sess.origW - 0.4, Math.max(-sess.origX, dxIn));
+          nextField.xIn = round2(sess.origX + clampedDx);
+          nextField.widthIn = round2(sess.origW - clampedDx);
+        } else if (sess.mode === 'scale-font') {
+          const deltaPt = (e.clientY - sess.startClientY) * 0.35 + (e.clientX - sess.startClientX) * 0.15;
+          nextField.fontSizePt = round1(Math.max(7, Math.min(120, sess.origFontPt + deltaPt)));
+        }
+
+        return {
+          ...prev,
+          fields: {
+            ...prev.fields,
+            [sess.fieldKey]: nextField,
+          },
+        };
+      });
+    };
+
+    const handlePointerUp = () => {
+      dragSessionRef.current = null;
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    };
+  }, []);
+
+  const startFieldInteraction = (e, fieldKey, mode) => {
+    e.stopPropagation();
+    if (e.cancelable) e.preventDefault();
+    setSelectedFieldKey(fieldKey);
+    const f = templateDraft.fields?.[fieldKey] || {};
+    dragSessionRef.current = {
+      fieldKey,
+      mode,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: Number(f.xIn) || 0,
+      origY: Number(f.yIn) || 0,
+      origW: Number(f.widthIn) || FIELD_META[fieldKey]?.defaultW || 1.5,
+      origFontPt: Number(f.fontSizePt) || 12,
+      pageWidthIn: templateDraft.pageWidthIn || 6.435,
+      pageHeightIn: templateDraft.pageHeightIn || 3.12,
+    };
+  };
+
   const activeStudioCheque = useMemo(() => {
     if (selectedChequeId === '__DUMMY__') {
       return { ...DUMMY_CHEQUE, bankGroup: studioBankGroup };
     }
-    return outgoingCheques.find((c) => c.id === selectedChequeId) || {
-      ...DUMMY_CHEQUE,
-      bankGroup: studioBankGroup,
-    };
+    return (
+      outgoingCheques.find((c) => c.id === selectedChequeId) || {
+        ...DUMMY_CHEQUE,
+        bankGroup: studioBankGroup,
+      }
+    );
   }, [selectedChequeId, outgoingCheques, studioBankGroup]);
 
   const openPrintStudioForCheque = (tx) => {
@@ -330,7 +515,11 @@ export default function BankChequesWorkspace({
     if (!canCreateBankTx) return;
     const amt = Number(issueForm.credit);
     if (!issueForm.bankAccountId || !Number.isFinite(amt) || amt <= 0) {
-      setErrorMsg(isAr ? 'يرجى اختيار الحساب البنكي وإدخال مبلغ صحيح أكبر من صفر' : 'Select bank account and enter amount > 0');
+      setErrorMsg(
+        isAr
+          ? 'يرجى اختيار الحساب البنكي وإدخال مبلغ صحيح أكبر من صفر'
+          : 'Select bank account and enter amount > 0'
+      );
       return;
     }
     const payee = (issueForm.payeeDisplayName || issueForm.partnerName || '').trim();
@@ -369,12 +558,18 @@ export default function BankChequesWorkspace({
           isCrossed: issueForm.isCrossed,
           firstBeneficiaryOnly: issueForm.firstBeneficiaryOnly,
           isUndated: issueForm.isUndated,
-          description: issueForm.description.trim() || `شيك صادر رقم ${issueForm.chequeSerial || '—'} لصالح ${payee}`,
+          description:
+            issueForm.description.trim() ||
+            `شيك صادر رقم ${issueForm.chequeSerial || '—'} لصالح ${payee}`,
         },
       });
       const createdTx = res?.data?.transaction;
       setIssueModalOpen(false);
-      showToast(isAr ? 'تم إصدار الشيك وحفظه في سجل الحركات البنكية ✓' : 'Cheque issued & synced to Bank Journal ✓');
+      showToast(
+        isAr
+          ? 'تم إصدار الشيك وحفظه في سجل الحركات البنكية ✓'
+          : 'Cheque issued & synced to Bank Journal ✓'
+      );
       if (createdTx?.id) {
         openPrintStudioForCheque(createdTx);
       }
@@ -395,7 +590,7 @@ export default function BankChequesWorkspace({
         txId: tx.id,
         patch: {
           status: nextStatus,
-          valueDate: nextStatus === 'done' ? (tx.valueDate || tx.chequeDueDate || today) : '',
+          valueDate: nextStatus === 'done' ? tx.valueDate || tx.chequeDueDate || today : '',
         },
       });
       showToast(isAr ? 'تم تحديث حالة الشيك ✓' : 'Cheque status updated ✓');
@@ -480,7 +675,10 @@ export default function BankChequesWorkspace({
     try {
       const nextTemplates = {
         ...savedTemplates,
-        [templateDraft.bankGroup]: templateDraft,
+        [templateDraft.bankGroup]: {
+          ...templateDraft,
+          templateVersion: 2,
+        },
       };
       await setDoc(
         doc(db, 'system_config', 'bank_configuration'),
@@ -506,7 +704,7 @@ export default function BankChequesWorkspace({
   const handleResetTemplate = () => {
     const base = resolveChequePrintTemplate(studioBankGroup, {});
     setTemplateDraft(base);
-    showToast(isAr ? 'تم استعادة إعدادات الشيت الافتراضية' : 'Reset to spreadsheet default');
+    showToast(isAr ? 'تم استعادة إعدادات الشيت الافتراضية (RTL)' : 'Reset to RTL spreadsheet default');
   };
 
   const handlePrintChequeLeaf = async () => {
@@ -530,14 +728,15 @@ export default function BankChequesWorkspace({
   };
 
   const updateTemplateField = (fieldKey, prop, rawVal) => {
-    const val = prop === 'fontWeight' ? rawVal : Number(rawVal);
+    const isStringProp = prop === 'fontWeight' || prop === 'align' || prop === 'dir';
+    const val = isStringProp ? rawVal : Number(rawVal);
     setTemplateDraft((prev) => ({
       ...prev,
       fields: {
         ...prev.fields,
         [fieldKey]: {
           ...prev.fields[fieldKey],
-          [prop]: Number.isNaN(val) ? rawVal : val,
+          [prop]: !isStringProp && Number.isNaN(val) ? prev.fields[fieldKey]?.[prop] : val,
         },
       },
     }));
@@ -564,6 +763,75 @@ export default function BankChequesWorkspace({
     studioOverrides.tafqeetOverride
   );
 
+  const selectedField = templateDraft.fields?.[selectedFieldKey] || {};
+
+  // Helper to render each interactive field on the 1:1 cheque canvas
+  const renderInteractiveField = (fieldKey, visible, contentNode) => {
+    if (!visible) return null;
+    const f = templateDraft.fields?.[fieldKey];
+    if (!f) return null;
+    const isSelected = selectedFieldKey === fieldKey;
+    const wIn = f.widthIn || FIELD_META[fieldKey]?.defaultW || 1.5;
+
+    return (
+      <div
+        key={fieldKey}
+        dir={f.dir || 'rtl'}
+        onPointerDown={(e) => startFieldInteraction(e, fieldKey, 'move')}
+        style={{
+          position: 'absolute',
+          left: `${f.xIn}in`,
+          top: `${f.yIn}in`,
+          width: `${wIn}in`,
+          fontSize: `${f.fontSizePt}pt`,
+          fontWeight: f.fontWeight || '700',
+          textAlign: f.align || (f.dir === 'ltr' ? 'center' : 'right'),
+          color: '#000',
+          cursor: 'move',
+          userSelect: 'none',
+          lineHeight: fieldKey === 'crossing' ? 0.85 : fieldKey === 'amountWords' ? 1.35 : 1.15,
+          letterSpacing:
+            fieldKey === 'crossing'
+              ? '-0.08em'
+              : f.letterSpacingPx
+              ? `${f.letterSpacingPx}px`
+              : undefined,
+        }}
+        className={`group transition-shadow ${
+          isSelected
+            ? 'cheque-field-selected ring-2 ring-indigo-600 bg-indigo-50/15 z-20'
+            : 'cheque-field-hover hover:ring-1 hover:ring-indigo-400/70 z-10'
+        }`}
+      >
+        {contentNode}
+
+        {/* Mouse handles (always hidden during print via .no-print-guide) */}
+        {isSelected && (
+          <>
+            {/* Left width handle */}
+            <div
+              onPointerDown={(e) => startFieldInteraction(e, fieldKey, 'resize-left')}
+              title={isAr ? 'سحب لتغيير العرض' : 'Drag to resize width'}
+              className="no-print-guide absolute top-1/2 -translate-y-1/2 -left-1.5 w-2.5 h-5 rounded bg-indigo-600 border border-white shadow cursor-ew-resize"
+            />
+            {/* Right width handle */}
+            <div
+              onPointerDown={(e) => startFieldInteraction(e, fieldKey, 'resize-right')}
+              title={isAr ? 'سحب لتغيير العرض' : 'Drag to resize width'}
+              className="no-print-guide absolute top-1/2 -translate-y-1/2 -right-1.5 w-2.5 h-5 rounded bg-indigo-600 border border-white shadow cursor-ew-resize"
+            />
+            {/* Bottom-right font size scale handle */}
+            <div
+              onPointerDown={(e) => startFieldInteraction(e, fieldKey, 'scale-font')}
+              title={isAr ? 'سحب لتكبير/تصغير حجم الخط' : 'Drag to scale font size (pt)'}
+              className="no-print-guide absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-full bg-amber-500 border border-white shadow cursor-nwse-resize"
+            />
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4">
       {/* Print Isolation Stylesheet */}
@@ -588,8 +856,19 @@ export default function BankChequesWorkspace({
             border: none !important;
             box-shadow: none !important;
             background: transparent !important;
+            zoom: 1 !important;
+            transform: translate(${templateDraft.offsetXMm || 0}mm, ${templateDraft.offsetYMm || 0}mm) scale(${
+        (templateDraft.scalePercent || 100) / 100
+      }) !important;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
+          }
+          .cheque-field-selected,
+          .cheque-field-hover {
+            box-shadow: none !important;
+            --tw-ring-shadow: 0 0 #0000 !important;
+            outline: none !important;
+            background: transparent !important;
           }
           .no-print-guide {
             display: none !important;
@@ -747,41 +1026,32 @@ export default function BankChequesWorkspace({
               />
             </div>
 
-            <AdaptiveSelect
-              value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
-              className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white font-bold"
-            >
-              <option value="all">{isAr ? 'كل الحسابات البنكية' : 'All Bank Accounts'}</option>
-              {banksList.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {getAccountDisplayName(b, isAr)}
-                </option>
-              ))}
-            </AdaptiveSelect>
+            <div className="min-w-[200px]">
+              <AdaptiveSelect
+                options={filterAccountOptions}
+                value={accountFilter}
+                onChange={(val) => setAccountFilter(val || 'all')}
+                isAr={isAr}
+              />
+            </div>
 
-            <AdaptiveSelect
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white font-bold"
-            >
-              <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
-              <option value="not_yet">{isAr ? 'بانتظار الصرف' : 'Pending'}</option>
-              <option value="expected">{isAr ? 'متوقع الصرف' : 'Expected'}</option>
-              <option value="done">{isAr ? 'تم الصرف' : 'Cleared'}</option>
-              <option value="bounced">{isAr ? 'مرتد' : 'Bounced'}</option>
-              <option value="cancelled">{isAr ? 'ملغي' : 'Cancelled'}</option>
-            </AdaptiveSelect>
+            <div className="min-w-[155px]">
+              <AdaptiveSelect
+                options={statusFilterOptions}
+                value={statusFilter}
+                onChange={(val) => setStatusFilter(val || 'all')}
+                isAr={isAr}
+              />
+            </div>
 
-            <AdaptiveSelect
-              value={printFilter}
-              onChange={(e) => setPrintFilter(e.target.value)}
-              className="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white font-bold"
-            >
-              <option value="all">{isAr ? 'الكل (الطباعة)' : 'All Print States'}</option>
-              <option value="unprinted">{isAr ? 'غير مطبوع' : 'Not Printed'}</option>
-              <option value="printed">{isAr ? 'مطبوع' : 'Printed'}</option>
-            </AdaptiveSelect>
+            <div className="min-w-[155px]">
+              <AdaptiveSelect
+                options={printFilterOptions}
+                value={printFilter}
+                onChange={(val) => setPrintFilter(val || 'all')}
+                isAr={isAr}
+              />
+            </div>
           </div>
 
           {/* Register Table */}
@@ -1068,15 +1338,15 @@ export default function BankChequesWorkspace({
         </div>
       )}
 
-      {/* VIEW 3: 1:1 PRINT & CALIBRATION STUDIO */}
+      {/* VIEW 3: 1:1 PRINT & MOUSE-INTERACTIVE CALIBRATION STUDIO */}
       {viewMode === 'studio' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           {/* Controls & Calibration Panel */}
-          <div className="no-print xl:col-span-5 bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+          <div className="no-print xl:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
                 <Printer className="h-4 w-4 text-indigo-600" />
-                <span>{isAr ? 'إعدادات الطباعة الفورية (6.435" × 3.12")' : 'Print Studio (6.435" × 3.12")'}</span>
+                <span>{isAr ? 'إعدادات الطباعة (6.435" × 3.12")' : 'Print Studio (6.435" × 3.12")'}</span>
               </h3>
               <button
                 type="button"
@@ -1088,15 +1358,16 @@ export default function BankChequesWorkspace({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="space-y-2.5">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
                   {isAr ? 'الشيك المستهدف' : 'Target Cheque'}
                 </label>
                 <AdaptiveSelect
+                  options={studioChequeOptions}
                   value={selectedChequeId}
-                  onChange={(e) => {
-                    const id = e.target.value;
+                  onChange={(val) => {
+                    const id = val || '__DUMMY__';
                     if (id === '__DUMMY__') {
                       setSelectedChequeId('__DUMMY__');
                       setStudioOverrides({
@@ -1111,18 +1382,8 @@ export default function BankChequesWorkspace({
                       if (found) openPrintStudioForCheque(found);
                     }
                   }}
-                  className="w-full text-xs border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold"
-                >
-                  <option value="__DUMMY__">
-                    {isAr ? '★ شيك تجريبي للمحاذاة (بدون استهلاك)' : '★ Dummy Alignment Cheque'}
-                  </option>
-                  {outgoingCheques.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      #{c.chequeSerial || c.refNumber || c.id} — {c.payeeDisplayName || c.partnerName} (
-                      {Number(c.credit || 0).toLocaleString('en-US')})
-                    </option>
-                  ))}
-                </AdaptiveSelect>
+                  isAr={isAr}
+                />
               </div>
 
               <div>
@@ -1130,16 +1391,11 @@ export default function BankChequesWorkspace({
                   {isAr ? 'قالب البنك' : 'Bank Template'}
                 </label>
                 <AdaptiveSelect
+                  options={templateOptions}
                   value={studioBankGroup}
-                  onChange={(e) => setStudioBankGroup(e.target.value)}
-                  className="w-full text-xs border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold"
-                >
-                  {Object.keys(DEFAULT_CHEQUE_PRINT_TEMPLATES).map((grp) => (
-                    <option key={grp} value={grp}>
-                      {grp} — {isAr ? DEFAULT_CHEQUE_PRINT_TEMPLATES[grp].labelAr : DEFAULT_CHEQUE_PRINT_TEMPLATES[grp].labelEn}
-                    </option>
-                  ))}
-                </AdaptiveSelect>
+                  onChange={(val) => setStudioBankGroup(val || 'QNB')}
+                  isAr={isAr}
+                />
               </div>
             </div>
 
@@ -1220,6 +1476,19 @@ export default function BankChequesWorkspace({
                 <span>{isAr ? 'طباعة ورقة الشيك الآن' : 'Print Cheque Leaf'}</span>
               </button>
 
+              {canConfigureBanks && (
+                <button
+                  type="button"
+                  disabled={isSavingTemplate}
+                  onClick={handleSaveTemplateCalibration}
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  title={isAr ? 'حفظ تعديلات الماوس والقالب للبنك' : 'Save template & mouse layout'}
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'حفظ' : 'Save'}</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setShowCalibration((v) => !v)}
@@ -1230,7 +1499,7 @@ export default function BankChequesWorkspace({
                 }`}
               >
                 <Sliders className="h-3.5 w-3.5" />
-                <span>{isAr ? 'معايرة الإحداثيات' : 'Calibrate'}</span>
+                <span>{isAr ? 'دقيق' : 'Fine'}</span>
               </button>
             </div>
 
@@ -1281,153 +1550,234 @@ export default function BankChequesWorkspace({
                     {isAr ? 'تنسيق التاريخ' : 'Date Format'}
                   </label>
                   <AdaptiveSelect
+                    options={dateFormatOptions}
                     value={templateDraft.dateFormat}
-                    onChange={(e) => setTemplateDraft((p) => ({ ...p, dateFormat: e.target.value }))}
-                    className="w-full text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white font-bold"
-                  >
-                    {CHEQUE_DATE_FORMATS.map((df) => (
-                      <option key={df.id} value={df.id}>
-                        {isAr ? df.labelAr : df.labelEn}
-                      </option>
-                    ))}
-                  </AdaptiveSelect>
+                    onChange={(val) => setTemplateDraft((p) => ({ ...p, dateFormat: val || 'iso_slash' }))}
+                    isAr={isAr}
+                  />
                 </div>
 
                 <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-                  {[
-                    ['date', isAr ? 'التاريخ' : 'Date'],
-                    ['crossing', isAr ? 'التسطير //' : 'Crossing //'],
-                    ['firstBeneficiary', isAr ? 'المستفيد الأول' : 'First Benef.'],
-                    ['payee', isAr ? 'اسم المستفيد' : 'Payee'],
-                    ['amountNum', isAr ? 'المبلغ بالأرقام' : 'Numeric Amt'],
-                    ['amountWords', isAr ? 'التفقيط' : 'Arabic Words'],
-                  ].map(([fKey, fLabel]) => {
+                  {Object.entries(FIELD_META).map(([fKey, meta]) => {
                     const f = templateDraft.fields?.[fKey] || {};
                     return (
-                      <div key={fKey} className="grid grid-cols-12 gap-1.5 items-center text-[10px]">
-                        <span className="col-span-4 font-bold text-slate-700 truncate">{fLabel}</span>
+                      <div
+                        key={fKey}
+                        onClick={() => setSelectedFieldKey(fKey)}
+                        className={`grid grid-cols-12 gap-1 items-center text-[10px] p-1 rounded-lg cursor-pointer ${
+                          selectedFieldKey === fKey ? 'bg-indigo-50 ring-1 ring-indigo-300' : ''
+                        }`}
+                      >
+                        <span className="col-span-3 font-bold text-slate-700 truncate">
+                          {isAr ? meta.ar : meta.en}
+                        </span>
                         <input
                           type="number"
-                          step="0.05"
+                          step="0.02"
                           value={f.xIn ?? 0}
                           onChange={(e) => updateTemplateField(fKey, 'xIn', e.target.value)}
                           title="X (in)"
-                          className="col-span-2 font-mono border border-slate-200 rounded px-1.5 py-1"
+                          className="col-span-2 font-mono border border-slate-200 rounded px-1 py-1 bg-white"
+                        />
+                        <input
+                          type="number"
+                          step="0.02"
+                          value={f.yIn ?? 0}
+                          onChange={(e) => updateTemplateField(fKey, 'yIn', e.target.value)}
+                          title="Y (in)"
+                          className="col-span-2 font-mono border border-slate-200 rounded px-1 py-1 bg-white"
                         />
                         <input
                           type="number"
                           step="0.05"
-                          value={f.yIn ?? 0}
-                          onChange={(e) => updateTemplateField(fKey, 'yIn', e.target.value)}
-                          title="Y (in)"
-                          className="col-span-2 font-mono border border-slate-200 rounded px-1.5 py-1"
+                          value={f.widthIn ?? meta.defaultW}
+                          onChange={(e) => updateTemplateField(fKey, 'widthIn', e.target.value)}
+                          title="Width (in)"
+                          className="col-span-2 font-mono border border-slate-200 rounded px-1 py-1 bg-white"
                         />
                         <input
                           type="number"
                           step="0.5"
-                          value={f.fontSizePt ?? 10}
+                          value={f.fontSizePt ?? 12}
                           onChange={(e) => updateTemplateField(fKey, 'fontSizePt', e.target.value)}
                           title="Font (pt)"
-                          className="col-span-2 font-mono border border-slate-200 rounded px-1.5 py-1"
+                          className="col-span-3 font-mono border border-slate-200 rounded px-1 py-1 bg-white"
                         />
-                        <span className="col-span-2 text-slate-400 font-mono">in/pt</span>
                       </div>
                     );
                   })}
                 </div>
 
-                <div className="flex items-center gap-2 pt-1">
-                  {canConfigureBanks && (
-                    <button
-                      type="button"
-                      disabled={isSavingTemplate}
-                      onClick={handleSaveTemplateCalibration}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'حفظ المعايرة' : 'Save Calibration'}</span>
-                    </button>
-                  )}
+                <div className="flex items-center justify-end pt-1">
                   <button
                     type="button"
                     onClick={handleResetTemplate}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'افتراضي' : 'Reset'}</span>
+                    <span>{isAr ? 'استعادة الافتراضي (RTL)' : 'Reset to RTL Default'}</span>
                   </button>
                 </div>
               </div>
             )}
           </div>
 
-          {/* 1:1 Physical Cheque Canvas */}
-          <div className="xl:col-span-7 bg-slate-100 border border-slate-200 rounded-2xl p-4 overflow-x-auto flex flex-col items-center justify-center">
-            <div className="no-print mb-2 text-[11px] font-bold text-slate-500 flex items-center gap-2">
-              <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
-              <span>
+          {/* 1:1 Interactive Cheque Canvas Column */}
+          <div className="xl:col-span-8 bg-slate-100 border border-slate-200 rounded-2xl p-4 space-y-3 overflow-x-auto">
+            {/* Selected Field Floating Toolbar */}
+            <div className="no-print bg-white border border-slate-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 font-black text-indigo-700">
+                  <Move className="h-3.5 w-3.5" />
+                  <span>
+                    {isAr
+                      ? FIELD_META[selectedFieldKey]?.ar
+                      : FIELD_META[selectedFieldKey]?.en}
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                  X:{selectedField.xIn}" Y:{selectedField.yIn}" W:{selectedField.widthIn || '—'}" {selectedField.fontSizePt}pt
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {/* Align controls */}
+                <div className="inline-flex rounded-lg border border-slate-200 overflow-hidden">
+                  {[
+                    ['right', AlignRight],
+                    ['center', AlignCenter],
+                    ['left', AlignLeft],
+                  ].map(([al, IconComp]) => (
+                    <button
+                      key={al}
+                      type="button"
+                      onClick={() => updateTemplateField(selectedFieldKey, 'align', al)}
+                      className={`p-1.5 cursor-pointer ${
+                        (selectedField.align || 'right') === al
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                      title={`Align ${al}`}
+                    >
+                      <IconComp className="h-3.5 w-3.5" />
+                    </button>
+                  ))}
+                </div>
+
+                {/* RTL/LTR dir toggle */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateTemplateField(
+                      selectedFieldKey,
+                      'dir',
+                      (selectedField.dir || 'rtl') === 'rtl' ? 'ltr' : 'rtl'
+                    )
+                  }
+                  className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 font-mono text-[11px] font-bold cursor-pointer"
+                >
+                  {(selectedField.dir || 'rtl').toUpperCase()}
+                </button>
+
+                {/* Font size -/+ */}
+                <div className="inline-flex items-center gap-1 border border-slate-200 rounded-lg px-1.5 py-0.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateTemplateField(
+                        selectedFieldKey,
+                        'fontSizePt',
+                        Math.max(7, (Number(selectedField.fontSizePt) || 12) - 1)
+                      )
+                    }
+                    className="px-1.5 font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <span className="font-mono text-[11px] font-bold">{selectedField.fontSizePt}pt</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateTemplateField(
+                        selectedFieldKey,
+                        'fontSizePt',
+                        Math.min(120, (Number(selectedField.fontSizePt) || 12) + 1)
+                      )
+                    }
+                    className="px-1.5 font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+
+                {/* Zoom preview toggle (screen only) */}
+                <div className="inline-flex items-center gap-1 border border-slate-200 rounded-lg px-2 py-1 bg-slate-50 text-[11px] font-bold">
+                  <ZoomIn className="h-3 w-3 text-slate-500" />
+                  {[1, 1.2, 1.4].map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => setPreviewZoom(z)}
+                      className={`px-1 rounded cursor-pointer ${
+                        previewZoom === z ? 'bg-indigo-600 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      {Math.round(z * 100)}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="no-print text-[11px] font-bold text-slate-500 flex flex-wrap items-center justify-between gap-2 px-1">
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
                 {isAr
-                  ? `معاينة حقيقية 1:1 — ${templateDraft.pageWidthIn}" × ${templateDraft.pageHeightIn}" (Landscape)`
-                  : `1:1 Physical Preview — ${templateDraft.pageWidthIn}" × ${templateDraft.pageHeightIn}" (Landscape)`}
+                  ? 'اسحب أي عنصر بالماوس لتحريكه • اسحب الحواف الجانبية لتغيير العرض • اسحب الدائرة البرتقالية لتكبير/تصغير الخط'
+                  : 'Drag any element to reposition • Drag side handles for width • Drag amber corner handle to resize font'}
+              </span>
+              <span className="font-mono text-[10px] text-slate-400">
+                {templateDraft.pageWidthIn}" × {templateDraft.pageHeightIn}"
               </span>
             </div>
 
-            <div
-              dir="ltr"
-              className="cheque-print-sheet relative bg-white border-2 border-dashed border-slate-300 shadow-sm overflow-hidden"
-              style={{
-                width: `${templateDraft.pageWidthIn}in`,
-                height: `${templateDraft.pageHeightIn}in`,
-                transform: `translate(${templateDraft.offsetXMm || 0}mm, ${templateDraft.offsetYMm || 0}mm) scale(${
-                  (templateDraft.scalePercent || 100) / 100
-                })`,
-                transformOrigin: 'top left',
-                fontFamily: "'Cairo', 'Segoe UI', Tahoma, sans-serif",
-              }}
-            >
-              {/* Alignment Grid (hidden on print) */}
-              {showGuides && (
-                <div
-                  className="no-print-guide absolute inset-0 pointer-events-none"
-                  style={{
-                    backgroundImage:
-                      'linear-gradient(to right, rgba(99,102,241,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(99,102,241,0.08) 1px, transparent 1px)',
-                    backgroundSize: '0.4in 0.312in',
-                  }}
-                />
-              )}
+            {/* Interactive Print Canvas (dir="ltr" coordinates, RTL/LTR inside fields) */}
+            <div className="flex justify-center py-2">
+              <div
+                ref={sheetRef}
+                dir="ltr"
+                className="cheque-print-sheet relative bg-white border-2 border-dashed border-slate-300 shadow-sm overflow-hidden select-none"
+                style={{
+                  width: `${templateDraft.pageWidthIn}in`,
+                  height: `${templateDraft.pageHeightIn}in`,
+                  zoom: previewZoom,
+                  fontFamily: "'Tajawal', 'Cairo', 'Segoe UI', Tahoma, sans-serif",
+                }}
+              >
+                {/* Alignment Grid (hidden on print) */}
+                {showGuides && (
+                  <div
+                    className="no-print-guide absolute inset-0 pointer-events-none"
+                    style={{
+                      backgroundImage:
+                        'linear-gradient(to right, rgba(99,102,241,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(99,102,241,0.08) 1px, transparent 1px)',
+                      backgroundSize: '0.4in 0.312in',
+                    }}
+                  />
+                )}
 
-              {/* Crossing // */}
-              {studioOverrides.isCrossed && templateDraft.fields?.crossing && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: `${templateDraft.fields.crossing.xIn}in`,
-                    top: `${templateDraft.fields.crossing.yIn}in`,
-                    fontSize: `${templateDraft.fields.crossing.fontSizePt}pt`,
-                    fontWeight: templateDraft.fields.crossing.fontWeight || '700',
-                    color: '#000',
-                  }}
-                >
-                  {templateDraft.crossingText || '//'}
-                </div>
-              )}
+                {renderInteractiveField(
+                  'crossing',
+                  studioOverrides.isCrossed,
+                  <span>{templateDraft.crossingText || '//'}</span>
+                )}
 
-              {/* Date (normal or CIB digit boxes) */}
-              {!studioOverrides.isUndated && templateDraft.fields?.date && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: `${templateDraft.fields.date.xIn}in`,
-                    top: `${templateDraft.fields.date.yIn}in`,
-                    fontSize: `${templateDraft.fields.date.fontSizePt}pt`,
-                    fontWeight: templateDraft.fields.date.fontWeight || '700',
-                    color: '#000',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {templateDraft.dateFormat === 'cib_digit_boxes' && effectiveDateObj.digits.length === 8 ? (
-                    <div className="inline-flex items-center">
+                {renderInteractiveField(
+                  'date',
+                  !studioOverrides.isUndated,
+                  templateDraft.dateFormat === 'cib_digit_boxes' &&
+                    effectiveDateObj.digits.length === 8 ? (
+                    <div className="inline-flex items-center" dir="ltr">
                       {effectiveDateObj.digits.map((dg, idx) => (
                         <span
                           key={idx}
@@ -1435,8 +1785,8 @@ export default function BankChequesWorkspace({
                             display: 'inline-block',
                             marginRight:
                               idx === 1 || idx === 3
-                                ? `${templateDraft.fields.date.groupGapPx ?? 10}px`
-                                : `${templateDraft.fields.date.boxGapPx ?? 6}px`,
+                                ? `${templateDraft.fields?.date?.groupGapPx ?? 9}px`
+                                : `${templateDraft.fields?.date?.boxGapPx ?? 5}px`,
                           }}
                         >
                           {dg}
@@ -1444,87 +1794,26 @@ export default function BankChequesWorkspace({
                       ))}
                     </div>
                   ) : (
-                    <span style={{ letterSpacing: `${templateDraft.fields.date.letterSpacingPx || 0}px` }}>
-                      {effectiveDateObj.text}
-                    </span>
-                  )}
-                </div>
-              )}
+                    <span>{effectiveDateObj.text}</span>
+                  )
+                )}
 
-              {/* First Beneficiary Only */}
-              {studioOverrides.firstBeneficiaryOnly && templateDraft.fields?.firstBeneficiary && (
-                <div
-                  dir="rtl"
-                  style={{
-                    position: 'absolute',
-                    left: `${templateDraft.fields.firstBeneficiary.xIn}in`,
-                    top: `${templateDraft.fields.firstBeneficiary.yIn}in`,
-                    fontSize: `${templateDraft.fields.firstBeneficiary.fontSizePt}pt`,
-                    fontWeight: templateDraft.fields.firstBeneficiary.fontWeight || '700',
-                    color: '#000',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {templateDraft.firstBeneficiaryText || 'يصرف للمستفيد الأول'}
-                </div>
-              )}
+                {renderInteractiveField(
+                  'firstBeneficiary',
+                  studioOverrides.firstBeneficiaryOnly,
+                  <span>{templateDraft.firstBeneficiaryText || 'يصرف للمستفيد الأول'}</span>
+                )}
 
-              {/* Payee Name */}
-              {templateDraft.fields?.payee && (
-                <div
-                  dir="auto"
-                  style={{
-                    position: 'absolute',
-                    left: `${templateDraft.fields.payee.xIn}in`,
-                    top: `${templateDraft.fields.payee.yIn}in`,
-                    width: `${templateDraft.fields.payee.widthIn || 3.8}in`,
-                    fontSize: `${templateDraft.fields.payee.fontSizePt}pt`,
-                    fontWeight: templateDraft.fields.payee.fontWeight || '700',
-                    color: '#000',
-                    textAlign: 'center',
-                  }}
-                >
-                  {effectivePayee}
-                </div>
-              )}
+                {renderInteractiveField('payee', true, <span>{effectivePayee}</span>)}
 
-              {/* Numeric Amount (#223,472.37#) */}
-              {templateDraft.fields?.amountNum && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: `${templateDraft.fields.amountNum.xIn}in`,
-                    top: `${templateDraft.fields.amountNum.yIn}in`,
-                    width: `${templateDraft.fields.amountNum.widthIn || 1.45}in`,
-                    fontSize: `${templateDraft.fields.amountNum.fontSizePt}pt`,
-                    fontWeight: templateDraft.fields.amountNum.fontWeight || '700',
-                    color: '#000',
-                    textAlign: 'center',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}
-                >
-                  {effectiveNumericAmt}
-                </div>
-              )}
+                {renderInteractiveField(
+                  'amountNum',
+                  true,
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{effectiveNumericAmt}</span>
+                )}
 
-              {/* Arabic Tafqeet */}
-              {templateDraft.fields?.amountWords && (
-                <div
-                  dir="rtl"
-                  style={{
-                    position: 'absolute',
-                    left: `${templateDraft.fields.amountWords.xIn}in`,
-                    top: `${templateDraft.fields.amountWords.yIn}in`,
-                    width: `${templateDraft.fields.amountWords.widthIn || 3.85}in`,
-                    fontSize: `${templateDraft.fields.amountWords.fontSizePt}pt`,
-                    fontWeight: templateDraft.fields.amountWords.fontWeight || '600',
-                    color: '#000',
-                    lineHeight: 1.35,
-                  }}
-                >
-                  {effectiveWordsAmt}
-                </div>
-              )}
+                {renderInteractiveField('amountWords', true, <span>{effectiveWordsAmt}</span>)}
+              </div>
             </div>
           </div>
         </div>
@@ -1538,7 +1827,11 @@ export default function BankChequesWorkspace({
               <h3 className="text-sm font-black text-slate-900">
                 {isAr ? 'إصدار وطباعة شيك صادر جديد' : 'Issue & Print New Outgoing Cheque'}
               </h3>
-              <button type="button" onClick={() => setIssueModalOpen(false)} className="cursor-pointer text-slate-400">
+              <button
+                type="button"
+                onClick={() => setIssueModalOpen(false)}
+                className="cursor-pointer text-slate-400"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -1550,17 +1843,11 @@ export default function BankChequesWorkspace({
                     {isAr ? 'الحساب البنكي *' : 'Bank Account *'}
                   </label>
                   <AdaptiveSelect
+                    options={issueAccountOptions}
                     value={issueForm.bankAccountId}
-                    onChange={(e) => handleIssueAccountChange(e.target.value)}
-                    className="w-full text-xs border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold"
-                  >
-                    <option value="">{isAr ? 'اختر الحساب...' : 'Select Account...'}</option>
-                    {banksList.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {getAccountDisplayName(b, isAr)}
-                      </option>
-                    ))}
-                  </AdaptiveSelect>
+                    onChange={(val) => handleIssueAccountChange(val || '')}
+                    isAr={isAr}
+                  />
                 </div>
 
                 <div>
@@ -1583,25 +1870,19 @@ export default function BankChequesWorkspace({
                     {isAr ? 'ربط بمورد (اختياري)' : 'Supplier (Optional)'}
                   </label>
                   <AdaptiveSelect
+                    options={supplierOptions}
                     value={issueForm.partnerId}
-                    onChange={(e) => {
-                      const sup = suppliersList.find((s) => s.id === e.target.value);
+                    onChange={(supId) => {
+                      const sup = suppliersList.find((s) => s.id === supId);
                       setIssueForm((p) => ({
                         ...p,
-                        partnerId: e.target.value,
-                        partnerName: sup ? (sup.nameAr || sup.name || '') : p.partnerName,
-                        payeeDisplayName: sup ? (sup.nameAr || sup.name || '') : p.payeeDisplayName,
+                        partnerId: supId || '',
+                        partnerName: sup ? sup.nameAr || sup.name || '' : p.partnerName,
+                        payeeDisplayName: sup ? sup.nameAr || sup.name || '' : p.payeeDisplayName,
                       }));
                     }}
-                    className="w-full text-xs border border-slate-200 rounded-xl px-2.5 py-2 bg-white font-bold"
-                  >
-                    <option value="">{isAr ? '— مستفيد حر —' : '— Free-text Payee —'}</option>
-                    {suppliersList.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.nameAr || s.name || s.id}
-                      </option>
-                    ))}
-                  </AdaptiveSelect>
+                    isAr={isAr}
+                  />
                 </div>
 
                 <div>
@@ -1612,7 +1893,9 @@ export default function BankChequesWorkspace({
                     type="text"
                     required
                     value={issueForm.payeeDisplayName}
-                    onChange={(e) => setIssueForm((p) => ({ ...p, payeeDisplayName: e.target.value }))}
+                    onChange={(e) =>
+                      setIssueForm((p) => ({ ...p, payeeDisplayName: e.target.value }))
+                    }
                     className="w-full text-xs font-bold border border-slate-200 rounded-xl px-3 py-2"
                   />
                 </div>
@@ -1654,7 +1937,9 @@ export default function BankChequesWorkspace({
                     type="date"
                     disabled={issueForm.isUndated}
                     value={issueForm.chequeDueDate}
-                    onChange={(e) => setIssueForm((p) => ({ ...p, chequeDueDate: e.target.value }))}
+                    onChange={(e) =>
+                      setIssueForm((p) => ({ ...p, chequeDueDate: e.target.value }))
+                    }
                     className="w-full text-xs font-mono border border-slate-200 rounded-xl px-3 py-2 disabled:opacity-50"
                   />
                 </div>
@@ -1674,7 +1959,9 @@ export default function BankChequesWorkspace({
                   <input
                     type="checkbox"
                     checked={issueForm.firstBeneficiaryOnly}
-                    onChange={(e) => setIssueForm((p) => ({ ...p, firstBeneficiaryOnly: e.target.checked }))}
+                    onChange={(e) =>
+                      setIssueForm((p) => ({ ...p, firstBeneficiaryOnly: e.target.checked }))
+                    }
                   />
                   <span>{isAr ? 'يصرف للمستفيد الأول' : 'First Beneficiary'}</span>
                 </label>
@@ -1728,13 +2015,17 @@ export default function BankChequesWorkspace({
         <div className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-3">
             <h3 className="text-sm font-black text-slate-900">
-              {isAr ? `تسجيل الورقة #${voidTarget.serial} كتالفة / ملغاة` : `Mark Leaf #${voidTarget.serial} Void / Damaged`}
+              {isAr
+                ? `تسجيل الورقة #${voidTarget.serial} كتالفة / ملغاة`
+                : `Mark Leaf #${voidTarget.serial} Void / Damaged`}
             </h3>
             <input
               type="text"
               value={voidReason}
               onChange={(e) => setVoidReason(e.target.value)}
-              placeholder={isAr ? 'السبب (مثال: حشر الطابعة / خطأ كتابة)...' : 'Reason (e.g. Printer jam / Spoiled)...'}
+              placeholder={
+                isAr ? 'السبب (مثال: حشر الطابعة / خطأ كتابة)...' : 'Reason (e.g. Printer jam / Spoiled)...'
+              }
               className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2"
             />
             <div className="flex items-center justify-end gap-2">
