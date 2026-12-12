@@ -6,6 +6,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { isIP } from "node:net";
 import {
   assertErpCaller,
   resolveActorIdentity,
@@ -17,7 +18,45 @@ import {
   round2,
   normalizeBankTxStatus,
   resolveServerBankGlCode,
+  assertFinanceOrBankPermission,
 } from "./bankTransactionHelpers.js";
+
+/**
+ * Validates that a user-configured external endpoint URL uses public HTTPS
+ * and does not target localhost, internal hostnames, or raw/private IP literals (SSRF guard).
+ */
+export function assertSafeHttpsUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || "").trim());
+  } catch {
+    throw new HttpsError(
+      "invalid-argument",
+      "Custom AI Base URL must be a valid public HTTPS endpoint."
+    );
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Custom AI Base URL must use HTTPS without embedded credentials."
+    );
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    isIP(host) !== 0
+  ) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Custom AI Base URL cannot target localhost, internal hosts, or IP literals."
+    );
+  }
+  return parsed.toString();
+}
 
 const FUNCTION_REGION = "me-central1";
 
@@ -40,32 +79,7 @@ function getCairoTodayIso() {
 }
 
 async function assertFinanceOrBankAdmin(caller, db) {
-  if (caller.isGeneralAdmin) return true;
-  if (
-    caller.role === "financial_manager" ||
-    caller.departmentIds.includes("finance")
-  ) {
-    return true;
-  }
-  const userSnap = await db.collection("users").doc(caller.erpUserId).get();
-  if (userSnap.exists) {
-    const data = userSnap.data() || {};
-    if (data.isGeneralAdmin) return true;
-    const bankOverrides = data.actionOverrides?.["finance.banks"] || {};
-    if (
-      bankOverrides.canConfigureBanks ||
-      bankOverrides.canCreateBankTx ||
-      bankOverrides.canEditBankTx
-    ) {
-      return true;
-    }
-    const deps = Array.isArray(data.departmentIds) ? data.departmentIds : [];
-    if (deps.includes("finance")) return true;
-  }
-  throw new HttpsError(
-    "permission-denied",
-    "Finance or Banking permissions are required for this operation."
-  );
+  return assertFinanceOrBankPermission(caller, db);
 }
 
 function applyBankBalanceMutationInTx(tx, bankRef, bankData, delta, nowIso, extraFields = {}) {
@@ -1035,11 +1049,7 @@ Return ONLY valid JSON with these exact keys (no extra prose outside JSON):
         ? "https://api.groq.com/openai/v1/chat/completions"
         : config.provider === "openrouter"
           ? "https://openrouter.ai/api/v1/chat/completions"
-          : String(config.baseUrl || "").trim();
-
-    if (!defaultUrl) {
-      throw new Error("Custom OpenAI-compatible Base URL is missing.");
-    }
+          : assertSafeHttpsUrl(config.baseUrl);
 
     const snippetBlock = useGroqBrowserSearch
       ? "\n\nUse the browser_search tool to look up the latest published EGP NAV/unit price and its exact date (e.g., on the official bank portal or Mubasher) before answering."
@@ -1155,6 +1165,8 @@ export const financeSaveAiNavConfig = onCall(
     if (!["gemini", "groq", "openrouter", "custom_openai"].includes(provider)) {
       throw new HttpsError("invalid-argument", "Unsupported AI provider.");
     }
+    const validatedBaseUrl =
+      provider === "custom_openai" && !clearKey ? assertSafeHttpsUrl(baseUrl) : baseUrl;
 
     const db = getFirestore();
     const ref = db.collection("system_secrets").doc("ai_nav_provider");
@@ -1176,7 +1188,7 @@ export const financeSaveAiNavConfig = onCall(
         provider,
         apiKey: resolvedKey,
         model,
-        baseUrl,
+        baseUrl: validatedBaseUrl,
         updatedBy: caller.erpUserId,
         updatedAt: nowIso,
       },

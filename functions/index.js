@@ -55,6 +55,10 @@ import {
   financeIssueWhtNote,
 } from "./finance/duesSettlementEngine.js";
 import {
+  financeVerifyMasterLedgerPin,
+  financeSetMasterLedgerPin,
+} from "./finance/dualLedgerSecurityEngine.js";
+import {
   inventoryPostGoodsReceiptOrReturn,
   inventoryReverseGoodsReceipt,
 } from "./inventory/goodsReceiptEngine.js";
@@ -163,6 +167,8 @@ export {
   financeFetchInvestmentFundNav,
   scheduledFetchInvestmentNavs,
   financeApplyInvestmentNavUpdate,
+  financeVerifyMasterLedgerPin,
+  financeSetMasterLedgerPin,
   financeReleaseDuesBatchPayment,
   financeIssueWhtNote,
   inventoryPostGoodsReceiptOrReturn,

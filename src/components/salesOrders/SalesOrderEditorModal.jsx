@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { db } from '../../firebase';
 import { syncOrdersDeliveryGlNonBlocking } from '../../utils/salesGlSyncClient';
+import { isSafeAttachmentPreviewUrl } from '../../utils/urlSecurity';
 import {
   collection,
   doc,
@@ -3685,10 +3686,35 @@ export function SalesOrderEditorModal({
                         <button
                           type="button"
                           onClick={() => {
-                            if (att.url) {
-                              const win = window.open();
-                              win.document.write(`<iframe src="${att.url}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+                            const rawUrl = String(att.url || '').trim();
+                            if (!rawUrl) return;
+                            if (!isSafeAttachmentPreviewUrl(rawUrl)) {
+                              alert(
+                                isAr
+                                  ? 'رابط المرفق غير آمن أو غير مدعوم للمعاينة.'
+                                  : 'Attachment URL uses an unsupported or unsafe scheme.'
+                              );
+                              return;
                             }
+                            const win = window.open('', '_blank');
+                            if (!win || !win.document) return;
+                            try {
+                              win.opener = null;
+                            } catch {
+                              // Ignore read-only opener environments
+                            }
+                            const docBody = win.document.body;
+                            if (!docBody) return;
+                            docBody.style.margin = '0';
+                            docBody.style.padding = '0';
+                            docBody.style.overflow = 'hidden';
+                            const iframe = win.document.createElement('iframe');
+                            iframe.setAttribute('src', rawUrl);
+                            iframe.setAttribute('sandbox', 'allow-same-origin');
+                            iframe.style.border = '0';
+                            iframe.style.width = '100vw';
+                            iframe.style.height = '100vh';
+                            docBody.appendChild(iframe);
                           }}
                           className="p-1 text-slate-400 hover:text-slate-700 rounded"
                           title={isAr ? 'معاينة' : 'Preview'}

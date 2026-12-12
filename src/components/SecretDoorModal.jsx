@@ -20,6 +20,7 @@ export default function SecretDoorModal({
 }) {
   const [pinDigits, setPinDigits] = useState(['', '', '', '']);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isVerifying, setIsVerifying] = useState(false);
 
   const inputRefs = [useRef(null), useRef(null), useRef(null), useRef(null)];
 
@@ -40,7 +41,7 @@ export default function SecretDoorModal({
 
   const handleDigitChange = (index, value) => {
     if (!/^\d*$/.test(value)) return;
-    const cleanVal = value.slice(-1);
+    const cleanVal = index === 3 ? value.slice(0, 5) : value.slice(-1);
     const newDigits = [...pinDigits];
     newDigits[index] = cleanVal;
     setPinDigits(newDigits);
@@ -58,24 +59,37 @@ export default function SecretDoorModal({
     }
   };
 
-  const handleUnlock = (e) => {
+  const handleUnlock = async (e) => {
     if (e) e.preventDefault();
+    if (isVerifying) return;
     const entered = pinDigits.join('');
     if (entered.length < 4) {
       setErrorMsg(isAr ? 'يرجى إدخال رمز الأمان المكون من ٤ أرقام' : 'Please enter the 4-digit passcode');
       return;
     }
 
-    if (verifyMasterPin(entered)) {
-      unlockMasterLedger();
-      if (onSuccess) onSuccess();
-      onClose();
-    } else {
-      setErrorMsg(isAr ? 'رمز الأمان غير صحيح. يرجى إعادة المحاولة' : 'Invalid passcode. Please try again.');
-      setPinDigits(['', '', '', '']);
-      setTimeout(() => {
-        inputRefs[0]?.current?.focus();
-      }, 50);
+    setIsVerifying(true);
+    setErrorMsg('');
+    try {
+      const ok = await verifyMasterPin(entered);
+      if (ok) {
+        unlockMasterLedger();
+        if (onSuccess) onSuccess();
+        onClose();
+      } else {
+        setErrorMsg(isAr ? 'رمز الأمان غير صحيح. يرجى إعادة المحاولة' : 'Invalid passcode. Please try again.');
+        setPinDigits(['', '', '', '']);
+        setTimeout(() => {
+          inputRefs[0]?.current?.focus();
+        }, 50);
+      }
+    } catch (err) {
+      setErrorMsg(
+        err?.message ||
+          (isAr ? 'تعذر التحقق من رمز الأمان حالياً' : 'Unable to verify passcode right now')
+      );
+    } finally {
+      setIsVerifying(false);
     }
   };
 
@@ -117,7 +131,8 @@ export default function SecretDoorModal({
                   type="password"
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  maxLength={1}
+                  maxLength={idx === 3 ? 5 : 1}
+                  disabled={isVerifying}
                   value={digit}
                   onChange={(e) => handleDigitChange(idx, e.target.value)}
                   onKeyDown={(e) => handleKeyDown(idx, e)}
@@ -146,10 +161,15 @@ export default function SecretDoorModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-white text-slate-900 transition active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-sm"
+              disabled={isVerifying}
+              className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-white disabled:opacity-60 text-slate-900 transition active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-sm"
             >
               <Unlock className="h-3.5 w-3.5" />
-              <span>{isAr ? 'تأكيد' : 'Confirm'}</span>
+              <span>
+                {isVerifying
+                  ? (isAr ? 'جاري التحقق...' : 'Verifying...')
+                  : (isAr ? 'تأكيد' : 'Confirm')}
+              </span>
             </button>
           </div>
         </form>

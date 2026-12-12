@@ -127,7 +127,7 @@ import {
   Mail,
   Send
 } from 'lucide-react';
-import { getMasterPin, saveMasterPinToFirestore } from '../utils/dualLedgerEngine.js';
+import { saveMasterPinToFirestore } from '../utils/dualLedgerEngine.js';
 import { getTabConfig, getIconComponent, hexToRgb } from '../utils/tabAppearanceConfig';
 
 
@@ -206,24 +206,22 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
   }, [activeSubTab]);
 
   // --- SUB-TAB: CONSOLIDATED VIEW SECURITY PASSCODE STATE ---
-  const [ledgerPasscode, setLedgerPasscode] = useState(() => getMasterPin());
+  const [ledgerPasscode, setLedgerPasscode] = useState('');
   const [showLedgerPasscode, setShowLedgerPasscode] = useState(false);
   const [isSavingPasscode, setIsSavingPasscode] = useState(false);
   const [passcodeSaveSuccess, setPasscodeSaveSuccess] = useState(false);
 
-  useEffect(() => {
-    setLedgerPasscode(getMasterPin());
-  }, []);
-
   const handleSaveLedgerPasscode = async (e) => {
     e.preventDefault();
-    if (!ledgerPasscode || ledgerPasscode.trim().length < 4) {
-      alert(isAr ? 'رمز الأمان يجب أن يتكون من ٤ أرقام على الأقل' : 'Passcode must be at least 4 digits');
+    const clean = ledgerPasscode.trim();
+    if (!/^\d{4,8}$/.test(clean)) {
+      alert(isAr ? 'رمز الأمان يجب أن يتكون من ٤ إلى ٨ أرقام' : 'Passcode must be 4 to 8 numeric digits');
       return;
     }
     setIsSavingPasscode(true);
     try {
-      await saveMasterPinToFirestore(ledgerPasscode.trim(), currentUser?.name || currentUser?.nameAr || 'Admin');
+      await saveMasterPinToFirestore(clean, currentUser);
+      setLedgerPasscode('');
       setPasscodeSaveSuccess(true);
       setTimeout(() => setPasscodeSaveSuccess(false), 3000);
     } catch (err) {
@@ -3679,11 +3677,11 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                   type={showLedgerPasscode ? 'text' : 'password'}
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  maxLength={6}
+                  maxLength={8}
                   value={ledgerPasscode}
                   onChange={(e) => setLedgerPasscode(e.target.value.replace(/\D/g, ''))}
-                  placeholder="7799"
-                  className="w-28 px-3 py-1.5 border border-slate-300 rounded-xl text-center font-mono font-black text-sm bg-slate-50 text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                  placeholder={isAr ? '•••• (رمز جديد 4-8 أرقام)' : '•••• (New 4–8 digit PIN)'}
+                  className="w-44 px-3 py-1.5 border border-slate-300 rounded-xl text-center font-mono font-black text-sm bg-slate-50 text-slate-900 focus:bg-white focus:ring-2 focus:ring-slate-900 focus:outline-none"
                 />
                 <button
                   type="button"

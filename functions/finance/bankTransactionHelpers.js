@@ -3,7 +3,76 @@
  * Field-Level Audit Diffs & Double-Entry GL Payload Generation.
  */
 
+import { HttpsError } from "firebase-functions/v2/https";
+import { hasServerModuleAction } from "../shared/serverAuthAndAudit.js";
 import { assertBalancedJournalEntryServer } from "./financeValidators.js";
+
+const DEFAULT_BANK_ACTIONS = [
+  "canConfigureBanks",
+  "canCreateBankTx",
+  "canEditBankTx",
+  "canManageFacilityPrograms",
+  "canPostFacilityTransactions",
+  "canManageFundNav",
+  "canSignOffBankStatements",
+  "canUploadBankStatements",
+];
+
+/**
+ * Verifies Finance/Banking authorization using token claims, `users/{erpUserId}` profile,
+ * and `system_config/permissions` (`departmentOverrides` + `userOverrides`) under tabId `"banks"`.
+ */
+export async function assertFinanceOrBankPermission(
+  caller,
+  db,
+  requiredActions = DEFAULT_BANK_ACTIONS
+) {
+  if (caller?.isGeneralAdmin) return true;
+  if (
+    caller?.role === "financial_manager" ||
+    (Array.isArray(caller?.departmentIds) && caller.departmentIds.includes("finance"))
+  ) {
+    return true;
+  }
+
+  const actionsToCheck =
+    Array.isArray(requiredActions) && requiredActions.length > 0
+      ? requiredActions
+      : DEFAULT_BANK_ACTIONS;
+
+  const [userSnap, permsSnap] = await Promise.all([
+    db.collection("users").doc(caller.erpUserId).get(),
+    db.collection("system_config").doc("permissions").get(),
+  ]);
+
+  let resolvedDeptIds = Array.isArray(caller?.departmentIds) ? caller.departmentIds : [];
+  if (userSnap.exists) {
+    const data = userSnap.data() || {};
+    if (data.isGeneralAdmin) return true;
+    const deps = Array.isArray(data.departmentIds) ? data.departmentIds : [];
+    if (deps.includes("finance")) return true;
+    if (deps.length > 0) {
+      resolvedDeptIds = Array.from(new Set([...resolvedDeptIds, ...deps]));
+    }
+    const legacyOverrides = data.actionOverrides?.["finance.banks"] || {};
+    if (actionsToCheck.some((ak) => legacyOverrides[ak] === true)) {
+      return true;
+    }
+  }
+
+  if (permsSnap.exists) {
+    const permsData = permsSnap.data() || {};
+    const callerWithDepts = { ...caller, departmentIds: resolvedDeptIds };
+    if (hasServerModuleAction(permsData, callerWithDepts, "banks", actionsToCheck)) {
+      return true;
+    }
+  }
+
+  throw new HttpsError(
+    "permission-denied",
+    "Finance or Banking permissions are required for this operation."
+  );
+}
 
 export const VALID_BANK_TX_STATUSES = new Set([
   "not_yet",

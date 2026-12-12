@@ -9,6 +9,8 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
+import { createHash } from "node:crypto";
+import { ALLOWED_CORS_ORIGINS } from "../shared/serverAuthAndAudit.js";
 import {
   resolveSmtpConfig,
   createNodemailerTransport,
@@ -95,7 +97,7 @@ async function findActiveErpUserByEmail(db, email) {
 export const claimUserClaimsOnLogin = onCall(
   {
     region: "me-central1",
-    cors: true,
+    cors: ALLOWED_CORS_ORIGINS,
     maxInstances: 10,
   },
   async (request) => {
@@ -169,7 +171,7 @@ export const claimUserClaimsOnLogin = onCall(
 export const syncErpUserClaims = onCall(
   {
     region: "me-central1",
-    cors: true,
+    cors: ALLOWED_CORS_ORIGINS,
     maxInstances: 10,
   },
   async (request) => {
@@ -247,7 +249,7 @@ export const syncErpUserClaims = onCall(
 export const createEmployeeAuthAccount = onCall(
   {
     region: "me-central1",
-    cors: true,
+    cors: ALLOWED_CORS_ORIGINS,
     maxInstances: 5,
   },
   async (request) => {
@@ -348,7 +350,7 @@ export const createEmployeeAuthAccount = onCall(
 export const prepareErpPasswordReset = onCall(
   {
     region: "me-central1",
-    cors: true,
+    cors: ALLOWED_CORS_ORIGINS,
     maxInstances: 10,
   },
   async (request) => {
@@ -362,9 +364,39 @@ export const prepareErpPasswordReset = onCall(
 
     const db = getFirestore();
     const auth = getAuth();
+    const smtpCfg = await resolveSmtpConfig(db);
+    const neutralDelivery = smtpCfg.configured ? "accepted" : "firebase_default_fallback";
+
+    // Rate-limit password reset dispatches per email (120s cooldown) before user/SMTP work
+    const emailHash = createHash("sha256").update(email).digest("hex");
+    const rateRef = db.collection("_system_rate_limits").doc(`pw_reset_${emailHash}`);
+    const nowMs = Date.now();
+    const COOLDOWN_MS = 120 * 1000;
+    const withinCooldown = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(rateRef);
+      const lastSentMs = snap.exists ? Number(snap.data()?.lastSentMs || 0) : 0;
+      if (lastSentMs > 0 && nowMs - lastSentMs < COOLDOWN_MS) {
+        return true;
+      }
+      tx.set(
+        rateRef,
+        {
+          type: "password_reset",
+          lastSentMs: nowMs,
+          updatedAt: new Date(nowMs).toISOString(),
+        },
+        { merge: true }
+      );
+      return false;
+    });
+
+    if (withinCooldown) {
+      return { ok: true, delivery: neutralDelivery };
+    }
+
     const erpUser = await findActiveErpUserByEmail(db, email);
     if (!erpUser) {
-      return { ok: true, delivery: "silent" };
+      return { ok: true, delivery: neutralDelivery };
     }
 
     try {
@@ -393,7 +425,6 @@ export const prepareErpPasswordReset = onCall(
       }
     }
 
-    const smtpCfg = await resolveSmtpConfig(db);
     if (smtpCfg.configured) {
       const firebaseLink = await auth.generatePasswordResetLink(email, {
         url: origin,
@@ -415,10 +446,8 @@ export const prepareErpPasswordReset = onCall(
         text,
         html,
       });
-
-      return { ok: true, delivery: "corporate_smtp" };
     }
 
-    return { ok: true, delivery: "firebase_default_fallback" };
+    return { ok: true, delivery: neutralDelivery };
   }
 );

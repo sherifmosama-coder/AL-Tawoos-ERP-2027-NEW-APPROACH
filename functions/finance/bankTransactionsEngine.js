@@ -8,6 +8,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import {
+  ALLOWED_CORS_ORIGINS,
   assertErpCaller,
   resolveActorIdentity,
   writeAuditLogInTx,
@@ -32,6 +33,7 @@ import {
   computeBankTxFieldDiffs,
   buildBankJournalEntryPayload,
   VALID_BANK_TRANX_TYPES,
+  assertFinanceOrBankPermission,
 } from "./bankTransactionHelpers.js";
 
 function applyBankBalanceMutationInTx(tx, bankRef, bankData, delta, nowIso) {
@@ -1413,7 +1415,7 @@ export const financeAttachChequeCopy = onCall(
 );
 
 export const financeSignOffBankStatement = onCall(
-  { region: "me-central1", cors: true, maxInstances: 10 },
+  { region: "me-central1", cors: ALLOWED_CORS_ORIGINS, maxInstances: 10 },
   async (request) => {
     const caller = assertErpCaller(request);
     const data = request.data || {};
@@ -1426,6 +1428,11 @@ export const financeSignOffBankStatement = onCall(
     }
 
     const db = getFirestore();
+    await assertFinanceOrBankPermission(caller, db, [
+      "canSignOffBankStatements",
+      "canUploadBankStatements",
+      "canConfigureBanks",
+    ]);
     const nowIso = new Date().toISOString();
     const stmtRef = db.collection("bank_statements").doc(statementId);
     const stmtSnap = await stmtRef.get();

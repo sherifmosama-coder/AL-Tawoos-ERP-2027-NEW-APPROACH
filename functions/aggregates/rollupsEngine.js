@@ -10,7 +10,11 @@
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
-import { assertErpCaller, resolveActorIdentity } from "../shared/serverAuthAndAudit.js";
+import {
+  ALLOWED_CORS_ORIGINS,
+  assertErpCaller,
+  resolveActorIdentity,
+} from "../shared/serverAuthAndAudit.js";
 
 function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -179,9 +183,15 @@ export async function rebuildAllRollups(db, monthKey) {
 }
 
 export const aggregatesRebuildAll = onCall(
-  { region: "me-central1", cors: true, maxInstances: 5, memory: "256MiB" },
+  { region: "me-central1", cors: ALLOWED_CORS_ORIGINS, maxInstances: 5, memory: "256MiB" },
   async (request) => {
     const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError(
+        "permission-denied",
+        "Only General Admin can rebuild system aggregates."
+      );
+    }
     const data = request.data || {};
     const actor = resolveActorIdentity(caller, data.currentUser);
     const db = getFirestore();
