@@ -1,6 +1,20 @@
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap');
 @import "tailwindcss";
 
+@theme {
+  --color-brand-50: #eef5fd;
+  --color-brand-100: #d9e8fa;
+  --color-brand-200: #b8d4f5;
+  --color-brand-300: #87b7ee;
+  --color-brand-400: #4f92e4;
+  --color-brand-500: #216fd6;
+  --color-brand-600: #014EA8;
+  --color-brand-700: #013f8a;
+  --color-brand-800: #023471;
+  --color-brand-900: #082c5c;
+  --color-brand-950: #051c3d;
+}
+
 *, html, body, input, select, textarea, button {
   font-family: 'Cairo', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
 }

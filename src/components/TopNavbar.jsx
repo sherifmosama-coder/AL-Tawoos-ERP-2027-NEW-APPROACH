@@ -21,7 +21,6 @@ import {
   CheckCircle2,
   Scale,
   FileText,
-  PanelLeft,
   Workflow,
   AlertOctagon,
   Activity,
@@ -87,8 +86,6 @@ export default function TopNavbar({
   onSelectUser,
   onSignOut = null,
   effectivePermissions = null,
-  isSidebarVisible = true,
-  onToggleSidebarVisibility = () => {},
   onToggleLanguage = null,
   headerAlerts = null
 }) {
@@ -487,13 +484,13 @@ export default function TopNavbar({
   ) || null;
 
   const chipBase =
-    'inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] [@media(pointer:coarse)]:min-h-[38px] rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500';
+    'inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] [@media(pointer:coarse)]:min-h-[38px] rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500';
 
   return (
     <header ref={headerRef} className="bg-white text-slate-800 border-b border-slate-200 sticky top-0 z-50 shadow-xs">
       {/* Row 1: Compact Topbar (logo + utilities + teammates + logout) */}
       <div className="px-2.5 sm:px-3 md:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-3">
-        {/* Start: Brand Logo & Desktop Sidebar Toggle */}
+        {/* Start: Brand Logo */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button
             type="button"
@@ -517,21 +514,6 @@ export default function TopNavbar({
               className="hidden sm:block h-8 md:h-9 w-auto max-w-[160px] md:max-w-[185px] object-contain"
             />
           </button>
-          {/* Sidebar Show/Hide Icon-Only Toggle (Desktop only, mobile has bottom dock) */}
-          {activeTab !== 'landing' && activeTab !== 'admin_panel' && (
-            <button
-              type="button"
-              onClick={onToggleSidebarVisibility}
-              className={`hidden md:flex p-2 rounded-xl border transition cursor-pointer shrink-0 ${
-                isSidebarVisible
-                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
-                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300 shadow-xs'
-              }`}
-              title={isSidebarVisible ? (isAr ? 'إخفاء القائمة الجانبية' : 'Hide Sidebar') : (isAr ? 'إظهار القائمة الجانبية' : 'Show Sidebar')}
-            >
-              <PanelLeft className="h-4 w-4 text-emerald-600 shrink-0 rtl:rotate-180" />
-            </button>
-          )}
         </div>
 
         {/* Right Side: Universal Database Refresh, Actions Required, Notifications, & Online Teammates Header Presence Pill */}
@@ -690,16 +672,16 @@ export default function TopNavbar({
               onClick={() => setOpenDropdown(openDropdown === 'notifications' ? null : 'notifications')}
               className={`relative p-2 rounded-xl transition cursor-pointer border flex items-center justify-center min-w-[38px] min-h-[38px] ${
                 openDropdown === 'notifications'
-                  ? 'bg-emerald-500/10 border-emerald-400 text-emerald-700 shadow-xs'
+                  ? 'bg-brand-500/10 border-brand-400 text-brand-700 shadow-xs'
                   : ((headerAlerts?.notificationsBadgeCount || 0) > 0
-                    ? 'bg-emerald-50/80 hover:bg-emerald-100 border-emerald-200 text-emerald-700'
-                    : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600 hover:text-emerald-600')
+                    ? 'bg-brand-50/80 hover:bg-brand-100 border-brand-200 text-brand-700'
+                    : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-600 hover:text-brand-600')
               }`}
               title={isAr ? 'الإشعارات' : 'Notifications'}
             >
-              <Bell className={`h-4.5 w-4.5 ${(headerAlerts?.notificationsBadgeCount || 0) > 0 ? 'text-emerald-600' : 'text-slate-500'}`} />
+              <Bell className={`h-4.5 w-4.5 ${(headerAlerts?.notificationsBadgeCount || 0) > 0 ? 'text-brand-600' : 'text-slate-500'}`} />
               {(headerAlerts?.notificationsBadgeCount || 0) > 0 && (
-                <span className="absolute -top-1.5 -end-1.5 min-w-[19px] h-[19px] px-1 bg-emerald-600 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-md animate-in zoom-in-75">
+                <span className="absolute -top-1.5 -end-1.5 min-w-[19px] h-[19px] px-1 bg-brand-600 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-md animate-in zoom-in-75">
                   {(headerAlerts?.notificationsBadgeCount || 0) > 99 ? '99+' : headerAlerts?.notificationsBadgeCount}
                 </span>
               )}
@@ -719,7 +701,7 @@ export default function TopNavbar({
                   className="fixed inset-x-2.5 top-[calc(var(--erp-header-height,96px)+4px)] sm:absolute sm:inset-x-auto sm:top-full sm:mt-2 sm:w-96 sm:end-0 z-70 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
                 >
                   {/* Header */}
-                  <div className="px-4 py-3 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex items-center justify-between">
+                  <div className="px-4 py-3 bg-gradient-to-r from-brand-600 to-brand-800 text-white flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Bell className="h-4.5 w-4.5" />
                       <span className="font-extrabold text-xs">
@@ -739,7 +721,7 @@ export default function TopNavbar({
                             e.stopPropagation();
                             headerAlerts?.markAllAsRead?.();
                           }}
-                          className="text-[11px] font-bold text-white hover:text-emerald-100 underline decoration-white/60 cursor-pointer flex items-center gap-1"
+                          className="text-[11px] font-bold text-white hover:text-brand-100 underline decoration-white/60 cursor-pointer flex items-center gap-1"
                         >
                           <CheckCheck className="h-3.5 w-3.5" />
                           <span className="hidden xs:inline">{isAr ? 'تحديد الكل كمقروء' : 'Mark all read'}</span>
@@ -758,16 +740,16 @@ export default function TopNavbar({
 
                   {/* Enable Mobile Alerts Banner if not granted */}
                   {headerAlerts?.permissionStatus !== 'granted' && (
-                    <div className="p-3 bg-emerald-50 border-b border-emerald-100 flex items-center justify-between gap-2.5">
+                    <div className="p-3 bg-brand-50 border-b border-brand-100 flex items-center justify-between gap-2.5">
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="p-1.5 bg-emerald-100 text-emerald-700 rounded-lg shrink-0">
+                        <div className="p-1.5 bg-brand-100 text-brand-700 rounded-lg shrink-0">
                           <BellRing className="h-4 w-4 animate-bounce" />
                         </div>
                         <div
                           className="text-[11px] leading-tight"
                           title={isAr ? 'لتصلك الإشعارات والاعتمادات فوراً' : 'Receive instant alerts on your phone'}
                         >
-                          <p className="font-extrabold text-emerald-950">
+                          <p className="font-extrabold text-brand-950">
                             {isAr ? 'تفعيل تنبيهات الهاتف' : 'Enable Mobile Alerts'}
                           </p>
                         </div>
@@ -801,7 +783,7 @@ export default function TopNavbar({
                             }
                           }
                         }}
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold shrink-0 transition cursor-pointer shadow-xs"
+                        className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-[10px] font-bold shrink-0 transition cursor-pointer shadow-xs"
                       >
                         {isAr ? 'تفعيل الآن' : 'Enable'}
                       </button>
@@ -888,14 +870,14 @@ export default function TopNavbar({
                             }}
                             className={`w-full p-2.5 rounded-xl transition cursor-pointer text-start block ${
                               isUnread
-                                ? 'bg-emerald-50/50 hover:bg-emerald-50 border border-emerald-100 font-semibold'
+                                ? 'bg-brand-50/50 hover:bg-brand-50 border border-brand-100 font-semibold'
                                 : 'hover:bg-slate-50 border border-transparent text-slate-600'
                             }`}
                           >
                             <div className="flex items-start gap-2">
                               <span
                                 className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${
-                                  isUnread ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-transparent'
+                                  isUnread ? 'bg-brand-500 ring-2 ring-brand-200' : 'bg-transparent'
                                 }`}
                               />
                               <div className="flex-1 min-w-0">
@@ -929,16 +911,16 @@ export default function TopNavbar({
             <button
               type="button"
               onClick={() => setIsCommentsDrawerOpen(true)}
-              className="relative p-2 rounded-xl transition cursor-pointer border flex items-center justify-center min-w-[38px] min-h-[38px] bg-white hover:bg-emerald-50/80 border-slate-200 hover:border-emerald-200 text-slate-600 hover:text-emerald-700 shadow-2xs"
+              className="relative p-2 rounded-xl transition cursor-pointer border flex items-center justify-center min-w-[38px] min-h-[38px] bg-white hover:bg-brand-50/80 border-slate-200 hover:border-brand-200 text-slate-600 hover:text-brand-700 shadow-2xs"
               title={isAr ? 'مركز المحادثات والمهام التعاونية (التعليقات)' : 'Collaborative Comments & Tasks'}
             >
-              <MessageSquare className="h-4.5 w-4.5 text-slate-500 hover:text-emerald-600" />
+              <MessageSquare className="h-4.5 w-4.5 text-slate-500 hover:text-brand-600" />
               {((commentStats?.openCount || 0) > 0 || (commentStats?.actionRequiredForMe || 0) > 0) && (
                 <span
                   className={`absolute -top-1.5 -end-1.5 min-w-[19px] h-[19px] px-1 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-md animate-in zoom-in-75 ${
                     (commentStats?.actionRequiredForMe || 0) > 0
                       ? 'bg-gradient-to-r from-amber-500 to-rose-500 ring-1 ring-amber-300'
-                      : 'bg-emerald-600'
+                      : 'bg-brand-600'
                   }`}
                 >
                   {(commentStats?.actionRequiredForMe || 0) > 0
@@ -963,7 +945,7 @@ export default function TopNavbar({
           {/* 4. Header User Persona Switcher (Admin Only) or Active User Badge — desktop/tablet only (mobile uses sidebar footer) */}
           {onSelectUser && testUsers && testUsers.length > 0 ? (
             <div className="hidden sm:flex items-center gap-1.5 bg-slate-100/90 hover:bg-slate-200/80 px-2 py-1.5 rounded-xl border border-slate-200/80 shadow-2xs transition">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              <ShieldCheck className="h-3.5 w-3.5 text-brand-600 shrink-0" />
               <select
                 value={currentUser.id}
                 onChange={(e) => onSelectUser(e.target.value)}
@@ -987,7 +969,7 @@ export default function TopNavbar({
             </div>
           ) : (
             <div className="hidden lg:flex items-center gap-1.5 bg-slate-100/90 px-2.5 py-1.5 rounded-xl border border-slate-200/80 text-xs font-bold text-slate-800 max-w-[160px]">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              <ShieldCheck className="h-3.5 w-3.5 text-brand-600 shrink-0" />
               <span className="truncate">{isAr ? (currentUser.nameAr || currentUser.name) : (currentUser.name || currentUser.nameAr)}</span>
             </div>
           )}
@@ -999,9 +981,9 @@ export default function TopNavbar({
               onClick={onToggleLanguage}
               title={isAr ? 'تبديل اللغة إلى الإنجليزية' : 'Switch to Arabic'}
               aria-label={isAr ? 'تبديل اللغة' : 'Toggle Language'}
-              className="inline-flex items-center justify-center gap-1 min-w-[38px] min-h-[38px] px-2 rounded-xl bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-slate-700 border border-slate-200/80 text-[11px] font-black transition cursor-pointer"
+              className="inline-flex items-center justify-center gap-1 min-w-[38px] min-h-[38px] px-2 rounded-xl bg-slate-100 hover:bg-brand-50 hover:text-brand-700 text-slate-700 border border-slate-200/80 text-[11px] font-black transition cursor-pointer"
             >
-              <Globe className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              <Globe className="h-3.5 w-3.5 text-brand-600 shrink-0" />
               <span>{isAr ? 'EN' : 'ع'}</span>
             </button>
           )}
@@ -1049,13 +1031,13 @@ export default function TopNavbar({
                     isUpcoming
                       ? 'bg-white text-slate-400 border-dashed border-slate-200 cursor-not-allowed opacity-70'
                       : isCurrent
-                      ? `bg-emerald-600 text-white border-emerald-600 shadow-xs ${isExpanded ? 'ring-2 ring-emerald-400/50' : ''}`
+                      ? `bg-brand-600 text-white border-brand-600 shadow-xs ${isExpanded ? 'ring-2 ring-brand-400/50' : ''}`
                       : isExpanded
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 ring-2 ring-emerald-500/25'
+                      ? 'bg-brand-50 text-brand-800 border-brand-300 ring-2 ring-brand-500/25'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  <ModIcon className={`h-3.5 w-3.5 shrink-0 ${isCurrent ? 'text-white' : isUpcoming ? 'text-slate-300' : 'text-emerald-600'}`} />
+                  <ModIcon className={`h-3.5 w-3.5 shrink-0 ${isCurrent ? 'text-white' : isUpcoming ? 'text-slate-300' : 'text-brand-600'}`} />
                   <span>{isAr ? mod.labelAr : mod.labelEn}</span>
                   {isUpcoming && (
                     <span className="text-[9px] font-semibold opacity-75">
@@ -1075,11 +1057,11 @@ export default function TopNavbar({
           id="erp-module-tabs-strip"
           role="region"
           aria-label={isAr ? `تبويبات ${expandedModule.labelAr}` : `${expandedModule.labelEn} tabs`}
-          className="border-t border-emerald-100 bg-emerald-50/60 animate-in fade-in duration-150"
+          className="border-t border-brand-100 bg-brand-50/60 animate-in fade-in duration-150"
         >
           <div className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center gap-2">
-            <span className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-800 shrink-0">
-              <expandedModule.icon className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+            <span className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-extrabold text-brand-800 shrink-0">
+              <expandedModule.icon className="h-3.5 w-3.5 text-brand-600 shrink-0" />
               {isAr ? expandedModule.labelAr : expandedModule.labelEn}
             </span>
             <ul className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -1091,7 +1073,7 @@ export default function TopNavbar({
               {expandedModule.tabs.map((tab) => {
                 const TabIcon = tab.icon || FileText;
                 const isTabActive = activeModule === expandedModule.id && activeTab === tab.id;
-                const tabColor = tab.color || '#059669';
+                const tabColor = tab.color || '#014EA8';
                 const { r, g, b } = hexToRgb(tabColor);
                 return (
                   <li key={tab.id} className="shrink-0 snap-start">
@@ -1112,7 +1094,7 @@ export default function TopNavbar({
                             }
                           : undefined
                       }
-                      className={`inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[32px] rounded-xl border text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
+                      className={`inline-flex items-center gap-1.5 px-3 min-h-[44px] sm:min-h-[32px] rounded-xl border text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 ${
                         isTabActive ? 'shadow-xs' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'
                       }`}
                     >
@@ -1148,7 +1130,7 @@ export default function TopNavbar({
               <X className="h-5 w-5" />
             </button>
 
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-4 shadow-lg shadow-emerald-500/20">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-brand-500 to-brand-700 text-white flex items-center justify-center mb-4 shadow-lg shadow-brand-500/20">
               <Smartphone className="h-6 w-6" />
             </div>
 
@@ -1158,13 +1140,13 @@ export default function TopNavbar({
 
             <div className="space-y-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 mb-5 text-xs">
               <div className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-800 font-black flex items-center justify-center shrink-0 text-xs">
+                <div className="w-6 h-6 rounded-lg bg-brand-100 text-brand-800 font-black flex items-center justify-center shrink-0 text-xs">
                   ١
                 </div>
                 <div className="min-w-0">
                   <p className="font-extrabold text-slate-800 flex items-center gap-1.5">
                     <span>{isAr ? 'اضغط على زر المشاركة' : 'Tap the Share button'}</span>
-                    <Share2 className="h-3.5 w-3.5 text-blue-600 inline" />
+                    <Share2 className="h-3.5 w-3.5 text-brand-600 inline" />
                   </p>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {isAr ? 'الموجود في الشريط السفلي لمتصفح Safari' : 'Located in Safari’s bottom toolbar'}
@@ -1173,13 +1155,13 @@ export default function TopNavbar({
               </div>
 
               <div className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-800 font-black flex items-center justify-center shrink-0 text-xs">
+                <div className="w-6 h-6 rounded-lg bg-brand-100 text-brand-800 font-black flex items-center justify-center shrink-0 text-xs">
                   ٢
                 </div>
                 <div className="min-w-0">
                   <p className="font-extrabold text-slate-800 flex items-center gap-1.5">
                     <span>{isAr ? 'إضافة إلى الشاشة الرئيسية' : 'Add to Home Screen'}</span>
-                    <PlusSquare className="h-3.5 w-3.5 text-emerald-600 inline" />
+                    <PlusSquare className="h-3.5 w-3.5 text-brand-600 inline" />
                   </p>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {isAr ? 'ستظهر أيقونة الطاووس ERP بين تطبيقات هاتفك' : 'Tawoos ERP icon will appear on your iPhone screen'}
@@ -1188,7 +1170,7 @@ export default function TopNavbar({
               </div>
 
               <div className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-800 font-black flex items-center justify-center shrink-0 text-xs">
+                <div className="w-6 h-6 rounded-lg bg-brand-100 text-brand-800 font-black flex items-center justify-center shrink-0 text-xs">
                   ٣
                 </div>
                 <div className="min-w-0">
@@ -1205,7 +1187,7 @@ export default function TopNavbar({
             <button
               type="button"
               onClick={() => setShowIosGuideModal(false)}
-              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs transition cursor-pointer shadow-md shadow-emerald-600/20"
+              className="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold text-xs transition cursor-pointer shadow-md shadow-brand-600/20"
             >
               {isAr ? 'فهمت، سأضيفه للشاشة الرئيسية' : 'Got it, I will add it to Home Screen'}
             </button>

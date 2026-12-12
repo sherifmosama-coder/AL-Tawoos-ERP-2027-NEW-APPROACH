@@ -388,7 +388,7 @@ export const HeaderPresencePill = ({
           }
         }}
         className={`flex items-center shrink-0 min-h-[38px] gap-2 ps-1.5 pe-2.5 py-1 bg-slate-100 hover:bg-slate-200/90 dark:bg-slate-800/90 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300/80 dark:border-slate-700 rounded-full transition-all duration-200 cursor-pointer shadow-xs ${
-          isExpanded ? 'ring-2 ring-emerald-500/50 bg-slate-200 dark:bg-slate-800' : ''
+          isExpanded ? 'ring-2 ring-brand-500/50 bg-slate-200 dark:bg-slate-800' : ''
         }`}
         title={isAr ? 'اضغط لعرض وتحديث فريق العمل المتواجد' : 'Click to check & refresh online teammates'}
       >
@@ -742,7 +742,7 @@ export const ModernTable = ({
               data.map((row, rIdx) => (
                 <tr
                   key={row[keyField] || rIdx}
-                  className="odd:bg-white even:bg-slate-100/90 dark:odd:bg-slate-900 dark:even:bg-slate-800/90 hover:bg-emerald-50/70 dark:hover:bg-slate-700/50 transition-colors"
+                  className="odd:bg-white even:bg-slate-100/90 dark:odd:bg-slate-900 dark:even:bg-slate-800/90 hover:bg-brand-50/70 dark:hover:bg-slate-700/50 transition-colors"
                 >
                   {columns.map((col, cIdx) => (
                     <td
