@@ -1950,5 +1950,17 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
   - Removed 5 unused root packages (`express`, `@types/express`, `dotenv`, `motion`, `@google/genai`) and stale `bun.lock`; applied patch/minor updates and resolved Critical (`websocket-driver`) and all non-breaking High/Moderate `npm audit` advisories (deferring `firebase` v13, `firebase-admin` v14, `firebase-functions` v7, and `xlsx` replacement for dedicated major-upgrade review).
   - Consolidated shared `round2` (`src/utils/numberUtils.js`) and server `getCairoTodayIso` (`bankTransactionHelpers.js`), added `onSnapshot` error callbacks (`App.jsx`, `BanksMaster.jsx`, `SalesOrdersMaster.jsx`), wired `npm test` (`node --test tests/*.test.mjs`), and added `tests/securityAuditHelpers.test.mjs` (14 total passing tests).
 
+---
+
+## 50. Major Dependency Upgrades: Firebase SDKs & `xlsx` Replacement (2026-12-12)
+
+- **Firebase Major SDK Upgrades (`firebase@13.5.0`, `firebase-admin@14.6.0`, `firebase-functions@7.4.0`)**:
+  - Upgraded modular Web SDK (`firebase` `12.19.0 → 13.5.0`) and Cloud Functions v2 backend (`firebase-admin` `12.7.0 → 14.6.0`, `firebase-functions` `5.1.1 → 7.4.0`), plus removed unused root `esbuild` devDependency.
+  - Eliminated all Firebase/`@grpc/grpc-js`/`uuid` audit advisories: `functions/` `npm audit` reports **0 vulnerabilities**, and `firebase deploy --only functions --dry-run` validates all 87+ functions cleanly.
+- **ExcelJS / SheetJS Replacement (`src/utils/excelWorkbook.js`, `tests/excelWorkbook.test.mjs`)**:
+  - Removed unmaintained/vulnerable `xlsx` (`0.18.5`) and migrated all 4 callers (`ProductionPerformanceReports.jsx`, `workOrderUtils.js`, `StockLifecycleSubTab.jsx`, `StockCount.jsx`) to lazy-loaded `write-excel-file/universal` (`4.1.13`) and `read-excel-file/universal` (`9.3.26`) via dynamic imports (`~30 kB` gzipped chunks, pure in-memory `fflate`).
+  - Zero High/Critical advisories remain anywhere in root or `functions/` (root retains only 4 Moderate advisories in Node-only `archiver-node -> minimatch` which is never bundled into Vite `dist/`). Added round-trip unit test `tests/excelWorkbook.test.mjs` (15/15 tests passing).
+
+
 
 
