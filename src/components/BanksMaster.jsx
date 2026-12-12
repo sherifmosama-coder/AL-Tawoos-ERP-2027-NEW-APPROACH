@@ -165,67 +165,111 @@ export default function BanksMaster({
   };
 
   useEffect(() => {
-    const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((d) => !d.isDeleted);
-      setBanksList(sortBankAccountsGlobal(list));
-    });
+    const logListenerError = (name) => (err) => {
+      console.error(`[Firestore listener error] ${name}:`, err);
+    };
 
-    const unsubConfig = onSnapshot(doc(db, 'system_config', 'bank_configuration'), (snap) => {
-      if (snap.exists()) {
-        setBankConfig(snap.data() || {});
-      }
-    });
+    const unsubBanks = onSnapshot(
+      collection(db, 'corporate_banks'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((d) => !d.isDeleted);
+        setBanksList(sortBankAccountsGlobal(list));
+      },
+      logListenerError('corporate_banks')
+    );
 
-    const unsubBankTxs = onSnapshot(collection(db, 'bank_transactions'), (snap) => {
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((d) => !d.isDeleted);
-      list.sort((a, b) => {
-        const cmpDate = String(b.postingDate || '').localeCompare(String(a.postingDate || ''));
-        if (cmpDate !== 0) return cmpDate;
-        return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
-      });
-      setBankTransactions(list);
-    });
+    const unsubConfig = onSnapshot(
+      doc(db, 'system_config', 'bank_configuration'),
+      (snap) => {
+        if (snap.exists()) {
+          setBankConfig(snap.data() || {});
+        }
+      },
+      logListenerError('bank_configuration')
+    );
 
-    const unsubStatements = onSnapshot(collection(db, 'bank_statements'), (snap) => {
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((d) => !d.isDeleted);
-      list.sort((a, b) => String(b.periodEnd || '').localeCompare(String(a.periodEnd || '')));
-      setBankStatements(list);
-    });
+    const unsubBankTxs = onSnapshot(
+      collection(db, 'bank_transactions'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((d) => !d.isDeleted);
+        list.sort((a, b) => {
+          const cmpDate = String(b.postingDate || '').localeCompare(String(a.postingDate || ''));
+          if (cmpDate !== 0) return cmpDate;
+          return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+        });
+        setBankTransactions(list);
+      },
+      logListenerError('bank_transactions')
+    );
 
-    const unsubCoa = onSnapshot(collection(db, 'chart_of_accounts'), (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.isDeleted);
-      list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
-      setAccountsList(list);
-    });
+    const unsubStatements = onSnapshot(
+      collection(db, 'bank_statements'),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((d) => !d.isDeleted);
+        list.sort((a, b) => String(b.periodEnd || '').localeCompare(String(a.periodEnd || '')));
+        setBankStatements(list);
+      },
+      logListenerError('bank_statements')
+    );
 
-    const unsubClients = onSnapshot(collection(db, 'clients'), (snap) => {
-      setClientsList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsubCoa = onSnapshot(
+      collection(db, 'chart_of_accounts'),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.isDeleted);
+        list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
+        setAccountsList(list);
+      },
+      logListenerError('chart_of_accounts')
+    );
 
-    const unsubSuppliers = onSnapshot(collection(db, 'suppliers'), (snap) => {
-      setSuppliersList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsubClients = onSnapshot(
+      collection(db, 'clients'),
+      (snap) => {
+        setClientsList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      logListenerError('clients')
+    );
 
-    const unsubSafes = onSnapshot(collection(db, 'cash_safes'), (snap) => {
-      setCashSafesList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsubSuppliers = onSnapshot(
+      collection(db, 'suppliers'),
+      (snap) => {
+        setSuppliersList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      logListenerError('suppliers')
+    );
 
-    const unsubLinks = onSnapshot(doc(db, 'system_config', 'accounting_links'), (snap) => {
-      if (snap.exists()) setAccountingLinks(snap.data() || {});
-    });
+    const unsubSafes = onSnapshot(
+      collection(db, 'cash_safes'),
+      (snap) => {
+        setCashSafesList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      logListenerError('cash_safes')
+    );
 
-    const unsubCC = onSnapshot(doc(db, 'system_config', 'cost_centers'), (snap) => {
-      if (snap.exists()) {
-        const data = snap.data() || {};
-        setCostCentersList(Array.isArray(data.items) ? data.items : Array.isArray(data.list) ? data.list : []);
-      }
-    });
+    const unsubLinks = onSnapshot(
+      doc(db, 'system_config', 'accounting_links'),
+      (snap) => {
+        if (snap.exists()) setAccountingLinks(snap.data() || {});
+      },
+      logListenerError('accounting_links')
+    );
+
+    const unsubCC = onSnapshot(
+      doc(db, 'system_config', 'cost_centers'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() || {};
+          setCostCentersList(Array.isArray(data.items) ? data.items : Array.isArray(data.list) ? data.list : []);
+        }
+      },
+      logListenerError('cost_centers')
+    );
 
     return () => {
       unsubBanks();

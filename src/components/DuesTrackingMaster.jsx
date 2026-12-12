@@ -50,6 +50,7 @@ import PeacockLoader from './PeacockLoader';
 import { RowCommentButton, useRecordComments } from './comments';
 import { useNotification } from '../context/NotificationContext';
 import { sortBankAccountsCurrentNonCpsFirst } from '../utils/bankEngine';
+import { round2 } from '../utils/numberUtils';
 
 // Helper: Calculate Due Date from Source Date, Base Date Rule, and Grace Days
 const computeDueDate = (sourceDateStr, baseDateType, graceDays) => {
@@ -71,8 +72,6 @@ const computeDueDate = (sourceDateStr, baseDateType, graceDays) => {
   const dd = String(baseDate.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
 };
-
-const round2 = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
 
 export default function DuesTrackingMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();

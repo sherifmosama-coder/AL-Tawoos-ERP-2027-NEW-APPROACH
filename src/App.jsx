@@ -678,11 +678,15 @@ export default function App() {
     );
 
     // 2.5 Subscribe to Departments for 3-layer permission resolution
-    const unsubDepts = onSnapshot(collection(db, 'departments'), (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
-      setDepartmentsList(list);
-    });
+    const unsubDepts = onSnapshot(
+      collection(db, 'departments'),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
+        setDepartmentsList(list);
+      },
+      (err) => console.error('[Firestore listener error] departments:', err)
+    );
 
     // 3. Subscribe to Global Tab Appearance (Colors, Icons & Names) in Cloud Firestore
     const unsubTabAppearance = initTabAppearanceLiveSync((syncedConfigs) => {

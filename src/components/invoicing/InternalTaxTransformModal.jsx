@@ -23,8 +23,7 @@ import {
 } from '../../utils/salesInvoicingEngine';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { formatDateKey } from '../../utils/pricingEngine';
-
-const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+import { round2 } from '../../utils/numberUtils';
 
 export default function InternalTaxTransformModal({
   isOpen,

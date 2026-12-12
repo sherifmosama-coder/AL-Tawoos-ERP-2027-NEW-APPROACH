@@ -4,8 +4,7 @@ import {
   getAccountFacilityMetrics,
   sortBankAccountsGlobal,
 } from './bankEngine.js';
-
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+import { round2 } from './numberUtils.js';
 
 export function addDaysIso(dateStr, days = 0) {
   const clean = String(dateStr || '').trim().slice(0, 10);

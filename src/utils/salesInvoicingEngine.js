@@ -16,6 +16,7 @@ import { isProductPrivateLabel } from './pricingEngine.js';
 import { tafqeetArabic } from './tafqeet.js';
 import { parseOrderSerialParts } from './salesOrderUtils.js';
 import { getCairoTodayDateKey } from './cairoTime.js';
+import { round2 } from './numberUtils.js';
 
 export const DOC_TYPES = {
   TAWOOS: 'Tawoos',
@@ -40,8 +41,6 @@ export function isOrderInternallyTransformed(order) {
 }
 
 const INELIGIBLE_ORDER_TYPES = new Set(['admin', 'collection']);
-
-const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 
 /**
  * Returns 'tax' for Tawoos & PL invoices, 'dn' for Delivery Notes.

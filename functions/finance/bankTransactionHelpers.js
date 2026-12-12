@@ -99,6 +99,20 @@ export function round2(val) {
   return Math.round((Number(val) || 0) * 100) / 100;
 }
 
+export function getCairoTodayIso() {
+  try {
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Cairo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    return fmt.format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
 export function normalizeBankTxStatus(status = "not_yet") {
   const s = String(status || "not_yet").trim().toLowerCase();
   if (VALID_BANK_TX_STATUSES.has(s)) return s;

@@ -29,6 +29,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions, fileToDataUrl } from '../../firebase';
 import { inferBankGroup, getAccountDisplayName } from '../../utils/bankEngine';
+import { round2 } from '../../utils/numberUtils';
 import {
   CHEQUE_DATE_FORMATS,
   DEFAULT_CHEQUE_PRINT_TEMPLATES,
@@ -96,7 +97,6 @@ const DUMMY_CHEQUE = {
   tafqeetOverride: '',
 };
 
-const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const round1 = (n) => Math.round(Number(n) * 10) / 10;
 
 export default function BankChequesWorkspace({

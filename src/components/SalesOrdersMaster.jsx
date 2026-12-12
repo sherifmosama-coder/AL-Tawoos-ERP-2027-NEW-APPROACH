@@ -233,110 +233,149 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
   // 1. Subscribe to Sales Orders
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'sales_orders'), (snapshot) => {
-      const loaded = snapshot.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((d) => !d.isDeleted);
-      // Sort newest invoice date first, then base serial descending (with child split portions ascending under same base)
-      loaded.sort((a, b) => {
-        const dateComp = String(b.invoiceDate || '').localeCompare(String(a.invoiceDate || ''));
-        if (dateComp !== 0) return dateComp;
-        const pa = parseOrderSerialParts(a);
-        const pb = parseOrderSerialParts(b);
-        if (pa.baseNum !== pb.baseNum) return pb.baseNum - pa.baseNum;
-        return pa.splitIndex - pb.splitIndex;
-      });
-      setOrders(loaded);
-      setLoading(false);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'sales_orders'),
+      (snapshot) => {
+        const loaded = snapshot.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((d) => !d.isDeleted);
+        // Sort newest invoice date first, then base serial descending (with child split portions ascending under same base)
+        loaded.sort((a, b) => {
+          const dateComp = String(b.invoiceDate || '').localeCompare(String(a.invoiceDate || ''));
+          if (dateComp !== 0) return dateComp;
+          const pa = parseOrderSerialParts(a);
+          const pb = parseOrderSerialParts(b);
+          if (pa.baseNum !== pb.baseNum) return pb.baseNum - pa.baseNum;
+          return pa.splitIndex - pb.splitIndex;
+        });
+        setOrders(loaded);
+        setLoading(false);
+      },
+      (err) => {
+        console.error('[Firestore listener error] sales_orders:', err);
+        setLoading(false);
+      }
+    );
     return () => unsub();
   }, []);
 
   // 1b. Subscribe to active Sales Invoices for live ETA PDF Archive & Status visibility on Sales Orders
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'sales_invoices'), (snapshot) => {
-      const grouped = {};
-      snapshot.docs.forEach((d) => {
-        const data = { id: d.id, docId: d.id, ...d.data() };
-        const st = String(data.status || 'issued').toLowerCase();
-        if (st === 'voided' || st === 'superseded' || data.isLatestVersion === false) return;
-        if (!data.orderId) return;
-        if (!grouped[data.orderId]) grouped[data.orderId] = [];
-        grouped[data.orderId].push(data);
-      });
-      setInvoicesByOrderId(grouped);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'sales_invoices'),
+      (snapshot) => {
+        const grouped = {};
+        snapshot.docs.forEach((d) => {
+          const data = { id: d.id, docId: d.id, ...d.data() };
+          const st = String(data.status || 'issued').toLowerCase();
+          if (st === 'voided' || st === 'superseded' || data.isLatestVersion === false) return;
+          if (!data.orderId) return;
+          if (!grouped[data.orderId]) grouped[data.orderId] = [];
+          grouped[data.orderId].push(data);
+        });
+        setInvoicesByOrderId(grouped);
+      },
+      (err) => console.error('[Firestore listener error] sales_invoices:', err)
+    );
     return () => unsub();
   }, []);
 
   // 2. Subscribe to Clients
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'clients'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      loaded.sort((a, b) => (a.tradeNameAr || a.name || '').localeCompare(b.tradeNameAr || b.name || '', 'ar'));
-      setClients(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'clients'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        loaded.sort((a, b) => (a.tradeNameAr || a.name || '').localeCompare(b.tradeNameAr || b.name || '', 'ar'));
+        setClients(loaded);
+      },
+      (err) => console.error('[Firestore listener error] clients:', err)
+    );
     return () => unsub();
   }, []);
 
   // 3. Subscribe to Finished Products
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'finished_products'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      loaded.sort((a, b) => (a.nameAr || '').localeCompare(b.nameAr || '', 'ar'));
-      setProducts(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'finished_products'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        loaded.sort((a, b) => (a.nameAr || '').localeCompare(b.nameAr || '', 'ar'));
+        setProducts(loaded);
+      },
+      (err) => console.error('[Firestore listener error] finished_products:', err)
+    );
     return () => unsub();
   }, []);
 
   // 4. Subscribe to Finished Product Categories
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'finished_product_categories'), (snapshot) => {
-      if (!snapshot.empty) {
-        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        loaded.sort((a, b) => (Number(a.sortOrder) || 99) - (Number(b.sortOrder) || 99));
-        setProductCategories(loaded);
-      }
-    });
+    const unsub = onSnapshot(
+      collection(db, 'finished_product_categories'),
+      (snapshot) => {
+        if (!snapshot.empty) {
+          const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+          loaded.sort((a, b) => (Number(a.sortOrder) || 99) - (Number(b.sortOrder) || 99));
+          setProductCategories(loaded);
+        }
+      },
+      (err) => console.error('[Firestore listener error] finished_product_categories:', err)
+    );
     return () => unsub();
   }, []);
 
   // 5. Subscribe to Price Lists
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'price_lists'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setPriceLists(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'price_lists'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setPriceLists(loaded);
+      },
+      (err) => console.error('[Firestore listener error] price_lists:', err)
+    );
     return () => unsub();
   }, []);
 
   // 5b. Subscribe to Client Contracts (Contracts & On-Invoice Discount Schedules)
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'client_contracts'), (snapshot) => {
-      const all = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setInvoiceDiscountSchedules(all.filter((d) => d.recordType === 'invoice_discount'));
-      setClientContracts(all.filter((d) => !d.recordType || d.recordType === 'contract'));
-    });
+    const unsub = onSnapshot(
+      collection(db, 'client_contracts'),
+      (snapshot) => {
+        const all = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setInvoiceDiscountSchedules(all.filter((d) => d.recordType === 'invoice_discount'));
+        setClientContracts(all.filter((d) => !d.recordType || d.recordType === 'contract'));
+      },
+      (err) => console.error('[Firestore listener error] client_contracts:', err)
+    );
     return () => unsub();
   }, []);
 
   // 6. Subscribe to Pricing Strategies
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'pricing_strategies'), (snapshot) => {
-      if (!snapshot.empty) {
-        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setStrategies(loaded);
-      }
-    });
+    const unsub = onSnapshot(
+      collection(db, 'pricing_strategies'),
+      (snapshot) => {
+        if (!snapshot.empty) {
+          const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+          setStrategies(loaded);
+        }
+      },
+      (err) => console.error('[Firestore listener error] pricing_strategies:', err)
+    );
     return () => unsub();
   }, []);
 
   // 7. Subscribe to Client Segments
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'client_segments'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setSegments(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'client_segments'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setSegments(loaded);
+      },
+      (err) => console.error('[Firestore listener error] client_segments:', err)
+    );
     return () => unsub();
   }, []);
 
@@ -354,27 +393,39 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
   // 8. Subscribe to Fleet Vehicles
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'vehicles'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      loaded.sort((a, b) => (a.plateNumber || a.code || '').localeCompare(b.plateNumber || b.code || '', 'ar'));
-      setVehicles(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'vehicles'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        loaded.sort((a, b) => (a.plateNumber || a.code || '').localeCompare(b.plateNumber || b.code || '', 'ar'));
+        setVehicles(loaded);
+      },
+      (err) => console.error('[Firestore listener error] vehicles:', err)
+    );
     return () => unsub();
   }, []);
 
   // 8b. Subscribe to Truck Dispatches (synced DD-XXXXX / RET-XXXXX doc numbers & return discrepancy alerts)
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'truck_dispatches'), (snapshot) => {
-      setTruckDispatches(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsub = onSnapshot(
+      collection(db, 'truck_dispatches'),
+      (snapshot) => {
+        setTruckDispatches(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      (err) => console.error('[Firestore listener error] truck_dispatches:', err)
+    );
     return () => unsub();
   }, []);
 
   // 8c. Subscribe to Unified Personnel Directory (for Sales Rep dropdown)
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'employees'), (snapshot) => {
-      setEmployees(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsub = onSnapshot(
+      collection(db, 'employees'),
+      (snapshot) => {
+        setEmployees(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      (err) => console.error('[Firestore listener error] employees:', err)
+    );
     return () => unsub();
   }, []);
 
