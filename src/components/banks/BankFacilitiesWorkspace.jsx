@@ -42,6 +42,7 @@ import {
 } from '../../utils/facilityProgramsEngine';
 import FacilityProgramModal from './FacilityProgramModal';
 import AdaptiveSelect from './AdaptiveSelect';
+import { canAccessAction } from '../../config/appArchitecture';
 
 function useNativeDialogController(isOpen, onClose) {
   const ref = useRef(null);
@@ -107,10 +108,16 @@ export default function BankFacilitiesWorkspace({
   isAr = true,
 }) {
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
-  const bankPerms = permissions?.actions?.banks || {};
-  const canConfigure = isGeneralAdmin || Boolean(bankPerms.canConfigureBanks);
+  const canConfigure =
+    isGeneralAdmin ||
+    canAccessAction(permissions, 'banks', 'canManageFacilityPrograms', currentUser) ||
+    canAccessAction(permissions, 'banks', 'canConfigureBanks', currentUser);
   const canTransact =
-    isGeneralAdmin || bankPerms.canCreateBankTx !== false || bankPerms.canEditBankTx !== false;
+    isGeneralAdmin ||
+    canAccessAction(permissions, 'banks', 'canPostFacilityTransactions', currentUser);
+  const canManageFundNav =
+    isGeneralAdmin ||
+    canAccessAction(permissions, 'banks', 'canManageFundNav', currentUser);
 
   const sortedAllBanks = useMemo(() => sortBankAccountsGlobal(banksList), [banksList]);
   const loanAccounts = useMemo(
@@ -1219,24 +1226,26 @@ export default function BankFacilitiesWorkspace({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isFetchingNav}
-                      onClick={() => handleManualFetchNavOnline(activeFund.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${isFetchingNav ? 'animate-spin' : ''}`} />
-                      <span>{isAr ? 'فحص السعر أونلاين (11 ص)' : 'Check NAV Online'}</span>
-                    </button>
-                    {canTransact && (
-                      <button
-                        type="button"
-                        onClick={() => openNavConfirmationModal(activeFund, null, 'nav_revaluation')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black cursor-pointer"
-                      >
-                        <TrendingUp className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'تحديث السعر / شراء أو استرداد' : 'Update NAV / Trade Units'}</span>
-                      </button>
+                    {canManageFundNav && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isFetchingNav}
+                          onClick={() => handleManualFetchNavOnline(activeFund.id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${isFetchingNav ? 'animate-spin' : ''}`} />
+                          <span>{isAr ? 'فحص السعر أونلاين (11 ص)' : 'Check NAV Online'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openNavConfirmationModal(activeFund, null, 'nav_revaluation')}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black cursor-pointer"
+                        >
+                          <TrendingUp className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'تحديث السعر / شراء أو استرداد' : 'Update NAV / Trade Units'}</span>
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -1265,7 +1274,7 @@ export default function BankFacilitiesWorkspace({
                             : 'Confirm explicitly before updating balance and today’s ledger.'}
                       </p>
                     </div>
-                    {canTransact && (
+                    {canManageFundNav && (
                       <button
                         type="button"
                         onClick={() =>

@@ -42,6 +42,7 @@ import BankTxAuditModal from './BankTxAuditModal';
 import AttachmentViewerModal from '../AttachmentViewerModal';
 import SearchableSelect from '../SearchableSelect';
 import AdaptiveSelect from './AdaptiveSelect';
+import { canAccessAction } from '../../config/appArchitecture';
 import { RowCommentButton, RowCommentMenuItem } from '../comments';
 
 export default function BankTransactionsJournal({
@@ -64,12 +65,11 @@ export default function BankTransactionsJournal({
   isAr = true,
 }) {
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
-  const bankPerms = permissions?.actions?.banks || {};
-  const canCreateBankTx = isGeneralAdmin || bankPerms.canCreateBankTx !== false;
-  const canEditBankTx = isGeneralAdmin || bankPerms.canEditBankTx !== false;
-  const canMarkRevised = isGeneralAdmin || Boolean(bankPerms.canMarkRevised);
-  const canReverseOrCancelBankTx = isGeneralAdmin || Boolean(bankPerms.canReverseOrCancelBankTx);
-  const canViewBankAudit = isGeneralAdmin || bankPerms.canViewBankAudit !== false;
+  const canCreateBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canCreateBankTx', currentUser);
+  const canEditBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canEditBankTx', currentUser);
+  const canMarkRevised = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canMarkRevised', currentUser);
+  const canReverseOrCancelBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canReverseOrCancelBankTx', currentUser);
+  const canViewBankAudit = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canViewBankAudit', currentUser);
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');

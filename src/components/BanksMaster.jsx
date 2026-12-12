@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import { canAccessAction } from '../config/appArchitecture';
 import {
   Landmark,
   Settings,
@@ -49,10 +50,32 @@ export default function BanksMaster({
   isAr = true,
 }) {
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
-  const bankPerms = permissions?.actions?.banks || {};
-  const canConfigureBanks = isGeneralAdmin || Boolean(bankPerms.canConfigureBanks);
-  const canEditBankTx = isGeneralAdmin || bankPerms.canEditBankTx !== false;
+  const canViewOverview = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canView', currentUser);
+  const canReorderBankAccounts = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canReorderBankAccounts', currentUser);
+  const canViewFacilities = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canViewFacilities', currentUser);
+  const canManageFacilityPrograms = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canManageFacilityPrograms', currentUser);
+  const canViewJournal = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canViewJournal', currentUser);
+  const canCreateBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canCreateBankTx', currentUser);
+  const canEditBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canEditBankTx', currentUser);
+  const canViewStatements = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canViewStatements', currentUser);
+  const canViewCheques = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canViewCheques', currentUser);
+  const canIssueCheque = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canIssueCheque', currentUser);
+  const canPrintCheque = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canPrintCheque', currentUser);
+  const canCalibrateChequeTemplates = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canCalibrateChequeTemplates', currentUser);
+  const canManageChequeBooks = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canManageChequeBooks', currentUser);
+  const canConfigureBanks = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canConfigureBanks', currentUser);
+  const canAccessConfigSubtab = canConfigureBanks || canManageFacilityPrograms || canManageChequeBooks;
   const canOpenMasterData = isGeneralAdmin || permissions?.modules?.bank_accounts !== false;
+
+  const firstAllowedSubTab = useMemo(() => {
+    if (canViewOverview) return 'overview';
+    if (canViewFacilities) return 'facilities';
+    if (canViewJournal) return 'journal';
+    if (canViewStatements) return 'statements';
+    if (canViewCheques) return 'cheques';
+    if (canAccessConfigSubtab) return 'configuration';
+    return 'overview';
+  }, [canViewOverview, canViewFacilities, canViewJournal, canViewStatements, canViewCheques, canAccessConfigSubtab]);
 
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -102,6 +125,29 @@ export default function BanksMaster({
       window.removeEventListener('app_focus_bank_tx', onFocusBankTx);
     };
   }, []);
+
+  useEffect(() => {
+    const allowedMap = {
+      overview: canViewOverview,
+      facilities: canViewFacilities,
+      journal: canViewJournal,
+      statements: canViewStatements,
+      cheques: canViewCheques,
+      configuration: canAccessConfigSubtab,
+    };
+    if (!allowedMap[activeSubTab] && firstAllowedSubTab && firstAllowedSubTab !== activeSubTab) {
+      setActiveSubTab(firstAllowedSubTab);
+    }
+  }, [
+    activeSubTab,
+    canViewOverview,
+    canViewFacilities,
+    canViewJournal,
+    canViewStatements,
+    canViewCheques,
+    canAccessConfigSubtab,
+    firstAllowedSubTab,
+  ]);
 
   useEffect(() => {
     syncTabHashParams(['banks'], 'finance', (params) => {
@@ -346,118 +392,130 @@ export default function BanksMaster({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => handleSelectSubTab('configuration')}
-          aria-current={activeSubTab === 'configuration' ? 'page' : undefined}
-          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
-            activeSubTab === 'configuration'
-              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-              : 'bg-white/70 text-slate-500 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900'
-          }`}
-        >
-          <Settings className={`h-3 w-3 shrink-0 ${activeSubTab === 'configuration' ? 'text-emerald-400' : 'text-slate-400'}`} />
-          <span>{isAr ? 'التهيئة والإعدادات' : 'Configuration'}</span>
-        </button>
+        {canAccessConfigSubtab && (
+          <button
+            type="button"
+            onClick={() => handleSelectSubTab('configuration')}
+            aria-current={activeSubTab === 'configuration' ? 'page' : undefined}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer border ${
+              activeSubTab === 'configuration'
+                ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                : 'bg-white/70 text-slate-500 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <Settings className={`h-3 w-3 shrink-0 ${activeSubTab === 'configuration' ? 'text-emerald-400' : 'text-slate-400'}`} />
+            <span>{isAr ? 'التهيئة والإعدادات' : 'Configuration'}</span>
+          </button>
+        )}
       </div>
 
       {/* Primary Subtabs Navigation Bar */}
       <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-2 w-full">
-          <button
-            type="button"
-            onClick={() => handleSelectSubTab('overview')}
-            aria-current={activeSubTab === 'overview' ? 'page' : undefined}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-              activeSubTab === 'overview'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <Landmark className="h-4 w-4 shrink-0" />
-            <span>{isAr ? 'دليل الحسابات والأرصدة' : 'Accounts Directory Overview'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-              activeSubTab === 'overview' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-            }`}>
-              {banksList.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectSubTab('facilities')}
-            aria-current={activeSubTab === 'facilities' ? 'page' : undefined}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-              activeSubTab === 'facilities'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <TrendingUp className="h-4 w-4 shrink-0" />
-            <span>{isAr ? 'القروض والتسهيلات وصناديق الاستثمار' : 'Loans, Overdrafts & Funds'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectSubTab('journal')}
-            aria-current={activeSubTab === 'journal' ? 'page' : undefined}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-              activeSubTab === 'journal'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <FileSpreadsheet className="h-4 w-4 shrink-0" />
-            <span>{isAr ? 'سجل الحركات البنكية' : 'Transactions Journal'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-              activeSubTab === 'journal' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-            }`}>
-              {bankTransactions.length}
-            </span>
-            {pendingBankTxCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-100 text-amber-800 border border-amber-200">
-                {pendingBankTxCount} {isAr ? 'معلق' : 'pend'}
+          {canViewOverview && (
+            <button
+              type="button"
+              onClick={() => handleSelectSubTab('overview')}
+              aria-current={activeSubTab === 'overview' ? 'page' : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+                activeSubTab === 'overview'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Landmark className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'دليل الحسابات والأرصدة' : 'Accounts Directory Overview'}</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                activeSubTab === 'overview' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {banksList.length}
               </span>
-            )}
-          </button>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => handleSelectSubTab('statements')}
-            aria-current={activeSubTab === 'statements' ? 'page' : undefined}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-              activeSubTab === 'statements'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <CalendarDays className="h-4 w-4 shrink-0" />
-            <span>{isAr ? 'كشوف الحساب البنكية' : 'Bank Statements'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-              activeSubTab === 'statements' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-            }`}>
-              {bankStatements.length}
-            </span>
-          </button>
+          {canViewFacilities && (
+            <button
+              type="button"
+              onClick={() => handleSelectSubTab('facilities')}
+              aria-current={activeSubTab === 'facilities' ? 'page' : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+                activeSubTab === 'facilities'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <TrendingUp className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'القروض والتسهيلات وصناديق الاستثمار' : 'Loans, Overdrafts & Funds'}</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => handleSelectSubTab('cheques')}
-            aria-current={activeSubTab === 'cheques' ? 'page' : undefined}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-              activeSubTab === 'cheques'
-                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            <Printer className="h-4 w-4 shrink-0" />
-            <span>{isAr ? 'الشيكات وطباعتها' : 'Cheques & Printing'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-              activeSubTab === 'cheques' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-            }`}>
-              {bankTransactions.filter((tx) => !tx.isDeleted && tx.tranxType === 'cheque_out').length}
-            </span>
-          </button>
+          {canViewJournal && (
+            <button
+              type="button"
+              onClick={() => handleSelectSubTab('journal')}
+              aria-current={activeSubTab === 'journal' ? 'page' : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+                activeSubTab === 'journal'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <FileSpreadsheet className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'سجل الحركات البنكية' : 'Transactions Journal'}</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                activeSubTab === 'journal' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {bankTransactions.length}
+              </span>
+              {pendingBankTxCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-100 text-amber-800 border border-amber-200">
+                  {pendingBankTxCount} {isAr ? 'معلق' : 'pend'}
+                </span>
+              )}
+            </button>
+          )}
+
+          {canViewStatements && (
+            <button
+              type="button"
+              onClick={() => handleSelectSubTab('statements')}
+              aria-current={activeSubTab === 'statements' ? 'page' : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+                activeSubTab === 'statements'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <CalendarDays className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'كشوف الحساب البنكية' : 'Bank Statements'}</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                activeSubTab === 'statements' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {bankStatements.length}
+              </span>
+            </button>
+          )}
+
+          {canViewCheques && (
+            <button
+              type="button"
+              onClick={() => handleSelectSubTab('cheques')}
+              aria-current={activeSubTab === 'cheques' ? 'page' : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+                activeSubTab === 'cheques'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Printer className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'الشيكات وطباعتها' : 'Cheques & Printing'}</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                activeSubTab === 'cheques' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {bankTransactions.filter((tx) => !tx.isDeleted && tx.tranxType === 'cheque_out').length}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -547,7 +605,7 @@ export default function BanksMaster({
               ))}
             </select>
 
-            {canConfigureBanks && banksList.length > 1 && (
+            {canReorderBankAccounts && banksList.length > 1 && (
               <div className="flex items-center gap-2 ms-auto">
                 {!isReorderMode ? (
                   <button
@@ -845,7 +903,7 @@ export default function BanksMaster({
                       <span className="font-mono text-slate-500">{bank.accountNumber}</span>
                       {!isReorderMode && (
                         <div className="flex items-center gap-1.5">
-                          {['loan', 'overdraft', 'investment'].includes(bank.accountType) && (
+                          {canViewFacilities && ['loan', 'overdraft', 'investment'].includes(bank.accountType) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -858,30 +916,34 @@ export default function BanksMaster({
                               <span>{isAr ? 'إدارة' : 'Manage'}</span>
                             </button>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setStatementsModalAccountId(bank.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 font-bold transition cursor-pointer"
-                          >
-                            <FileText className="h-3 w-3" />
-                            <span>{isAr ? 'كشوف الحساب' : 'Statements'}</span>
-                            {stmtCount > 0 && (
-                              <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white font-mono text-[9px]">
-                                {stmtCount}
-                              </span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setJournalAccountSeed(bank.id);
-                              handleSelectSubTab('journal');
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer"
-                          >
-                            <span>{isAr ? 'سجل الحركات' : 'Journal'}</span>
-                            <ArrowRight className={`h-2.5 w-2.5 ${isAr ? 'rotate-180' : ''}`} />
-                          </button>
+                          {canViewStatements && (
+                            <button
+                              type="button"
+                              onClick={() => setStatementsModalAccountId(bank.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 text-slate-800 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 font-bold transition cursor-pointer"
+                            >
+                              <FileText className="h-3 w-3" />
+                              <span>{isAr ? 'كشوف الحساب' : 'Statements'}</span>
+                              {stmtCount > 0 && (
+                                <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white font-mono text-[9px]">
+                                  {stmtCount}
+                                </span>
+                              )}
+                            </button>
+                          )}
+                          {canViewJournal && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setJournalAccountSeed(bank.id);
+                                handleSelectSubTab('journal');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer"
+                            >
+                              <span>{isAr ? 'سجل الحركات' : 'Journal'}</span>
+                              <ArrowRight className={`h-2.5 w-2.5 ${isAr ? 'rotate-180' : ''}`} />
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -963,28 +1025,32 @@ export default function BanksMaster({
       )}
 
       {/* VIEW 3B: OUTGOING CHEQUES & PRINTING */}
-      {activeSubTab === 'cheques' && (
+      {activeSubTab === 'cheques' && canViewCheques && (
         <BankChequesWorkspace
           banksList={banksList}
           bankConfig={bankConfig}
           bankTransactions={bankTransactions}
           suppliersList={suppliersList}
           currentUser={currentUser}
-          canCreateBankTx={isGeneralAdmin || bankPerms.canCreateBankTx !== false}
-          canEditBankTx={canEditBankTx}
-          canConfigureBanks={canConfigureBanks}
+          canCreateBankTx={canIssueCheque}
+          canEditBankTx={canIssueCheque}
+          canPrintCheque={canPrintCheque}
+          canCalibrateChequeTemplates={canCalibrateChequeTemplates}
+          canManageChequeBooks={canManageChequeBooks || canConfigureBanks}
           onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
           isAr={isAr}
         />
       )}
 
       {/* VIEW 4: SECONDARY CONFIGURATION TAB */}
-      {activeSubTab === 'configuration' && (
+      {activeSubTab === 'configuration' && canAccessConfigSubtab && (
         <BanksConfigTab
           banksList={banksList}
           bankConfig={bankConfig}
           currentUser={currentUser}
           canEditConfig={canConfigureBanks}
+          canManageFacilityPrograms={canManageFacilityPrograms}
+          canManageChequeBooks={canManageChequeBooks}
           canOpenMasterData={canOpenMasterData}
           onNavigateToBankMaster={onNavigateToBankMaster}
           isAr={isAr}

@@ -103,10 +103,15 @@ export default function BankChequesWorkspace({
   currentUser = {},
   canCreateBankTx = true,
   canEditBankTx = true,
+  canPrintCheque = true,
+  canCalibrateChequeTemplates = false,
+  canManageChequeBooks = false,
   canConfigureBanks = false,
   onOpenConfigChequeBooks = () => {},
   isAr = true,
 }) {
+  const canEditBooks = Boolean(canManageChequeBooks || canConfigureBanks);
+  const canCalibrate = Boolean(canCalibrateChequeTemplates || canConfigureBanks);
   const [viewMode, setViewMode] = useState('register'); // 'register' | 'books' | 'studio'
   const [accountFilter, setAccountFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -414,6 +419,7 @@ export default function BankChequesWorkspace({
   }, []);
 
   const startFieldInteraction = (e, fieldKey, mode) => {
+    if (!canCalibrate) return;
     e.stopPropagation();
     if (e.cancelable) e.preventDefault();
     setSelectedFieldKey(fieldKey);
@@ -600,7 +606,7 @@ export default function BankChequesWorkspace({
   };
 
   const handleMarkVoidLeaf = async () => {
-    if (!voidTarget || !canConfigureBanks) return;
+    if (!voidTarget || !canEditBooks) return;
     setIsSavingVoid(true);
     try {
       const nextBooks = chequeBookRanges.map((b) => {
@@ -642,7 +648,7 @@ export default function BankChequesWorkspace({
   };
 
   const handleRestoreVoidLeaf = async (book, serial) => {
-    if (!canConfigureBanks) return;
+    if (!canEditBooks) return;
     try {
       const nextBooks = chequeBookRanges.map((b) => {
         if (b.id !== book.id) return b;
@@ -670,7 +676,7 @@ export default function BankChequesWorkspace({
   };
 
   const handleSaveTemplateCalibration = async () => {
-    if (!canConfigureBanks) return;
+    if (!canCalibrate) return;
     setIsSavingTemplate(true);
     try {
       const nextTemplates = {
@@ -708,6 +714,7 @@ export default function BankChequesWorkspace({
   };
 
   const handlePrintChequeLeaf = async () => {
+    if (!canPrintCheque) return;
     window.print();
     if (!activeStudioCheque.isDummy && activeStudioCheque.id) {
       try {
@@ -787,7 +794,7 @@ export default function BankChequesWorkspace({
           fontWeight: f.fontWeight || '700',
           textAlign: f.align || (f.dir === 'ltr' ? 'center' : 'right'),
           color: '#000',
-          cursor: 'move',
+          cursor: canCalibrate ? 'move' : 'default',
           userSelect: 'none',
           lineHeight: fieldKey === 'crossing' ? 0.85 : fieldKey === 'amountWords' ? 1.35 : 1.15,
           letterSpacing:
@@ -798,15 +805,17 @@ export default function BankChequesWorkspace({
               : undefined,
         }}
         className={`group transition-shadow ${
-          isSelected
+          canCalibrate && isSelected
             ? 'cheque-field-selected ring-2 ring-indigo-600 bg-indigo-50/15 z-20'
-            : 'cheque-field-hover hover:ring-1 hover:ring-indigo-400/70 z-10'
+            : canCalibrate
+            ? 'cheque-field-hover hover:ring-1 hover:ring-indigo-400/70 z-10'
+            : 'z-10'
         }`}
       >
         {contentNode}
 
         {/* Mouse handles (always hidden during print via .no-print-guide) */}
-        {isSelected && (
+        {canCalibrate && isSelected && (
           <>
             {/* Left width handle */}
             <div
@@ -1134,15 +1143,17 @@ export default function BankChequesWorkspace({
                           </td>
                           <td className="px-3 py-2.5 text-end">
                             <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => openPrintStudioForCheque(tx)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
-                                title={isAr ? 'طباعة الشيك' : 'Print Cheque'}
-                              >
-                                <Printer className="h-3 w-3" />
-                                <span>{isAr ? 'طباعة' : 'Print'}</span>
-                              </button>
+                              {canPrintCheque && (
+                                <button
+                                  type="button"
+                                  onClick={() => openPrintStudioForCheque(tx)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
+                                  title={isAr ? 'طباعة الشيك' : 'Print Cheque'}
+                                >
+                                  <Printer className="h-3 w-3" />
+                                  <span>{isAr ? 'طباعة' : 'Print'}</span>
+                                </button>
+                              )}
                               {canEditBankTx && (tx.status === 'not_yet' || tx.status === 'expected') && (
                                 <>
                                   <button
@@ -1199,7 +1210,7 @@ export default function BankChequesWorkspace({
               </span>
             </div>
 
-            {canConfigureBanks && (
+            {canEditBooks && (
               <button
                 type="button"
                 onClick={onOpenConfigChequeBooks}
@@ -1257,9 +1268,11 @@ export default function BankChequesWorkspace({
                         <button
                           key={leaf.serial}
                           type="button"
-                          onClick={() => openPrintStudioForCheque(leaf.tx)}
+                          onClick={() => canPrintCheque && openPrintStudioForCheque(leaf.tx)}
                           title={`${leaf.tx.payeeDisplayName || leaf.tx.partnerName || ''} — ${Number(leaf.tx.credit || 0).toLocaleString('en-US')}`}
-                          className="p-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-center cursor-pointer transition"
+                          className={`p-1.5 rounded-lg border border-blue-200 bg-blue-50 text-center transition ${
+                            canPrintCheque ? 'hover:bg-blue-100 cursor-pointer' : 'cursor-default'
+                          }`}
                         >
                           <div className="text-[11px] font-mono font-black text-blue-900">{leaf.serial}</div>
                           <div className="text-[9px] font-bold text-blue-700 truncate">
@@ -1273,9 +1286,11 @@ export default function BankChequesWorkspace({
                         <button
                           key={leaf.serial}
                           type="button"
-                          onClick={() => canConfigureBanks && handleRestoreVoidLeaf(book, leaf.serial)}
+                          onClick={() => canEditBooks && handleRestoreVoidLeaf(book, leaf.serial)}
                           title={leaf.voidInfo?.reason || (isAr ? 'ملغي / تالف' : 'Voided')}
-                          className="p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-center cursor-pointer transition opacity-80 hover:opacity-100"
+                          className={`p-1.5 rounded-lg border border-rose-200 bg-rose-50 text-center transition opacity-80 ${
+                            canEditBooks ? 'hover:opacity-100 cursor-pointer' : 'cursor-default'
+                          }`}
                         >
                           <div className="text-[11px] font-mono font-bold text-rose-700 line-through">
                             {leaf.serial}
@@ -1304,7 +1319,7 @@ export default function BankChequesWorkspace({
                               presetSerial: leaf.serial,
                             })
                           }
-                          className="w-full cursor-pointer"
+                          className={`w-full ${canCreateBankTx ? 'cursor-pointer' : 'cursor-default'}`}
                           title={isAr ? 'إصدار وطباعة هذا الشيك' : 'Issue & Print this serial'}
                         >
                           <div
@@ -1315,7 +1330,7 @@ export default function BankChequesWorkspace({
                             {leaf.serial}
                           </div>
                         </button>
-                        {canConfigureBanks && (
+                        {canEditBooks && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1467,44 +1482,48 @@ export default function BankChequesWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={handlePrintChequeLeaf}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold cursor-pointer shadow-xs"
-              >
-                <Printer className="h-4 w-4" />
-                <span>{isAr ? 'طباعة ورقة الشيك الآن' : 'Print Cheque Leaf'}</span>
-              </button>
-
-              {canConfigureBanks && (
+              {canPrintCheque && (
                 <button
                   type="button"
-                  disabled={isSavingTemplate}
-                  onClick={handleSaveTemplateCalibration}
-                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                  title={isAr ? 'حفظ تعديلات الماوس والقالب للبنك' : 'Save template & mouse layout'}
+                  onClick={handlePrintChequeLeaf}
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold cursor-pointer shadow-xs"
                 >
-                  <Save className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'حفظ' : 'Save'}</span>
+                  <Printer className="h-4 w-4" />
+                  <span>{isAr ? 'طباعة ورقة الشيك الآن' : 'Print Cheque Leaf'}</span>
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setShowCalibration((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
-                  showCalibration
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <Sliders className="h-3.5 w-3.5" />
-                <span>{isAr ? 'دقيق' : 'Fine'}</span>
-              </button>
+              {canCalibrate && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSavingTemplate}
+                    onClick={handleSaveTemplateCalibration}
+                    className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                    title={isAr ? 'حفظ تعديلات الماوس والقالب للبنك' : 'Save template & mouse layout'}
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'حفظ' : 'Save'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCalibration((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                      showCalibration
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Sliders className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'دقيق' : 'Fine'}</span>
+                  </button>
+                </>
+              )}
             </div>
 
             {/* Calibration Drawer */}
-            {showCalibration && (
+            {canCalibrate && showCalibration && (
               <div className="border-t border-slate-200 pt-3 space-y-3">
                 <div className="grid grid-cols-3 gap-2">
                   <div>
@@ -1625,7 +1644,8 @@ export default function BankChequesWorkspace({
           {/* 1:1 Interactive Cheque Canvas Column */}
           <div className="xl:col-span-8 bg-slate-100 border border-slate-200 rounded-2xl p-4 space-y-3 overflow-x-auto">
             {/* Selected Field Floating Toolbar */}
-            <div className="no-print bg-white border border-slate-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            {canCalibrate && (
+              <div className="no-print bg-white border border-slate-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 font-black text-indigo-700">
                   <Move className="h-3.5 w-3.5" />
@@ -1727,14 +1747,19 @@ export default function BankChequesWorkspace({
                   ))}
                 </div>
               </div>
-            </div>
+              </div>
+            )}
 
             <div className="no-print text-[11px] font-bold text-slate-500 flex flex-wrap items-center justify-between gap-2 px-1">
               <span className="inline-flex items-center gap-1.5">
                 <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
-                {isAr
-                  ? 'اسحب أي عنصر بالماوس لتحريكه • اسحب الحواف الجانبية لتغيير العرض • اسحب الدائرة البرتقالية لتكبير/تصغير الخط'
-                  : 'Drag any element to reposition • Drag side handles for width • Drag amber corner handle to resize font'}
+                {canCalibrate
+                  ? (isAr
+                    ? 'اسحب أي عنصر بالماوس لتحريكه • اسحب الحواف الجانبية لتغيير العرض • اسحب الدائرة البرتقالية لتكبير/تصغير الخط'
+                    : 'Drag any element to reposition • Drag side handles for width • Drag amber corner handle to resize font')
+                  : (isAr
+                    ? 'وضع المعاينة والطباعة الفورية (1:1) — القالب محمي من التعديل حسب الصلاحيات'
+                    : '1:1 Print Preview Mode — Template positions locked by RBAC')}
               </span>
               <span className="font-mono text-[10px] text-slate-400">
                 {templateDraft.pageWidthIn}" × {templateDraft.pageHeightIn}"

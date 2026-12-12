@@ -41,11 +41,20 @@ export default function BanksConfigTab({
   bankConfig = {},
   currentUser = {},
   canEditConfig = false,
+  canManageFacilityPrograms = false,
+  canManageChequeBooks = false,
   canOpenMasterData = false,
   onNavigateToBankMaster = () => {},
   isAr = true,
 }) {
-  const [subSection, setSubSection] = useState('accounts'); // 'accounts' | 'rules' | 'cheque_books' | 'counterparties'
+  const canEditFacilities = Boolean(canEditConfig || canManageFacilityPrograms);
+  const canEditBooks = Boolean(canEditConfig || canManageChequeBooks);
+  const [subSection, setSubSection] = useState(() => {
+    if (canEditConfig) return 'accounts';
+    if (canManageFacilityPrograms) return 'facilities';
+    if (canManageChequeBooks) return 'cheque_books';
+    return 'accounts';
+  }); // 'accounts' | 'rules' | 'cheque_books' | 'counterparties'
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -247,7 +256,7 @@ export default function BanksConfigTab({
   // Handler 4: Cheque Book Ranges
   const handleAddChequeBook = async (e) => {
     e.preventDefault();
-    if (!canEditConfig) return;
+    if (!canEditBooks) return;
     const acc = banksList.find((b) => b.id === bookForm.accountId);
     if (!acc) {
       setErrorMsg(isAr ? 'يرجى اختيار الحساب البنكي' : 'Select a bank account');
@@ -296,7 +305,7 @@ export default function BanksConfigTab({
   };
 
   const handleToggleChequeBook = async (bookId) => {
-    if (!canEditConfig) return;
+    if (!canEditBooks) return;
     const nextBooks = chequeBookRanges.map((b) =>
       b.id === bookId ? { ...b, isActive: !b.isActive } : b
     );
@@ -304,7 +313,7 @@ export default function BanksConfigTab({
   };
 
   const handleDeleteChequeBook = async (bookId) => {
-    if (!canEditConfig) return;
+    if (!canEditBooks) return;
     const nextBooks = chequeBookRanges.filter((b) => b.id !== bookId);
     await persistBankConfigPatch({ chequeBookRanges: nextBooks });
     showToast(isAr ? 'تم حذف الدفتر' : 'Cheque book removed');
@@ -354,12 +363,24 @@ export default function BanksConfigTab({
   };
 
   const SUB_TABS = [
-    { id: 'accounts', labelAr: 'الحسابات والأرصدة الافتتاحية', labelEn: 'Accounts & Opening Balances', icon: Landmark },
-    { id: 'branding', labelAr: 'الشعارات والألوان', labelEn: 'Logos & Color Schemes', icon: Palette },
-    { id: 'facilities', labelAr: 'التسهيلات والصناديق', labelEn: 'Facilities and Funds', icon: Sparkles },
-    { id: 'rules', labelAr: 'قواعد العمولات وأيام التسوية', labelEn: 'Fee & Clearing Rules', icon: SlidersHorizontal },
-    { id: 'cheque_books', labelAr: 'دفاتر ومسلسلات الشيكات', labelEn: 'Cheque Book Serials', icon: BookOpen },
-    { id: 'counterparties', labelAr: 'دليل البنوك الأخرى', labelEn: 'Counterparty Banks', icon: Building2 },
+    ...(canEditConfig
+      ? [
+          { id: 'accounts', labelAr: 'الحسابات والأرصدة الافتتاحية', labelEn: 'Accounts & Opening Balances', icon: Landmark },
+          { id: 'branding', labelAr: 'الشعارات والألوان', labelEn: 'Logos & Color Schemes', icon: Palette },
+        ]
+      : []),
+    ...(canEditFacilities
+      ? [{ id: 'facilities', labelAr: 'التسهيلات والصناديق', labelEn: 'Facilities and Funds', icon: Sparkles }]
+      : []),
+    ...(canEditConfig
+      ? [{ id: 'rules', labelAr: 'قواعد العمولات وأيام التسوية', labelEn: 'Fee & Clearing Rules', icon: SlidersHorizontal }]
+      : []),
+    ...(canEditBooks
+      ? [{ id: 'cheque_books', labelAr: 'دفاتر ومسلسلات الشيكات', labelEn: 'Cheque Book Serials', icon: BookOpen }]
+      : []),
+    ...(canEditConfig
+      ? [{ id: 'counterparties', labelAr: 'دليل البنوك الأخرى', labelEn: 'Counterparty Banks', icon: Building2 }]
+      : []),
   ];
 
   return (
@@ -569,7 +590,7 @@ export default function BanksConfigTab({
         <FacilitiesAndFundsConfigSection
           customPrograms={bankConfig?.facilityPrograms || []}
           onSaveProgramsCatalog={(nextPrograms) => persistBankConfigPatch({ facilityPrograms: nextPrograms })}
-          canEditConfig={canEditConfig}
+          canEditConfig={canEditFacilities}
           isGeneralAdmin={Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin')}
           onToast={showToast}
           onError={(msg) => setErrorMsg(msg)}
@@ -834,7 +855,7 @@ export default function BanksConfigTab({
       {/* SECTION 3: Cheque Book Serial Ranges */}
       {subSection === 'cheque_books' && (
         <div className="space-y-4">
-          {canEditConfig && (
+          {canEditBooks && (
             <form onSubmit={handleAddChequeBook} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
               <h4 className="text-xs font-extrabold text-slate-800">
                 {isAr ? 'تسجيل دفتر شيكات جديد (Bank Serials Range)' : 'Register Cheque Book Serial Range'}
@@ -905,13 +926,13 @@ export default function BanksConfigTab({
                     <th className="p-3 text-start">{isAr ? 'إلى مسلسل' : 'To Serial'}</th>
                     <th className="p-3 text-start">{isAr ? 'عدد الأوراق' : 'Total Leaves'}</th>
                     <th className="p-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                    {canEditConfig && <th className="p-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>}
+                    {canEditBooks && <th className="p-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {chequeBookRanges.length === 0 ? (
                     <tr>
-                      <td colSpan={canEditConfig ? 6 : 5} className="p-8 text-center text-slate-400 font-semibold">
+                      <td colSpan={canEditBooks ? 6 : 5} className="p-8 text-center text-slate-400 font-semibold">
                         {isAr ? 'لا توجد دفاتر شيكات مسجلة بعد.' : 'No cheque book ranges registered yet.'}
                       </td>
                     </tr>
@@ -933,7 +954,7 @@ export default function BanksConfigTab({
                           <td className="p-3">
                             <button
                               type="button"
-                              disabled={!canEditConfig}
+                              disabled={!canEditBooks}
                               onClick={() => handleToggleChequeBook(book.id)}
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition ${
                                 book.isActive !== false
@@ -944,7 +965,7 @@ export default function BanksConfigTab({
                               {book.isActive !== false ? (isAr ? 'نشط' : 'Active') : (isAr ? 'منتهي / موقوف' : 'Inactive')}
                             </button>
                           </td>
-                          {canEditConfig && (
+                          {canEditBooks && (
                             <td className="p-3 text-center">
                               <button
                                 type="button"

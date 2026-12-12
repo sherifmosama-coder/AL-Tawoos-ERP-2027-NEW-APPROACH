@@ -41,6 +41,7 @@ import AdaptiveSelect from './AdaptiveSelect';
 import BankGroupAvatar from './BankGroupAvatar';
 import BankStatementUploadModal from './BankStatementUploadModal';
 import BankTransactionsJournal from './BankTransactionsJournal';
+import { canAccessAction } from '../../config/appArchitecture';
 
 function formatMoney(n) {
   return Number(n || 0).toLocaleString(undefined, {
@@ -108,8 +109,9 @@ export default function BankStatementsWorkspace({
   isAr = true,
 }) {
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
-  const bankPerms = permissions?.actions?.banks || {};
-  const canCreateBankTx = isGeneralAdmin || bankPerms.canCreateBankTx !== false;
+  const canCreateBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canCreateBankTx', currentUser);
+  const canUploadStatements = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canUploadBankStatements', currentUser);
+  const canDeleteStatements = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canDeleteBankStatements', currentUser);
 
   const sortedAccounts = useMemo(
     () => sortBankAccountsCurrentNonCpsFirst((banksList || []).filter((b) => !b.isDeleted)),
@@ -474,7 +476,7 @@ export default function BankStatementsWorkspace({
             )}
           </button>
 
-          {canEditBankTx && (
+          {canUploadStatements && (
             <button
               type="button"
               onClick={() =>
@@ -596,7 +598,7 @@ export default function BankStatementsWorkspace({
                 <span>{widePdfSplit ? (isAr ? '50/50' : '50/50') : isAr ? 'توسيع PDF' : 'Wide PDF'}</span>
               </button>
 
-              {canEditBankTx && (
+              {canUploadStatements && (
                 <button
                   type="button"
                   onClick={() =>
@@ -786,7 +788,7 @@ export default function BankStatementsWorkspace({
                 ? 'لم يتم رفع أي كشوف حساب لهذا الحساب بعد.'
                 : 'No PDF statements uploaded for this account yet.'}
             </div>
-            {canEditBankTx && (
+            {canUploadStatements && (
               <button
                 type="button"
                 onClick={() =>
@@ -919,42 +921,42 @@ export default function BankStatementsWorkspace({
                           >
                             <Download className="h-3.5 w-3.5" />
                           </button>
-                          {canEditBankTx && (
-                            <>
+                          {canUploadStatements && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setUploadModalState({
+                                  isOpen: true,
+                                  editingStatement: stmt,
+                                  seedDates: null,
+                                })
+                              }
+                              className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-600 hover:text-blue-700 cursor-pointer"
+                              title={isAr ? 'تعديل' : 'Edit'}
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {canDeleteStatements && (
+                            confirmDeleteId === stmt.id ? (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setUploadModalState({
-                                    isOpen: true,
-                                    editingStatement: stmt,
-                                    seedDates: null,
-                                  })
-                                }
-                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-600 hover:text-blue-700 cursor-pointer"
-                                title={isAr ? 'تعديل' : 'Edit'}
+                                disabled={isDeleting}
+                                onClick={() => handleConfirmDelete(stmt)}
+                                className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-extrabold cursor-pointer"
                               >
-                                <Edit2 className="h-3.5 w-3.5" />
+                                {isDeleting ? '...' : isAr ? 'تأكيد' : 'Confirm'}
                               </button>
-                              {confirmDeleteId === stmt.id ? (
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => handleConfirmDelete(stmt)}
-                                  className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-extrabold cursor-pointer"
-                                >
-                                  {isDeleting ? '...' : isAr ? 'تأكيد' : 'Confirm'}
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteId(stmt.id)}
-                                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-700 cursor-pointer"
-                                  title={isAr ? 'حذف' : 'Delete'}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(stmt.id)}
+                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-700 cursor-pointer"
+                                title={isAr ? 'حذف' : 'Delete'}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )
                           )}
                         </div>
                       </td>
@@ -1179,7 +1181,7 @@ export default function BankStatementsWorkspace({
                         ? `لا يوجد كشف يغطي ${selectedDateStr}`
                         : `No statement covers ${selectedDateStr}`}
                     </div>
-                    {canEditBankTx && (
+                    {canUploadStatements && (
                       <button
                         type="button"
                         onClick={() => {
