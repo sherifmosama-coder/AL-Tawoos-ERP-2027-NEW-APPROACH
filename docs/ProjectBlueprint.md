@@ -1960,6 +1960,8 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
 - **ExcelJS / SheetJS Replacement (`src/utils/excelWorkbook.js`, `tests/excelWorkbook.test.mjs`)**:
   - Removed unmaintained/vulnerable `xlsx` (`0.18.5`) and migrated all 4 callers (`ProductionPerformanceReports.jsx`, `workOrderUtils.js`, `StockLifecycleSubTab.jsx`, `StockCount.jsx`) to lazy-loaded `write-excel-file/universal` (`4.1.13`) and `read-excel-file/universal` (`9.3.26`) via dynamic imports (`~30 kB` gzipped chunks, pure in-memory `fflate`).
   - Zero High/Critical advisories remain anywhere in root or `functions/` (root retains only 4 Moderate advisories in Node-only `archiver-node -> minimatch` which is never bundled into Vite `dist/`). Added round-trip unit test `tests/excelWorkbook.test.mjs` (15/15 tests passing).
+- **UI & Tooling Major Upgrades (`framer-motion@15.0.2`, `i18next@27.2.12`, `react-i18next@18.0.3`, `lucide-react@1.91.0`, `@types/node@26.6.12`)**:
+  - Upgraded all remaining root UI/tooling packages to current majors with zero outdated packages left in root or `functions/`, verified all 158 `lucide-react` import sites resolve cleanly against `lucide-react@1.91.0` exports (0 missing symbols), and verified `i18next@27` / `react-i18next@18`, `tsc --noEmit`, `npm test`, and `vite build`.
 
 
 
