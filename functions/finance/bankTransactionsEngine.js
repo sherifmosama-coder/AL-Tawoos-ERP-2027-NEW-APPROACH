@@ -1342,3 +1342,174 @@ export const financeRecordChequePrint = onCall(
     return { success: true, txId, ...res };
   }
 );
+
+export const financeAttachChequeCopy = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const txId = String(data.txId || "").trim();
+    const att = data.attachment || {};
+
+    if (!txId) {
+      throw new HttpsError("invalid-argument", "Transaction ID is required.");
+    }
+    const dataUrl = String(att.dataUrl || "");
+    if (!dataUrl || !dataUrl.startsWith("data:")) {
+      throw new HttpsError("invalid-argument", "Valid file dataUrl is required.");
+    }
+    if (dataUrl.length > 2_200_000) {
+      throw new HttpsError("invalid-argument", "Cheque copy file exceeds 2.2 MB encoded limit.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const txRef = db.collection("bank_transactions").doc(txId);
+
+    const newAtt = {
+      id: `CHQCPY-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      name: String(att.name || "cheque-copy").slice(0, 140),
+      mimeType: String(att.mimeType || "application/octet-stream"),
+      dataUrl,
+      size: Number(att.size) || dataUrl.length,
+      kind: "cheque_copy",
+      uploadedAt: nowIso,
+      uploadedBy: actor.effectiveUserName,
+    };
+
+    const res = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(txRef);
+      if (!snap.exists) {
+        throw new HttpsError("not-found", `Bank transaction ${txId} not found.`);
+      }
+      const existing = snap.data() || {};
+      const prevAtts = Array.isArray(existing.attachments) ? existing.attachments : [];
+      const nextAtts = [...prevAtts, newAtt];
+      const auditEntry = buildAuditEntry({
+        action: "cheque_copy_attached",
+        actor,
+        summaryAr: `إرفاق صورة الشيك المطبوع/الموقع (${newAtt.name})`,
+        summaryEn: `Attached signed cheque copy (${newAtt.name})`,
+        nowIso,
+      });
+      const prevAudit = Array.isArray(existing.auditTrail) ? existing.auditTrail : [];
+
+      tx.set(
+        txRef,
+        {
+          attachments: nextAtts,
+          hasSignedChequeCopy: true,
+          updatedAt: nowIso,
+          auditTrail: [...prevAudit, auditEntry],
+        },
+        { merge: true }
+      );
+      return { attachmentsCount: nextAtts.length, attachmentId: newAtt.id };
+    });
+
+    return { success: true, txId, attachment: newAtt, ...res };
+  }
+);
+
+export const financeSignOffBankStatement = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const statementId = String(data.statementId || "").trim();
+    const erpClearedBalance = round2(Number(data.erpClearedBalance) || 0);
+
+    if (!statementId) {
+      throw new HttpsError("invalid-argument", "statementId is required.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const stmtRef = db.collection("bank_statements").doc(statementId);
+    const stmtSnap = await stmtRef.get();
+    if (!stmtSnap.exists) {
+      throw new HttpsError("not-found", `Bank statement ${statementId} not found.`);
+    }
+
+    const stmt = stmtSnap.data() || {};
+    const closingBal = round2(Number(stmt.statementClosingBalance ?? stmt.closingBalance ?? 0) || 0);
+    const variance = round2(closingBal - erpClearedBalance);
+    if (Math.abs(variance) >= 0.01) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Cannot sign off statement while variance is ${variance.toFixed(2)}. Variance must be 0.00.`
+      );
+    }
+
+    const periodStart = String(stmt.periodStart || "").slice(0, 10);
+    const periodEnd = String(stmt.periodEnd || "").slice(0, 10);
+    const bankAccountId = String(stmt.bankAccountId || "").trim();
+
+    const txSnap = await db
+      .collection("bank_transactions")
+      .where("bankAccountId", "==", bankAccountId)
+      .where("status", "==", "done")
+      .get();
+
+    const inPeriodRefs = [];
+    txSnap.forEach((docSnap) => {
+      const txDoc = docSnap.data() || {};
+      if (txDoc.isDeleted || txDoc.isRevised) return;
+      const effDate = String(txDoc.valueDate || txDoc.postingDate || txDoc.expectedValueDate || "").slice(0, 10);
+      if (periodStart && effDate < periodStart) return;
+      if (periodEnd && effDate > periodEnd) return;
+      inPeriodRefs.push({ ref: docSnap.ref, prev: txDoc });
+    });
+
+    const batch = db.batch();
+    batch.set(
+      stmtRef,
+      {
+        reconciliationStatus: "reconciled_locked",
+        reconciledAt: nowIso,
+        reconciledBy: actor.effectiveUserName,
+        reconciledByUserId: actor.effectiveUserId,
+        reconciledErpBalance: erpClearedBalance,
+        lockedTxCount: inPeriodRefs.length,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+
+    inPeriodRefs.slice(0, 450).forEach(({ ref, prev }) => {
+      const prevAudit = Array.isArray(prev.auditTrail) ? prev.auditTrail : [];
+      const auditEntry = buildAuditEntry({
+        action: "reconciliation_signoff_locked",
+        actor,
+        summaryAr: `اعتماد وإغلاق مطابقة كشف الحساب (${periodStart} → ${periodEnd})`,
+        summaryEn: `Locked via statement reconciliation sign-off (${periodStart} → ${periodEnd})`,
+        nowIso,
+      });
+      batch.set(
+        ref,
+        {
+          isRevised: true,
+          revisedAt: nowIso,
+          revisedBy: actor.effectiveUserName,
+          reconciledStatementId: statementId,
+          updatedAt: nowIso,
+          auditTrail: [...prevAudit, auditEntry],
+        },
+        { merge: true }
+      );
+    });
+
+    await batch.commit();
+
+    return {
+      success: true,
+      statementId,
+      reconciliationStatus: "reconciled_locked",
+      reconciledAt: nowIso,
+      reconciledBy: actor.effectiveUserName,
+      lockedTxCount: inPeriodRefs.length,
+    };
+  }
+);

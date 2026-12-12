@@ -21,10 +21,13 @@ import {
   AlignRight,
   Move,
   ZoomIn,
+  ExternalLink,
+  Upload,
+  Paperclip,
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { db, functions } from '../../firebase';
+import { db, functions, fileToDataUrl } from '../../firebase';
 import { inferBankGroup, getAccountDisplayName } from '../../utils/bankEngine';
 import {
   CHEQUE_DATE_FORMATS,
@@ -37,6 +40,7 @@ import {
 } from '../../utils/chequePrintEngine';
 import AdaptiveSelect from './AdaptiveSelect';
 import BankGroupAvatar from './BankGroupAvatar';
+import AttachmentViewerModal from '../AttachmentViewerModal';
 
 const STATUS_BADGE = {
   not_yet: {
@@ -104,14 +108,18 @@ export default function BankChequesWorkspace({
   canCreateBankTx = true,
   canEditBankTx = true,
   canPrintCheque = true,
+  canUploadChequeCopy = true,
   canCalibrateChequeTemplates = false,
   canManageChequeBooks = false,
   canConfigureBanks = false,
   onOpenConfigChequeBooks = () => {},
+  onOpenTxInJournal = () => {},
   isAr = true,
 }) {
   const canEditBooks = Boolean(canManageChequeBooks || canConfigureBanks);
   const canCalibrate = Boolean(canCalibrateChequeTemplates || canConfigureBanks);
+  const [previewAttachment, setPreviewAttachment] = useState(null);
+  const [uploadingChequeTxId, setUploadingChequeTxId] = useState('');
   const [viewMode, setViewMode] = useState('register'); // 'register' | 'books' | 'studio'
   const [accountFilter, setAccountFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -586,22 +594,35 @@ export default function BankChequesWorkspace({
     }
   };
 
-  const handleUpdateChequeStatus = async (tx, nextStatus) => {
-    if (!canEditBankTx) return;
+  const handleUploadSignedChequeCopy = async (tx, file) => {
+    if (!tx?.id || !file || !canUploadChequeCopy) return;
+    setUploadingChequeTxId(tx.id);
+    setErrorMsg('');
     try {
-      const updateFn = httpsCallable(functions, 'financeUpdateBankTransaction');
-      const today = new Date().toISOString().slice(0, 10);
-      await updateFn({
-        currentUser,
+      const converted = await fileToDataUrl(file);
+      if (!converted?.dataUrl) {
+        throw new Error(isAr ? 'تعذر قراءة الملف المختار' : 'Failed to process file');
+      }
+      const fn = httpsCallable(functions, 'financeAttachChequeCopy');
+      await fn({
         txId: tx.id,
-        patch: {
-          status: nextStatus,
-          valueDate: nextStatus === 'done' ? tx.valueDate || tx.chequeDueDate || today : '',
+        attachment: {
+          name: converted.name || file.name,
+          mimeType: converted.type || file.type || 'application/octet-stream',
+          dataUrl: converted.dataUrl,
+          size: converted.size || file.size,
         },
+        currentUser,
       });
-      showToast(isAr ? 'تم تحديث حالة الشيك ✓' : 'Cheque status updated ✓');
+      showToast(
+        isAr
+          ? `تم إرفاق نسخة الشيك على الحركة ${tx.id} (متاحة أيضاً في سجل الحركات) ✓`
+          : `Signed cheque copy attached to ${tx.id} (accessible in Journal too) ✓`
+      );
     } catch (err) {
-      setErrorMsg(err?.message || 'Failed updating cheque status');
+      setErrorMsg(err?.message || 'Failed uploading cheque copy');
+    } finally {
+      setUploadingChequeTxId('');
     }
   };
 
@@ -1154,26 +1175,53 @@ export default function BankChequesWorkspace({
                                   <span>{isAr ? 'طباعة' : 'Print'}</span>
                                 </button>
                               )}
-                              {canEditBankTx && (tx.status === 'not_yet' || tx.status === 'expected') && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateChequeStatus(tx, 'done')}
-                                    className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold cursor-pointer"
-                                    title={isAr ? 'تأكيد الصرف' : 'Mark Cleared'}
-                                  >
-                                    <CheckCircle2 className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateChequeStatus(tx, 'bounced')}
-                                    className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold cursor-pointer"
-                                    title={isAr ? 'تسجيل مرتد' : 'Mark Bounced'}
-                                  >
-                                    <AlertTriangle className="h-3.5 w-3.5" />
-                                  </button>
-                                </>
+
+                              {Array.isArray(tx.attachments) && tx.attachments.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const copy = tx.attachments.find((a) => a.kind === 'cheque_copy') || tx.attachments[0];
+                                    setPreviewAttachment(copy);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                                  title={isAr ? 'معاينة صورة الشيك المرفقة' : 'View attached cheque copy'}
+                                >
+                                  <Paperclip className="h-3 w-3" />
+                                  <span>{tx.attachments.length}</span>
+                                </button>
                               )}
+
+                              {canUploadChequeCopy && (
+                                <label
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer ${
+                                    uploadingChequeTxId === tx.id ? 'opacity-50 pointer-events-none' : ''
+                                  }`}
+                                  title={isAr ? 'رفع صورة / PDF الشيك الموقع' : 'Upload signed cheque copy (Image/PDF)'}
+                                >
+                                  <Upload className="h-3 w-3" />
+                                  <span>{uploadingChequeTxId === tx.id ? '...' : isAr ? 'صورة' : 'Copy'}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*,application/pdf"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) handleUploadSignedChequeCopy(tx, f);
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => onOpenTxInJournal(tx.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer"
+                                title={isAr ? 'فتح في سجل الحركات للتنفيذ (Done)' : 'Open in Journal to execute (Done)'}
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                <span>{isAr ? 'السجل' : 'Journal'}</span>
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1491,6 +1539,27 @@ export default function BankChequesWorkspace({
                   <Printer className="h-4 w-4" />
                   <span>{isAr ? 'طباعة ورقة الشيك الآن' : 'Print Cheque Leaf'}</span>
                 </button>
+              )}
+
+              {canUploadChequeCopy && !activeStudioCheque.isDummy && activeStudioCheque.id && (
+                <label
+                  className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold cursor-pointer ${
+                    uploadingChequeTxId === activeStudioCheque.id ? 'opacity-50 pointer-events-none' : ''
+                  }`}
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'رفع نسخة موقعة' : 'Upload Copy'}</span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleUploadSignedChequeCopy(activeStudioCheque, f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
               )}
 
               {canCalibrate && (
@@ -2073,6 +2142,12 @@ export default function BankChequesWorkspace({
           </div>
         </div>
       )}
+      {/* Attachment Viewer for Signed Cheque Copy */}
+      <AttachmentViewerModal
+        attachment={previewAttachment}
+        isOpen={Boolean(previewAttachment)}
+        onClose={() => setPreviewAttachment(null)}
+      />
     </div>
   );
 }

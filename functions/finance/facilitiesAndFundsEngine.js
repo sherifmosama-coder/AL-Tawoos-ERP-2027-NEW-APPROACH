@@ -15,6 +15,7 @@ import {
 import { assertBalancedJournalEntryServer } from "./financeValidators.js";
 import {
   round2,
+  normalizeBankTxStatus,
   resolveServerBankGlCode,
 } from "./bankTransactionHelpers.js";
 
@@ -185,8 +186,11 @@ export const financePostLoanInstallment = onCall(
     const feeAmount = round2(Math.max(0, Number(payload.feeAmount) || 0));
     const totalCashOut = round2(principalAmount + interestAmount + feeAmount);
     const installmentNo = payload.installmentNo != null ? Number(payload.installmentNo) : null;
+    const scheduleKey = String(payload.scheduleKey || "").trim();
     const refNumber = String(payload.refNumber || "").trim();
     const descriptionInput = String(payload.description || "").trim();
+    const targetStatus = normalizeBankTxStatus(payload.status || "not_yet");
+    const isCleared = targetStatus === "done";
 
     if (!loanAccountId) {
       throw new HttpsError("invalid-argument", "loanAccountId is required.");
@@ -234,7 +238,7 @@ export const financePostLoanInstallment = onCall(
       const fundingData = fundingSnap?.exists ? fundingSnap.data() : null;
 
       const seq = prepareSequentialCounterFromSnap(counterSnap, counterRef, `BNK-${dateCompact}-`, 4);
-      const primaryTxId = seq.id;
+      const primaryTxId = seq.formattedId || seq.id;
       const loanGlCode = resolveServerBankGlCode(loanData, accountingLinks) || "20204";
       const fundingGlCode = fundingData
         ? resolveServerBankGlCode(fundingData, accountingLinks) || "1020102"
@@ -261,15 +265,17 @@ export const financePostLoanInstallment = onCall(
           tranxType: "installment",
           tranxTypeLabelAr: "قسط قرض / تمويل",
           tranxTypeLabelEn: "Loan Installment",
-          postingDate: valueDate,
+          postingDate: isCleared ? valueDate : getCairoTodayIso(),
           expectedValueDate: valueDate,
-          valueDate,
-          status: "done",
+          valueDate: isCleared ? valueDate : "",
+          status: targetStatus,
           debit: 0,
           credit: totalCashOut,
           feeAmount: 0,
           toOwnAccountId: loanAccountId,
           toOwnAccountNameAr: loanLabel,
+          facilityAccountId: loanAccountId,
+          scheduleKey,
           facilityPrincipalAmount: principalAmount,
           facilityInterestAmount: interestAmount,
           facilityFeeAmount: feeAmount,
@@ -288,9 +294,11 @@ export const financePostLoanInstallment = onCall(
           updatedAt: nowIso,
         };
         tx.set(db.collection("bank_transactions").doc(primaryTxId), primaryDoc);
-        applyBankBalanceMutationInTx(tx, fundingRef, fundingData, -totalCashOut, nowIso);
+        if (isCleared) {
+          applyBankBalanceMutationInTx(tx, fundingRef, fundingData, -totalCashOut, nowIso);
+        }
 
-        if (principalAmount > 0) {
+        if (isCleared && principalAmount > 0) {
           const loanPrincipalChildId = `${primaryTxId}.4`;
           tx.set(db.collection("bank_transactions").doc(loanPrincipalChildId), {
             id: loanPrincipalChildId,
@@ -313,6 +321,7 @@ export const financePostLoanInstallment = onCall(
             feeAmount: 0,
             toOwnAccountId: fundingAccountId,
             toOwnAccountNameAr: fundingLabel,
+            facilityAccountId: loanAccountId,
             installmentNo,
             counterAccountCode: fundingGlCode,
             refNumber,
@@ -338,13 +347,15 @@ export const financePostLoanInstallment = onCall(
           tranxType: "installment",
           tranxTypeLabelAr: "قسط قرض / تمويل",
           tranxTypeLabelEn: "Loan Installment",
-          postingDate: valueDate,
+          postingDate: isCleared ? valueDate : getCairoTodayIso(),
           expectedValueDate: valueDate,
-          valueDate,
-          status: "done",
-          debit: principalAmount,
-          credit: 0,
+          valueDate: isCleared ? valueDate : "",
+          status: targetStatus,
+          debit: isCleared ? principalAmount : 0,
+          credit: isCleared ? 0 : totalCashOut,
           feeAmount: 0,
+          facilityAccountId: loanAccountId,
+          scheduleKey,
           facilityPrincipalAmount: principalAmount,
           facilityInterestAmount: interestAmount,
           facilityFeeAmount: feeAmount,
@@ -363,113 +374,116 @@ export const financePostLoanInstallment = onCall(
         });
       }
 
-      const prevPaidList = Array.isArray(loanData.paidInstallmentNos)
-        ? loanData.paidInstallmentNos.map((n) => Number(n))
-        : [];
-      const nextPaidList =
-        installmentNo && !prevPaidList.includes(installmentNo)
-          ? [...prevPaidList, installmentNo].sort((a, b) => a - b)
-          : prevPaidList;
+      let jeId = null;
+      if (isCleared) {
+        const prevPaidList = Array.isArray(loanData.paidInstallmentNos)
+          ? loanData.paidInstallmentNos.map((n) => Number(n))
+          : [];
+        const nextPaidList =
+          installmentNo && !prevPaidList.includes(installmentNo)
+            ? [...prevPaidList, installmentNo].sort((a, b) => a - b)
+            : prevPaidList;
 
-      applyBankBalanceMutationInTx(tx, loanRef, loanData, principalAmount, nowIso, {
-        paidInstallmentNos: nextPaidList,
-      });
+        applyBankBalanceMutationInTx(tx, loanRef, loanData, principalAmount, nowIso, {
+          paidInstallmentNos: nextPaidList,
+        });
 
-      // Split Journal Entry: 20204 Principal + 3020302 Interest + 3020301 Fees vs Funding Bank GL
-      const jeLines = [];
-      if (principalAmount > 0) {
+        // Split Journal Entry: 20204 Principal + 3020302 Interest + 3020301 Fees vs Funding Bank GL
+        const jeLines = [];
+        if (principalAmount > 0) {
+          jeLines.push({
+            accountCode: loanGlCode,
+            accountNameAr: "القروض قصيرة الأجل والتسهيلات",
+            nature: "debit",
+            debit: principalAmount,
+            credit: 0,
+            subledgerType: "bank",
+            subledgerId: loanAccountId,
+            subledgerName: loanLabel,
+            notes: `${desc} — أصل القرض`,
+          });
+        }
+        if (interestAmount > 0) {
+          jeLines.push({
+            accountCode: "3020302",
+            accountNameAr: "مصروف فوائد قروض",
+            nature: "debit",
+            debit: interestAmount,
+            credit: 0,
+            subledgerType: "bank",
+            subledgerId: loanAccountId,
+            subledgerName: loanLabel,
+            notes: `${desc} — الفائدة`,
+          });
+        }
+        if (feeAmount > 0) {
+          jeLines.push({
+            accountCode: "3020301",
+            accountNameAr: "مصروف ورسوم بنكية",
+            nature: "debit",
+            debit: feeAmount,
+            credit: 0,
+            subledgerType: "bank",
+            subledgerId: loanAccountId,
+            subledgerName: loanLabel,
+            notes: `${desc} — مصاريف إدارية / دمغة`,
+          });
+        }
         jeLines.push({
-          accountCode: loanGlCode,
-          accountNameAr: "القروض قصيرة الأجل والتسهيلات",
-          nature: "debit",
-          debit: principalAmount,
-          credit: 0,
+          accountCode: fundingGlCode,
+          accountNameAr: fundingLabel,
+          nature: "credit",
+          debit: 0,
+          credit: totalCashOut,
           subledgerType: "bank",
-          subledgerId: loanAccountId,
-          subledgerName: loanLabel,
-          notes: `${desc} — أصل القرض`,
+          subledgerId: fundingAccountId || loanAccountId,
+          subledgerName: fundingLabel,
+          notes: desc,
+        });
+
+        const { totalDebit, totalCredit } = assertBalancedJournalEntryServer({ lines: jeLines });
+        jeId = `JE-BNK-${primaryTxId}`;
+        tx.set(db.collection("journal_entries").doc(jeId), {
+          id: jeId,
+          entryNumber: jeId,
+          sourceDocType: "bank_transaction",
+          sourceCollection: "bank_transactions",
+          originType: "loan_installment",
+          sourceDocId: primaryTxId,
+          bankAccountId: fundingAccountId || loanAccountId,
+          bankId: loanAccountId,
+          docLabelAr: "سداد قسط قرض (أصل + فائدة + رسوم)",
+          docLabelEn: "Loan Installment Settlement (Split GL)",
+          entryDate: valueDate,
+          referenceNumber: refNumber || primaryTxId,
+          descriptionAr: desc,
+          descriptionEn: `Loan installment split — ${loanAccountId}`,
+          status: "posted",
+          streamType: "accrual",
+          lines: jeLines,
+          totalDebit,
+          totalCredit,
+          isBalanced: true,
+          isTaxOfficial: true,
+          attachments: [],
+          createdBy: actor.effectiveUserName,
+          createdAt: nowIso,
+          updatedAt: nowIso,
         });
       }
-      if (interestAmount > 0) {
-        jeLines.push({
-          accountCode: "3020302",
-          accountNameAr: "مصروف فوائد قروض",
-          nature: "debit",
-          debit: interestAmount,
-          credit: 0,
-          subledgerType: "bank",
-          subledgerId: loanAccountId,
-          subledgerName: loanLabel,
-          notes: `${desc} — الفائدة`,
-        });
-      }
-      if (feeAmount > 0) {
-        jeLines.push({
-          accountCode: "3020301",
-          accountNameAr: "مصروف ورسوم بنكية",
-          nature: "debit",
-          debit: feeAmount,
-          credit: 0,
-          subledgerType: "bank",
-          subledgerId: loanAccountId,
-          subledgerName: loanLabel,
-          notes: `${desc} — مصاريف إدارية / دمغة`,
-        });
-      }
-      jeLines.push({
-        accountCode: fundingGlCode,
-        accountNameAr: fundingLabel,
-        nature: "credit",
-        debit: 0,
-        credit: totalCashOut,
-        subledgerType: "bank",
-        subledgerId: fundingAccountId || loanAccountId,
-        subledgerName: fundingLabel,
-        notes: desc,
-      });
-
-      const { totalDebit, totalCredit } = assertBalancedJournalEntryServer({ lines: jeLines });
-      const jeId = `JE-BNK-${primaryTxId}`;
-      tx.set(db.collection("journal_entries").doc(jeId), {
-        id: jeId,
-        entryNumber: jeId,
-        sourceDocType: "bank_transaction",
-        sourceCollection: "bank_transactions",
-        originType: "loan_installment",
-        sourceDocId: primaryTxId,
-        bankAccountId: fundingAccountId || loanAccountId,
-        bankId: loanAccountId,
-        docLabelAr: "سداد قسط قرض (أصل + فائدة + رسوم)",
-        docLabelEn: "Loan Installment Settlement (Split GL)",
-        entryDate: valueDate,
-        referenceNumber: refNumber || primaryTxId,
-        descriptionAr: desc,
-        descriptionEn: `Loan installment split — ${loanAccountId}`,
-        status: "posted",
-        streamType: "accrual",
-        lines: jeLines,
-        totalDebit,
-        totalCredit,
-        isBalanced: true,
-        isTaxOfficial: true,
-        attachments: [],
-        createdBy: actor.effectiveUserName,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      });
 
       seq.commitCounter(tx, { updatedAt: nowIso });
       writeAuditLogInTx(tx, db, {
-        action: "post_loan_installment",
+        action: isCleared ? "post_loan_installment" : "schedule_loan_installment",
         module: "finance",
         collectionName: "bank_transactions",
         docId: primaryTxId,
         actor,
-        summary: `Posted loan installment ${primaryTxId} on ${loanAccountId} (Principal=${principalAmount}, Interest=${interestAmount}, Fees=${feeAmount})`,
-        after: { loanAccountId, fundingAccountId, installmentNo, principalAmount, interestAmount, feeAmount },
+        summary: `${isCleared ? "Posted" : "Scheduled"} (${targetStatus}) loan installment ${primaryTxId} on ${loanAccountId} (Principal=${principalAmount}, Interest=${interestAmount}, Fees=${feeAmount})`,
+        after: { loanAccountId, fundingAccountId, installmentNo, status: targetStatus, principalAmount, interestAmount, feeAmount },
       });
 
-      return { id: primaryTxId, jeId, totalCashOut };
+      return { id: primaryTxId, jeId, status: targetStatus, totalCashOut };
     });
 
     return { ok: true, ...result };
@@ -492,6 +506,9 @@ export const financePostOverdraftCharges = onCall(
     const feeAmount = round2(Math.max(0, Number(payload.feeAmount) || 0));
     const totalCharges = round2(interestAmount + feeAmount);
     const descriptionInput = String(payload.description || "").trim();
+    const scheduleKey = String(payload.scheduleKey || "").trim();
+    const targetStatus = normalizeBankTxStatus(payload.status || "expected");
+    const isCleared = targetStatus === "done";
 
     if (!overdraftAccountId) {
       throw new HttpsError("invalid-argument", "overdraftAccountId is required.");
@@ -519,7 +536,7 @@ export const financePostOverdraftCharges = onCall(
       const desc = descriptionInput || `فوائد وعمولات تسهيل جاري مدين — ${odLabel}`;
 
       const seq = prepareSequentialCounterFromSnap(counterSnap, counterRef, `BNK-${dateCompact}-`, 4);
-      const txId = seq.id;
+      const txId = seq.formattedId || seq.id;
 
       tx.set(db.collection("bank_transactions").doc(txId), {
         id: txId,
@@ -531,13 +548,15 @@ export const financePostOverdraftCharges = onCall(
         tranxType: interestAmount > 0 ? "interest" : "fees",
         tranxTypeLabelAr: interestAmount > 0 ? "فائدة مدينة / تسهيل" : "عمولات ومصاريف تسهيل",
         tranxTypeLabelEn: interestAmount > 0 ? "Overdraft Debit Interest" : "Overdraft Commissions",
-        postingDate: valueDate,
+        postingDate: isCleared ? valueDate : getCairoTodayIso(),
         expectedValueDate: valueDate,
-        valueDate,
-        status: "done",
+        valueDate: isCleared ? valueDate : "",
+        status: targetStatus,
         debit: 0,
         credit: interestAmount > 0 ? interestAmount : feeAmount,
         feeAmount: interestAmount > 0 ? feeAmount : 0,
+        facilityAccountId: overdraftAccountId,
+        scheduleKey,
         counterAccountCode: interestAmount > 0 ? "3020302" : "3020301",
         refNumber: String(payload.refNumber || "").trim(),
         description: desc,
@@ -551,7 +570,7 @@ export const financePostOverdraftCharges = onCall(
         updatedAt: nowIso,
       });
 
-      if (interestAmount > 0 && feeAmount > 0) {
+      if (isCleared && interestAmount > 0 && feeAmount > 0) {
         tx.set(db.collection("bank_transactions").doc(`${txId}.2`), {
           id: `${txId}.2`,
           parentTxId: txId,
@@ -584,92 +603,263 @@ export const financePostOverdraftCharges = onCall(
         });
       }
 
-      applyBankBalanceMutationInTx(tx, odRef, odData, -totalCharges, nowIso);
+      let jeId = null;
+      if (isCleared) {
+        applyBankBalanceMutationInTx(tx, odRef, odData, -totalCharges, nowIso);
 
-      const jeLines = [];
-      if (interestAmount > 0) {
+        const jeLines = [];
+        if (interestAmount > 0) {
+          jeLines.push({
+            accountCode: "3020302",
+            accountNameAr: "مصروف فوائد قروض وتسهيلات",
+            nature: "debit",
+            debit: interestAmount,
+            credit: 0,
+            subledgerType: "bank",
+            subledgerId: overdraftAccountId,
+            subledgerName: odLabel,
+            notes: desc,
+          });
+        }
+        if (feeAmount > 0) {
+          jeLines.push({
+            accountCode: "3020301",
+            accountNameAr: "عمولات ومصاريف بنكية",
+            nature: "debit",
+            debit: feeAmount,
+            credit: 0,
+            subledgerType: "bank",
+            subledgerId: overdraftAccountId,
+            subledgerName: odLabel,
+            notes: "عمولة أعلى رصيد مدين / دمغة نسبية",
+          });
+        }
         jeLines.push({
-          accountCode: "3020302",
-          accountNameAr: "مصروف فوائد قروض وتسهيلات",
-          nature: "debit",
-          debit: interestAmount,
-          credit: 0,
+          accountCode: odGl,
+          accountNameAr: odLabel,
+          nature: "credit",
+          debit: 0,
+          credit: totalCharges,
           subledgerType: "bank",
           subledgerId: overdraftAccountId,
           subledgerName: odLabel,
           notes: desc,
         });
-      }
-      if (feeAmount > 0) {
-        jeLines.push({
-          accountCode: "3020301",
-          accountNameAr: "عمولات ومصاريف بنكية",
-          nature: "debit",
-          debit: feeAmount,
-          credit: 0,
-          subledgerType: "bank",
-          subledgerId: overdraftAccountId,
-          subledgerName: odLabel,
-          notes: "عمولة أعلى رصيد مدين / دمغة نسبية",
+
+        const { totalDebit, totalCredit } = assertBalancedJournalEntryServer({ lines: jeLines });
+        jeId = `JE-BNK-${txId}`;
+        tx.set(db.collection("journal_entries").doc(jeId), {
+          id: jeId,
+          entryNumber: jeId,
+          sourceDocType: "bank_transaction",
+          sourceCollection: "bank_transactions",
+          originType: "overdraft_charges",
+          sourceDocId: txId,
+          bankAccountId: overdraftAccountId,
+          bankId: overdraftAccountId,
+          docLabelAr: "فوائد وعمولات تسهيل جاري مدين",
+          docLabelEn: "Overdraft Interest & Commissions",
+          entryDate: valueDate,
+          referenceNumber: txId,
+          descriptionAr: desc,
+          descriptionEn: `Overdraft charges — ${overdraftAccountId}`,
+          status: "posted",
+          streamType: "accrual",
+          lines: jeLines,
+          totalDebit,
+          totalCredit,
+          isBalanced: true,
+          isTaxOfficial: true,
+          attachments: [],
+          createdBy: actor.effectiveUserName,
+          createdAt: nowIso,
+          updatedAt: nowIso,
         });
       }
-      jeLines.push({
-        accountCode: odGl,
-        accountNameAr: odLabel,
-        nature: "credit",
-        debit: 0,
-        credit: totalCharges,
-        subledgerType: "bank",
-        subledgerId: overdraftAccountId,
-        subledgerName: odLabel,
-        notes: desc,
-      });
-
-      const { totalDebit, totalCredit } = assertBalancedJournalEntryServer({ lines: jeLines });
-      const jeId = `JE-BNK-${txId}`;
-      tx.set(db.collection("journal_entries").doc(jeId), {
-        id: jeId,
-        entryNumber: jeId,
-        sourceDocType: "bank_transaction",
-        sourceCollection: "bank_transactions",
-        originType: "overdraft_charges",
-        sourceDocId: txId,
-        bankAccountId: overdraftAccountId,
-        bankId: overdraftAccountId,
-        docLabelAr: "فوائد وعمولات تسهيل جاري مدين",
-        docLabelEn: "Overdraft Interest & Commissions",
-        entryDate: valueDate,
-        referenceNumber: txId,
-        descriptionAr: desc,
-        descriptionEn: `Overdraft charges — ${overdraftAccountId}`,
-        status: "posted",
-        streamType: "accrual",
-        lines: jeLines,
-        totalDebit,
-        totalCredit,
-        isBalanced: true,
-        isTaxOfficial: true,
-        attachments: [],
-        createdBy: actor.effectiveUserName,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      });
 
       seq.commitCounter(tx, { updatedAt: nowIso });
       writeAuditLogInTx(tx, db, {
-        action: "post_overdraft_charges",
+        action: isCleared ? "post_overdraft_charges" : "schedule_overdraft_charges",
         module: "finance",
         collectionName: "bank_transactions",
         docId: txId,
         actor,
-        summary: `Posted overdraft charges ${txId} on ${overdraftAccountId} (Interest=${interestAmount}, Fees=${feeAmount})`,
-        after: { overdraftAccountId, interestAmount, feeAmount },
+        summary: `${isCleared ? "Posted" : "Scheduled"} (${targetStatus}) overdraft charges ${txId} on ${overdraftAccountId} (Interest=${interestAmount}, Fees=${feeAmount})`,
+        after: { overdraftAccountId, status: targetStatus, interestAmount, feeAmount },
       });
 
-      return { id: txId, jeId, totalCharges };
+      return { id: txId, jeId, status: targetStatus, totalCharges };
     });
 
     return { ok: true, ...result };
+  }
+);
+
+export const financePushFacilityScheduleToLedger = onCall(
+  { region: FUNCTION_REGION },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const db = getFirestore();
+    await assertFinanceOrBankAdmin(caller, db);
+
+    const payload = request.data || {};
+    const actor = resolveActorIdentity(caller, payload.currentUser);
+    const accountId = String(payload.accountId || "").trim();
+    const facilityType = String(payload.facilityType || "loan").trim().toLowerCase();
+    const entries = Array.isArray(payload.entries) ? payload.entries : [];
+
+    if (!accountId) {
+      throw new HttpsError("invalid-argument", "accountId is required.");
+    }
+    if (!["loan", "overdraft"].includes(facilityType)) {
+      throw new HttpsError("invalid-argument", "facilityType must be 'loan' or 'overdraft'.");
+    }
+    if (entries.length === 0) {
+      return { ok: true, createdCount: 0, skippedCount: 0, createdIds: [] };
+    }
+
+    const defaultStatus = facilityType === "overdraft" ? "expected" : "not_yet";
+    const nowIso = new Date().toISOString();
+    const todayIso = getCairoTodayIso();
+    const dateCompact = todayIso.replace(/-/g, "");
+    const counterRef = db.collection("system_counters").doc(`bank_tx_${dateCompact}`);
+
+    const [facilitySnap, existingSnap, linksSnap] = await Promise.all([
+      db.collection("corporate_banks").doc(accountId).get(),
+      db.collection("bank_transactions").where("facilityAccountId", "==", accountId).get(),
+      db.collection("system_config").doc("accounting_links").get(),
+    ]);
+
+    if (!facilitySnap.exists) {
+      throw new HttpsError("not-found", `Facility account ${accountId} not found.`);
+    }
+    const facilityData = facilitySnap.data() || {};
+    const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+    const facilityLabel = facilityData.bankNameAr || facilityData.accountLabel || accountId;
+    const facilityGlCode = resolveServerBankGlCode(facilityData, accountingLinks) || "20204";
+
+    const existingScheduleKeys = new Set();
+    existingSnap.forEach((d) => {
+      const data = d.data() || {};
+      if (!data.isDeleted && data.scheduleKey) {
+        existingScheduleKeys.add(String(data.scheduleKey));
+      }
+    });
+
+    const uniqueFundingIds = Array.from(
+      new Set(entries.map((e) => String(e.fundingAccountId || "").trim()).filter((id) => id && id !== accountId))
+    );
+    const fundingSnaps = await Promise.all(
+      uniqueFundingIds.map((fid) => db.collection("corporate_banks").doc(fid).get())
+    );
+    const fundingMap = new Map();
+    fundingSnaps.forEach((s) => {
+      if (s.exists) fundingMap.set(s.id, { id: s.id, ...s.data() });
+    });
+
+    const pendingEntries = entries.filter((ent) => {
+      const sk = String(ent.scheduleKey || "").trim();
+      const amt = round2(Number(ent.amount) || 0);
+      return sk && !existingScheduleKeys.has(sk) && amt > 0;
+    });
+
+    const skippedCount = entries.length - pendingEntries.length;
+    if (pendingEntries.length === 0) {
+      return { ok: true, createdCount: 0, skippedCount, createdIds: [] };
+    }
+
+    const createdIds = await db.runTransaction(async (tx) => {
+      const counterSnap = await tx.get(counterRef);
+      const currSeq = counterSnap.exists ? Number(counterSnap.data()?.lastSeq || counterSnap.data()?.seq || 0) : 0;
+      const ids = [];
+
+      pendingEntries.forEach((ent, idx) => {
+        const nextNum = currSeq + idx + 1;
+        const txId = `BNK-${dateCompact}-${String(nextNum).padStart(4, "0")}`;
+        const fId = String(ent.fundingAccountId || "").trim();
+        const fundingAcc = fId && fId !== accountId ? fundingMap.get(fId) : null;
+        const targetBankId = fundingAcc ? fundingAcc.id : accountId;
+        const targetBankData = fundingAcc || facilityData;
+        const dueDate = String(ent.dueDate || todayIso).trim().slice(0, 10);
+        const amt = round2(Number(ent.amount) || 0);
+        const principalAmount = round2(Number(ent.principalAmount) || 0);
+        const interestAmount = round2(Number(ent.interestAmount) || 0);
+        const feeAmount = round2(Number(ent.feeAmount) || 0);
+        const rowStatus = normalizeBankTxStatus(ent.status || defaultStatus);
+        const safeStatus = rowStatus === "done" ? defaultStatus : rowStatus;
+
+        tx.set(db.collection("bank_transactions").doc(txId), {
+          id: txId,
+          bankAccountId: targetBankId,
+          bankGroup: targetBankData.bankGroup || "",
+          bankAccountNameAr: targetBankData.bankNameAr || targetBankData.accountLabel || targetBankId,
+          bankAccountNameEn: targetBankData.accountLabel || targetBankData.bankNameEn || targetBankId,
+          currency: targetBankData.currency || facilityData.currency || "EGP",
+          tranxType: facilityType === "overdraft" ? "interest" : "installment",
+          tranxTypeLabelAr: facilityType === "overdraft" ? "فائدة مدينة مجدولة" : "قسط قرض / تمويل",
+          tranxTypeLabelEn: facilityType === "overdraft" ? "Scheduled Overdraft Interest" : "Loan Installment",
+          postingDate: todayIso,
+          expectedValueDate: dueDate,
+          valueDate: "",
+          status: safeStatus,
+          debit: 0,
+          credit: amt,
+          feeAmount: 0,
+          toOwnAccountId: fundingAcc ? accountId : "",
+          toOwnAccountNameAr: fundingAcc ? facilityLabel : "",
+          facilityAccountId: accountId,
+          scheduleKey: String(ent.scheduleKey),
+          installmentNo: ent.installmentNo != null ? Number(ent.installmentNo) : null,
+          facilityPrincipalAmount: principalAmount,
+          facilityInterestAmount: interestAmount,
+          facilityFeeAmount: feeAmount,
+          counterAccountCode: facilityType === "overdraft" ? "3020302" : facilityGlCode,
+          counterAccountNameAr: facilityType === "overdraft" ? "مصروف فوائد قروض وتسهيلات" : facilityLabel,
+          refNumber: String(ent.scheduleKey),
+          description: String(ent.description || "").trim(),
+          isTaxOfficial: true,
+          isRevised: false,
+          isDeleted: false,
+          attachments: [],
+          createdBy: actor.effectiveUserName,
+          createdByUserId: actor.effectiveUserId,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        ids.push(txId);
+      });
+
+      const finalSeq = currSeq + pendingEntries.length;
+      tx.set(
+        counterRef,
+        {
+          lastSeq: finalSeq,
+          seq: finalSeq,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: "push_facility_schedule_to_ledger",
+        module: "finance",
+        collectionName: "bank_transactions",
+        docId: accountId,
+        actor,
+        summary: `Pushed ${ids.length} ${facilityType} schedule items (${defaultStatus}) for ${accountId}`,
+        after: { accountId, facilityType, createdCount: ids.length, skippedCount },
+      });
+
+      return ids;
+    });
+
+    return {
+      ok: true,
+      createdCount: createdIds.length,
+      skippedCount,
+      createdIds,
+      defaultStatus,
+    };
   }
 );
 

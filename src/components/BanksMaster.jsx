@@ -58,9 +58,11 @@ export default function BanksMaster({
   const canCreateBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canCreateBankTx', currentUser);
   const canEditBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canEditBankTx', currentUser);
   const canViewStatements = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canViewStatements', currentUser);
+  const canSignOffBankStatements = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canSignOffBankStatements', currentUser);
   const canViewCheques = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canViewCheques', currentUser);
   const canIssueCheque = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canIssueCheque', currentUser);
   const canPrintCheque = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canPrintCheque', currentUser);
+  const canUploadChequeCopy = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canUploadChequeCopy', currentUser);
   const canCalibrateChequeTemplates = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canCalibrateChequeTemplates', currentUser);
   const canManageChequeBooks = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canManageChequeBooks', currentUser);
   const canConfigureBanks = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canConfigureBanks', currentUser);
@@ -960,12 +962,18 @@ export default function BanksMaster({
         <BankFacilitiesWorkspace
           banksList={banksList}
           bankConfig={bankConfig}
+          bankTransactions={bankTransactions}
           currentUser={currentUser}
           permissions={permissions}
           initialFocusAccountId={facilitiesFocusAccountId}
           onClearInitialFocusAccount={() => setFacilitiesFocusAccountId('')}
           onOpenJournalForAccount={(accountId) => {
             setJournalAccountSeed(accountId);
+            handleSelectSubTab('journal');
+          }}
+          onOpenTxInJournal={(txId) => {
+            if (typeof window !== 'undefined' && txId) window.__appFocusBankTxId = txId;
+            setJournalAccountSeed('all');
             handleSelectSubTab('journal');
           }}
           isAr={isAr}
@@ -1009,6 +1017,7 @@ export default function BanksMaster({
           accountingLinks={accountingLinks}
           permissions={permissions}
           canEditBankTx={canEditBankTx}
+          canSignOffBankStatements={canSignOffBankStatements}
           currentUser={currentUser}
           onInspectJournalAsOf={({ accountId, endDate }) => {
             setJournalFilterSeed({
@@ -1018,6 +1027,11 @@ export default function BanksMaster({
               endDate,
               statusFilter: 'done',
             });
+            handleSelectSubTab('journal');
+          }}
+          onOpenTxInJournal={(txId) => {
+            if (typeof window !== 'undefined' && txId) window.__appFocusBankTxId = txId;
+            setJournalAccountSeed('all');
             handleSelectSubTab('journal');
           }}
           isAr={isAr}
@@ -1035,9 +1049,15 @@ export default function BanksMaster({
           canCreateBankTx={canIssueCheque}
           canEditBankTx={canIssueCheque}
           canPrintCheque={canPrintCheque}
+          canUploadChequeCopy={canUploadChequeCopy}
           canCalibrateChequeTemplates={canCalibrateChequeTemplates}
           canManageChequeBooks={canManageChequeBooks || canConfigureBanks}
           onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
+          onOpenTxInJournal={(txId) => {
+            if (typeof window !== 'undefined' && txId) window.__appFocusBankTxId = txId;
+            setJournalAccountSeed('all');
+            handleSelectSubTab('journal');
+          }}
           isAr={isAr}
         />
       )}
@@ -1074,6 +1094,7 @@ export default function BanksMaster({
         accountingLinks={accountingLinks}
         permissions={permissions}
         canEditBankTx={canEditBankTx}
+        canSignOffBankStatements={canSignOffBankStatements}
         currentUser={currentUser}
         onInspectJournalAsOf={({ accountId, endDate }) => {
           setStatementsModalAccountId('');
@@ -1084,6 +1105,12 @@ export default function BanksMaster({
             endDate,
             statusFilter: 'done',
           });
+          handleSelectSubTab('journal');
+        }}
+        onOpenTxInJournal={(txId) => {
+          setStatementsModalAccountId('');
+          if (typeof window !== 'undefined' && txId) window.__appFocusBankTxId = txId;
+          setJournalAccountSeed('all');
           handleSelectSubTab('journal');
         }}
         isAr={isAr}

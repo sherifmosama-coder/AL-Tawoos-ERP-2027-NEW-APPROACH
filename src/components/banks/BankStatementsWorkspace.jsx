@@ -21,8 +21,13 @@ import {
   Trash2,
   Upload,
   X,
+  Printer,
+  Lock,
+  ShieldCheck,
+  TrendingUp,
 } from 'lucide-react';
-import { db } from '../../firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../../firebase';
 import {
   buildMonthCoverageMap,
   computeErpBalanceAsOfDate,
@@ -32,6 +37,11 @@ import {
   resolveBankGroupBrand,
   sortBankAccountsCurrentNonCpsFirst,
 } from '../../utils/bankEngine';
+import {
+  addDaysIso,
+  buildAccountWaterfall,
+  computeTreasuryForecastAndAlerts,
+} from '../../utils/bankWaterfallEngine';
 import {
   deleteBankStatementAndBlobs,
   loadBankStatementPdfBlob,
@@ -104,14 +114,17 @@ export default function BankStatementsWorkspace({
   lockedAccountId = '',
   initialAccountId = '',
   canEditBankTx = false,
+  canSignOffBankStatements = false,
   currentUser = {},
   onInspectJournalAsOf = () => {},
+  onOpenTxInJournal = () => {},
   isAr = true,
 }) {
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
   const canCreateBankTx = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canCreateBankTx', currentUser);
   const canUploadStatements = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canUploadBankStatements', currentUser);
   const canDeleteStatements = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canDeleteBankStatements', currentUser);
+  const canSignOff = isGeneralAdmin || canSignOffBankStatements || canAccessAction(permissions, 'banks', 'canSignOffBankStatements', currentUser);
 
   const sortedAccounts = useMemo(
     () => sortBankAccountsCurrentNonCpsFirst((banksList || []).filter((b) => !b.isDeleted)),
@@ -177,6 +190,67 @@ export default function BankStatementsWorkspace({
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [signOffBusyId, setSignOffBusyId] = useState('');
+  const [toastMsg, setToastMsg] = useState('');
+
+  // 4-Mode Account Review & Forecast Switcher
+  const [reviewMode, setReviewMode] = useState('DONE'); // 'DONE' | 'UPCOMING' | 'ALL' | 'FORECAST'
+  const [fromDateFilter, setFromDateFilter] = useState('');
+  const [toDateFilter, setToDateFilter] = useState('');
+  const [upcomingHorizon, setUpcomingHorizon] = useState('30'); // '7' | '30' | '60' | '90' | 'all'
+
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const upcomingToDate = useMemo(() => {
+    if (upcomingHorizon === 'all') return '';
+    return addDaysIso(todayIso, Number(upcomingHorizon) || 30);
+  }, [upcomingHorizon, todayIso]);
+
+  const activeWaterfall = useMemo(() => {
+    if (!activeAccount || reviewMode === 'FORECAST') return null;
+    return buildAccountWaterfall({
+      account: activeAccount,
+      transactions: bankTransactions,
+      viewType: reviewMode,
+      fromDate: fromDateFilter,
+      toDate: reviewMode === 'UPCOMING' ? upcomingToDate : toDateFilter,
+      todayStr: todayIso,
+    });
+  }, [activeAccount, bankTransactions, reviewMode, fromDateFilter, toDateFilter, upcomingToDate, todayIso]);
+
+  const treasuryForecast = useMemo(
+    () =>
+      computeTreasuryForecastAndAlerts({
+        accounts: banksList,
+        transactions: bankTransactions,
+        todayStr: todayIso,
+      }),
+    [banksList, bankTransactions, todayIso]
+  );
+
+  const handleSignOffStatement = async (stmt, erpBal) => {
+    if (!canSignOff || !stmt?.id) return;
+    setSignOffBusyId(stmt.id);
+    setActionError('');
+    try {
+      const fn = httpsCallable(functions, 'financeSignOffBankStatement');
+      const res = await fn({
+        statementId: stmt.id,
+        erpClearedBalance: erpBal,
+        currentUser,
+      });
+      const lockedCnt = res?.data?.lockedTxCount ?? 0;
+      setToastMsg(
+        isAr
+          ? `تم اعتماد وإغلاق مطابقة الكشف (${stmt.periodStart} → ${stmt.periodEnd}) وتثبيت ${lockedCnt} حركة ✓`
+          : `Signed off & locked statement (${stmt.periodStart} → ${stmt.periodEnd}) + locked ${lockedCnt} Done tx ✓`
+      );
+      setTimeout(() => setToastMsg(''), 4500);
+    } catch (err) {
+      setActionError(err?.message || 'Failed to sign off bank statement');
+    } finally {
+      setSignOffBusyId('');
+    }
+  };
 
   // Reset cursor & close split view when switching accounts
   useEffect(() => {
@@ -396,6 +470,261 @@ export default function BankStatementsWorkspace({
 
   return (
     <div className="space-y-4">
+      <style>{`
+        @media print {
+          @page { size: A4 landscape; margin: 10mm; }
+          body * { visibility: hidden !important; }
+          .statement-print-area,
+          .statement-print-area * { visibility: visible !important; }
+          .statement-print-area {
+            position: absolute !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            box-shadow: none !important;
+            border: none !important;
+          }
+          .no-print { display: none !important; }
+        }
+      `}</style>
+
+      {/* Top 4-Mode View Switcher (BANKS 25-26 Review Pattern + Forecast Tab) */}
+      {!lockedAccountId && (
+        <div className="no-print bg-white border border-slate-200 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'DONE', ar: 'المنفذ وكشوف البنك (DONE)', en: 'DONE & Bank Statements' },
+              { id: 'UPCOMING', ar: 'التدفقات القادمة والعجز (Up Coming)', en: 'Up Coming Waterfall' },
+              { id: 'ALL', ar: 'التدفق التراكمي الكامل (ALL)', en: 'ALL (3-Track Waterfall)' },
+              {
+                id: 'FORECAST',
+                ar: 'توقعات السيولة والتنبيهات (30/60/90)',
+                en: 'Treasury Forecast & Alerts',
+                badge: treasuryForecast.alerts.length,
+              },
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setReviewMode(m.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                  reviewMode === m.id
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {m.id === 'FORECAST' && <TrendingUp className="h-3.5 w-3.5 text-amber-400" />}
+                <span>{isAr ? m.ar : m.en}</span>
+                {m.badge > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-rose-500 text-white">
+                    {m.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          {reviewMode !== 'FORECAST' && (
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-extrabold cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>{isAr ? 'طباعة كشف A4' : 'Print A4 Report'}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {toastMsg && (
+        <div className="no-print flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
+          <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {/* VIEW 4: TREASURY FORECAST & SHORTFALL ALERTS (30/60/90 DAYS + FX + MAIN ACCOUNT) */}
+      {reviewMode === 'FORECAST' && !lockedAccountId ? (
+        <div className="space-y-4">
+          {/* Macro Liquidity KPIs */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-white border border-slate-200 rounded-2xl p-3.5">
+              <span className="text-[11px] font-bold text-slate-500 block">
+                {isAr ? 'السيولة المنفذة (جاري وتوفير EGP)' : 'Cleared Operating (EGP)'}
+              </span>
+              <span className="text-lg font-black font-mono text-slate-900 mt-1 block">
+                {formatMoney(treasuryForecast.egpSummary.clearedOperating)} EGP
+              </span>
+              <span className="text-[10px] text-slate-400 font-bold">
+                {isAr ? '+ متاح سحب مكشوف:' : '+ OD Headroom:'}{' '}
+                {formatMoney(treasuryForecast.egpSummary.overdraftHeadroom)}
+              </span>
+            </div>
+
+            {[
+              { lblAr: 'التدفق المتوقع (30 يوم)', lblEn: '30-Day Closing (EGP)', val: treasuryForecast.egpSummary.d30Closing, inV: treasuryForecast.egpSummary.d30In, outV: treasuryForecast.egpSummary.d30Out },
+              { lblAr: 'التدفق المتوقع (60 يوم)', lblEn: '60-Day Closing (EGP)', val: treasuryForecast.egpSummary.d60Closing, inV: treasuryForecast.egpSummary.d60In, outV: treasuryForecast.egpSummary.d60Out },
+              { lblAr: 'التدفق المتوقع (90 يوم)', lblEn: '90-Day Closing (EGP)', val: treasuryForecast.egpSummary.d90Closing, inV: treasuryForecast.egpSummary.d90In, outV: treasuryForecast.egpSummary.d90Out },
+            ].map((h) => (
+              <div key={h.lblEn} className="bg-white border border-slate-200 rounded-2xl p-3.5">
+                <span className="text-[11px] font-bold text-slate-500 block">{isAr ? h.lblAr : h.lblEn}</span>
+                <span className={`text-lg font-black font-mono mt-1 block ${h.val < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                  {formatMoney(h.val)} EGP
+                </span>
+                <span className="text-[10px] font-mono text-slate-500">
+                  +{formatMoney(h.inV)} / -{formatMoney(h.outV)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* Approaching Payment & Sufficient-Balance Alerts */}
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+            <div className="px-4 py-3 bg-rose-50/70 border-b border-rose-200 flex items-center justify-between">
+              <h3 className="text-xs font-black text-rose-950 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-rose-600" />
+                <span>
+                  {isAr
+                    ? `تنبيهات العجز ومواعيد الاستحقاق المقتربة (${treasuryForecast.alerts.length})`
+                    : `Approaching Payment & Shortfall Alerts (${treasuryForecast.alerts.length})`}
+                </span>
+              </h3>
+              {treasuryForecast.mainAccount && (
+                <span className="text-[11px] font-bold text-slate-700">
+                  {isAr ? 'الحساب الرئيسي (#1):' : 'Main Account (#1):'}{' '}
+                  <strong>{getAccountDisplayName(treasuryForecast.mainAccount, isAr)}</strong> (
+                  <span className="font-mono">{formatMoney(getAccountBookBalance(treasuryForecast.mainAccount))}</span>)
+                </span>
+              )}
+            </div>
+            {treasuryForecast.alerts.length === 0 ? (
+              <div className="p-6 text-center text-xs font-bold text-emerald-700">
+                {isAr
+                  ? 'لا توجد تنبيهات عجز سيولة خلال الـ 90 يوماً القادمة ✓'
+                  : 'No projected cash shortfalls across the next 90 days ✓'}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {treasuryForecast.alerts.map((al, idx) => (
+                  <div key={`${al.accountId}-${idx}`} className="p-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-rose-50/30">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-black text-slate-900">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            al.severity === 'critical_7d'
+                              ? 'bg-rose-600 text-white'
+                              : al.severity === 'warning_30d'
+                              ? 'bg-amber-500 text-white'
+                              : 'bg-sky-100 text-sky-800'
+                          }`}
+                        >
+                          {al.firstShortfallDate}
+                        </span>
+                        <span>{isAr ? al.accountNameAr : al.accountNameEn}</span>
+                        <span className="text-rose-700 font-mono">
+                          {isAr ? 'العجز المتوقع:' : 'Deficit:'} -{formatMoney(al.deficitAmount)} {al.currency}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">{al.triggeringDesc || al.triggeringTxId}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAccountId(al.accountId);
+                        setUpcomingHorizon('90');
+                        setReviewMode('UPCOMING');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                    >
+                      {isAr ? 'معاينة في Up Coming' : 'Inspect Up Coming'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* FX Currencies Strip */}
+          {treasuryForecast.fxSummaries.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-2">
+              <h4 className="text-xs font-black text-slate-800">
+                {isAr ? 'ملخص السيولة بالعملات الأجنبية (FX Summary)' : 'Foreign Currency (FX) Liquidity Summary'}
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {treasuryForecast.fxSummaries.map((fx) => (
+                  <div key={fx.currency} className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                    <div className="flex items-center justify-between font-black text-slate-900">
+                      <span>{fx.currency}</span>
+                      <span className="font-mono">{formatMoney(fx.clearedOperating)}</span>
+                    </div>
+                    <div className="mt-1 text-[10px] font-mono text-slate-500">
+                      30D: {formatMoney(fx.d30Closing)} • 90D: {formatMoney(fx.d90Closing)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Account-by-Account 30/60/90 Projection Table */}
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-extrabold">
+                  <tr>
+                    <th className="p-3 text-start">{isAr ? 'الحساب' : 'Account'}</th>
+                    <th className="p-3 text-end">{isAr ? 'الرصيد المنفذ' : 'Cleared'}</th>
+                    <th className="p-3 text-end">{isAr ? 'توقع 30 يوم' : '30D Proj'}</th>
+                    <th className="p-3 text-end">{isAr ? 'توقع 60 يوم' : '60D Proj'}</th>
+                    <th className="p-3 text-end">{isAr ? 'توقع 90 يوم' : '90D Proj'}</th>
+                    <th className="p-3 text-center">{isAr ? 'حالة السيولة' : 'Status'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {treasuryForecast.accountForecasts.map(({ account: fAcc, liveBalance: lb, h30, h60, h90, shortfallCount }) => (
+                    <tr
+                      key={fAcc.id}
+                      onClick={() => {
+                        setSelectedAccountId(fAcc.id);
+                        setReviewMode('UPCOMING');
+                      }}
+                      className="hover:bg-slate-50 cursor-pointer"
+                    >
+                      <td className="p-3 font-bold text-slate-900">
+                        {getAccountDisplayName(fAcc, isAr)}{' '}
+                        <span className="text-[10px] font-mono text-slate-400">({fAcc.currency || 'EGP'})</span>
+                      </td>
+                      <td className="p-3 text-end font-mono font-bold">{formatMoney(lb)}</td>
+                      <td className={`p-3 text-end font-mono font-bold ${h30.closing < 0 ? 'text-rose-700' : ''}`}>
+                        {formatMoney(h30.closing)}
+                      </td>
+                      <td className={`p-3 text-end font-mono font-bold ${h60.closing < 0 ? 'text-rose-700' : ''}`}>
+                        {formatMoney(h60.closing)}
+                      </td>
+                      <td className={`p-3 text-end font-mono font-bold ${h90.closing < 0 ? 'text-rose-700' : ''}`}>
+                        {formatMoney(h90.closing)}
+                      </td>
+                      <td className="p-3 text-center">
+                        {shortfallCount > 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black">
+                            {shortfallCount} {isAr ? 'عجز' : 'shortfall'}
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                            OK
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Top Action & Account Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         {!lockedAccountId ? (
@@ -577,6 +906,33 @@ export default function BankStatementsWorkspace({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {canSignOff && reconcileMetrics.isMatched && reconcileStatement.reconciliationStatus !== 'reconciled_locked' && (
+                <button
+                  type="button"
+                  disabled={signOffBusyId === reconcileStatement.id}
+                  onClick={() =>
+                    handleSignOffStatement(reconcileStatement, reconcileMetrics.asOf.erpAsOfBalance)
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition cursor-pointer disabled:opacity-50"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>
+                    {signOffBusyId === reconcileStatement.id
+                      ? '...'
+                      : isAr
+                        ? 'اعتماد وإغلاق الفترة'
+                        : 'Sign Off & Lock'}
+                  </span>
+                </button>
+              )}
+
+              {reconcileStatement.reconciliationStatus === 'reconciled_locked' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-black">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'مغلق ومعتمد ✓' : 'Locked ✓'}</span>
+                </span>
+              )}
+
               {canCreateBankTx && (
                 <button
                   type="button"
@@ -762,8 +1118,9 @@ export default function BankStatementsWorkspace({
         </div>
       )}
 
-      {/* ALL ARCHIVED STATEMENTS TABLE */}
-      <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-2xs">
+      {/* ALL ARCHIVED STATEMENTS TABLE (DONE / Reconciliation mode) */}
+      {reviewMode === 'DONE' && (
+        <div className="no-print bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-2xs">
         <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Landmark className="h-4 w-4 text-slate-600" />
@@ -849,21 +1206,32 @@ export default function BankStatementsWorkspace({
                         {formatMoney(asOf.erpAsOfBalance)}
                       </td>
                       <td className="px-3.5 py-2.5 text-end whitespace-nowrap">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                            isMatched
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : 'bg-amber-50 text-amber-800 border-amber-200'
-                          }`}
-                        >
-                          {isMatched
-                            ? isAr
-                              ? 'مطابق'
-                              : 'Matched'
-                            : variance > 0
-                              ? `+${formatMoney(variance)}`
-                              : formatMoney(variance)}
-                        </span>
+                        <div className="inline-flex items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                              isMatched
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {isMatched
+                              ? isAr
+                                ? 'مطابق'
+                                : 'Matched'
+                              : variance > 0
+                                ? `+${formatMoney(variance)}`
+                                : formatMoney(variance)}
+                          </span>
+                          {stmt.reconciliationStatus === 'reconciled_locked' && (
+                            <span
+                              title={`${stmt.reconciledBy || ''} • ${stmt.reconciledAt || ''}`}
+                              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-slate-900 text-emerald-300 text-[10px] font-black"
+                            >
+                              <Lock className="h-2.5 w-2.5" />
+                              <span>{isAr ? 'مغلق' : 'Locked'}</span>
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3.5 py-2.5 max-w-[180px] truncate text-slate-600">
                         {stmt.fileName || 'statement.pdf'}{' '}
@@ -921,6 +1289,18 @@ export default function BankStatementsWorkspace({
                           >
                             <Download className="h-3.5 w-3.5" />
                           </button>
+                          {canSignOff && isMatched && stmt.reconciliationStatus !== 'reconciled_locked' && (
+                            <button
+                              type="button"
+                              disabled={signOffBusyId === stmt.id}
+                              onClick={() => handleSignOffStatement(stmt, asOf.erpAsOfBalance)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black cursor-pointer disabled:opacity-50"
+                              title={isAr ? 'اعتماد وإغلاق الفترة' : 'Sign Off & Lock Period'}
+                            >
+                              <Lock className="h-3 w-3" />
+                              <span>{isAr ? 'إغلاق' : 'Lock'}</span>
+                            </button>
+                          )}
                           {canUploadStatements && (
                             <button
                               type="button"
@@ -967,7 +1347,233 @@ export default function BankStatementsWorkspace({
             </table>
           </div>
         )}
-      </div>
+        </div>
+      )}
+
+      {/* INTEGRATED BANKS 25-26 WATERFALL LEDGER (DONE | Up Coming | ALL) */}
+      {activeWaterfall && (
+        <div className="statement-print-area bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-2xs">
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs sm:text-sm font-black text-slate-900">
+                {getAccountDisplayName(activeAccount, isAr)} —{' '}
+                {reviewMode === 'DONE'
+                  ? isAr
+                    ? 'كشف الحركات المنفذة (DONE)'
+                    : 'Cleared Statement (DONE)'
+                  : reviewMode === 'UPCOMING'
+                  ? isAr
+                    ? 'جدول التدفقات القادمة والعجز (Up Coming)'
+                    : 'Up Coming Waterfall & Shortfall Monitor'
+                  : isAr
+                  ? 'الجدول التراكمي الكامل (ALL: Done | Not Yet | Expected)'
+                  : 'Full 3-Track Waterfall (ALL)'}
+              </h3>
+              <span className="text-[11px] text-slate-500 font-mono">
+                {activeAccount.accountNumber || activeAccount.id} • {activeAccount.currency || 'EGP'}
+              </span>
+            </div>
+
+            <div className="no-print flex flex-wrap items-center gap-2">
+              {reviewMode === 'UPCOMING' ? (
+                <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5">
+                  {[
+                    ['7', isAr ? '7 أيام' : '7D'],
+                    ['30', isAr ? '30 يوم' : '30D'],
+                    ['60', isAr ? '60 يوم' : '60D'],
+                    ['90', isAr ? '90 يوم' : '90D'],
+                    ['all', isAr ? 'الكل' : 'All'],
+                  ].map(([hVal, hLbl]) => (
+                    <button
+                      key={hVal}
+                      type="button"
+                      onClick={() => setUpcomingHorizon(hVal)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                        upcomingHorizon === hVal ? 'bg-slate-900 text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      {hLbl}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <input
+                    type="date"
+                    value={fromDateFilter}
+                    onChange={(e) => setFromDateFilter(e.target.value)}
+                    className="px-2 py-1 border border-slate-200 rounded-lg font-mono bg-white"
+                  />
+                  <span className="text-slate-400">→</span>
+                  <input
+                    type="date"
+                    value={toDateFilter}
+                    onChange={(e) => setToDateFilter(e.target.value)}
+                    className="px-2 py-1 border border-slate-200 rounded-lg font-mono bg-white"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-[11px]">
+              <thead className="bg-slate-100/90 text-slate-600 font-extrabold border-b border-slate-200">
+                <tr>
+                  <th className="p-2.5 text-start">#</th>
+                  <th className="p-2.5 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                  <th className="p-2.5 text-start">{isAr ? 'البيان' : 'Description'}</th>
+                  <th className="p-2.5 text-center">{isAr ? 'الحالة' : 'Status'}</th>
+                  {(reviewMode === 'DONE' || reviewMode === 'ALL') && (
+                    <>
+                      <th className="p-2.5 text-end bg-emerald-50/70">Done Debit</th>
+                      <th className="p-2.5 text-end bg-emerald-50/70">Done Credit</th>
+                      <th className="p-2.5 text-end bg-emerald-50 text-emerald-900">Done Bal</th>
+                    </>
+                  )}
+                  {(reviewMode === 'UPCOMING' || reviewMode === 'ALL') && (
+                    <>
+                      <th className="p-2.5 text-end bg-amber-50/70">NotYet Debit</th>
+                      <th className="p-2.5 text-end bg-amber-50/70">NotYet Credit</th>
+                      <th className="p-2.5 text-end bg-amber-50 text-amber-900">NotYet Bal</th>
+                      <th className="p-2.5 text-end bg-sky-50/70">Exp Debit</th>
+                      <th className="p-2.5 text-end bg-sky-50/70">Exp Credit</th>
+                      <th className="p-2.5 text-end bg-sky-50 text-sky-900">Expected Bal</th>
+                    </>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {/* Opening / Anchor Balance Row */}
+                <tr className="bg-slate-50 font-black text-slate-800">
+                  <td className="p-2.5">—</td>
+                  <td className="p-2.5 font-mono">{activeWaterfall.anchorDate || '—'}</td>
+                  <td className="p-2.5">
+                    {reviewMode === 'UPCOMING'
+                      ? isAr
+                        ? 'الرصيد المنفذ الحالي (نقطة البداية للتوقعات)'
+                        : 'CURRENT CLEARED BALANCE (FORECAST ANCHOR)'
+                      : isAr
+                      ? 'الرصيد الافتتاحي للفترة (OPENING BALANCE)'
+                      : 'OPENING BALANCE'}
+                  </td>
+                  <td className="p-2.5 text-center">—</td>
+                  {(reviewMode === 'DONE' || reviewMode === 'ALL') && (
+                    <>
+                      <td className="p-2.5 text-end">—</td>
+                      <td className="p-2.5 text-end">—</td>
+                      <td className="p-2.5 text-end font-mono">{formatMoney(activeWaterfall.anchorBalance)}</td>
+                    </>
+                  )}
+                  {(reviewMode === 'UPCOMING' || reviewMode === 'ALL') && (
+                    <>
+                      <td className="p-2.5 text-end">—</td>
+                      <td className="p-2.5 text-end">—</td>
+                      <td className="p-2.5 text-end font-mono">{formatMoney(activeWaterfall.anchorBalance)}</td>
+                      <td className="p-2.5 text-end">—</td>
+                      <td className="p-2.5 text-end">—</td>
+                      <td className="p-2.5 text-end font-mono">{formatMoney(activeWaterfall.anchorBalance)}</td>
+                    </>
+                  )}
+                </tr>
+
+                {activeWaterfall.rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={13} className="p-6 text-center text-slate-400 font-bold">
+                      {isAr ? 'لا توجد حركات في هذا النطاق.' : 'No transactions in this range.'}
+                    </td>
+                  </tr>
+                ) : (
+                  activeWaterfall.rows.map((r) => (
+                    <tr
+                      key={r.tx.id}
+                      className={r.isShortfall ? 'bg-rose-50/80' : 'hover:bg-slate-50/70'}
+                    >
+                      <td className="p-2.5 font-mono">
+                        <button
+                          type="button"
+                          onClick={() => onOpenTxInJournal(r.tx.id)}
+                          className="text-indigo-700 hover:underline font-bold cursor-pointer"
+                          title={isAr ? 'فتح في سجل الحركات' : 'Open in Journal'}
+                        >
+                          {r.tx.id}
+                        </button>
+                      </td>
+                      <td className="p-2.5 font-mono whitespace-nowrap">{r.effDate || '—'}</td>
+                      <td className="p-2.5 max-w-[240px] truncate font-medium text-slate-800">
+                        {r.tx.description || r.tx.partnerName || '—'}
+                        {r.isShortfall && (
+                          <span className="ms-2 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black">
+                            -{formatMoney(r.deficitAmount)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-2.5 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-black ${
+                            r.status === 'done'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : r.status === 'not_yet'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-sky-100 text-sky-800'
+                          }`}
+                        >
+                          {r.status}
+                        </span>
+                      </td>
+                      {(reviewMode === 'DONE' || reviewMode === 'ALL') && (
+                        <>
+                          <td className="p-2.5 text-end font-mono text-emerald-700">
+                            {r.doneDebit > 0 ? formatMoney(r.doneDebit) : ''}
+                          </td>
+                          <td className="p-2.5 text-end font-mono text-rose-700">
+                            {r.doneCredit > 0 ? formatMoney(r.doneCredit) : ''}
+                          </td>
+                          <td className="p-2.5 text-end font-mono font-black text-slate-900 bg-emerald-50/40">
+                            {formatMoney(r.doneBalance)}
+                          </td>
+                        </>
+                      )}
+                      {(reviewMode === 'UPCOMING' || reviewMode === 'ALL') && (
+                        <>
+                          <td className="p-2.5 text-end font-mono text-emerald-700">
+                            {r.notYetDebit > 0 ? formatMoney(r.notYetDebit) : ''}
+                          </td>
+                          <td className="p-2.5 text-end font-mono text-rose-700">
+                            {r.notYetCredit > 0 ? formatMoney(r.notYetCredit) : ''}
+                          </td>
+                          <td
+                            className={`p-2.5 text-end font-mono font-black bg-amber-50/40 ${
+                              r.notYetBalance < 0 ? 'text-rose-700' : 'text-slate-900'
+                            }`}
+                          >
+                            {formatMoney(r.notYetBalance)}
+                          </td>
+                          <td className="p-2.5 text-end font-mono text-emerald-700">
+                            {r.expectedDebit > 0 ? formatMoney(r.expectedDebit) : ''}
+                          </td>
+                          <td className="p-2.5 text-end font-mono text-rose-700">
+                            {r.expectedCredit > 0 ? formatMoney(r.expectedCredit) : ''}
+                          </td>
+                          <td
+                            className={`p-2.5 text-end font-mono font-black bg-sky-50/40 ${
+                              r.expectedBalance < 0 ? 'text-rose-700' : 'text-slate-900'
+                            }`}
+                          >
+                            {formatMoney(r.expectedBalance)}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+        </>
+      )}
 
       {/* SLIDE-OVER SIDEBAR: CALENDAR ON TOP + STATEMENTS COVERING BELOW */}
       {isCalendarSidebarOpen && (

@@ -24,8 +24,10 @@ export default function BankAccountStatementsModal({
   accountingLinks = {},
   permissions = {},
   canEditBankTx = false,
+  canSignOffBankStatements = false,
   currentUser = {},
   onInspectJournalAsOf = () => {},
+  onOpenTxInJournal = () => {},
   isAr = true,
 }) {
   const dialogRef = useRef(null);
@@ -125,10 +127,15 @@ export default function BankAccountStatementsModal({
             permissions={permissions}
             lockedAccountId={bankAccount.id}
             canEditBankTx={canEditBankTx}
+            canSignOffBankStatements={canSignOffBankStatements}
             currentUser={currentUser}
             onInspectJournalAsOf={(seed) => {
               dialogRef.current?.close();
               onInspectJournalAsOf(seed);
+            }}
+            onOpenTxInJournal={(txId) => {
+              dialogRef.current?.close();
+              onOpenTxInJournal(txId);
             }}
             isAr={isAr}
           />

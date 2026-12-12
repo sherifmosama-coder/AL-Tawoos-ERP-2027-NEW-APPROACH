@@ -12,7 +12,9 @@ test('Every banks tab feature action is registered in APP_ARCHITECTURE and prese
   const banksTab = APP_ARCHITECTURE.modules.finance.tabs.banks;
   assert.ok(banksTab);
   const actionKeys = (banksTab.actions || []).map((a) => a.key);
-  assert.ok(actionKeys.length >= 21);
+  assert.ok(actionKeys.length >= 23);
+  assert.ok(actionKeys.includes('canSignOffBankStatements'));
+  assert.ok(actionKeys.includes('canUploadChequeCopy'));
 
   const subtabIds = (banksTab.subtabs || []).map((s) => s.id);
   assert.deepEqual(subtabIds, [

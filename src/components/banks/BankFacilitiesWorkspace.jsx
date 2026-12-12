@@ -100,11 +100,13 @@ function getCairoTodayIsoClient() {
 export default function BankFacilitiesWorkspace({
   banksList = [],
   bankConfig = {},
+  bankTransactions = [],
   currentUser = {},
   permissions = {},
   initialFocusAccountId = '',
   onClearInitialFocusAccount = () => {},
   onOpenJournalForAccount = () => {},
+  onOpenTxInJournal = () => {},
   isAr = true,
 }) {
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
@@ -305,6 +307,83 @@ export default function BankFacilitiesWorkspace({
     });
   }, [activeLoan, loanTermEdit, activeLoanProgram]);
 
+  // Live SSOT Tracking from bank_transactions (scheduleKey & facilityAccountId)
+  const facilityTxByScheduleKey = useMemo(() => {
+    const map = new Map();
+    (bankTransactions || []).forEach((tx) => {
+      if (!tx || tx.isDeleted || !tx.scheduleKey) return;
+      map.set(String(tx.scheduleKey), tx);
+    });
+    return map;
+  }, [bankTransactions]);
+
+  const [loanPushFundingId, setLoanPushFundingId] = useState('');
+  const [isPushingLoanSchedule, setIsPushingLoanSchedule] = useState(false);
+
+  const loanScheduleEntriesWithKeys = useMemo(() => {
+    if (!activeLoan) return [];
+    const loanLabel = getAccountDisplayName(activeLoan, isAr);
+    return (loanSchedule.rows || []).map((row) => {
+      const scheduleKey = `SCH-LOAN-${activeLoan.id}-${row.installmentNo}`;
+      const linkedTx = facilityTxByScheduleKey.get(scheduleKey) || null;
+      return {
+        row,
+        scheduleKey,
+        linkedTx,
+        payload: {
+          scheduleKey,
+          installmentNo: row.installmentNo,
+          dueDate: row.dueDate,
+          amount: row.totalPayment,
+          principalAmount: row.principalAmount,
+          interestAmount: row.interestAmount,
+          feeAmount: row.adminFeeAmount || 0,
+          fundingAccountId: loanPushFundingId || '',
+          status: 'not_yet',
+          description: isAr
+            ? `قسط قرض #${row.installmentNo} — ${loanLabel}`
+            : `Loan installment #${row.installmentNo} — ${loanLabel}`,
+        },
+      };
+    });
+  }, [activeLoan, loanSchedule.rows, facilityTxByScheduleKey, loanPushFundingId, isAr]);
+
+  const unpushedLoanCount = useMemo(
+    () =>
+      loanScheduleEntriesWithKeys.filter(
+        (item) => !item.linkedTx && item.row.status !== 'paid' && item.payload.amount > 0
+      ).length,
+    [loanScheduleEntriesWithKeys]
+  );
+
+  const handlePushLoanSchedule = async () => {
+    if (!activeLoan || unpushedLoanCount === 0) return;
+    setIsPushingLoanSchedule(true);
+    try {
+      const fn = httpsCallable(functions, 'financePushFacilityScheduleToLedger');
+      const entries = loanScheduleEntriesWithKeys
+        .filter((i) => !i.linkedTx && i.row.status !== 'paid' && i.payload.amount > 0)
+        .map((i) => i.payload);
+      const res = await fn({
+        accountId: activeLoan.id,
+        facilityType: 'loan',
+        entries,
+        currentUser,
+      });
+      const created = res?.data?.createdCount ?? 0;
+      const skipped = res?.data?.skippedCount ?? 0;
+      showToast(
+        isAr
+          ? `تم إدراج ${created} قسط بحالة "لم يتم التنفيذ (Not Yet)" في سجل الحركات${skipped ? ` (تم تخطي ${skipped})` : ''}. يتم التنفيذ الفعلي من السجل.`
+          : `Pushed ${created} installments (Not Yet) to Journal${skipped ? ` (${skipped} skipped)` : ''}. Mark Done in Journal.`
+      );
+    } catch (err) {
+      showErr(err?.message || 'Failed pushing loan schedule');
+    } finally {
+      setIsPushingLoanSchedule(false);
+    }
+  };
+
   const handleSaveLoanContractTerms = async () => {
     if (!activeLoan) return;
     try {
@@ -331,7 +410,9 @@ export default function BankFacilitiesWorkspace({
   const [loanPayModal, setLoanPayModal] = useState({
     isOpen: false,
     installmentNo: null,
+    scheduleKey: '',
     fundingAccountId: '', // NEVER pre-select order #1
+    status: 'not_yet', // 'not_yet' | 'expected' (actual Done happens in Journal)
     valueDate: getCairoTodayIsoClient(),
     principalAmount: '0',
     interestAmount: '0',
@@ -348,7 +429,9 @@ export default function BankFacilitiesWorkspace({
     setLoanPayModal({
       isOpen: true,
       installmentNo: row ? row.installmentNo : null,
-      fundingAccountId: '',
+      scheduleKey: row && activeLoan ? `SCH-LOAN-${activeLoan.id}-${row.installmentNo}` : '',
+      fundingAccountId: loanPushFundingId || '',
+      status: 'not_yet',
       valueDate: row?.dueDate || getCairoTodayIsoClient(),
       principalAmount: String(row ? row.principalAmount : 0),
       interestAmount: String(row ? row.interestAmount : 0),
@@ -356,8 +439,8 @@ export default function BankFacilitiesWorkspace({
       refNumber: '',
       description: row
         ? isAr
-          ? `سداد قسط #${row.installmentNo} — ${getAccountDisplayName(activeLoan, true)}`
-          : `Installment #${row.installmentNo} — ${getAccountDisplayName(activeLoan, false)}`
+          ? `قسط قرض #${row.installmentNo} — ${getAccountDisplayName(activeLoan, true)}`
+          : `Loan Installment #${row.installmentNo} — ${getAccountDisplayName(activeLoan, false)}`
         : '',
       isSubmitting: false,
     });
@@ -373,6 +456,8 @@ export default function BankFacilitiesWorkspace({
         loanAccountId: activeLoan.id,
         fundingAccountId: loanPayModal.fundingAccountId || '',
         installmentNo: loanPayModal.installmentNo,
+        scheduleKey: loanPayModal.scheduleKey || '',
+        status: loanPayModal.status || 'not_yet',
         valueDate: loanPayModal.valueDate,
         principalAmount: Number(loanPayModal.principalAmount || 0),
         interestAmount: Number(loanPayModal.interestAmount || 0),
@@ -382,10 +467,14 @@ export default function BankFacilitiesWorkspace({
         currentUser,
       });
       setLoanPayModal((p) => ({ ...p, isOpen: false, isSubmitting: false }));
-      showToast(isAr ? 'تم ترحيل قسط القرض والقيد المحاسبي بنجاح' : 'Loan installment & GL split posted.');
+      showToast(
+        isAr
+          ? 'تم إدراج القسط في سجل الحركات البنكية بنجاح. يمكنك تنفيذ السداد (Done) من السجل.'
+          : 'Installment scheduled in Bank Journal. Execute clearing (Done) from Journal.'
+      );
     } catch (err) {
       setLoanPayModal((p) => ({ ...p, isSubmitting: false }));
-      showErr(err?.message || 'Failed to post installment');
+      showErr(err?.message || 'Failed to schedule installment');
     }
   };
 
@@ -430,13 +519,109 @@ export default function BankFacilitiesWorkspace({
     });
   }, [activeOd, activeOdProgram, odCalc]);
 
+  const [isPushingOdSchedule, setIsPushingOdSchedule] = useState(false);
+
+  const odSchedulePreview = useMemo(() => {
+    if (!activeOd || odEstimate.interestAmount <= 0) return [];
+    const today = getCairoTodayIsoClient();
+    const [startY, startM] = today.split('-').map(Number);
+    const payDay = Math.max(
+      1,
+      Math.min(28, Number(activeOd.monthlyPaymentDay ?? activeOdProgram.monthlyPaymentDay ?? 28))
+    );
+    const endIso =
+      String(activeOd.expiryDate || activeOd.maturityDate || activeOdProgram.endDate || '').slice(0, 10) ||
+      addMonthsIsoDate(today, 12);
+    const entries = [];
+    const odLabel = getAccountDisplayName(activeOd, isAr);
+
+    for (let i = 0; i < 12; i += 1) {
+      const d = new Date(Date.UTC(startY, startM - 1 + i, payDay));
+      const dueIso = d.toISOString().slice(0, 10);
+      if (dueIso < today) continue;
+      if (endIso && dueIso > endIso) break;
+      const ym = dueIso.slice(0, 7);
+      const scheduleKey = `SCH-OD-${activeOd.id}-${ym}`;
+      const linkedTx = facilityTxByScheduleKey.get(scheduleKey) || null;
+      entries.push({
+        scheduleKey,
+        dueDate: dueIso,
+        amount: odEstimate.interestAmount,
+        linkedTx,
+        payload: {
+          scheduleKey,
+          dueDate: dueIso,
+          amount: odEstimate.interestAmount,
+          interestAmount: odEstimate.interestAmount,
+          status: 'expected',
+          description: isAr
+            ? `فائدة جاري مدين متوقعة (${ym}) — ${odLabel}`
+            : `Expected Overdraft Interest (${ym}) — ${odLabel}`,
+        },
+      });
+    }
+    return entries;
+  }, [activeOd, activeOdProgram, odEstimate.interestAmount, facilityTxByScheduleKey, isAr]);
+
+  const unpushedOdCount = useMemo(
+    () => odSchedulePreview.filter((e) => !e.linkedTx).length,
+    [odSchedulePreview]
+  );
+
+  const activeOdLedgerRows = useMemo(() => {
+    if (!activeOd) return [];
+    return (bankTransactions || [])
+      .filter(
+        (tx) =>
+          tx &&
+          !tx.isDeleted &&
+          (tx.facilityAccountId === activeOd.id || tx.bankAccountId === activeOd.id) &&
+          ['interest', 'fees'].includes(tx.tranxType)
+      )
+      .sort((a, b) =>
+        String(b.expectedValueDate || b.postingDate || '').localeCompare(
+          String(a.expectedValueDate || a.postingDate || '')
+        )
+      )
+      .slice(0, 18);
+  }, [activeOd, bankTransactions]);
+
+  const handlePushOdSchedule = async () => {
+    if (!activeOd || unpushedOdCount === 0) return;
+    setIsPushingOdSchedule(true);
+    try {
+      const fn = httpsCallable(functions, 'financePushFacilityScheduleToLedger');
+      const entries = odSchedulePreview.filter((e) => !e.linkedTx).map((e) => e.payload);
+      const res = await fn({
+        accountId: activeOd.id,
+        facilityType: 'overdraft',
+        entries,
+        currentUser,
+      });
+      const created = res?.data?.createdCount ?? 0;
+      const skipped = res?.data?.skippedCount ?? 0;
+      showToast(
+        isAr
+          ? `تم إدراج ${created} دفعة فائدة متوقعة (Expected) في سجل الحركات${skipped ? ` (تم تخطي ${skipped})` : ''}. التنفيذ الفعلي يتم من السجل.`
+          : `Pushed ${created} expected interest rows to Journal${skipped ? ` (${skipped} skipped)` : ''}. Execute Done from Journal.`
+      );
+    } catch (err) {
+      showErr(err?.message || 'Failed pushing overdraft schedule');
+    } finally {
+      setIsPushingOdSchedule(false);
+    }
+  };
+
   const handlePostOverdraftCharges = async () => {
     if (!activeOd || odEstimate.interestAmount <= 0) return;
     setOdCalc((p) => ({ ...p, isSubmitting: true }));
     try {
       const fn = httpsCallable(functions, 'financePostOverdraftCharges');
+      const ym = String(odCalc.valueDate || getCairoTodayIsoClient()).slice(0, 7);
       await fn({
         overdraftAccountId: activeOd.id,
+        status: 'expected',
+        scheduleKey: `SCH-OD-${activeOd.id}-${ym}`,
         valueDate: odCalc.valueDate,
         interestAmount: odEstimate.interestAmount,
         feeAmount: 0,
@@ -445,10 +630,14 @@ export default function BankFacilitiesWorkspace({
         currentUser,
       });
       setOdCalc((p) => ({ ...p, isSubmitting: false }));
-      showToast(isAr ? 'تم ترحيل فوائد الجاري المدين بنجاح' : 'Overdraft interest posted.');
+      showToast(
+        isAr
+          ? 'تم إدراج الفائدة بحالة "متوقع (Expected)" في سجل الحركات. يتم التنفيذ الفعلي من السجل.'
+          : 'Overdraft interest scheduled (Expected) in Journal.'
+      );
     } catch (err) {
       setOdCalc((p) => ({ ...p, isSubmitting: false }));
-      showErr(err?.message || 'Failed to post overdraft interest');
+      showErr(err?.message || 'Failed to schedule overdraft interest');
     }
   };
 
@@ -729,14 +918,51 @@ export default function BankFacilitiesWorkspace({
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {canTransact && (
-                      <button
-                        type="button"
-                        onClick={() => openPayInstallmentDialog(null)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'سداد قسط / دفعة' : 'Post Payment'}</span>
-                      </button>
+                      <>
+                        <div className="min-w-[175px]">
+                          <AdaptiveSelect
+                            options={[
+                              { value: '', label: isAr ? '— حساب السداد (اختياري) —' : '— Funding Acc (Optional) —' },
+                              ...fundingAccounts.map((acc) => ({
+                                value: acc.id,
+                                label: getAccountDisplayName(acc, isAr),
+                              })),
+                            ]}
+                            value={loanPushFundingId}
+                            onChange={(val) => setLoanPushFundingId(val || '')}
+                            isAr={isAr}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isPushingLoanSchedule || unpushedLoanCount === 0}
+                          onClick={handlePushLoanSchedule}
+                          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black cursor-pointer transition ${
+                            unpushedLoanCount === 0
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                              : 'bg-slate-900 hover:bg-slate-800 text-white'
+                          }`}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>
+                            {unpushedLoanCount === 0
+                              ? isAr
+                                ? 'الجدول مُدرج بالكامل ✓'
+                                : 'Full Schedule Pushed ✓'
+                              : isAr
+                                ? `إدراج الجدول بالسجل (${unpushedLoanCount} Not Yet)`
+                                : `Push Schedule (${unpushedLoanCount} Not Yet)`}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openPayInstallmentDialog(null)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'جدولة قسط مفرد' : 'Schedule Installment'}</span>
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -924,47 +1150,83 @@ export default function BankFacilitiesWorkspace({
                           </td>
                         </tr>
                       ) : (
-                        loanSchedule.rows.map((row) => (
-                          <tr
-                            key={row.installmentNo}
-                            className={row.status === 'paid' ? 'bg-emerald-50/50' : 'hover:bg-slate-50'}
-                          >
-                            <td className="p-2.5 font-mono font-bold whitespace-nowrap">
-                              {row.installmentNo}
-                            </td>
-                            <td className="p-2.5 font-mono whitespace-nowrap">{row.dueDate}</td>
-                            <td className="p-2.5 text-end font-mono font-bold whitespace-nowrap">
-                              {formatMoney(row.principalAmount)}
-                            </td>
-                            <td className="p-2.5 text-end font-mono text-amber-800 whitespace-nowrap">
-                              {formatMoney(row.interestAmount)}
-                            </td>
-                            <td className="p-2.5 text-end font-mono font-black text-slate-900 whitespace-nowrap">
-                              {formatMoney(row.totalPayment)}
-                            </td>
-                            <td className="p-2.5 text-end font-mono text-slate-600 whitespace-nowrap">
-                              {formatMoney(row.closingPrincipal)}
-                            </td>
-                            <td className="p-2.5 text-center whitespace-nowrap">
-                              {row.status === 'paid' ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                                  <Check className="h-3 w-3" />
-                                  <span>{isAr ? 'مسدد' : 'Paid'}</span>
-                                </span>
-                              ) : (
-                                canTransact && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openPayInstallmentDialog(row)}
-                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
-                                  >
-                                    {isAr ? 'سداد الآن' : 'Pay'}
-                                  </button>
-                                )
-                              )}
-                            </td>
-                          </tr>
-                        ))
+                        loanScheduleEntriesWithKeys.map(({ row, linkedTx }) => {
+                          const txSt = linkedTx?.status;
+                          const isPaid = row.status === 'paid' || txSt === 'done';
+                          return (
+                            <tr
+                              key={row.installmentNo}
+                              className={isPaid ? 'bg-emerald-50/50' : linkedTx ? 'bg-amber-50/30 hover:bg-amber-50/50' : 'hover:bg-slate-50'}
+                            >
+                              <td className="p-2.5 font-mono font-bold whitespace-nowrap">
+                                {row.installmentNo}
+                              </td>
+                              <td className="p-2.5 font-mono whitespace-nowrap">{row.dueDate}</td>
+                              <td className="p-2.5 text-end font-mono font-bold whitespace-nowrap">
+                                {formatMoney(row.principalAmount)}
+                              </td>
+                              <td className="p-2.5 text-end font-mono text-amber-800 whitespace-nowrap">
+                                {formatMoney(row.interestAmount)}
+                              </td>
+                              <td className="p-2.5 text-end font-mono font-black text-slate-900 whitespace-nowrap">
+                                {formatMoney(row.totalPayment)}
+                              </td>
+                              <td className="p-2.5 text-end font-mono text-slate-600 whitespace-nowrap">
+                                {formatMoney(row.closingPrincipal)}
+                              </td>
+                              <td className="p-2.5 text-center whitespace-nowrap">
+                                {isPaid ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                                      <Check className="h-3 w-3" />
+                                      <span>Done ✓</span>
+                                    </span>
+                                    {linkedTx && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onOpenTxInJournal(linkedTx.id)}
+                                        className="text-[10px] font-bold text-indigo-700 hover:underline cursor-pointer"
+                                      >
+                                        <ExternalLink className="h-3 w-3 inline" />
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : linkedTx ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                        txSt === 'expected'
+                                          ? 'bg-sky-100 text-sky-800'
+                                          : 'bg-amber-100 text-amber-800'
+                                      }`}
+                                    >
+                                      {txSt === 'expected' ? 'Expected' : 'Not Yet'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenTxInJournal(linkedTx.id)}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold cursor-pointer"
+                                      title={isAr ? 'فتح في سجل الحركات للتنفيذ (Done)' : 'Open in Journal to execute'}
+                                    >
+                                      <ExternalLink className="h-2.5 w-2.5" />
+                                      <span>{isAr ? 'السجل' : 'Journal'}</span>
+                                    </button>
+                                  </div>
+                                ) : (
+                                  canTransact && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openPayInstallmentDialog(row)}
+                                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[10px] font-bold cursor-pointer"
+                                    >
+                                      {isAr ? 'إدراج (Not Yet)' : 'Schedule'}
+                                    </button>
+                                  )
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -1124,21 +1386,105 @@ export default function BankFacilitiesWorkspace({
                 </div>
 
                 {canTransact && (
-                  <button
-                    type="button"
-                    disabled={odCalc.isSubmitting || odEstimate.interestAmount <= 0}
-                    onClick={handlePostOverdraftCharges}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
-                  >
-                    <Percent className="h-4 w-4" />
-                    <span>
-                      {isAr
-                        ? `ترحيل فائدة الفترة (${formatMoney(odEstimate.interestAmount)} ج.م)`
-                        : `Post Monthly Interest (${formatMoney(odEstimate.interestAmount)} EGP)`}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={isPushingOdSchedule || unpushedOdCount === 0}
+                      onClick={handlePushOdSchedule}
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-black cursor-pointer ${
+                        unpushedOdCount === 0
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default'
+                          : 'bg-slate-900 hover:bg-slate-800 text-white'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>
+                        {unpushedOdCount === 0
+                          ? isAr
+                            ? 'جدول الفوائد مُدرج ✓'
+                            : 'Schedule Pushed ✓'
+                          : isAr
+                            ? `إدراج جدول الفوائد (${unpushedOdCount} Expected)`
+                            : `Push Interest Schedule (${unpushedOdCount} Expected)`}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={odCalc.isSubmitting || odEstimate.interestAmount <= 0}
+                      onClick={handlePostOverdraftCharges}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                    >
+                      <Percent className="h-4 w-4" />
+                      <span>
+                        {isAr
+                          ? `إدراج فائدة متوقعة (${formatMoney(odEstimate.interestAmount)} ج.م)`
+                          : `Schedule Expected Interest (${formatMoney(odEstimate.interestAmount)} EGP)`}
+                      </span>
+                    </button>
+                  </div>
                 )}
               </div>
+
+              {/* Live Overdraft Ledger Tracking Table */}
+              {activeOdLedgerRows.length > 0 && (
+                <div className="border-t border-slate-100 pt-3 space-y-2">
+                  <div className="text-[11px] font-black text-slate-700">
+                    {isAr ? 'متابعة فوائد التسهيل في سجل الحركات (SSOT):' : 'Tracked Overdraft Interest Ledger (SSOT):'}
+                  </div>
+                  <div className="overflow-x-auto max-h-56 overflow-y-auto border border-slate-100 rounded-xl">
+                    <table className="w-full text-[11px]">
+                      <thead className="bg-slate-50 text-slate-500">
+                        <tr>
+                          <th className="p-2 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                          <th className="p-2 text-start">{isAr ? 'البيان' : 'Description'}</th>
+                          <th className="p-2 text-end">{isAr ? 'المبلغ' : 'Amount'}</th>
+                          <th className="p-2 text-center">{isAr ? 'الحالة' : 'Status'}</th>
+                          <th className="p-2 text-center">{isAr ? 'السجل' : 'Journal'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {activeOdLedgerRows.map((rowTx) => (
+                          <tr key={rowTx.id} className="hover:bg-slate-50">
+                            <td className="p-2 font-mono whitespace-nowrap">
+                              {rowTx.valueDate || rowTx.expectedValueDate || rowTx.postingDate}
+                            </td>
+                            <td className="p-2 font-bold text-slate-700 truncate max-w-[220px]">
+                              {rowTx.description}
+                            </td>
+                            <td className="p-2 text-end font-mono font-black text-slate-900">
+                              {formatMoney(rowTx.credit || rowTx.debit)}
+                            </td>
+                            <td className="p-2 text-center">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                  rowTx.status === 'done'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : rowTx.status === 'not_yet'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-sky-100 text-sky-800'
+                                }`}
+                              >
+                                {rowTx.status}
+                              </span>
+                            </td>
+                            <td className="p-2 text-center">
+                              <button
+                                type="button"
+                                onClick={() => onOpenTxInJournal(rowTx.id)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-bold cursor-pointer"
+                              >
+                                <ExternalLink className="h-2.5 w-2.5" />
+                                <span>{isAr ? 'فتح' : 'Open'}</span>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1472,10 +1818,24 @@ export default function BankFacilitiesWorkspace({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'تاريخ السداد الفعلي' : 'Payment Value Date'}
+                  {isAr ? 'الحالة بالسجل' : 'Ledger Status'}
+                </label>
+                <AdaptiveSelect
+                  options={[
+                    { value: 'not_yet', label: isAr ? 'لم يتم التنفيذ (Not Yet)' : 'Not Yet (Default)' },
+                    { value: 'expected', label: isAr ? 'متوقع (Expected)' : 'Expected' },
+                  ]}
+                  value={loanPayModal.status}
+                  onChange={(val) => setLoanPayModal((p) => ({ ...p, status: val || 'not_yet' }))}
+                  isAr={isAr}
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  {isAr ? 'تاريخ الاستحقاق المتوقع' : 'Expected Due Date'}
                 </label>
                 <input
                   type="date"
@@ -1577,11 +1937,11 @@ export default function BankFacilitiesWorkspace({
             >
               {loanPayModal.isSubmitting
                 ? isAr
-                  ? 'جاري الترحيل...'
-                  : 'Posting...'
+                  ? 'جاري الإدراج...'
+                  : 'Scheduling...'
                 : isAr
-                  ? 'اعتماد وترحيل السداد'
-                  : 'Confirm & Post Installment'}
+                  ? 'إدراج في سجل الحركات البنكية'
+                  : 'Schedule in Bank Journal'}
             </button>
           </div>
         </form>
