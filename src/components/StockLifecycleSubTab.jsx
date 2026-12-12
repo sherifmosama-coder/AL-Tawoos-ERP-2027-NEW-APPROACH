@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import * as XLSX from 'xlsx';
+import { exportSheetsToXlsx } from '../utils/excelWorkbook';
 import {
   History,
   Search,
@@ -948,7 +948,7 @@ export default function StockLifecycleSubTab({
   // =========================================================================
   // 4. EXPORT TO EXCEL & PRINT REPORT
   // =========================================================================
-  const handleExportToExcel = () => {
+  const handleExportToExcel = async () => {
     if (filteredTransactions.length === 0) {
       alert(isAr ? 'لا توجد حركات مطابقة لتصديرها.' : 'No movements to export.');
       return;
@@ -1004,11 +1004,11 @@ export default function StockLifecycleSubTab({
       rowsForExport.push(exportItem);
     });
 
-    const worksheet = XLSX.utils.json_to_sheet(rowsForExport);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Stock_Lifecycle_Ledger');
     const fileName = `Material_Lifecycle_Ledger_${selectedItemCode}_${startDate || 'ALL'}.xlsx`;
-    XLSX.writeFile(workbook, fileName);
+    await exportSheetsToXlsx({
+      fileName,
+      sheets: [{ name: 'Stock_Lifecycle_Ledger', rows: rowsForExport, rtl: isAr }],
+    });
   };
 
   const handlePrintLandscape = () => {

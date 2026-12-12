@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
-import * as XLSX from 'xlsx';
+import { exportSheetsToXlsx } from '../utils/excelWorkbook';
 import {
   Activity,
   BarChart3,
@@ -493,9 +493,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
   }, [reportData.productRows, selectedProductFilter, searchQuery]);
 
   // Export to Excel / XLSX
-  const handleExportXlsx = () => {
-    const wb = XLSX.utils.book_new();
-
+  const handleExportXlsx = async () => {
     // 1. KPI Sheet
     const kpiData = [
       { Metric: isAr ? 'صافي وقت تشغيل المصنع (دقيقة)' : 'Net Production Uptime (Mins)', Value: reportData.kpis.totalFactoryUptimeMins },
@@ -506,8 +504,6 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
       { Metric: isAr ? 'إجمالي كراتين الإنتاج التام' : 'Total Output Cartons', Value: reportData.kpis.totalCartonsAll },
       { Metric: isAr ? 'إجمالي العبوات المنتجة' : 'Total Output Units', Value: reportData.kpis.totalUnitsAll },
     ];
-    const wsKpi = XLSX.utils.json_to_sheet(kpiData);
-    XLSX.utils.book_append_sheet(wb, wsKpi, isAr ? 'المؤشرات العامة' : 'KPIs');
 
     // 2. Capacity & Cost Allocation Sheet
     const tableData = displayedRows.map((r) => ({
@@ -525,11 +521,14 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
       [isAr ? 'متوسط الوقت المحمل للكرتونة (دقيقة)' : 'Mins per Carton']: r.loadedMinsPerCarton,
     }));
 
-    const wsTable = XLSX.utils.json_to_sheet(tableData);
-    XLSX.utils.book_append_sheet(wb, wsTable, isAr ? 'تحميل التكاليف والطاقة' : 'Capacity Allocation');
-
     const fileName = `Production_Performance_Report_${startDate}_${endDate}.xlsx`;
-    XLSX.writeFile(wb, fileName);
+    await exportSheetsToXlsx({
+      fileName,
+      sheets: [
+        { name: isAr ? 'المؤشرات العامة' : 'KPIs', rows: kpiData, rtl: isAr },
+        { name: isAr ? 'تحميل التكاليف والطاقة' : 'Capacity Allocation', rows: tableData, rtl: isAr },
+      ],
+    });
   };
 
   // SVG Doughnut Calculation

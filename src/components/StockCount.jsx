@@ -67,7 +67,7 @@ import {
   formatQuantity,
   resolveItemAllowFractions
 } from '../utils/stockResolver';
-import * as XLSX from 'xlsx';
+import { exportSheetsToXlsx, readXlsxBufferToRows } from '../utils/excelWorkbook';
 
 // 5-Priority Hierarchical Sorting Helper: Warehouse -> Category -> Item -> Variant -> Lot
 const sortStockCountLines = (lines = []) => {
@@ -749,8 +749,6 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   // 2. EXPORT STANDARDIZED & STYLED MULTI-TAB XLSX WORKBOOK
   // =========================================================================
   const handleExportMultiTabXlsx = async (session) => {
-    const wb = XLSX.utils.book_new();
-
     // Group snapshot lines by warehouse
     const linesByWarehouse = {};
     (session.lines || []).forEach((line) => {
@@ -764,9 +762,27 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       a.localeCompare(b, undefined, { numeric: true })
     );
 
-    sortedWarehouseKeys.forEach((whCode) => {
+    const colWidths = [
+      6,   // #
+      24,  // Category
+      14,  // Item Code
+      28,  // Item Name
+      34,  // Variant & Specs
+      26,  // Lot #
+      14,  // Large Unit
+      13,  // Ratio
+      14,  // Small Unit
+      18,  // Book Large
+      22,  // Book Total Small
+      20,  // Actual Large
+      22,  // Actual Loose Small
+      20,  // Actual Total Small
+      30,  // Notes
+    ];
+
+    const sheets = sortedWarehouseKeys.map((whCode) => {
       const lines = linesByWarehouse[whCode];
-      
+
       // 2. Sort Records within Sheet: Category -> Item -> Variant -> Lot
       const sortedLines = sortStockCountLines(lines);
 
@@ -789,36 +805,16 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         [isAr ? 'ملاحظات لجان الجرد' : 'Auditor Notes']: l.notes || '',
       }));
 
-      const ws = XLSX.utils.json_to_sheet(sheetData);
-
-      // 1. Right-to-Left (RTL) Active View for Clean Arabic Reading
-      ws['!views'] = [{ RTL: isAr }];
-
-      // 2. Formatted Column Widths (Auto-fitted character widths)
-      ws['!cols'] = [
-        { wch: 6 },   // #
-        { wch: 24 },  // Category
-        { wch: 14 },  // Item Code
-        { wch: 28 },  // Item Name
-        { wch: 34 },  // Variant & Specs
-        { wch: 26 },  // Lot #
-        { wch: 14 },  // Large Unit
-        { wch: 13 },  // Ratio
-        { wch: 14 },  // Small Unit
-        { wch: 18 },  // Book Large
-        { wch: 22 },  // Book Total Small
-        { wch: 20 },  // Actual Large
-        { wch: 22 },  // Actual Loose Small
-        { wch: 20 },  // Actual Total Small
-        { wch: 30 },  // Notes
-      ];
-
-      const sheetName = `${whCode}`.substring(0, 30);
-      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      return {
+        name: `${whCode}`.substring(0, 30),
+        rows: sheetData,
+        rtl: isAr,
+        colWidths,
+      };
     });
 
     const fileName = `${session.id}_Physical_Stock_Count.xlsx`;
-    XLSX.writeFile(wb, fileName);
+    await exportSheetsToXlsx({ fileName, sheets });
 
     const newStatus = session.status === 'pending' ? 'in-process' : session.status;
     const exportLog = createAuditLog(
@@ -873,131 +869,120 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   // =========================================================================
   // 3. RE-IMPORT FILLED XLSX WORKBOOK (Robust Fixed Schema Mapping)
   // =========================================================================
-  const handleImportFilledXlsx = (e, session) => {
+  const handleImportFilledXlsx = async (e, session) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      try {
-        const bstr = evt.target.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
+    try {
+      const buffer = await file.arrayBuffer();
+      const importedRows = await readXlsxBufferToRows(buffer);
 
-        const importedRows = [];
-        wb.SheetNames.forEach((sheetName) => {
-          const ws = wb.Sheets[sheetName];
-          const data = XLSX.utils.sheet_to_json(ws);
-          importedRows.push(...data);
-        });
-
-        if (importedRows.length === 0) {
-          alert(isAr ? 'الملف فارغ أو لا يحتوي على صفوف صالحة.' : 'Empty or invalid spreadsheet.');
-          return;
-        }
-
-        const updatedLines = session.lines.map((line) => {
-          // Match row strictly by Lot Number or Item Code
-          const matchedRow = importedRows.find((row) => {
-            const rowLot =
-              row[isAr ? 'رقم اللوط / التشغيلة' : 'Lot Number'] ||
-              row['رقم اللوط / التشغيلة'] ||
-              row['Lot Number'] ||
-              row['Lot #'] ||
-              row['lotNumber'];
-
-            return rowLot && String(rowLot).trim() === String(line.lotNumber).trim();
-          });
-
-          if (matchedRow) {
-            const actualTotalCol =
-              matchedRow[isAr ? 'إجمالي الفعلي (صغرى)' : 'Actual Total (Small)'] ||
-              matchedRow['إجمالي الفعلي (صغرى)'] ||
-              matchedRow['Actual Total (Small)'] ||
-              matchedRow['Actual Total Found'];
-
-            const actualLargeCol =
-              matchedRow[isAr ? 'الفعلي المخزني (كبرى)' : 'Actual Found (Large)'] ||
-              matchedRow['الفعلي المخزني (كبرى)'] ||
-              matchedRow['Actual Found (Large)'] ||
-              matchedRow['Actual Large Found'];
-
-            const actualRemCol =
-              matchedRow[isAr ? 'الفعلي المتبقي فرط (صغرى)' : 'Actual Loose (Small)'] ||
-              matchedRow['الفعلي المتبقي فرط (صغرى)'] ||
-              matchedRow['Actual Loose (Small)'] ||
-              matchedRow['Actual Small Remaining'];
-
-            const notesCol =
-              matchedRow[isAr ? 'ملاحظات لجان الجرد' : 'Auditor Notes'] ||
-              matchedRow['ملاحظات لجان الجرد'] ||
-              matchedRow['Auditor Notes'] ||
-              matchedRow['Auditor Remarks'] ||
-              '';
-
-            const ratio = Number(line.packagingRatio || 1);
-            let totalActual = null;
-
-            if (actualTotalCol !== undefined && actualTotalCol !== '' && !isNaN(Number(actualTotalCol))) {
-              totalActual = Number(actualTotalCol);
-            } else if ((actualLargeCol !== '' && actualLargeCol !== undefined) || (actualRemCol !== '' && actualRemCol !== undefined)) {
-              totalActual = (Number(actualLargeCol || 0) * ratio) + Number(actualRemCol || 0);
-            }
-
-            if (totalActual !== null) {
-              const prevCount = line.actualSmallQty;
-              const hasChanged = prevCount !== totalActual;
-              const now = new Date();
-              const rowHistoryEntry = hasChanged ? {
-                id: `hist_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-                user: currentUserName,
-                userId: currentUserId,
-                previousCount: prevCount !== null && prevCount !== undefined ? prevCount : null,
-                newCount: totalActual,
-                unit: line.smallUnit,
-                source: 'xlsx_import',
-                timestamp: now.toISOString(),
-                displayDate: now.toISOString().split('T')[0],
-                displayTime: now.toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }),
-              } : null;
-
-              return {
-                ...line,
-                actualLargeQty: actualLargeCol !== undefined && actualLargeCol !== '' ? actualLargeCol : '',
-                actualSmallRemainingQty: actualRemCol !== undefined && actualRemCol !== '' ? actualRemCol : '',
-                actualSmallQty: totalActual,
-                variance: totalActual - Number(line.bookSmallQty || 0),
-                notes: notesCol || line.notes,
-                history: rowHistoryEntry ? [...(line.history || []), rowHistoryEntry] : (line.history || []),
-              };
-            }
-          }
-          return line;
-        });
-
-        const importLog = createAuditLog(
-          'xlsx_imported',
-          `استيراد وتحديث الكميات الفعلية من ملف Excel (${file.name})`,
-          `Imported actual count findings from Excel (${file.name})`,
-          { fileName: file.name, rowsImported: importedRows.length }
-        );
-
-        await setDoc(
-          doc(db, 'stock_counts', session.id),
-          {
-            lines: updatedLines,
-            auditLogs: [...(session.auditLogs || []), importLog],
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-
-        alert(isAr ? 'تم استيراد وتحديث الكميات الفعلية من ملف Excel بنجاح!' : 'Actual counts imported from Excel successfully!');
-      } catch (err) {
-        console.error('Error importing XLSX:', err);
-        alert(isAr ? 'حدث خطأ أثناء قراءة ملف Excel.' : 'Error parsing Excel file.');
+      if (importedRows.length === 0) {
+        alert(isAr ? 'الملف فارغ أو لا يحتوي على صفوف صالحة.' : 'Empty or invalid spreadsheet.');
+        return;
       }
-    };
-    reader.readAsBinaryString(file);
+
+      const updatedLines = session.lines.map((line) => {
+        // Match row strictly by Lot Number or Item Code
+        const matchedRow = importedRows.find((row) => {
+          const rowLot =
+            row[isAr ? 'رقم اللوط / التشغيلة' : 'Lot Number'] ||
+            row['رقم اللوط / التشغيلة'] ||
+            row['Lot Number'] ||
+            row['Lot #'] ||
+            row['lotNumber'];
+
+          return rowLot && String(rowLot).trim() === String(line.lotNumber).trim();
+        });
+
+        if (matchedRow) {
+          const actualTotalCol =
+            matchedRow[isAr ? 'إجمالي الفعلي (صغرى)' : 'Actual Total (Small)'] ||
+            matchedRow['إجمالي الفعلي (صغرى)'] ||
+            matchedRow['Actual Total (Small)'] ||
+            matchedRow['Actual Total Found'];
+
+          const actualLargeCol =
+            matchedRow[isAr ? 'الفعلي المخزني (كبرى)' : 'Actual Found (Large)'] ||
+            matchedRow['الفعلي المخزني (كبرى)'] ||
+            matchedRow['Actual Found (Large)'] ||
+            matchedRow['Actual Large Found'];
+
+          const actualRemCol =
+            matchedRow[isAr ? 'الفعلي المتبقي فرط (صغرى)' : 'Actual Loose (Small)'] ||
+            matchedRow['الفعلي المتبقي فرط (صغرى)'] ||
+            matchedRow['Actual Loose (Small)'] ||
+            matchedRow['Actual Small Remaining'];
+
+          const notesCol =
+            matchedRow[isAr ? 'ملاحظات لجان الجرد' : 'Auditor Notes'] ||
+            matchedRow['ملاحظات لجان الجرد'] ||
+            matchedRow['Auditor Notes'] ||
+            matchedRow['Auditor Remarks'] ||
+            '';
+
+          const ratio = Number(line.packagingRatio || 1);
+          let totalActual = null;
+
+          if (actualTotalCol !== undefined && actualTotalCol !== '' && !isNaN(Number(actualTotalCol))) {
+            totalActual = Number(actualTotalCol);
+          } else if ((actualLargeCol !== '' && actualLargeCol !== undefined) || (actualRemCol !== '' && actualRemCol !== undefined)) {
+            totalActual = (Number(actualLargeCol || 0) * ratio) + Number(actualRemCol || 0);
+          }
+
+          if (totalActual !== null) {
+            const prevCount = line.actualSmallQty;
+            const hasChanged = prevCount !== totalActual;
+            const now = new Date();
+            const rowHistoryEntry = hasChanged ? {
+              id: `hist_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+              user: currentUserName,
+              userId: currentUserId,
+              previousCount: prevCount !== null && prevCount !== undefined ? prevCount : null,
+              newCount: totalActual,
+              unit: line.smallUnit,
+              source: 'xlsx_import',
+              timestamp: now.toISOString(),
+              displayDate: now.toISOString().split('T')[0],
+              displayTime: now.toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }),
+            } : null;
+
+            return {
+              ...line,
+              actualLargeQty: actualLargeCol !== undefined && actualLargeCol !== '' ? actualLargeCol : '',
+              actualSmallRemainingQty: actualRemCol !== undefined && actualRemCol !== '' ? actualRemCol : '',
+              actualSmallQty: totalActual,
+              variance: totalActual - Number(line.bookSmallQty || 0),
+              notes: notesCol || line.notes,
+              history: rowHistoryEntry ? [...(line.history || []), rowHistoryEntry] : (line.history || []),
+            };
+          }
+        }
+        return line;
+      });
+
+      const importLog = createAuditLog(
+        'xlsx_imported',
+        `استيراد وتحديث الكميات الفعلية من ملف Excel (${file.name})`,
+        `Imported actual count findings from Excel (${file.name})`,
+        { fileName: file.name, rowsImported: importedRows.length }
+      );
+
+      await setDoc(
+        doc(db, 'stock_counts', session.id),
+        {
+          lines: updatedLines,
+          auditLogs: [...(session.auditLogs || []), importLog],
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      alert(isAr ? 'تم استيراد وتحديث الكميات الفعلية من ملف Excel بنجاح!' : 'Actual counts imported from Excel successfully!');
+    } catch (err) {
+      console.error('Error importing XLSX:', err);
+      alert(isAr ? 'حدث خطأ أثناء قراءة ملف Excel.' : 'Error parsing Excel file.');
+    }
   };
 
   // ==========================================
