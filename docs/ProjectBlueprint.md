@@ -1930,4 +1930,25 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
 - **Simple PDF Export**: Generates an A4 print-to-PDF sheet listing each active product (or packaging option if `> 1`), with **Expected Closure** and **Actual (Stocktake) Closure** displayed clearly side-by-side in front of the item.
 - **Governance & Purge/Restore**: Registered `fg_daily_stocktakes` in `firestore.rules` (server-owned), `appArchitecture.js`, `adminCatalogs.js`, `systemRestoreScopeCatalog.js`, and `routingEngine.js`.
 
+---
+
+## 49. Security Hardening, Server RBAC, Firestore Rules & Dependency Audit (2026-12-12)
+
+- **Server-Side Dual-Ledger PIN (`functions/finance/dualLedgerSecurityEngine.js`, `dualLedgerEngine.js`, `SecretDoorModal.jsx`, `AdminControlPanel.jsx`)**:
+  - Eliminated client hardcoded default PIN, browser `localStorage` caching, and client-readable `system_config/ledger_security` (`allow read, write: if false;` in `firestore.rules`).
+  - Passcodes (4–8 digits) are salted + hashed with `crypto.scryptSync` and verified via `crypto.timingSafeEqual` inside `financeVerifyMasterLedgerPin` / rotated via General-Admin-only `financeSetMasterLedgerPin` in server-only `system_secrets/ledger_security`, with 5-attempt/5-minute rate limiting in `_system_rate_limits/` (`allow read, write: if false;`) and automatic one-time migration from legacy plaintext config.
+- **Public Auth & Attachment XSS / SSRF / CORS Hardening**:
+  - `prepareErpPasswordReset` (`functions/auth/userClaimsEngine.js`, `AuthLoginGate.jsx`) returns neutral responses without leaking corporate SMTP account existence and enforces a 120-second Firestore cooldown per email hash in `_system_rate_limits/`.
+  - Replaced `win.document.write` HTML interpolation in `SalesOrderEditorModal.jsx` with `isSafeAttachmentPreviewUrl` (`src/utils/urlSecurity.js`, allowing only `https:` and explicit PDF/image base64 data URLs) + DOM `iframe` construction with `sandbox="allow-same-origin"` and `win.opener = null`.
+  - Added `assertSafeHttpsUrl` SSRF guard (`functions/finance/facilitiesAndFundsEngine.js`) requiring public HTTPS endpoints and blocking `localhost`, internal suffixes, credentials, and raw/private/metadata IP literals for `custom_openai` NAV providers.
+  - Replaced `cors: true` with `ALLOWED_CORS_ORIGINS` (`https://al-tawoos-erp.web.app`, `firebaseapp.com`, and local dev) across hardened auth, soft-delete, statement sign-off, dual-ledger, and aggregate rebuild callables (`functions/shared/serverAuthAndAudit.js`).
+- **Server-Side RBAC & Firestore Rules (`firestore.rules`, `functions/`)**:
+  - Consolidated 3-layer permission evaluation on server via `hasServerModuleAction` (`functions/shared/serverAuthAndAudit.js`) and `assertFinanceOrBankPermission` (`functions/finance/bankTransactionHelpers.js`), fixing the broken `actionOverrides["finance.banks"]` user-doc lookup to evaluate `system_config/permissions` (`departmentOverrides` + `userOverrides`) under tab `"banks"`.
+  - Enforced `assertFinanceOrBankPermission` on `financeSignOffBankStatement`, module/department RBAC in `systemSoftDeleteDocument`, and `isGeneralAdmin` on `aggregatesRebuildAll`.
+  - Tightened `firestore.rules`: locked `system_config/ledger_security`, `system_private_config`, `system_secrets`, and `_system_rate_limits` to `if false;`; blocked client hard-deletes (`allow delete: if false;`) on 14 core financial/transactional collections (`corporate_banks`, `bank_transactions`, `bank_statements`, `sales_orders`, `purchase_orders`, `work_orders`, `sales_invoices`, `dues_settlements`, `journal_entries`, `cash_transactions`, `truck_dispatches`, `dispatch_documents`, `goods_receipts`, `stock_transfers`); restricted sensitive master deletes to `isGeneralAdmin()`, retaining `isSignedIn()` delete only on operational floor/scratch collections (`staged_floor_pallets`, `production_shifts`, `production_transformations`, `custody_advance_drafts`).
+- **Dependency Hygiene, Shared Helpers & Test Suite**:
+  - Removed 5 unused root packages (`express`, `@types/express`, `dotenv`, `motion`, `@google/genai`) and stale `bun.lock`; applied patch/minor updates and resolved Critical (`websocket-driver`) and all non-breaking High/Moderate `npm audit` advisories (deferring `firebase` v13, `firebase-admin` v14, `firebase-functions` v7, and `xlsx` replacement for dedicated major-upgrade review).
+  - Consolidated shared `round2` (`src/utils/numberUtils.js`) and server `getCairoTodayIso` (`bankTransactionHelpers.js`), added `onSnapshot` error callbacks (`App.jsx`, `BanksMaster.jsx`, `SalesOrdersMaster.jsx`), wired `npm test` (`node --test tests/*.test.mjs`), and added `tests/securityAuditHelpers.test.mjs` (14 total passing tests).
+
+
 
