@@ -290,6 +290,13 @@ export const financePostBankTransaction = onCall(
         linkedCashTxId: linkedSafeId ? `VCH-BNK-${txId}` : "",
         chequeBookId: String(payload.chequeBookId || "").trim(),
         chequeSerial: String(payload.chequeSerial || "").trim(),
+        payeeDisplayName: String(payload.payeeDisplayName || payload.partnerName || "").trim(),
+        isCrossed: payload.isCrossed !== false,
+        firstBeneficiaryOnly: payload.firstBeneficiaryOnly !== false,
+        isUndated: Boolean(payload.isUndated),
+        tafqeetOverride: String(payload.tafqeetOverride || "").trim(),
+        printedAt: String(payload.printedAt || "").trim(),
+        printCount: Number(payload.printCount) || 0,
         refNumber: String(payload.refNumber || payload.chequeSerial || "").trim(),
         description: String(payload.description || "").trim(),
         counterAccountCode: String(payload.counterAccountCode || "").trim(),
@@ -680,6 +687,16 @@ export const financeUpdateBankTransaction = onCall(
         refNumber: String(patch.refNumber ?? existing.refNumber ?? "").trim(),
         chequeSerial: String(patch.chequeSerial ?? existing.chequeSerial ?? "").trim(),
         chequeBookId: String(patch.chequeBookId ?? existing.chequeBookId ?? "").trim(),
+        payeeDisplayName: String(patch.payeeDisplayName ?? existing.payeeDisplayName ?? existing.partnerName ?? "").trim(),
+        isCrossed: patch.isCrossed !== undefined ? Boolean(patch.isCrossed) : existing.isCrossed !== false,
+        firstBeneficiaryOnly:
+          patch.firstBeneficiaryOnly !== undefined
+            ? Boolean(patch.firstBeneficiaryOnly)
+            : existing.firstBeneficiaryOnly !== false,
+        isUndated: patch.isUndated !== undefined ? Boolean(patch.isUndated) : Boolean(existing.isUndated),
+        tafqeetOverride: String(patch.tafqeetOverride ?? existing.tafqeetOverride ?? "").trim(),
+        printedAt: String(patch.printedAt ?? existing.printedAt ?? "").trim(),
+        printCount: patch.printCount !== undefined ? Number(patch.printCount) || 0 : Number(existing.printCount) || 0,
         description: String(patch.description ?? existing.description ?? "").trim(),
         counterAccountCode: String(patch.counterAccountCode ?? existing.counterAccountCode ?? "").trim(),
         counterAccountNameAr: String(patch.counterAccountNameAr ?? existing.counterAccountNameAr ?? "").trim(),
@@ -1281,5 +1298,47 @@ export const financeReverseBankTransaction = onCall(
     });
 
     return { success: true, txId, status: targetStatus };
+  }
+);
+
+export const financeRecordChequePrint = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const txId = String(data.txId || "").trim();
+    if (!txId) {
+      throw new HttpsError("invalid-argument", "Transaction ID is required.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const txRef = db.collection("bank_transactions").doc(txId);
+
+    const res = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(txRef);
+      if (!snap.exists) {
+        throw new HttpsError("not-found", `Bank transaction ${txId} not found.`);
+      }
+      const existing = snap.data() || {};
+      const nextCount = (Number(existing.printCount) || 0) + 1;
+      const patch = {
+        printedAt: nowIso,
+        printCount: nextCount,
+        lastPrintedBy: actor.effectiveUserName,
+        updatedAt: nowIso,
+      };
+      if (data.isCrossed !== undefined) patch.isCrossed = Boolean(data.isCrossed);
+      if (data.firstBeneficiaryOnly !== undefined) patch.firstBeneficiaryOnly = Boolean(data.firstBeneficiaryOnly);
+      if (data.isUndated !== undefined) patch.isUndated = Boolean(data.isUndated);
+      if (data.payeeDisplayName !== undefined) patch.payeeDisplayName = String(data.payeeDisplayName || "").trim();
+      if (data.tafqeetOverride !== undefined) patch.tafqeetOverride = String(data.tafqeetOverride || "").trim();
+
+      tx.set(txRef, patch, { merge: true });
+      return { printCount: nextCount, printedAt: nowIso };
+    });
+
+    return { success: true, txId, ...res };
   }
 );

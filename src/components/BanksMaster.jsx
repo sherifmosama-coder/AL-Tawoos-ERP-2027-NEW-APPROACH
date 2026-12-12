@@ -16,6 +16,7 @@ import {
   TrendingUp,
   Save,
   X,
+  Printer,
 } from 'lucide-react';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -38,6 +39,7 @@ import BankTransactionsJournal from './banks/BankTransactionsJournal';
 import BankStatementsWorkspace from './banks/BankStatementsWorkspace';
 import BankAccountStatementsModal from './banks/BankAccountStatementsModal';
 import BankFacilitiesWorkspace from './banks/BankFacilitiesWorkspace';
+import BankChequesWorkspace from './banks/BankChequesWorkspace';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 
 export default function BanksMaster({
@@ -56,10 +58,10 @@ export default function BanksMaster({
     if (typeof window !== 'undefined') {
       if (window.__appFocusBankTxId) return 'journal';
       const sub = getScopedHashParams(['banks']).get('subTab');
-      if (['overview', 'facilities', 'journal', 'statements', 'configuration'].includes(sub)) return sub;
+      if (['overview', 'facilities', 'journal', 'statements', 'cheques', 'configuration'].includes(sub)) return sub;
     }
     return 'overview';
-  }); // 'overview' | 'facilities' | 'journal' | 'statements' | 'configuration'
+  }); // 'overview' | 'facilities' | 'journal' | 'statements' | 'cheques' | 'configuration'
   const [facilitiesFocusAccountId, setFacilitiesFocusAccountId] = useState('');
   const [journalAccountSeed, setJournalAccountSeed] = useState('all');
   const [journalFilterSeed, setJournalFilterSeed] = useState(null);
@@ -86,7 +88,7 @@ export default function BanksMaster({
   useEffect(() => {
     const syncFromHash = () => {
       const sub = getScopedHashParams(['banks']).get('subTab');
-      if (['overview', 'facilities', 'journal', 'statements', 'configuration'].includes(sub)) {
+      if (['overview', 'facilities', 'journal', 'statements', 'cheques', 'configuration'].includes(sub)) {
         setActiveSubTab(sub);
       }
     };
@@ -435,6 +437,25 @@ export default function BanksMaster({
               activeSubTab === 'statements' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
             }`}>
               {bankStatements.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSelectSubTab('cheques')}
+            aria-current={activeSubTab === 'cheques' ? 'page' : undefined}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+              activeSubTab === 'cheques'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Printer className="h-4 w-4 shrink-0" />
+            <span>{isAr ? 'الشيكات وطباعتها' : 'Cheques & Printing'}</span>
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+              activeSubTab === 'cheques' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+            }`}>
+              {bankTransactions.filter((tx) => !tx.isDeleted && tx.tranxType === 'cheque_out').length}
             </span>
           </button>
         </div>
@@ -889,6 +910,22 @@ export default function BanksMaster({
         />
       )}
 
+      {/* VIEW 3B: OUTGOING CHEQUES & PRINTING */}
+      {activeSubTab === 'cheques' && (
+        <BankChequesWorkspace
+          banksList={banksList}
+          bankConfig={bankConfig}
+          bankTransactions={bankTransactions}
+          suppliersList={suppliersList}
+          currentUser={currentUser}
+          canCreateBankTx={isGeneralAdmin || bankPerms.canCreateBankTx !== false}
+          canEditBankTx={canEditBankTx}
+          canConfigureBanks={canConfigureBanks}
+          onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
+          isAr={isAr}
+        />
+      )}
+
       {/* VIEW 2: BANK TRANSACTIONS JOURNAL */}
       {activeSubTab === 'journal' && (
         <BankTransactionsJournal
@@ -907,6 +944,22 @@ export default function BanksMaster({
           onClearInitialAccount={() => setJournalAccountSeed('all')}
           initialFilterSeed={journalFilterSeed}
           onClearInitialFilterSeed={() => setJournalFilterSeed(null)}
+          isAr={isAr}
+        />
+      )}
+
+      {/* VIEW 3B: OUTGOING CHEQUES & PRINTING */}
+      {activeSubTab === 'cheques' && (
+        <BankChequesWorkspace
+          banksList={banksList}
+          bankConfig={bankConfig}
+          bankTransactions={bankTransactions}
+          suppliersList={suppliersList}
+          currentUser={currentUser}
+          canCreateBankTx={isGeneralAdmin || bankPerms.canCreateBankTx !== false}
+          canEditBankTx={canEditBankTx}
+          canConfigureBanks={canConfigureBanks}
+          onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
           isAr={isAr}
         />
       )}
@@ -941,6 +994,22 @@ export default function BanksMaster({
         />
       )}
 
+      {/* VIEW 3B: OUTGOING CHEQUES & PRINTING */}
+      {activeSubTab === 'cheques' && (
+        <BankChequesWorkspace
+          banksList={banksList}
+          bankConfig={bankConfig}
+          bankTransactions={bankTransactions}
+          suppliersList={suppliersList}
+          currentUser={currentUser}
+          canCreateBankTx={isGeneralAdmin || bankPerms.canCreateBankTx !== false}
+          canEditBankTx={canEditBankTx}
+          canConfigureBanks={canConfigureBanks}
+          onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
+          isAr={isAr}
+        />
+      )}
+
       {/* VIEW 4: SECONDARY CONFIGURATION TAB */}
       {activeSubTab === 'configuration' && (
         <BanksConfigTab
@@ -950,6 +1019,22 @@ export default function BanksMaster({
           canEditConfig={canConfigureBanks}
           canOpenMasterData={canOpenMasterData}
           onNavigateToBankMaster={onNavigateToBankMaster}
+          isAr={isAr}
+        />
+      )}
+
+      {/* VIEW 3B: OUTGOING CHEQUES & PRINTING */}
+      {activeSubTab === 'cheques' && (
+        <BankChequesWorkspace
+          banksList={banksList}
+          bankConfig={bankConfig}
+          bankTransactions={bankTransactions}
+          suppliersList={suppliersList}
+          currentUser={currentUser}
+          canCreateBankTx={isGeneralAdmin || bankPerms.canCreateBankTx !== false}
+          canEditBankTx={canEditBankTx}
+          canConfigureBanks={canConfigureBanks}
+          onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
           isAr={isAr}
         />
       )}

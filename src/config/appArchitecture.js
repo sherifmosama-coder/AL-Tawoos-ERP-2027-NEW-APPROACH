@@ -812,6 +812,7 @@ export const APP_ARCHITECTURE = {
             { id: "facilities", labelAr: "القروض والتسهيلات وصناديق الاستثمار", labelEn: "Loans, Overdrafts & Funds" },
             { id: "journal", labelAr: "سجل الحركات البنكية", labelEn: "Transactions Journal" },
             { id: "statements", labelAr: "كشوف الحساب البنكية", labelEn: "Bank Statements" },
+            { id: "cheques", labelAr: "الشيكات وطباعتها", labelEn: "Cheques & Printing" },
             { id: "configuration", labelAr: "التهيئة والإعدادات", labelEn: "Configuration" }
           ],
           actions: [

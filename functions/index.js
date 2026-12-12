@@ -35,6 +35,7 @@ import {
   financeUpdateBankTransaction,
   financeToggleBankTxRevised,
   financeReverseBankTransaction,
+  financeRecordChequePrint,
 } from "./finance/bankTransactionsEngine.js";
 import {
   financeSaveGlobalBankOrdering,
@@ -147,6 +148,7 @@ export {
   financeUpdateBankTransaction,
   financeToggleBankTxRevised,
   financeReverseBankTransaction,
+  financeRecordChequePrint,
   financeSaveGlobalBankOrdering,
   financePostLoanInstallment,
   financePostOverdraftCharges,
