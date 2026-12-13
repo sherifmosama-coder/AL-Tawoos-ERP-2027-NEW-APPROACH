@@ -434,7 +434,7 @@ export function allocateFifoLots({ availableLots = [], targetQtyLarge = 0 } = {}
  * actual counted shelf stock when recovering from prior negative balances) and subsequent
  * shortages reconcile into exact pickable FG lots.
  */
-export function buildApprovedStocktakeLots({
+export function buildStocktakeLotsAndShortages({
   fgStocktakes = [],
   finishedProducts = [],
   stagedPallets = [],
@@ -468,6 +468,7 @@ export function buildApprovedStocktakeLots({
 
   const lotsByGroup = {};
   const allLots = [];
+  const unabsorbedShortageByGroup = {};
 
   approvedSorted.forEach((st) => {
     const stDate = String(st.stocktakeDate || st.approvedAt || st.updatedAt || '').trim().slice(0, 10);
@@ -565,11 +566,16 @@ export function buildApprovedStocktakeLots({
           priorLot.effectiveQtyLarge = roundQty(Math.max(0, priorLot.effectiveQtyLarge - cut));
           shortage = roundQty(Math.max(0, shortage - cut));
         }
+        if (shortage > 0.0001) {
+          unabsorbedShortageByGroup[groupKey] = roundQty(
+            (unabsorbedShortageByGroup[groupKey] || 0) + shortage
+          );
+        }
       }
     });
   });
 
-  return allLots
+  const stocktakeLots = allLots
     .filter((l) => l.effectiveQtyLarge > 0.0001)
     .map((l) => {
       const rem = roundQty(Math.max(0, l.effectiveQtyLarge - l.dispatchedQtyLarge + l.returnedQtyLarge));
@@ -579,6 +585,12 @@ export function buildApprovedStocktakeLots({
         remainingQtyLarge: rem,
       };
     });
+
+  return { stocktakeLots, unabsorbedShortageByGroup };
+}
+
+export function buildApprovedStocktakeLots(params = {}) {
+  return buildStocktakeLotsAndShortages(params).stocktakeLots;
 }
 
 /**
@@ -592,6 +604,7 @@ export function buildAvailableLotsByCol({
   stagedPallets = [],
   finishedProducts = [],
   fgStocktakes = [],
+  faultyReturns = [],
   bomRecipes = [],
   intermediateRecipes = [],
   itemsMaster = [],
@@ -619,7 +632,7 @@ export function buildAvailableLotsByCol({
     if (p?.id) prodsByCode[String(p.id).trim()] = p;
   });
 
-  const stocktakeLots = buildApprovedStocktakeLots({
+  const { stocktakeLots, unabsorbedShortageByGroup } = buildStocktakeLotsAndShortages({
     fgStocktakes,
     finishedProducts,
     stagedPallets,
@@ -627,6 +640,35 @@ export function buildAvailableLotsByCol({
     intermediateRecipes,
     itemsMaster,
     goodsReceipts,
+  });
+
+  const remainingShortageByGroup = { ...unabsorbedShortageByGroup };
+  const faultyPullByPallet = {};
+  (Array.isArray(faultyReturns) ? faultyReturns : []).forEach((ret) => {
+    if (!ret || ret.sourceType !== 'fg_warehouse') return;
+    if (ret.status === 'cancelled' || ret.status === 'rejected') return;
+    const lineItems = Array.isArray(ret.items) && ret.items.length > 0 ? ret.items : [ret];
+    lineItems.forEach((item) => {
+      const rawSku = String(item?.finishedProductId || item?.productCode || '').trim();
+      if (!rawSku) return;
+      const prod = prodsByCode[rawSku] || null;
+      const canonSku = String(prod?.code || prod?.itemCode || prod?.id || rawSku).trim();
+      const lineSuffix = String(item?.packagingOptionSuffix || item?.optionSuffix || 'A').trim().toUpperCase();
+      const ratio = Math.max(1, Number(item?.packagingRatio || prod?.packagingRatio || 1));
+      const qtyLarge =
+        Number(item?.qtyLarge || 0) > 0
+          ? roundQty(item.qtyLarge)
+          : roundQty(Number(item?.qtySmall || 0) / ratio);
+      if (qtyLarge <= 0.0001) return;
+
+      const explicitPid = String(item?.palletId || '').trim();
+      if (explicitPid) {
+        faultyPullByPallet[explicitPid] = roundQty((faultyPullByPallet[explicitPid] || 0) + qtyLarge);
+      } else {
+        const gKey = `${canonSku}::${lineSuffix}`;
+        remainingShortageByGroup[gKey] = roundQty((remainingShortageByGroup[gKey] || 0) + qtyLarge);
+      }
+    });
   });
 
   const result = {};
@@ -783,7 +825,37 @@ export function buildAvailableLotsByCol({
 
     // Sort: Return pallets & opening balances first for operator convenience, then oldest expiry/palletId
     lots.sort((a, b) => String(a.expDate || '9999').localeCompare(String(b.expDate || '9999')) || String(a.palletId).localeCompare(String(b.palletId)));
-    result[ck] = lots;
+
+    // Deduct explicit faulty pallet pulls & unabsorbed negative stocktake/faulty group shortages
+    lots.forEach((lot) => {
+      const explicitNeed = Number(faultyPullByPallet[lot.palletId] || 0);
+      if (explicitNeed <= 0.0001) return;
+      const prevPicked = Number(prevMap[lot.palletId] || 0);
+      const deductibleCap = roundQty(Math.max(0, lot.remainingQtyLarge - prevPicked));
+      const cut = roundQty(Math.min(deductibleCap, explicitNeed));
+      if (cut > 0) {
+        lot.remainingQtyLarge = roundQty(Math.max(0, lot.remainingQtyLarge - cut));
+        faultyPullByPallet[lot.palletId] = roundQty(Math.max(0, explicitNeed - cut));
+      }
+    });
+
+    const canonColSku = String(prod?.code || prod?.itemCode || prod?.id || prodCode).trim();
+    const shortageKey = `${canonColSku}::${String(optSuffix || 'A').trim().toUpperCase()}`;
+    let groupShortage = Number(remainingShortageByGroup[shortageKey] || 0);
+    if (groupShortage > 0.0001) {
+      for (const lot of lots) {
+        if (groupShortage <= 0.0001) break;
+        const prevPicked = Number(prevMap[lot.palletId] || 0);
+        const deductibleCap = roundQty(Math.max(0, lot.remainingQtyLarge - prevPicked));
+        if (deductibleCap <= 0.0001) continue;
+        const cut = roundQty(Math.min(deductibleCap, groupShortage));
+        lot.remainingQtyLarge = roundQty(Math.max(0, lot.remainingQtyLarge - cut));
+        groupShortage = roundQty(Math.max(0, groupShortage - cut));
+      }
+      remainingShortageByGroup[shortageKey] = groupShortage;
+    }
+
+    result[ck] = lots.filter((l) => l.remainingQtyLarge > 0.0001);
   });
 
   return result;

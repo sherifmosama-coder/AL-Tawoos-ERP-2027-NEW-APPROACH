@@ -924,6 +924,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
           poId: row.poId || null,
           trancheIndex: row.trancheIndex,
           dueDate: row.dueDate || null,
+          isTaxOfficial: Boolean(row.isTaxOfficial),
           originalDueAmount: row.originalDueAmount,
           prePaidViaPoAdvanceAmount: row.prePaidViaPoAdvanceAmount || 0,
           releaseAmount: round2(Number(modalReleaseAmounts[row.id]) || 0)

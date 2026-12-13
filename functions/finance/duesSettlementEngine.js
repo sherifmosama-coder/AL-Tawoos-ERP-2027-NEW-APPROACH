@@ -179,10 +179,20 @@ export const financeReleaseDuesBatchPayment = onCall(
       const allocatedItems = [];
 
       const stagedWrites = [];
+      let batchHasTaxItem = false;
+      let allItemsExplicitlyTaxChecked = rowReads.length > 0;
 
       for (const { item, ref, snap } of rowReads) {
         const existingDoc = snap.exists ? snap.data() : {};
         const docType = item.docType || existingDoc.docType || "invoice";
+        const itemTaxFlag =
+          item.isTaxOfficial !== undefined
+            ? Boolean(item.isTaxOfficial)
+            : existingDoc.isTaxOfficial !== undefined
+            ? Boolean(existingDoc.isTaxOfficial)
+            : null;
+        if (itemTaxFlag === null) allItemsExplicitlyTaxChecked = false;
+        if (itemTaxFlag === true) batchHasTaxItem = true;
         const originalDueAmount = Number(
           existingDoc.originalDueAmount !== undefined
             ? existingDoc.originalDueAmount
@@ -286,6 +296,15 @@ export const financeReleaseDuesBatchPayment = onCall(
         );
       }
 
+      const batchIsTaxOfficial = batchHasTaxItem
+        ? true
+        : allItemsExplicitlyTaxChecked
+        ? false
+        : data.isTaxOfficial !== undefined
+        ? Boolean(data.isTaxOfficial)
+        : false;
+      const resolvedTaxDocumentType = batchIsTaxOfficial ? "taxable" : "non_taxable";
+
       // Commit phase: counters + settlements + pending Bank/Cash tx + task action + batch doc + audit log
       seqPlan.commitCounter(tx);
       if (bankSeqPlan && netReleaseAmount > 0) {
@@ -327,7 +346,8 @@ export const financeReleaseDuesBatchPayment = onCall(
           allocatedAmount: netReleaseAmount,
           unallocatedAmount: 0,
           isBank: false,
-          isTaxOfficial: true,
+          isTaxOfficial: batchIsTaxOfficial,
+          taxDocumentType: resolvedTaxDocumentType,
           status: "pending_approval",
           requiresApproval: true,
           attachments: paymentAttachment ? [paymentAttachment] : [],
@@ -417,7 +437,7 @@ export const financeReleaseDuesBatchPayment = onCall(
           allocatedAmount: netReleaseAmount,
           unallocatedAmount: 0,
           settlementRefs: [batchId],
-          isTaxOfficial: true,
+          isTaxOfficial: batchIsTaxOfficial,
           isRevised: false,
           isDeleted: false,
           hasFeeChild: defaults.feeAmount > 0,
@@ -465,7 +485,7 @@ export const financeReleaseDuesBatchPayment = onCall(
             description: `عمولة بنكية (${linkedBankTxId}): ${bnkDoc.description}`,
             counterAccountCode: "3020301",
             counterAccountNameAr: "مصروف ورسوم بنكية",
-            isTaxOfficial: true,
+            isTaxOfficial: batchIsTaxOfficial,
             isRevised: false,
             isDeleted: false,
             createdBy: actor.effectiveUserName,
@@ -520,6 +540,7 @@ export const financeReleaseDuesBatchPayment = onCall(
         chequeDueDate,
         linkedBankTxId,
         linkedCashTxId,
+        isTaxOfficial: batchIsTaxOfficial,
         executionStatus: netReleaseAmount > 0 ? "pending_execution" : "completed",
         totalPositiveRelease,
         totalReturnDeduction,

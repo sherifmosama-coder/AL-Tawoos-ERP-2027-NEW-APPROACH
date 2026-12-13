@@ -340,15 +340,30 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
         const vObj = (itemObj?.variations || []).find((v) => v.variantCode === line.variantCode || v.suffix === line.variantCode);
         const whObj = warehousesList.find((w) => matchWh(line.targetWarehouse, w));
         const whCode = whObj?.code || line.targetWarehouse;
+        const targetVarCode = line.variantCode || line.itemId;
+        let resolvedUnitCost = Number(vObj?.openingUnitCost || itemObj?.openingUnitCost || 0);
+        for (let g = goodsReceiptsList.length - 1; g >= 0; g -= 1) {
+          const grn = goodsReceiptsList[g];
+          if (!grn || ['cancelled', 'rejected', 'reversed'].includes(String(grn.status || '').toLowerCase()) || grn.docType === 'return') continue;
+          const mLine = (grn.lines || []).find((gl) => {
+            const glVar = gl?.variantCode || gl?.code || gl?.itemId;
+            return (glVar === targetVarCode || gl?.itemId === line.itemId) && Number(gl?.unitPrice || 0) > 0;
+          });
+          if (mLine) {
+            resolvedUnitCost = Number(mLine.unitPrice);
+            break;
+          }
+        }
         return {
           itemId: line.itemId,
-          variantCode: line.variantCode || line.itemId,
+          variantCode: targetVarCode,
           variantColorCode: vObj?.colorCode || '',
           identifierBadgeText: vObj?.identifierBadgeText || '',
           materialNameAr: itemObj?.nameAr || line.itemId,
           materialNameEn: itemObj?.nameEn || '',
           targetWarehouse: whCode,
           qty: Number(line.qty),
+          unitCost: resolvedUnitCost,
           unit: itemObj?.smallUnit || 'قطعة',
           notes: line.notes.trim(),
           issueDate: line.issueDate,

@@ -2318,6 +2318,7 @@ export default function TruckDispatchMaster({
           finishedProducts={products}
           stagedPallets={stagedPallets}
           fgStocktakes={fgStocktakes}
+          faultyReturns={faultyReturns}
           bomRecipes={bomRecipes}
           intermediateRecipes={intermediateRecipes}
           itemsMaster={itemsMaster}

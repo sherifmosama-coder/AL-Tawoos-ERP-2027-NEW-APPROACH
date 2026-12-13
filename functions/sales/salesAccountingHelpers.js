@@ -60,13 +60,78 @@ export function extractInvoiceGlTotals(invData = {}) {
   };
 }
 
-export function shouldSuppressDeliveryNoteGl(orderDocs = []) {
-  return (Array.isArray(orderDocs) ? orderDocs : []).some((d) => {
+export function evaluateDeliveryNoteTaxTransformation(orderDocs = []) {
+  const active = (Array.isArray(orderDocs) ? orderDocs : []).filter((d) => {
     if (!d) return false;
     const st = String(d.status || "issued").toLowerCase();
-    if (st === "voided" || st === "superseded" || d.isLatestVersion === false) return false;
-    return d.docType === "Tawoos" || d.docType === "PL";
+    return st !== "voided" && st !== "superseded" && d.isLatestVersion !== false;
   });
+
+  const dnDocs = active.filter((d) => d.docType === "DeliveryNote");
+  const taxDocs = active.filter((d) => d.docType === "Tawoos" || d.docType === "PL");
+
+  const dnTotal = r2(
+    dnDocs.reduce((sum, d) => sum + Math.abs(extractInvoiceGlTotals(d).grandTotal), 0)
+  );
+  const endorsedTaxTotal = r2(
+    taxDocs.reduce((sum, d) => sum + Math.abs(extractInvoiceGlTotals(d).grandTotal), 0)
+  );
+
+  if (taxDocs.length === 0) {
+    return {
+      hasTaxDocs: false,
+      suppressFull: false,
+      isPartial: false,
+      residualScale: 1,
+      residualAmount: dnTotal,
+      dnTotal,
+      endorsedTaxTotal: 0,
+    };
+  }
+
+  if (dnDocs.length === 0) {
+    return {
+      hasTaxDocs: true,
+      suppressFull: true,
+      isPartial: false,
+      residualScale: 0,
+      residualAmount: 0,
+      dnTotal: 0,
+      endorsedTaxTotal,
+    };
+  }
+
+  const hasPartialFlag = taxDocs.some(
+    (d) => String(d.transformationMode || "").toLowerCase() === "partial"
+  );
+  if ((hasPartialFlag || endorsedTaxTotal > 0.01) && dnTotal > 0.01 && endorsedTaxTotal < dnTotal - 0.01) {
+    const residualAmount = r2(Math.max(0, dnTotal - endorsedTaxTotal));
+    const residualScale = residualAmount / dnTotal;
+    const isPartial = residualScale > 0.001;
+    return {
+      hasTaxDocs: true,
+      suppressFull: !isPartial,
+      isPartial,
+      residualScale: isPartial ? residualScale : 0,
+      residualAmount: isPartial ? residualAmount : 0,
+      dnTotal,
+      endorsedTaxTotal,
+    };
+  }
+
+  return {
+    hasTaxDocs: true,
+    suppressFull: true,
+    isPartial: false,
+    residualScale: 0,
+    residualAmount: 0,
+    dnTotal,
+    endorsedTaxTotal,
+  };
+}
+
+export function shouldSuppressDeliveryNoteGl(orderDocs = []) {
+  return evaluateDeliveryNoteTaxTransformation(orderDocs).suppressFull;
 }
 
 export function computeInvoicePaymentRollup(grandTotal, allocations = []) {
@@ -99,19 +164,21 @@ export function computeOrderPaymentRollup(activeOrderInvoices = []) {
     const st = String(d.status || "issued").toLowerCase();
     return st !== "voided" && st !== "superseded" && d.isLatestVersion !== false;
   });
-  const suppressDn = shouldSuppressDeliveryNoteGl(active);
-  const billableDocs = active.filter((d) => !(suppressDn && d.docType === "DeliveryNote"));
+  const transformInfo = evaluateDeliveryNoteTaxTransformation(active);
+  const billableDocs = active.filter((d) => !(transformInfo.suppressFull && d.docType === "DeliveryNote"));
 
   let totalInvoicedAmount = 0;
   let paidAmount = 0;
   billableDocs.forEach((d) => {
     const totals = extractInvoiceGlTotals(d);
-    const gt = totals.grandTotal;
+    const scale =
+      transformInfo.isPartial && d.docType === "DeliveryNote" ? transformInfo.residualScale : 1;
+    const gt = r2(totals.grandTotal * scale);
     totalInvoicedAmount = r2(totalInvoicedAmount + gt);
     const docPaid =
       d.paidAmount !== undefined && d.paidAmount !== null
         ? Number(d.paidAmount)
-        : computeInvoicePaymentRollup(gt, d.paymentAllocations || []).paidAmount;
+        : computeInvoicePaymentRollup(totals.grandTotal, d.paymentAllocations || []).paidAmount;
     paidAmount = r2(paidAmount + Math.max(0, docPaid));
   });
 
@@ -133,7 +200,13 @@ export function computeOrderPaymentRollup(activeOrderInvoices = []) {
 
 export function buildSalesInvoiceJournalEntry(
   invData = {},
-  { accountingLinks = {}, actorName = "System", nowIso = new Date().toISOString(), isReturnOrder = false } = {}
+  {
+    accountingLinks = {},
+    actorName = "System",
+    nowIso = new Date().toISOString(),
+    isReturnOrder = false,
+    residualScale = 1,
+  } = {}
 ) {
   const docId = String(invData.docId || invData.id || "").trim();
   if (!docId) {
@@ -143,12 +216,14 @@ export function buildSalesInvoiceJournalEntry(
   const docType = String(invData.docType || "Tawoos").trim();
   const isDN = docType === "DeliveryNote";
   const isTaxOfficial = !isDN;
+  const effScale = isDN && residualScale > 0 && residualScale < 0.9999 ? Number(residualScale) : 1;
+  const isPartialResidual = isDN && effScale < 0.9999;
 
   const rawTotals = extractInvoiceGlTotals(invData);
-  const netTotal = Math.abs(rawTotals.netTotal);
-  const vatTotal = Math.abs(rawTotals.vatTotal);
-  const whtTotal = Math.abs(rawTotals.whtTotal);
-  const grandTotal = Math.abs(rawTotals.grandTotal);
+  const netTotal = r2(Math.abs(rawTotals.netTotal) * effScale);
+  const vatTotal = r2(Math.abs(rawTotals.vatTotal) * effScale);
+  const whtTotal = r2(Math.abs(rawTotals.whtTotal) * effScale);
+  const grandTotal = r2(Math.abs(rawTotals.grandTotal) * effScale);
   if (grandTotal <= 0 && netTotal <= 0) {
     throw new Error(`Invoice ${docId} has zero amount and cannot be posted to GL.`);
   }
@@ -324,24 +399,34 @@ export function buildSalesInvoiceJournalEntry(
   return {
     id: jeId,
     entryNumber: jeId,
-    sourceDocType: isReturnOrder ? "sales_return_credit_note" : "sales_invoice",
+    sourceDocType: isReturnOrder
+      ? "sales_return_credit_note"
+      : isPartialResidual
+      ? "sales_delivery_note_partial_residual"
+      : "sales_invoice",
     sourceDocId: docId,
     orderId: String(invData.orderId || "").trim(),
     orderNo,
     docType,
     docLabelAr: isReturnOrder
       ? "إشعار دائن / مرتجع مبيعات عملاء"
+      : isPartialResidual
+      ? "متبقي إذن تسليم (تحويل ضريبي جزئي)"
       : isDN
       ? "إذن تسليم مبيعات"
       : "فاتورة مبيعات ضريبية",
     docLabelEn: isReturnOrder
       ? "Sales Return Credit Note"
+      : isPartialResidual
+      ? "Delivery Note Residual (Partial Tax Transform)"
       : isDN
       ? "Sales Delivery Note"
       : "Tax Sales Invoice",
     entryDate,
     descriptionAr: isReturnOrder
       ? `قيد مرتجع مبيعات وإشعار دائن #${serialClean} — ${clientName || "عميل"} (أمر ${orderNo})`
+      : isPartialResidual
+      ? `قيد متبقي إذن تسليم #${serialClean} بعد تحويل ضريبي جزئي (${Math.round(effScale * 100)}%) — ${clientName || "عميل"} (أمر ${orderNo})`
       : `${isDN ? "قيد إثبات مبيعات إذن تسليم" : "قيد إثبات مبيعات فاتورة ضريبية"} #${serialClean} — ${clientName || "عميل"} (أمر ${orderNo})`,
     descriptionEn: isReturnOrder
       ? `Sales Return Credit Note #${serialClean} — ${clientName || "Client"} (SO-${orderNo})`
@@ -481,9 +566,13 @@ export function buildSalesCogsJournalEntry(
     accountingLinks = {},
     actorName = "System",
     nowIso = new Date().toISOString(),
+    residualScale = 1,
   } = {}
 ) {
-  const cogsAmt = r2(totalCogs);
+  const docType = String(invData.docType || "Tawoos").trim();
+  const isDN = docType === "DeliveryNote";
+  const effScale = isDN && residualScale > 0 && residualScale < 0.9999 ? Number(residualScale) : 1;
+  const cogsAmt = r2(totalCogs * effScale);
   if (cogsAmt <= 0) return null;
 
   const docId = String(invData.docId || invData.id || "").trim();
@@ -491,8 +580,6 @@ export function buildSalesCogsJournalEntry(
     throw new Error("Invoice docId is required to build a sales COGS journal entry.");
   }
 
-  const docType = String(invData.docType || "Tawoos").trim();
-  const isDN = docType === "DeliveryNote";
   const isTaxOfficial = !isDN;
 
   const cogsCode =

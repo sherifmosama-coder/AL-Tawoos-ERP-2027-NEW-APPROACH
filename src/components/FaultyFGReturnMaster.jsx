@@ -10,7 +10,8 @@ import {
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore';
-import { db } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebase';
 import PeacockLoader from './PeacockLoader';
 import {
   resolveDisplayPackingOptionLabel,
@@ -973,24 +974,17 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
     }
   };
 
-  // Resolve Return Voucher (Rework vs Scrap)
+  // Resolve Return Voucher (Rework vs Scrap — atomic GL scrap entry for FG warehouse pulls)
   const handleResolveVoucher = async () => {
     if (!activeVoucher) return;
     setIsResolving(true);
     try {
-      const voucherRef = doc(db, 'faulty_fg_returns', activeVoucher.id);
-      await updateDoc(voucherRef, {
-        status: resolutionType, // 'reworked' | 'scrapped'
-        resolution: {
-          type: resolutionType,
-          resolvedBy: {
-            userId: currentUser?.id || 'unknown',
-            userName: currentUser?.nameAr || currentUser?.name || 'إدارة التشغيل',
-          },
-          resolvedAt: new Date().toISOString(),
-          notes: resolutionNotes.trim(),
-        },
-        updatedAt: serverTimestamp(),
+      const resolveFaultyFn = httpsCallable(functions, 'inventoryResolveFaultyFgReturn');
+      await resolveFaultyFn({
+        voucherId: activeVoucher.id,
+        resolutionType,
+        notes: resolutionNotes.trim(),
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
 
       setShowResolveModal(false);

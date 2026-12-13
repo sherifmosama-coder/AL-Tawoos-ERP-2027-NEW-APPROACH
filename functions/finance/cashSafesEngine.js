@@ -287,6 +287,12 @@ export const financePostCashVoucher = onCall(
       settlementRefs: [],
       taxDocumentType: data.taxDocumentType || "no_document",
       taxDetails: data.taxDetails || {},
+      isTaxOfficial:
+        data.isTaxOfficial !== undefined
+          ? Boolean(data.isTaxOfficial)
+          : data.taxDocumentType === "taxable" ||
+            Boolean(data.taxDetails?.invoiceNumber) ||
+            Boolean(data.supplierAllocation?.isTaxOfficial),
       description,
       attachments,
       targetSafeId,
@@ -358,8 +364,22 @@ export const financePostCashVoucher = onCall(
                 nowIso,
               })
             : null;
+        const clientAllocHasTax = Array.isArray(appliedClientAlloc?.allocations)
+          ? appliedClientAlloc.allocations.some((a) => a.docType !== "DeliveryNote")
+          : false;
+        const effectiveIsTax =
+          clientAllocHasTax ||
+          (appliedClientAlloc?.mode === "invoices" && appliedClientAlloc.allocations?.length > 0
+            ? false
+            : baseVoucherFields.isTaxOfficial);
         const voucherDoc = {
           ...baseVoucherFields,
+          isTaxOfficial: effectiveIsTax,
+          taxDocumentType: effectiveIsTax
+            ? "taxable"
+            : baseVoucherFields.taxDocumentType === "taxable" && appliedClientAlloc?.mode === "invoices"
+            ? "non_taxable"
+            : baseVoucherFields.taxDocumentType,
           clientAllocation: appliedClientAlloc || baseVoucherFields.clientAllocation || null,
           bankAccountId: safeId,
           bankAccountNameAr: bankDisplayAr,
@@ -451,8 +471,22 @@ export const financePostCashVoucher = onCall(
             })
           : null;
 
+      const clientAllocHasTax = Array.isArray(appliedClientAlloc?.allocations)
+        ? appliedClientAlloc.allocations.some((a) => a.docType !== "DeliveryNote")
+        : false;
+      const effectiveIsTax =
+        clientAllocHasTax ||
+        (appliedClientAlloc?.mode === "invoices" && appliedClientAlloc.allocations?.length > 0
+          ? false
+          : baseVoucherFields.isTaxOfficial);
       const postedDoc = {
         ...baseVoucherFields,
+        isTaxOfficial: effectiveIsTax,
+        taxDocumentType: effectiveIsTax
+          ? "taxable"
+          : baseVoucherFields.taxDocumentType === "taxable" && appliedClientAlloc?.mode === "invoices"
+          ? "non_taxable"
+          : baseVoucherFields.taxDocumentType,
         clientAllocation: appliedClientAlloc || baseVoucherFields.clientAllocation || null,
         status: "posted",
         approvedByUserId: actor.effectiveUserId,
@@ -1057,6 +1091,9 @@ export const financeUpdateCashVoucher = onCall(
           }
         }
       }
+      if (sanitizedUpdates.taxDocumentType !== undefined) {
+        sanitizedUpdates.isTaxOfficial = sanitizedUpdates.taxDocumentType === "taxable";
+      }
 
       const entry = {
         action: "voucher_edited",
@@ -1614,6 +1651,8 @@ export const financeExecuteSafeCountAudit = onCall(
           typeAr: isSurplus ? "تظبيط رصيد (زيادة خزينة)" : "تظبيط رصيد (عجز خزينة)",
           direction: isSurplus ? "in" : "out",
           status: "posted",
+          isTaxOfficial: false,
+          taxDocumentType: "no_document",
           amount: absVariance,
           currency: "EGP",
           exchangeRate: 1,

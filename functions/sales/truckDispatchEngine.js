@@ -294,6 +294,7 @@ async function executeDispatchConfirmationCore({
     allIntRecipesSnap,
     allItemsSnap,
     allGrnsSnap,
+    allFaultySnap,
   ] = await Promise.all([
     orderRefs.length > 0 ? Promise.all(orderRefs.map((ref) => tx.get(ref))) : Promise.resolve([]),
     isEditDispatch
@@ -319,6 +320,9 @@ async function executeDispatchConfirmationCore({
       : Promise.resolve(null),
     bypassPalletPicking || allowInsufficientStockTempSave
       ? tx.get(db.collection("goods_receipts"))
+      : Promise.resolve(null),
+    bypassPalletPicking || allowInsufficientStockTempSave
+      ? tx.get(db.collection("faulty_fg_returns"))
       : Promise.resolve(null),
   ]);
 
@@ -353,6 +357,7 @@ async function executeDispatchConfirmationCore({
     const intRecipesList = allIntRecipesSnap ? allIntRecipesSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() })) : [];
     const itemsList = allItemsSnap ? allItemsSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() })) : [];
     const grnsList = allGrnsSnap ? allGrnsSnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
+    const faultyList = allFaultySnap ? allFaultySnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
 
     const prodsByCode = {};
     prodsList.forEach((p) => {
@@ -366,6 +371,7 @@ async function executeDispatchConfirmationCore({
       stagedPallets: stagedList,
       finishedProducts: prodsList,
       fgStocktakes: stocktakesList,
+      faultyReturns: faultyList,
       bomRecipes: bomsList,
       intermediateRecipes: intRecipesList,
       itemsMaster: itemsList,
@@ -1209,6 +1215,7 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
       allIntRecipesSnap,
       allItemsSnap,
       allGrnsSnap,
+      allFaultySnap,
     ] = await Promise.all([
       Promise.all(tripRefsSorted.map((r) => tx.get(r))),
       tx.get(db.collection("staged_floor_pallets")),
@@ -1218,6 +1225,7 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
       tx.get(db.collection("intermediate_recipes")),
       tx.get(db.collection("items")),
       tx.get(db.collection("goods_receipts")),
+      tx.get(db.collection("faulty_fg_returns")),
     ]);
 
     const floorSnapsById = {};
@@ -1246,6 +1254,7 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
     const intRecipesList = allIntRecipesSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() }));
     const itemsList = allItemsSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() }));
     const grnsList = allGrnsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const faultyList = allFaultySnap ? allFaultySnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
 
     const prodsByCode = {};
     prodsList.forEach((p) => {
@@ -1262,6 +1271,7 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
         stagedPallets: stagedList,
         finishedProducts: prodsList,
         fgStocktakes: stocktakesList,
+        faultyReturns: faultyList,
         bomRecipes: bomsList,
         intermediateRecipes: intRecipesList,
         itemsMaster: itemsList,

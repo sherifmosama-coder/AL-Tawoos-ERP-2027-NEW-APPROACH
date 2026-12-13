@@ -245,3 +245,244 @@ export function buildRawStockCountBatchJournalEntry({
     createdBy: actorName,
   };
 }
+
+export function buildSparePartsConsumptionJournalEntry({
+  voucherId,
+  processedLines = [],
+  accountingLinks = {},
+  actorName = "System",
+  nowIso = new Date().toISOString(),
+} = {}) {
+  if (!voucherId || !Array.isArray(processedLines) || processedLines.length === 0) return null;
+
+  let totalCost = 0;
+  processedLines.forEach((l) => {
+    const qty = Math.abs(Number(l?.qty) || 0);
+    const unitCost = Math.max(0, Number(l?.unitCost) || 0);
+    totalCost = r2(totalCost + r2(qty * unitCost));
+  });
+  if (totalCost < 0.01) return null;
+
+  const expenseCode =
+    accountingLinks?.maintenanceExpenseAccount?.primaryCode ||
+    accountingLinks?.maintenanceExpenseAccount?.code ||
+    "3010204";
+  const expenseNameAr = accountingLinks?.maintenanceExpenseAccount?.nameAr || "مصروف صيانة وتشغيل";
+
+  const rmCode =
+    accountingLinks?.rawMaterialsInventoryAccount?.primaryCode ||
+    accountingLinks?.rawMaterialsInventoryAccount?.code ||
+    "1020201";
+  const rmNameAr = accountingLinks?.rawMaterialsInventoryAccount?.nameAr || "مخزون المواد الخام وقطع الغيار";
+
+  const firstDate = String(processedLines[0]?.issueDate || nowIso.slice(0, 10)).slice(0, 10);
+  const itemsLabel = processedLines
+    .slice(0, 3)
+    .map((l) => l.materialNameAr || l.variantCode || l.itemId)
+    .join(" + ");
+  const jeId = `JE-XISS-${voucherId}`;
+
+  return {
+    id: jeId,
+    entryNumber: jeId,
+    sourceDocType: "spare_parts_issue",
+    sourceDocId: voucherId,
+    docLabelAr: "قيد صرف قطع غيار ومستلزمات صيانة",
+    docLabelEn: "Spare Parts & Maintenance Consumption JE",
+    entryDate: firstDate,
+    descriptionAr: `صرف قطع غيار (${voucherId}) — ${itemsLabel}${processedLines.length > 3 ? ` (+${processedLines.length - 3})` : ""}`,
+    descriptionEn: `Spare parts consumption (${voucherId})`,
+    referenceNumber: voucherId,
+    status: "posted",
+    isReversed: false,
+    isTaxOfficial: false,
+    financials: { totalCost },
+    lines: [
+      {
+        accountCode: expenseCode,
+        accountNameAr: expenseNameAr,
+        nature: "debit",
+        debit: totalCost,
+        credit: 0,
+        notes: `تحميل مصروف صيانة وقطع غيار (${voucherId})`,
+      },
+      {
+        accountCode: rmCode,
+        accountNameAr: rmNameAr,
+        nature: "credit",
+        debit: 0,
+        credit: totalCost,
+        notes: `تخفيض رصيد مخزون قطع الغيار (${voucherId})`,
+      },
+    ],
+    totalDebit: totalCost,
+    totalCredit: totalCost,
+    isBalanced: true,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    createdBy: actorName,
+  };
+}
+
+export function buildFloorCleanoutJournalEntry({
+  cleanoutId = "",
+  materialCode,
+  materialNameAr = "",
+  retiredActiveTanks = [],
+  scrappedVolume = 0,
+  flushedVolume = 0,
+  fallbackUnitCost = 0,
+  reason = "",
+  accountingLinks = {},
+  actorName = "System",
+  nowIso = new Date().toISOString(),
+} = {}) {
+  if (!materialCode) return null;
+
+  let totalCost = 0;
+  if (Array.isArray(retiredActiveTanks) && retiredActiveTanks.length > 0) {
+    retiredActiveTanks.forEach((t) => {
+      const vol = Math.max(0, Number(t?.drainedLiters ?? t?.remainingVolume ?? 0));
+      const uc = Number(t?.unitCost || 0) > 0 ? Number(t.unitCost) : Math.max(0, Number(fallbackUnitCost || 0));
+      totalCost = r2(totalCost + r2(vol * uc));
+    });
+  }
+  if (totalCost < 0.01) {
+    const totalVol = Math.max(0, Number(scrappedVolume || 0)) + Math.max(0, Number(flushedVolume || 0));
+    totalCost = r2(totalVol * Math.max(0, Number(fallbackUnitCost || 0)));
+  }
+  if (totalCost < 0.01) return null;
+
+  const scrapExpenseCode =
+    accountingLinks?.rawStocktakeShortageAccount?.primaryCode || "3020209";
+  const scrapExpenseNameAr = "هالك وخسائر غسيل خزانات التشغيل (CIP)";
+
+  const wipCode =
+    accountingLinks?.wipInventoryAccount?.primaryCode ||
+    accountingLinks?.wipInventoryAccount?.code ||
+    "1020202";
+  const wipNameAr = accountingLinks?.wipInventoryAccount?.nameAr || "مخزون المواد تحت التشغيل";
+
+  const stamp = nowIso.replace(/[-:.TZ]/g, "").slice(0, 14);
+  const jeId = cleanoutId ? `JE-CIP-${cleanoutId}` : `JE-CIP-${materialCode}-${stamp}`;
+
+  return {
+    id: jeId,
+    entryNumber: jeId,
+    sourceDocType: "cip_cleanout_scrap",
+    sourceDocId: cleanoutId || materialCode,
+    docLabelAr: "قيد تخريد وهالك غسيل خزانات الصالة (CIP)",
+    docLabelEn: "Floor Vessel CIP Cleanout & Scrap JE",
+    entryDate: nowIso.slice(0, 10),
+    descriptionAr: `غسيل وتصفية خزان ${materialNameAr || materialCode} (هالك: ${scrappedVolume} لتر • تصريف: ${flushedVolume} لتر)${reason ? ` — ${reason}` : ""}`,
+    descriptionEn: `CIP Cleanout ${materialCode}: scrapped=${scrappedVolume}L, flushed=${flushedVolume}L`,
+    referenceNumber: cleanoutId || `CIP-${materialCode}`,
+    status: "posted",
+    isReversed: false,
+    isTaxOfficial: false,
+    financials: { totalCost, scrappedVolume, flushedVolume },
+    lines: [
+      {
+        accountCode: scrapExpenseCode,
+        accountNameAr: scrapExpenseNameAr,
+        nature: "debit",
+        debit: totalCost,
+        credit: 0,
+        notes: `خسائر/هالك تصفية وغسيل خزان ${materialCode}`,
+      },
+      {
+        accountCode: wipCode,
+        accountNameAr: wipNameAr,
+        nature: "credit",
+        debit: 0,
+        credit: totalCost,
+        notes: `تخفيض رصيد تحت التشغيل بغسيل خزان ${materialCode}`,
+      },
+    ],
+    totalDebit: totalCost,
+    totalCredit: totalCost,
+    isBalanced: true,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    createdBy: actorName,
+  };
+}
+
+export function buildFaultyFgScrapJournalEntry({
+  voucherId,
+  voucher = {},
+  resolvedCostTotal = 0,
+  accountingLinks = {},
+  actorName = "System",
+  nowIso = new Date().toISOString(),
+} = {}) {
+  if (!voucherId) return null;
+  if (voucher.sourceType && voucher.sourceType !== "fg_warehouse") return null;
+
+  let scrapCost = r2(Math.max(0, Number(resolvedCostTotal || 0)));
+  if (scrapCost < 0.01) {
+    const items = Array.isArray(voucher.items) && voucher.items.length > 0 ? voucher.items : [voucher];
+    items.forEach((it) => {
+      const qtyLarge = Number(it?.qtyLarge || 0);
+      const ratio = Math.max(1, Number(it?.packagingRatio || 1));
+      const effLarge = qtyLarge > 0 ? qtyLarge : Number(it?.qtySmall || 0) / ratio;
+      const unitCost = Math.max(0, Number(it?.costPerLarge || it?.unitCost || 0));
+      scrapCost = r2(scrapCost + r2(effLarge * unitCost));
+    });
+  }
+  if (scrapCost < 0.01) return null;
+
+  const shortageCode =
+    accountingLinks?.fgStocktakeShortageAccount?.primaryCode ||
+    accountingLinks?.fgStocktakeShortageAccount?.code ||
+    "3020210";
+  const shortageNameAr = "عجز وهالك ومعدوم المنتج التام";
+  const fgCode =
+    accountingLinks?.finishedGoodsInventoryAccount?.primaryCode ||
+    accountingLinks?.finishedGoodsInventoryAccount?.code ||
+    "1020203";
+  const fgNameAr = accountingLinks?.finishedGoodsInventoryAccount?.nameAr || "مخزون الإنتاج التام";
+  const jeId = `JE-FLT-SCRAP-${voucherId}`;
+
+  return {
+    id: jeId,
+    entryNumber: jeId,
+    sourceDocType: "faulty_fg_scrap",
+    sourceDocId: voucherId,
+    docLabelAr: "قيد تخريد وإعدام منتج تام معيب من المخزن",
+    docLabelEn: "Faulty Finished Goods Scrap Write-Off JE",
+    entryDate: String(voucher.returnDate || nowIso.slice(0, 10)).slice(0, 10),
+    descriptionAr: `تخريد وإعدام بضاعة معيبة مسحوبة من مخزن التام (إذن ${voucherId})`,
+    descriptionEn: `Scrapped faulty FG pulled from warehouse (${voucherId})`,
+    referenceNumber: voucherId,
+    status: "posted",
+    isReversed: false,
+    isTaxOfficial: false,
+    financials: { totalCost: scrapCost },
+    lines: [
+      {
+        accountCode: shortageCode,
+        accountNameAr: shortageNameAr,
+        nature: "debit",
+        debit: scrapCost,
+        credit: 0,
+        notes: `إعدام وتخريد منتج تام معيب (${voucherId})`,
+      },
+      {
+        accountCode: fgCode,
+        accountNameAr: fgNameAr,
+        nature: "credit",
+        debit: 0,
+        credit: scrapCost,
+        notes: `تخفيض مخزون الإنتاج التام بإعدام معيب (${voucherId})`,
+      },
+    ],
+    totalDebit: scrapCost,
+    totalCredit: scrapCost,
+    isBalanced: true,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    createdBy: actorName,
+  };
+}
+

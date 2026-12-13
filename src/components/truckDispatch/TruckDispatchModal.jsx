@@ -42,6 +42,7 @@ export default function TruckDispatchModal({
   finishedProducts = [],
   stagedPallets = [],
   fgStocktakes = [],
+  faultyReturns = [],
   bomRecipes = [],
   intermediateRecipes = [],
   itemsMaster = [],
@@ -145,13 +146,14 @@ export default function TruckDispatchModal({
         stagedPallets,
         finishedProducts,
         fgStocktakes,
+        faultyReturns,
         bomRecipes,
         intermediateRecipes,
         itemsMaster,
         goodsReceipts,
         existingDispatch: existing,
       }),
-    [effectiveColsWithTotals, stagedPallets, finishedProducts, fgStocktakes, bomRecipes, intermediateRecipes, itemsMaster, goodsReceipts, existing]
+    [effectiveColsWithTotals, stagedPallets, finishedProducts, fgStocktakes, faultyReturns, bomRecipes, intermediateRecipes, itemsMaster, goodsReceipts, existing]
   );
 
   const palletValidation = useMemo(

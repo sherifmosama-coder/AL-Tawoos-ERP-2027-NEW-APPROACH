@@ -71,6 +71,7 @@ import {
   inventoryPostSparePartsConsumption,
   inventoryCancelSparePartsConsumption,
   inventoryAcceptFgTransfer,
+  inventoryResolveFaultyFgReturn,
 } from "./inventory/stockControlEngine.js";
 import {
   inventoryRegisterWorkOrderPallet,
@@ -181,6 +182,7 @@ export {
   inventoryPostSparePartsConsumption,
   inventoryCancelSparePartsConsumption,
   inventoryAcceptFgTransfer,
+  inventoryResolveFaultyFgReturn,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
   inventorySaveFgDailyStocktake,

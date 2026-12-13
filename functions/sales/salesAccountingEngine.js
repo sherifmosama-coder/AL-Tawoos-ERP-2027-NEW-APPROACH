@@ -27,6 +27,7 @@ import {
   buildSalesReturnCogsJournalEntry,
   computeInvoiceCogsFromTrip,
   computeOrderPaymentRollup,
+  evaluateDeliveryNoteTaxTransformation,
   r2,
   shouldSuppressDeliveryNoteGl,
 } from "./salesAccountingHelpers.js";
@@ -182,7 +183,8 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
       const st = String(d.status || "issued").toLowerCase();
       return st !== "voided" && st !== "superseded" && d.isLatestVersion !== false;
     });
-    const hasTaxDocs = shouldSuppressDeliveryNoteGl(activeDocs);
+    const dnTransformInfo = evaluateDeliveryNoteTaxTransformation(activeDocs);
+    const hasTaxDocs = dnTransformInfo.suppressFull;
 
     let postedCount = 0;
     let reversedCount = 0;
@@ -302,9 +304,9 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
         }
       }
 
-      // 2. Post, adjust COGS, or suppress active docs
+      // 2. Post, adjust COGS, scale partial residual, or suppress active docs
       for (const d of activeDocs) {
-        if (d.docType === "DeliveryNote" && hasTaxDocs) {
+        if (d.docType === "DeliveryNote" && dnTransformInfo.suppressFull) {
           if (d.glPosted || d.cogsPosted) {
             reverseDocGlIfActive(d, "تحويل ضريبي داخلي — إحلال فواتير ضريبية");
           } else {
@@ -316,20 +318,52 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
           continue;
         }
 
+        const docScale =
+          d.docType === "DeliveryNote" && dnTransformInfo.isPartial
+            ? dnTransformInfo.residualScale
+            : 1;
+        const prevPartialScale = Number(d.partialResidualScale ?? 1);
+        const partialScaleChanged =
+          d.docType === "DeliveryNote" &&
+          Math.abs(docScale - prevPartialScale) >= 0.002 &&
+          (d.glPosted || d.cogsPosted);
+
+        let didReverseForPartialRescale = false;
+        if (partialScaleChanged) {
+          didReverseForPartialRescale = reverseDocGlIfActive(
+            d,
+            "تحويل ضريبي جزئي — إعادة احتساب المتبقي غير الضريبي لإذن التسليم"
+          );
+        }
+
         const jeEntryInfo = jeCheckMap.get(d.id);
         const sinvAlreadyPosted =
-          d.glPosted && jeEntryInfo?.jeSnap?.exists && !jeEntryInfo?.revSnap?.exists;
+          !partialScaleChanged &&
+          d.glPosted &&
+          jeEntryInfo?.jeSnap?.exists &&
+          !jeEntryInfo?.revSnap?.exists;
 
-        const cogsCalc = computeInvoiceCogsFromTrip(d, {
+        const baseCogsCalc = computeInvoiceCogsFromTrip(d, {
           tripSkuCostsByCol,
           fallbackOpeningCostsByCode,
         });
+        const scaledTotalCogs = r2(baseCogsCalc.totalCogs * docScale);
+        const cogsCalc = {
+          totalCogs: scaledTotalCogs,
+          lineBreakdown: baseCogsCalc.lineBreakdown,
+        };
         const hasInitialCogsToPost =
           cogsCalc.totalCogs > 0 &&
-          (!d.cogsPosted || !jeEntryInfo?.cogsSnap?.exists || jeEntryInfo?.cogsRevSnap?.exists);
+          (partialScaleChanged ||
+            !d.cogsPosted ||
+            !jeEntryInfo?.cogsSnap?.exists ||
+            jeEntryInfo?.cogsRevSnap?.exists);
 
         const existingPostedCogs =
-          d.cogsPosted && jeEntryInfo?.cogsSnap?.exists && !jeEntryInfo?.cogsRevSnap?.exists
+          !partialScaleChanged &&
+          d.cogsPosted &&
+          jeEntryInfo?.cogsSnap?.exists &&
+          !jeEntryInfo?.cogsRevSnap?.exists
             ? r2(
                 Number(
                   d.cogsAmount ??
@@ -340,7 +374,10 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
               )
             : 0;
         const cogsDelta =
-          d.cogsPosted && jeEntryInfo?.cogsSnap?.exists && !jeEntryInfo?.cogsRevSnap?.exists
+          !partialScaleChanged &&
+          d.cogsPosted &&
+          jeEntryInfo?.cogsSnap?.exists &&
+          !jeEntryInfo?.cogsRevSnap?.exists
             ? r2(cogsCalc.totalCogs - existingPostedCogs)
             : 0;
         const hasCogsAdjustmentToPost = Math.abs(cogsDelta) >= 0.01;
@@ -377,12 +414,16 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
               { merge: true }
             );
           }
-          const canReuseCanonicalId = !jeEntryInfo?.jeSnap?.exists && !jeEntryInfo?.revSnap?.exists;
+          const canReuseCanonicalId =
+            !didReverseForPartialRescale &&
+            !jeEntryInfo?.jeSnap?.exists &&
+            !jeEntryInfo?.revSnap?.exists;
           const jePayload = buildSalesInvoiceJournalEntry(d, {
             accountingLinks,
             actorName: actor.effectiveUserName,
             nowIso,
             isReturnOrder: isReturnDeduct,
+            residualScale: docScale,
           });
           if (!canReuseCanonicalId) {
             const repostId = `JE-SINV-${d.id}-R${Date.now()}`;
@@ -395,6 +436,8 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
           Object.assign(docUpdatePatch, {
             glPosted: true,
             glReversed: false,
+            glSuppressedByTransformation: false,
+            partialResidualScale: docScale,
             glEntryId: jePayload.id,
             glJournalEntryId: jePayload.id,
             glPostedAt: nowIso,
@@ -414,7 +457,9 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
 
         if (hasInitialCogsToPost) {
           const canReuseCogsId =
-            !jeEntryInfo?.cogsSnap?.exists && !jeEntryInfo?.cogsRevSnap?.exists;
+            !didReverseForPartialRescale &&
+            !jeEntryInfo?.cogsSnap?.exists &&
+            !jeEntryInfo?.cogsRevSnap?.exists;
           const cogsJePayload = isReturnOrder
             ? buildSalesReturnCogsJournalEntry(d, {
                 jeId: canReuseCogsId ? `JE-RET-COGS-${d.id}` : `JE-RET-COGS-${d.id}-R${Date.now()}`,
@@ -425,11 +470,12 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
                 nowIso,
               })
             : buildSalesCogsJournalEntry(d, {
-                totalCogs: cogsCalc.totalCogs,
+                totalCogs: baseCogsCalc.totalCogs,
                 lineBreakdown: cogsCalc.lineBreakdown,
                 accountingLinks,
                 actorName: actor.effectiveUserName,
                 nowIso,
+                residualScale: docScale,
               });
           if (cogsJePayload) {
             if (!isReturnOrder && !canReuseCogsId) {

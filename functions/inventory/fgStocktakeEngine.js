@@ -516,6 +516,7 @@ export const inventoryApproveFgDailyStocktake = onCall(
           referenceNumber: stocktakeId,
           status: "posted",
           isReversed: false,
+          isTaxOfficial: false,
           lines: jeLines,
           totalDebit,
           totalCredit: totalDebit,
