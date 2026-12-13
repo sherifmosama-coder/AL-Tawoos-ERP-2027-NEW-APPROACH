@@ -99,7 +99,8 @@ import {
   reverseCashVoucher,
   buildGrnReversalJournalEntry,
   checkParentChildConflict,
-  resolveAccountMasterRole
+  resolveAccountMasterRole,
+  resolveCashTransactionPostingLegs
 } from '../utils/cashLedgerEngine.js';
 import { UPLOADED_CHART_OF_ACCOUNTS_ROWS } from '../utils/preconfiguredChartOfAccounts.js';
 import { sortBankAccountsGlobal } from '../utils/bankEngine.js';
@@ -859,12 +860,24 @@ export default function ChartOfAccountsMaster({
       if (code) accountsMap.set(code, a);
     });
 
-    const cashStream = transactionsList.map((tx) => {
+    const cashStream = transactionsList
+      .filter((tx) => tx && tx.direction !== 'zero_sum' && tx.type !== 'change_exchange')
+      .map((tx) => {
       const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
-      const isOut = tx.direction === 'out';
-      const isSurplus = tx.type === 'balance_adjustment' && tx.direction === 'in';
-      const safeAccountCode = accountingLinks.cashSafesAccount?.primaryCode || accountingLinks.cashSafesAccount?.code || '1020101';
-      const safeAccountName = accountingLinks.cashSafesAccount?.nameAr || 'الخزينة';
+      const isOut = tx.direction
+        ? tx.direction === 'out'
+        : !(tx.type === 'cash_in' || tx.type === 'collection' || tx.type === 'transfer_in' || tx.type === 'advance_settle' || tx.type === 'custody_settle');
+      const legs = resolveCashTransactionPostingLegs(
+        {
+          ...tx,
+          mainAccount: tx.mainAccount || tx.generalLedgerId || '',
+          subAccountId: tx.subAccountId || tx.subAccountCode || tx.childAccountCode || ''
+        },
+        accountingLinks,
+        accountsMap
+      );
+      const safeAccountCode = legs.counterAccountCode || accountingLinks.cashSafesAccount?.primaryCode || accountingLinks.cashSafesAccount?.code || '1020101';
+      const safeAccountName = legs.counterAccountNameAr || accountingLinks.cashSafesAccount?.nameAr || 'الخزينة';
 
       // Dynamic GL and Sub-Account Resolution (Exposing both GL and Sub-Account clearly)
       const subCode = String(tx.subAccountId || tx.subAccountCode || tx.childAccountCode || '').trim();
@@ -889,27 +902,9 @@ export default function ChartOfAccountsMaster({
       let glAccountObj = accountsMap.get(glCode);
       let glName = glAccountObj?.nameAr || tx.mainAccountAr || tx.mainAccount || glCode;
 
-      if (!glCode || glCode === 'discrepancy') {
-        glCode = accountingLinks.cashDiscrepancyAccount?.primaryCode || (isSurplus ? '4010204' : '3020209');
-        glName = isSurplus ? 'أرباح وفروق تسوية جرد الخزينة (زيادة نقدية)' : 'عجز وفروق تسوية جرد الخزينة (عجز نقدي)';
-      } else if (glCode === 'custody' || glCode === 'advances') {
-        glCode = accountingLinks.workersCustodyAccount?.primaryCode || '1020401';
-        glName = glCode === 'custody' ? 'عهد العاملين' : 'سلف العاملين';
-      } else if (glCode === 'internal_transfer') {
-        glCode = accountingLinks.internalTransfersAccount?.primaryCode || safeAccountCode;
-        glName = 'تحويلات نقدية داخلية بين الخزائن';
-      } else if (glCode === 'suppliers') {
-        glCode = accountingLinks.suppliersAccount?.primaryCode || '2020101';
-        glName = 'موردين خامات';
-      } else if (glCode === 'clients') {
-        glCode = accountingLinks.clientsAccount?.primaryCode || '1020301';
-        glName = 'العملاء';
-      } else if (glCode === 'salaries') {
-        glCode = '3010201';
-        glName = 'مصروف أجور ورواتب';
-      } else if (glCode === 'opex' || glCode === 'general_admin_exp') {
-        glCode = '3010207';
-        glName = 'مصروفات تشغيلية ومستلزمات';
+      if (!glCode || ['discrepancy', 'custody', 'advances', 'internal_transfer', 'suppliers', 'clients', 'salaries', 'opex', 'general_admin_exp'].includes(glCode)) {
+        glCode = legs.mainAccountCode || glCode;
+        glName = accountsMap.get(glCode)?.nameAr || legs.mainAccountNameAr || glName;
       }
 
       if (accountsMap.get(glCode)?.nameAr) {
@@ -1359,58 +1354,52 @@ export default function ChartOfAccountsMaster({
       return '';
     };
 
-    // 1. Process cash transactions with Strict Child Adherence
+    // 1. Process cash transactions with Strict Child Adherence (unified Safe/Bank GL resolution)
     transactionsList.forEach((v) => {
       if (v.status !== 'posted') return;
+      if (v.direction === 'zero_sum' || v.type === 'change_exchange') return;
       if (activeLedgerMode === LEDGER_MODES.OFFICIAL && !isTransactionTaxOfficial(v)) return;
       if (tbCostCenterFilter !== 'all' && v.costCenterId && v.costCenterId !== tbCostCenterFilter) return;
 
       const amt = Number(v.amountInEGP) || Number(v.amount) || 0;
       if (amt <= 0) return;
 
-      const isSurplus = v.type === 'balance_adjustment' && v.direction === 'in';
-      let accCode = String(v.mainAccount || '').trim();
-      const subCode = String(v.subAccountId || v.subAccountCode || v.childAccountCode || '').trim();
-
-      // Strict child account adherence: prioritize child account code over father account
-      if (subCode && map[subCode]) {
-        accCode = subCode;
-      } else if (!accCode || accCode === 'discrepancy') {
-        accCode = accountingLinks.cashDiscrepancyAccount?.primaryCode || (isSurplus ? '4010204' : '3020209');
-      } else if (accCode === 'custody' || accCode === 'advances') {
-        accCode = accountingLinks.workersCustodyAccount?.primaryCode || '1020401';
-      } else if (accCode === 'internal_transfer') {
-        accCode = accountingLinks.internalTransfersAccount?.primaryCode || safeCode;
-      } else if (accCode === 'suppliers') {
-        accCode = accountingLinks.suppliersAccount?.primaryCode || '2020101';
-      } else if (accCode === 'clients') {
-        accCode = accountingLinks.clientsAccount?.primaryCode || '1020301';
-      } else if (accCode === 'salaries') {
-        accCode = '3010201';
-      } else if (accCode === 'opex' || accCode === 'general_admin_exp') {
-        accCode = '3010207';
-      }
+      const legs = resolveCashTransactionPostingLegs(
+        {
+          ...v,
+          mainAccount: v.mainAccount || v.generalLedgerId || '',
+          subAccountId: v.subAccountId || v.subAccountCode || v.childAccountCode || ''
+        },
+        accountingLinks,
+        map
+      );
+      const accCode = legs.mainAccountCode;
+      const counterCashOrBankCode = legs.counterAccountCode || safeCode;
 
       const txDate = resolveDocDate(v);
       if (tbEndDate && txDate && txDate > tbEndDate) return;
       const isPriorToPeriod = Boolean(tbStartDate && txDate && txDate < tbStartDate);
 
-      if (v.direction === 'out') {
+      const isOut = v.direction
+        ? v.direction === 'out'
+        : !(v.type === 'cash_in' || v.type === 'collection' || v.type === 'transfer_in' || v.type === 'advance_settle' || v.type === 'custody_settle');
+
+      if (isOut) {
         if (map[accCode]) {
           map[accCode].txCount += 1;
           if (isPriorToPeriod) map[accCode].openingDebit += amt;
           else map[accCode].periodDebit += amt;
         }
-        if (map[safeCode]) {
-          map[safeCode].txCount += 1;
-          if (isPriorToPeriod) map[safeCode].openingCredit += amt;
-          else map[safeCode].periodCredit += amt;
+        if (map[counterCashOrBankCode]) {
+          map[counterCashOrBankCode].txCount += 1;
+          if (isPriorToPeriod) map[counterCashOrBankCode].openingCredit += amt;
+          else map[counterCashOrBankCode].periodCredit += amt;
         }
-      } else if (v.direction === 'in') {
-        if (map[safeCode]) {
-          map[safeCode].txCount += 1;
-          if (isPriorToPeriod) map[safeCode].openingDebit += amt;
-          else map[safeCode].periodDebit += amt;
+      } else {
+        if (map[counterCashOrBankCode]) {
+          map[counterCashOrBankCode].txCount += 1;
+          if (isPriorToPeriod) map[counterCashOrBankCode].openingDebit += amt;
+          else map[counterCashOrBankCode].periodDebit += amt;
         }
         if (map[accCode]) {
           map[accCode].txCount += 1;

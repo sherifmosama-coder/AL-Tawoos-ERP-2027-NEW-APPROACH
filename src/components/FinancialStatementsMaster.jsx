@@ -37,6 +37,7 @@ import {
   computeRollupSectionItems,
   resolveEquityRolloverAccountCodes
 } from '../utils/cashLedgerEngine.js';
+import { computeUnifiedCashFlow } from '../utils/cashFlowHelpers.js';
 import SecretDoorModal from './SecretDoorModal.jsx';
 import SecretLockButton from './SecretLockButton.jsx';
 import FinancialStatementPrintSlip from './FinancialStatementPrintSlip.jsx';
@@ -120,6 +121,7 @@ export default function FinancialStatementsMaster({
   const [journalEntriesList, setJournalEntriesList] = useState([]);
   const [receiptsList, setReceiptsList] = useState([]);
   const [safesList, setSafesList] = useState([]);
+  const [banksList, setBanksList] = useState([]);
   const [accountingLinks, setAccountingLinks] = useState(DEFAULT_ACCOUNTING_LINKS);
   const [customCostCenters, setCustomCostCenters] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -250,6 +252,13 @@ export default function FinancialStatementsMaster({
       },
       (err) => console.error('Error listening to cash_safes:', err)
     );
+    const unsubBanks = onSnapshot(
+      collection(db, 'corporate_banks'),
+      (snapshot) => {
+        setBanksList(snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })));
+      },
+      (err) => console.error('Error listening to corporate_banks:', err)
+    );
     const unsubCC = onSnapshot(
       doc(db, 'system_config', 'cost_centers'),
       (snap) => {
@@ -261,6 +270,7 @@ export default function FinancialStatementsMaster({
     );
     return () => {
       unsubSafes();
+      unsubBanks();
       unsubCC();
     };
   }, []);
@@ -367,7 +377,8 @@ export default function FinancialStatementsMaster({
     cumulativeBalancesMap,
     periodCashTxs,
     priorCashTxs,
-    periodJournalEntries
+    periodJournalEntries,
+    priorJournalEntries
   } = useMemo(() => {
     const priorMap = {};
     const periodMap = {};
@@ -376,6 +387,7 @@ export default function FinancialStatementsMaster({
     const pCashTxs = [];
     const prCashTxs = [];
     const pJournalEntries = [];
+    const prJournalEntries = [];
 
     const ensureSlot = (targetMap, code) => {
       if (!targetMap[code]) {
@@ -437,6 +449,7 @@ export default function FinancialStatementsMaster({
 
       const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
       if (amt <= 0) return;
+      if (tx.direction === 'zero_sum' || tx.type === 'change_exchange') return;
 
       const isOut = tx.direction
         ? tx.direction === 'out'
@@ -502,6 +515,7 @@ export default function FinancialStatementsMaster({
 
       if (startDate && jeDate < startDate) {
         postJournalEntryLines(priorMap, je, jeDate);
+        prJournalEntries.push(je);
       } else {
         postJournalEntryLines(periodMap, je, jeDate);
         pJournalEntries.push(je);
@@ -514,7 +528,8 @@ export default function FinancialStatementsMaster({
       cumulativeBalancesMap: cumulativeMap,
       periodCashTxs: pCashTxs,
       priorCashTxs: prCashTxs,
-      periodJournalEntries: pJournalEntries
+      periodJournalEntries: pJournalEntries,
+      priorJournalEntries: prJournalEntries
     };
   }, [scopedPostedData, startDate, endDate, accountingLinks, hierarchyMap, selectedCostCenter, isAr]);
 
@@ -897,92 +912,50 @@ export default function FinancialStatementsMaster({
   // --------------------------------------------------------------------------
   // FINANCIAL STATEMENT 3: STATEMENT OF CASH FLOWS (قائمة التدفقات النقدية — Setup & Scope Driven)
   // --------------------------------------------------------------------------
-  const cashFlowData = useMemo(() => {
-    let operatingInflows = 0;
-    let operatingOutflows = 0;
-    const operatingItems = [];
+  const { bankGlCodes, cashSafeGlCodes, internalTransferGlCode } = useMemo(() => {
+    const bankSet = new Set([
+      accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020102'
+    ]);
+    const safeSet = new Set([
+      accountingLinks?.cashSafesAccount?.primaryCode || accountingLinks?.cashSafesAccount?.code || '1020101'
+    ]);
 
-    let investingInflows = 0;
-    let investingOutflows = 0;
-    const investingItems = [];
-
-    let financingInflows = 0;
-    let financingOutflows = 0;
-    const financingItems = [];
-
-    // Beginning Cash from prior scoped transactions (< startDate)
-    let beginningCash = 0;
-    priorCashTxs.forEach((tx) => {
-      if (tx.resolvedLegs?.isTransfer) return;
-      if (tx.resolvedIsOut) beginningCash -= tx.resolvedAmount;
-      else beginningCash += tx.resolvedAmount;
-    });
-
-    // Period Cash Flows (startDate <= date <= endDate) classified by account setup
-    periodCashTxs.forEach((tx) => {
-      if (tx.resolvedLegs?.isTransfer) return;
-      const amount = tx.resolvedAmount;
-      const isCashIn = !tx.resolvedIsOut;
-      const matchedAcc = hierarchyMap.get(tx.resolvedLegs?.mainAccountCode);
-      const cat = matchedAcc?.cashFlowCategory || tx.cashFlowCategory || 'operating';
-
-      const drillTx = {
-        id: tx.id,
-        voucherNumber: tx.voucherNumber || tx.id,
-        date: tx.resolvedDate,
-        safeName: tx.safeName || tx.bankAccountNameAr || tx.safeId || '-',
-        type: tx.typeAr || tx.type || (isCashIn ? 'collection' : 'disbursement'),
-        direction: isCashIn ? 'in' : 'out',
-        description: tx.description || matchedAcc?.nameAr || '-',
-        amount,
-        flowType: isCashIn ? 'inflow' : 'outflow'
-      };
-
-      if (cat === 'investing') {
-        if (isCashIn) investingInflows += amount;
-        else investingOutflows += amount;
-        investingItems.push(drillTx);
-      } else if (cat === 'financing') {
-        if (isCashIn) financingInflows += amount;
-        else financingOutflows += amount;
-        financingItems.push(drillTx);
-      } else {
-        if (isCashIn) operatingInflows += amount;
-        else operatingOutflows += amount;
-        operatingItems.push(drillTx);
+    accountsList.forEach((acc) => {
+      const code = String(acc.code || acc.id || '').trim();
+      if (!code) return;
+      if (acc.subtype === 'bank' || code.startsWith('1020102')) {
+        bankSet.add(code);
+      } else if (acc.subtype === 'safe' || code.startsWith('1020101')) {
+        safeSet.add(code);
       }
     });
 
-    const netOperatingCash = operatingInflows - operatingOutflows;
-    const netInvestingCash = investingInflows - investingOutflows;
-    const netFinancingCash = financingInflows - financingOutflows;
-    const netChangeInCash = netOperatingCash + netInvestingCash + netFinancingCash;
-    const endingCash = beginningCash + netChangeInCash;
+    banksList.forEach((b) => {
+      const gl = String(b.glAccountCode || '').trim();
+      const cat = String(b.accountCategory || '').toLowerCase();
+      if (!gl || cat === 'loan' || cat === 'overdraft' || cat === 'fund' || gl.startsWith('20204') || gl.startsWith('1020103')) {
+        return;
+      }
+      bankSet.add(gl);
+    });
 
     return {
-      operatingInflows,
-      operatingOutflows,
-      netOperatingCash,
-      operatingItems,
-      investingInflows,
-      investingOutflows,
-      netInvestingCash,
-      investingItems,
-      financingInflows,
-      financingOutflows,
-      netFinancingCash,
-      financingItems,
-      netChangeInCash,
-      beginningCash,
-      endingCash,
-      // Aliases for Print Slip compatibility
-      operatingCashFlow: netOperatingCash,
-      investingCashFlow: netInvestingCash,
-      financingCashFlow: netFinancingCash,
-      openingCashBalance: beginningCash,
-      closingCashBalance: endingCash
+      bankGlCodes: Array.from(bankSet),
+      cashSafeGlCodes: Array.from(safeSet),
+      internalTransferGlCode: accountingLinks?.internalTransfersAccount?.primaryCode || accountingLinks?.internalTransfersAccount?.code || ''
     };
-  }, [periodCashTxs, priorCashTxs, hierarchyMap]);
+  }, [accountsList, banksList, accountingLinks]);
+
+  const cashFlowData = useMemo(() => computeUnifiedCashFlow({
+    priorCashTxs,
+    periodCashTxs,
+    priorJournalEntries,
+    periodJournalEntries,
+    hierarchyMap,
+    bankGlCodes,
+    cashSafeGlCodes,
+    internalTransferGlCode
+  }), [periodCashTxs, priorCashTxs, periodJournalEntries, priorJournalEntries, hierarchyMap, bankGlCodes, cashSafeGlCodes, internalTransferGlCode]);
 
   // --------------------------------------------------------------------------
   // FINANCIAL STATEMENT 4: COST CENTER PERFORMANCE (تحليل مراكز التكلفة — Setup-Driven)

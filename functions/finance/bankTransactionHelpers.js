@@ -415,7 +415,91 @@ export function buildBankJournalEntryPayload({
   } else {
     if (txDoc.status !== "done") return null;
 
-    if (txDoc.linkKind === "fee" || txDoc.tranxType === "fees") {
+    const isFacilityInstallmentSplit =
+      txDoc.tranxType === "installment" &&
+      Boolean(txDoc.facilityAccountId) &&
+      (Number(txDoc.facilityPrincipalAmount) > 0 ||
+        Number(txDoc.facilityInterestAmount) > 0 ||
+        Number(txDoc.facilityFeeAmount) > 0);
+
+    if (isFacilityInstallmentSplit) {
+      let principalAmt = round2(Math.max(0, Number(txDoc.facilityPrincipalAmount) || 0));
+      const interestAmt = round2(Math.max(0, Number(txDoc.facilityInterestAmount) || 0));
+      const feeAmt = round2(Math.max(0, Number(txDoc.facilityFeeAmount) || 0));
+      const sumSplit = round2(principalAmt + interestAmt + feeAmt);
+      if (Math.abs(sumSplit - amount) >= 0.01) {
+        const residual = round2(amount - interestAmt - feeAmt);
+        if (residual >= 0) {
+          principalAmt = residual;
+        }
+      }
+
+      const loanGlCode =
+        String(txDoc.counterAccountCode || "").trim() ||
+        (targetAccountDoc ? resolveServerBankGlCode(targetAccountDoc, accountingLinks) : "") ||
+        "20204";
+      const loanLabel =
+        targetAccountDoc?.bankNameAr ||
+        targetAccountDoc?.accountLabel ||
+        txDoc.toOwnAccountNameAr ||
+        txDoc.facilityAccountId ||
+        "القروض قصيرة الأجل والتسهيلات";
+      const desc = txDoc.description || txDoc.tranxTypeLabelAr || "سداد قسط قرض";
+
+      docLabelAr = "سداد قسط قرض (أصل + فائدة + رسوم)";
+      docLabelEn = "Loan Installment Settlement (Split GL)";
+      lines = [];
+      if (principalAmt > 0) {
+        lines.push({
+          accountCode: loanGlCode,
+          accountNameAr: "القروض قصيرة الأجل والتسهيلات",
+          nature: "debit",
+          debit: principalAmt,
+          credit: 0,
+          subledgerType: "bank",
+          subledgerId: txDoc.facilityAccountId,
+          subledgerName: loanLabel,
+          notes: `${desc} — أصل القرض`,
+        });
+      }
+      if (interestAmt > 0) {
+        lines.push({
+          accountCode: "3020302",
+          accountNameAr: "مصروف فوائد قروض",
+          nature: "debit",
+          debit: interestAmt,
+          credit: 0,
+          subledgerType: "bank",
+          subledgerId: txDoc.facilityAccountId,
+          subledgerName: loanLabel,
+          notes: `${desc} — الفائدة`,
+        });
+      }
+      if (feeAmt > 0) {
+        lines.push({
+          accountCode: "3020301",
+          accountNameAr: "مصروف ورسوم بنكية",
+          nature: "debit",
+          debit: feeAmt,
+          credit: 0,
+          subledgerType: "bank",
+          subledgerId: txDoc.facilityAccountId,
+          subledgerName: loanLabel,
+          notes: `${desc} — مصاريف إدارية / دمغة`,
+        });
+      }
+      lines.push({
+        accountCode: bankGlCode,
+        accountNameAr: bankLabel,
+        nature: "credit",
+        debit: 0,
+        credit: amount,
+        subledgerType: "bank",
+        subledgerId: txDoc.bankAccountId,
+        subledgerName: bankLabel,
+        notes: desc,
+      });
+    } else if (txDoc.linkKind === "fee" || txDoc.tranxType === "fees") {
       const feeGl = resolveDefaultCounterGlCode(
         { ...txDoc, tranxType: "fees", counterAccountCode: txDoc.counterAccountCode || "3020301" },
         accountingLinks

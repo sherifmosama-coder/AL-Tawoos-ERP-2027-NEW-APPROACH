@@ -119,8 +119,12 @@ function buildFeeChildDoc({ parentDoc, bankData, feeAmount, nowIso, actor }) {
 }
 
 function buildMirrorChildDoc({ parentDoc, targetBankData, nowIso, actor }) {
+  const isFacilityInstallment =
+    parentDoc.tranxType === "installment" && Boolean(parentDoc.facilityAccountId);
   const parentDebit = round2(parentDoc.debit);
-  const parentCredit = round2(parentDoc.credit);
+  const parentCredit = isFacilityInstallment
+    ? round2(Math.max(0, Number(parentDoc.facilityPrincipalAmount) || 0))
+    : round2(parentDoc.credit);
   return {
     id: `${parentDoc.id}.3`,
     parentTxId: parentDoc.id,
@@ -596,7 +600,17 @@ export const financeUpdateBankTransaction = onCall(
         ? db.collection("user_actions_queue").doc(`dues_bank_payment_finalize_${txId}`)
         : null;
 
-      const bankIdsToRead = Array.from(new Set([existing.bankAccountId, nextBankId, prevOwnId, nextOwnId].filter(Boolean)));
+      const bankIdsToRead = Array.from(
+        new Set(
+          [
+            existing.bankAccountId,
+            nextBankId,
+            prevOwnId,
+            nextOwnId,
+            existing.facilityAccountId,
+          ].filter(Boolean)
+        )
+      );
       const [bankSnaps, safeSnaps, cashTxSnap, duesBatchSnap, duesQueueSnap] = await Promise.all([
         Promise.all(bankIdsToRead.map((id) => tx.get(db.collection("corporate_banks").doc(id)))),
         Promise.all(safeIdsToRead.map((id) => tx.get(db.collection("cash_safes").doc(id)))),
@@ -802,7 +816,15 @@ export const financeUpdateBankTransaction = onCall(
         }
       }
 
-      if (nextOwnData) {
+      const isFacilityInstallment =
+        updatedDoc.tranxType === "installment" && Boolean(updatedDoc.facilityAccountId);
+      const facilityPrincipalAmt = round2(
+        Math.max(0, Number(updatedDoc.facilityPrincipalAmount) || 0)
+      );
+      const shouldWriteMirror =
+        Boolean(nextOwnData) && (!isFacilityInstallment || facilityPrincipalAmt > 0);
+
+      if (shouldWriteMirror) {
         const nextMirrorDoc = buildMirrorChildDoc({
           parentDoc: updatedDoc,
           targetBankData: nextOwnData,
@@ -815,11 +837,29 @@ export const financeUpdateBankTransaction = onCall(
         tx.set(mirrorRef, { status: "cancelled", isDeleted: true, updatedAt: nowIso }, { merge: true });
       }
 
+      if (
+        isFacilityInstallment &&
+        updatedDoc.facilityAccountId !== nextBankId &&
+        (!nextOwnData || nextOwnData.id !== updatedDoc.facilityAccountId) &&
+        facilityPrincipalAmt > 0
+      ) {
+        const wasDone = existing.status === "done";
+        const nowDone = updatedDoc.status === "done";
+        const prevPrincipal = round2(Math.max(0, Number(existing.facilityPrincipalAmount) || 0));
+        if (!wasDone && nowDone) {
+          addBankDelta(updatedDoc.facilityAccountId, facilityPrincipalAmt);
+        } else if (wasDone && !nowDone) {
+          addBankDelta(updatedDoc.facilityAccountId, -prevPrincipal);
+        } else if (wasDone && nowDone && prevPrincipal !== facilityPrincipalAmt) {
+          addBankDelta(updatedDoc.facilityAccountId, round2(facilityPrincipalAmt - prevPrincipal));
+        }
+      }
+
       // Sync Cleared & Transit JEs
       const nextClearedJe = buildBankJournalEntryPayload({
         txDoc: updatedDoc,
         accountDoc: nextBankData,
-        targetAccountDoc: nextOwnData,
+        targetAccountDoc: nextOwnData || (updatedDoc.facilityAccountId ? bankMap.get(updatedDoc.facilityAccountId) : null),
         accountingLinks,
         actorName: actor.effectiveUserName,
         nowIso,
@@ -842,7 +882,7 @@ export const financeUpdateBankTransaction = onCall(
       });
       if (nextTransitJe) {
         tx.set(jeTransitRef, nextTransitJe);
-      } else if (jeTransitSnap.exists) {
+      } else if (jeTransitSnap.exists && updatedDoc.status !== "done") {
         tx.set(jeTransitRef, { status: "reversed", isReversed: true, updatedAt: nowIso }, { merge: true });
       }
 
