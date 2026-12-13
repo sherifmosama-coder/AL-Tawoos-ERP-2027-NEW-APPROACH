@@ -12,6 +12,10 @@ import {
   prepareSequentialCounterFromSnap,
 } from "../shared/serverAuthAndAudit.js";
 import { assertBalancedJournalEntryServer, round2 } from "../finance/financeValidators.js";
+import {
+  buildDirectRawAdjustmentJournalEntry,
+  buildRawStockCountBatchJournalEntry,
+} from "./stockAdjustmentHelpers.js";
 import { reconcilePendingStockDispatchesCore } from "../sales/truckDispatchEngine.js";
 
 export const inventoryCreateStockTransfer = onCall(
@@ -299,23 +303,46 @@ export const inventoryPostDirectStockAdjustment = onCall(
     const affectSupplierBalance = Boolean(data.affectSupplierBalance);
     const supplierId = String(data.supplierId || "").trim();
     const financialImpact = Number(data.financialImpact) || 0;
+    const nowIso = new Date().toISOString();
 
     await db.runTransaction(async (tx) => {
       const receiptRef = db.collection("goods_receipts").doc(adjId);
-      const existingSnap = await tx.get(receiptRef);
-      if (existingSnap.exists) {
-        throw new HttpsError("already-exists", `Adjustment ${adjId} already exists.`);
-      }
-
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const jeRef = db.collection("journal_entries").doc(`JE-RADJ-${adjId}`);
       const supRef =
         affectSupplierBalance && supplierId
           ? db.collection("suppliers").doc(supplierId)
           : null;
-      const supSnap = supRef ? await tx.get(supRef) : null;
+
+      const [existingSnap, linksSnap, jeSnap, supSnap] = await Promise.all([
+        tx.get(receiptRef),
+        tx.get(linksRef),
+        tx.get(jeRef),
+        supRef ? tx.get(supRef) : Promise.resolve(null),
+      ]);
+      if (existingSnap.exists) {
+        throw new HttpsError("already-exists", `Adjustment ${adjId} already exists.`);
+      }
+
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+      const adjJePayload = !jeSnap.exists
+        ? buildDirectRawAdjustmentJournalEntry({
+            adjId,
+            receiptPayload,
+            ledgerPayload,
+            financialImpact,
+            affectSupplierBalance,
+            supplierId,
+            accountingLinks,
+            actorName: actor.effectiveUserName,
+            nowIso,
+          })
+        : null;
 
       tx.set(receiptRef, {
         ...receiptPayload,
         id: adjId,
+        jeId: adjJePayload?.id || "",
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -325,6 +352,11 @@ export const inventoryPostDirectStockAdjustment = onCall(
         grnId: adjId,
         timestamp: FieldValue.serverTimestamp(),
       });
+
+      if (adjJePayload) {
+        assertBalancedJournalEntryServer(adjJePayload);
+        tx.set(jeRef, adjJePayload);
+      }
 
       if (supSnap?.exists && financialImpact !== 0) {
         const currentBal = Number(supSnap.data()?.currentBalance || 0);
@@ -345,11 +377,12 @@ export const inventoryPostDirectStockAdjustment = onCall(
         collectionName: "goods_receipts",
         docId: adjId,
         actor,
-        summary: `Direct stock adjustment ${adjId}: variance=${ledgerPayload.variance || 0}`,
+        summary: `Direct stock adjustment ${adjId}: variance=${ledgerPayload.variance || 0}${adjJePayload ? ` (GL ${adjJePayload.id})` : ""}`,
         after: {
           itemId: ledgerPayload.itemId,
           variance: ledgerPayload.variance || 0,
           affectSupplierBalance,
+          jeId: adjJePayload?.id || null,
         },
       });
     });
@@ -387,16 +420,23 @@ export const inventoryApproveStockCountLines = onCall(
 
     const nextStatus = await db.runTransaction(async (tx) => {
       const sessionRef = db.collection("stock_counts").doc(sessionId);
-      const sessionSnap = await tx.get(sessionRef);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const [sessionSnap, linksSnap] = await Promise.all([
+        tx.get(sessionRef),
+        tx.get(linksRef),
+      ]);
       if (!sessionSnap.exists) {
         throw new HttpsError("not-found", `Stock count session ${sessionId} not found.`);
       }
 
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
       const session = sessionSnap.data();
       const updatedLines = Array.isArray(session.lines)
         ? session.lines.map((l) => ({ ...l }))
         : [];
       let approvedNow = 0;
+      let surplusTotal = 0;
+      let shortageTotal = 0;
 
       for (const idx of indicesToApprove) {
         const line = updatedLines[idx];
@@ -413,6 +453,9 @@ export const inventoryApproveStockCountLines = onCall(
           const adjId = `ADJ-${todayCompact}-${session.id}-${line.lotNumber}`;
           const isSurplus = variance > 0;
           const varianceAbs = Math.abs(variance);
+          const lineImpact = round2(varianceAbs * (Number(line.unitCost) || 0));
+          if (isSurplus) surplusTotal = round2(surplusTotal + lineImpact);
+          else shortageTotal = round2(shortageTotal + lineImpact);
 
           tx.set(db.collection("goods_receipts").doc(adjId), {
             id: adjId,
@@ -487,6 +530,22 @@ export const inventoryApproveStockCountLines = onCall(
       const anyApproved = updatedLines.some((l) => l.status === "approved");
       const finalStatus = allApproved ? "done" : anyApproved ? "under-review" : session.status;
 
+      const rawCountJe = buildRawStockCountBatchJournalEntry({
+        sessionId,
+        todayCompact,
+        todayStr,
+        surplusTotal,
+        shortageTotal,
+        approvedCount: approvedNow,
+        accountingLinks,
+        actorName: actor.effectiveUserName,
+        nowIso,
+      });
+      if (rawCountJe) {
+        assertBalancedJournalEntryServer(rawCountJe);
+        tx.set(db.collection("journal_entries").doc(rawCountJe.id), rawCountJe);
+      }
+
       const approveLog = {
         action: "lines_approved",
         userName: actor.effectiveUserName,
@@ -495,6 +554,7 @@ export const inventoryApproveStockCountLines = onCall(
         noteEn: `Approved and reconciled (${approvedNow}) inventory line(s)`,
         approvedCount: approvedNow,
         allCompleted: allApproved,
+        jeId: rawCountJe?.id || null,
       };
 
       tx.set(
@@ -502,6 +562,7 @@ export const inventoryApproveStockCountLines = onCall(
         {
           lines: updatedLines,
           status: finalStatus,
+          ...(rawCountJe ? { lastVarianceJeId: rawCountJe.id } : {}),
           auditLogs: [...(Array.isArray(session.auditLogs) ? session.auditLogs : []), approveLog],
           updatedAt: FieldValue.serverTimestamp(),
         },
@@ -514,8 +575,8 @@ export const inventoryApproveStockCountLines = onCall(
         collectionName: "stock_counts",
         docId: sessionId,
         actor,
-        summary: `Reconciled ${approvedNow} line(s) on Stock Count ${sessionId} -> ${finalStatus}`,
-        after: { status: finalStatus, approvedNow },
+        summary: `Reconciled ${approvedNow} line(s) on Stock Count ${sessionId} -> ${finalStatus}${rawCountJe ? ` (GL ${rawCountJe.id})` : ""}`,
+        after: { status: finalStatus, approvedNow, jeId: rawCountJe?.id || null },
       });
 
       return finalStatus;

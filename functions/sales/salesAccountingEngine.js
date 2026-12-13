@@ -22,6 +22,9 @@ import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
 import {
   buildSalesInvoiceJournalEntry,
   buildSalesCogsJournalEntry,
+  buildSalesCogsAdjustmentJournalEntry,
+  buildSalesReturnOrderCreditNoteJournalEntry,
+  buildSalesReturnCogsJournalEntry,
   computeInvoiceCogsFromTrip,
   computeOrderPaymentRollup,
   r2,
@@ -102,10 +105,34 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
     const orderData = { id: orderSnap.id, ...orderSnap.data() };
     const dispatchId = String(orderData.fgWarehouseDispatchId || "").trim();
     const dispatchRef = dispatchId ? db.collection("truck_dispatches").doc(dispatchId) : null;
+    const retOrdJeId = String(orderData.glReturnOrderEntryId || `JE-SRET-ORD-${cleanOrderId}`).trim();
+    const retOrdJeRef = db.collection("journal_entries").doc(retOrdJeId);
+    const retOrdRevRef = db.collection("journal_entries").doc(`JE-REV-SRET-ORD-${cleanOrderId}`);
+    const retCogsOrdJeId = String(orderData.cogsReturnOrderEntryId || `JE-RET-COGS-ORD-${cleanOrderId}`).trim();
+    const retCogsOrdRef = db.collection("journal_entries").doc(retCogsOrdJeId);
+    const retCogsOrdRevRef = db.collection("journal_entries").doc(`JE-REV-RET-COGS-ORD-${cleanOrderId}`);
+    const salesReturnsCode =
+      accountingLinks?.salesReturnsAccount?.primaryCode ||
+      accountingLinks?.salesReturnsAccount?.code ||
+      "4010102";
+    const salesRetCoaRef = db.collection("chart_of_accounts").doc(salesReturnsCode);
 
     const invRefs = invIds.map((id) => db.collection("sales_invoices").doc(id));
-    const [dispatchSnap, ...invSnaps] = await Promise.all([
+    const [
+      dispatchSnap,
+      retOrdJeSnap,
+      retOrdRevSnap,
+      retCogsOrdSnap,
+      retCogsOrdRevSnap,
+      salesRetCoaSnap,
+      ...invSnaps
+    ] = await Promise.all([
       dispatchRef ? tx.get(dispatchRef) : Promise.resolve(null),
+      tx.get(retOrdJeRef),
+      tx.get(retOrdRevRef),
+      tx.get(retCogsOrdRef),
+      tx.get(retCogsOrdRevRef),
+      tx.get(salesRetCoaRef),
       ...invRefs.map((r) => tx.get(r)),
     ]);
     const dispatchData = dispatchSnap?.exists ? dispatchSnap.data() || {} : {};
@@ -162,7 +189,9 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
     let skippedCount = 0;
 
     const orderTypeClean = String(orderData.orderType || "supply").toLowerCase();
-    const isOutboundForCogs = !["return_deduct", "return_no_deduct"].includes(orderTypeClean);
+    const isReturnDeduct = orderTypeClean === "return_deduct";
+    const isReturnOrder = isReturnDeduct || orderTypeClean === "return_no_deduct";
+    const orderGlUpdatePatch = {};
 
     const reverseDocGlIfActive = (docObj, reasonText) => {
       const jeEntryInfo = jeCheckMap.get(docObj.id);
@@ -273,7 +302,7 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
         }
       }
 
-      // 2. Post or suppress active docs
+      // 2. Post, adjust COGS, or suppress active docs
       for (const d of activeDocs) {
         if (d.docType === "DeliveryNote" && hasTaxDocs) {
           if (d.glPosted || d.cogsPosted) {
@@ -291,17 +320,32 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
         const sinvAlreadyPosted =
           d.glPosted && jeEntryInfo?.jeSnap?.exists && !jeEntryInfo?.revSnap?.exists;
 
-        const cogsCalc = isOutboundForCogs
-          ? computeInvoiceCogsFromTrip(d, {
-              tripSkuCostsByCol,
-              fallbackOpeningCostsByCode,
-            })
-          : { totalCogs: 0, lineBreakdown: [] };
-        const hasCogsToPost =
+        const cogsCalc = computeInvoiceCogsFromTrip(d, {
+          tripSkuCostsByCol,
+          fallbackOpeningCostsByCode,
+        });
+        const hasInitialCogsToPost =
           cogsCalc.totalCogs > 0 &&
           (!d.cogsPosted || !jeEntryInfo?.cogsSnap?.exists || jeEntryInfo?.cogsRevSnap?.exists);
 
-        if (sinvAlreadyPosted && !hasCogsToPost) {
+        const existingPostedCogs =
+          d.cogsPosted && jeEntryInfo?.cogsSnap?.exists && !jeEntryInfo?.cogsRevSnap?.exists
+            ? r2(
+                Number(
+                  d.cogsAmount ??
+                    jeEntryInfo.cogsSnap.data()?.financials?.totalCogs ??
+                    jeEntryInfo.cogsSnap.data()?.totalDebit ??
+                    0
+                )
+              )
+            : 0;
+        const cogsDelta =
+          d.cogsPosted && jeEntryInfo?.cogsSnap?.exists && !jeEntryInfo?.cogsRevSnap?.exists
+            ? r2(cogsCalc.totalCogs - existingPostedCogs)
+            : 0;
+        const hasCogsAdjustmentToPost = Math.abs(cogsDelta) >= 0.01;
+
+        if (sinvAlreadyPosted && !hasInitialCogsToPost && !hasCogsAdjustmentToPost) {
           skippedCount += 1;
           continue;
         }
@@ -309,11 +353,36 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
         const docUpdatePatch = {};
 
         if (!sinvAlreadyPosted) {
+          if (isReturnDeduct && !salesRetCoaSnap.exists) {
+            tx.set(
+              salesRetCoaRef,
+              {
+                id: salesReturnsCode,
+                code: salesReturnsCode,
+                nameAr: "مرتجعات ومسموحات المبيعات",
+                nameEn: "Sales Returns & Allowances",
+                level: 4,
+                accountType: "sub",
+                parentCode: "40101",
+                parentAccountId: "40101",
+                statement: "income_statement",
+                reportCategory: "revenue",
+                statementImpact: "subtract",
+                nature: "debit",
+                cashFlowCategory: "operating",
+                allowPosting: true,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              },
+              { merge: true }
+            );
+          }
           const canReuseCanonicalId = !jeEntryInfo?.jeSnap?.exists && !jeEntryInfo?.revSnap?.exists;
           const jePayload = buildSalesInvoiceJournalEntry(d, {
             accountingLinks,
             actorName: actor.effectiveUserName,
             nowIso,
+            isReturnOrder: isReturnDeduct,
           });
           if (!canReuseCanonicalId) {
             const repostId = `JE-SINV-${d.id}-R${Date.now()}`;
@@ -333,7 +402,7 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
             glPostedByName: actor.effectiveUserName,
           });
           writeAuditLogInTx(tx, db, {
-            action: "SALES_INVOICE_GL_POSTED",
+            action: isReturnDeduct ? "SALES_RETURN_GL_POSTED" : "SALES_INVOICE_GL_POSTED",
             module: "sales",
             collectionName: "journal_entries",
             docId: jePayload.id,
@@ -343,18 +412,27 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
           postedCount += 1;
         }
 
-        if (hasCogsToPost) {
+        if (hasInitialCogsToPost) {
           const canReuseCogsId =
             !jeEntryInfo?.cogsSnap?.exists && !jeEntryInfo?.cogsRevSnap?.exists;
-          const cogsJePayload = buildSalesCogsJournalEntry(d, {
-            totalCogs: cogsCalc.totalCogs,
-            lineBreakdown: cogsCalc.lineBreakdown,
-            accountingLinks,
-            actorName: actor.effectiveUserName,
-            nowIso,
-          });
+          const cogsJePayload = isReturnOrder
+            ? buildSalesReturnCogsJournalEntry(d, {
+                jeId: canReuseCogsId ? `JE-RET-COGS-${d.id}` : `JE-RET-COGS-${d.id}-R${Date.now()}`,
+                totalCogs: cogsCalc.totalCogs,
+                lineBreakdown: cogsCalc.lineBreakdown,
+                accountingLinks,
+                actorName: actor.effectiveUserName,
+                nowIso,
+              })
+            : buildSalesCogsJournalEntry(d, {
+                totalCogs: cogsCalc.totalCogs,
+                lineBreakdown: cogsCalc.lineBreakdown,
+                accountingLinks,
+                actorName: actor.effectiveUserName,
+                nowIso,
+              });
           if (cogsJePayload) {
-            if (!canReuseCogsId) {
+            if (!isReturnOrder && !canReuseCogsId) {
               const repostCogsId = `JE-COGS-${d.id}-R${Date.now()}`;
               cogsJePayload.id = repostCogsId;
               cogsJePayload.entryNumber = repostCogsId;
@@ -369,10 +447,120 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
               cogsPostedAt: nowIso,
             });
           }
+        } else if (hasCogsAdjustmentToPost) {
+          const effectiveAdjDelta = isReturnOrder ? -cogsDelta : cogsDelta;
+          const cogsAdjJe = buildSalesCogsAdjustmentJournalEntry(d, {
+            deltaCogs: effectiveAdjDelta,
+            prevCogs: existingPostedCogs,
+            nextCogs: cogsCalc.totalCogs,
+            lineBreakdown: cogsCalc.lineBreakdown,
+            accountingLinks,
+            actorName: actor.effectiveUserName,
+            nowIso,
+          });
+          if (cogsAdjJe) {
+            assertBalancedJournalEntryServer(cogsAdjJe);
+            tx.set(db.collection("journal_entries").doc(cogsAdjJe.id), cogsAdjJe);
+            Object.assign(docUpdatePatch, {
+              cogsAmount: cogsCalc.totalCogs,
+              cogsLastDelta: cogsDelta,
+              cogsAdjustedAt: nowIso,
+              cogsLastAdjustmentEntryId: cogsAdjJe.id,
+            });
+            postedCount += 1;
+          }
         }
 
         if (Object.keys(docUpdatePatch).length > 0) {
           tx.update(d.ref, docUpdatePatch);
+        }
+      }
+
+      // 3. Direct Return Order GL (return_deduct / return_no_deduct bypasses sales_invoices gate)
+      if (isReturnOrder && activeDocs.length === 0) {
+        if (isReturnDeduct) {
+          const retOrdAlreadyPosted =
+            orderData.glReturnOrderPosted && retOrdJeSnap.exists && !retOrdRevSnap.exists;
+          if (!retOrdAlreadyPosted) {
+            const retOrdJe = buildSalesReturnOrderCreditNoteJournalEntry(orderData, {
+              accountingLinks,
+              actorName: actor.effectiveUserName,
+              nowIso,
+            });
+            if (retOrdJe) {
+              if (!salesRetCoaSnap.exists) {
+                tx.set(
+                  salesRetCoaRef,
+                  {
+                    id: salesReturnsCode,
+                    code: salesReturnsCode,
+                    nameAr: "مرتجعات ومسموحات المبيعات",
+                    nameEn: "Sales Returns & Allowances",
+                    level: 4,
+                    accountType: "sub",
+                    parentCode: "40101",
+                    parentAccountId: "40101",
+                    statement: "income_statement",
+                    reportCategory: "revenue",
+                    statementImpact: "subtract",
+                    nature: "debit",
+                    cashFlowCategory: "operating",
+                    allowPosting: true,
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                  },
+                  { merge: true }
+                );
+              }
+              if (retOrdJeSnap.exists || retOrdRevSnap.exists) {
+                const repostRetId = `JE-SRET-ORD-${cleanOrderId}-R${Date.now()}`;
+                retOrdJe.id = repostRetId;
+                retOrdJe.entryNumber = repostRetId;
+              }
+              assertBalancedJournalEntryServer(retOrdJe);
+              tx.set(db.collection("journal_entries").doc(retOrdJe.id), retOrdJe);
+              Object.assign(orderGlUpdatePatch, {
+                glReturnOrderPosted: true,
+                glReturnOrderReversed: false,
+                glReturnOrderEntryId: retOrdJe.id,
+                glReturnOrderPostedAt: nowIso,
+              });
+              postedCount += 1;
+            }
+          }
+        }
+
+        const orderCogsCalc = computeInvoiceCogsFromTrip(orderData, {
+          tripSkuCostsByCol,
+          fallbackOpeningCostsByCode,
+        });
+        const retCogsOrdPosted =
+          orderData.cogsReturnOrderPosted && retCogsOrdSnap.exists && !retCogsOrdRevSnap.exists;
+        if (!retCogsOrdPosted && orderCogsCalc.totalCogs > 0) {
+          const jeId =
+            retCogsOrdSnap.exists || retCogsOrdRevSnap.exists
+              ? `JE-RET-COGS-ORD-${cleanOrderId}-R${Date.now()}`
+              : `JE-RET-COGS-ORD-${cleanOrderId}`;
+          const retCogsOrdJe = buildSalesReturnCogsJournalEntry(orderData, {
+            jeId,
+            totalCogs: orderCogsCalc.totalCogs,
+            lineBreakdown: orderCogsCalc.lineBreakdown,
+            accountingLinks,
+            actorName: actor.effectiveUserName,
+            nowIso,
+          });
+          if (retCogsOrdJe) {
+            assertBalancedJournalEntryServer(retCogsOrdJe);
+            tx.set(db.collection("journal_entries").doc(retCogsOrdJe.id), retCogsOrdJe);
+            Object.assign(orderGlUpdatePatch, {
+              cogsReturnOrderPosted: true,
+              cogsReturnOrderReversed: false,
+              cogsReturnOrderEntryId: retCogsOrdJe.id,
+              cogsReturnOrderAmount: orderCogsCalc.totalCogs,
+              cogsReturnOrderPostedAt: nowIso,
+            });
+            postedCount += 1;
+          }
         }
       }
     } else {
@@ -383,6 +571,48 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
             d,
             isCanceled ? "إلغاء أمر البيع" : "إرجاع حالة التسليم قبل التسليم النهائي"
           );
+        }
+      }
+      if ((orderData.glReturnOrderPosted || retOrdJeSnap.exists) && !retOrdRevSnap.exists) {
+        if (retOrdJeSnap.exists) {
+          const revRetOrd = buildServerReversalJournalEntry(
+            { id: retOrdJeSnap.id, ...retOrdJeSnap.data() },
+            isCanceled ? "إلغاء أمر المرتجع" : "إرجاع حالة أمر المرتجع قبل التسليم",
+            actor.effectiveUserName
+          );
+          if (revRetOrd) {
+            revRetOrd.id = `JE-REV-SRET-ORD-${cleanOrderId}`;
+            revRetOrd.entryNumber = revRetOrd.id;
+            revRetOrd.sourceDocType = "sales_return_credit_note_reversal";
+            assertBalancedJournalEntryServer(revRetOrd);
+            tx.set(retOrdRevRef, revRetOrd);
+            Object.assign(orderGlUpdatePatch, {
+              glReturnOrderPosted: false,
+              glReturnOrderReversed: true,
+            });
+            reversedCount += 1;
+          }
+        }
+      }
+      if ((orderData.cogsReturnOrderPosted || retCogsOrdSnap.exists) && !retCogsOrdRevSnap.exists) {
+        if (retCogsOrdSnap.exists) {
+          const revRetCogs = buildServerReversalJournalEntry(
+            { id: retCogsOrdSnap.id, ...retCogsOrdSnap.data() },
+            isCanceled ? "إلغاء رد تكلفة المرتجع" : "إرجاع حالة أمر المرتجع",
+            actor.effectiveUserName
+          );
+          if (revRetCogs) {
+            revRetCogs.id = `JE-REV-RET-COGS-ORD-${cleanOrderId}`;
+            revRetCogs.entryNumber = revRetCogs.id;
+            revRetCogs.sourceDocType = "sales_return_cogs_reversal";
+            assertBalancedJournalEntryServer(revRetCogs);
+            tx.set(retCogsOrdRevRef, revRetCogs);
+            Object.assign(orderGlUpdatePatch, {
+              cogsReturnOrderPosted: false,
+              cogsReturnOrderReversed: true,
+            });
+            reversedCount += 1;
+          }
         }
       }
     }
@@ -425,6 +655,7 @@ export async function syncOrderDeliveryGlCore(db, orderId, actor) {
     }
 
     tx.update(orderRef, {
+      ...orderGlUpdatePatch,
       paymentStatus: payRollup.paymentStatus,
       paidAmount: payRollup.paidAmount,
       remainingAmount: payRollup.remainingAmount,

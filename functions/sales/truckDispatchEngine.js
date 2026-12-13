@@ -23,6 +23,10 @@ import {
   roundMoney,
   roundQty,
 } from "./palletCogsHelpers.js";
+import { buildReturnWriteOffJournalEntry } from "./salesAccountingHelpers.js";
+import { syncOrderDeliveryGlCore } from "./salesAccountingEngine.js";
+import { assertBalancedJournalEntryServer } from "../finance/financeValidators.js";
+import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
 
 function formatSeqDocNumber(prefix, seq, padLen = 5) {
   const n = Math.max(1, Math.floor(Number(seq) || 0));
@@ -943,7 +947,7 @@ export const salesResolveDispatchExceptionApproval = onCall(
       return { success: true, tripId, decision: "reject" };
     }
 
-    return db.runTransaction(async (tx) => {
+    const txResult = await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
       const [dispSnap, queueSnap] = await Promise.all([tx.get(dispRef), tx.get(queueRef)]);
       if (!dispSnap.exists) {
@@ -1001,6 +1005,7 @@ export const salesAssignDeferredPallets = onCall(
 
     const db = getFirestore();
     const nowIso = new Date().toISOString();
+    let affectedOrderIds = [];
 
     await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
@@ -1010,6 +1015,7 @@ export const salesAssignDeferredPallets = onCall(
       }
       const existing = dispSnap.data() || {};
       const orderIds = Array.isArray(existing.orderIds) ? existing.orderIds.filter(Boolean) : [];
+      affectedOrderIds = [...orderIds];
       const orderRefs = orderIds.map((oid) => db.collection("sales_orders").doc(oid));
       const orderSnaps = orderRefs.length > 0 ? await Promise.all(orderRefs.map((r) => tx.get(r))) : [];
 
@@ -1158,6 +1164,12 @@ export const salesAssignDeferredPallets = onCall(
       });
     });
 
+    for (const oid of affectedOrderIds) {
+      await syncOrderDeliveryGlCore(db, oid, actor).catch((e) =>
+        console.error(`Post-assign-pallets COGS GL sync warn (${oid}):`, e)
+      );
+    }
+
     return { success: true, tripId, needsPalletizing: false };
   }
 );
@@ -1187,7 +1199,7 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
     .sort((a, b) => a.dispatchedAt.localeCompare(b.dispatchedAt))
     .map((x) => x.ref);
 
-  return db.runTransaction(async (tx) => {
+  const txResult = await db.runTransaction(async (tx) => {
     const [
       tripSnaps,
       allPalletsSnap,
@@ -1472,8 +1484,32 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
       tx.update(oUpd.ref, { dispatchCogsSnapshot: oUpd.dispatchCogsSnapshot });
     });
 
-    return { reconciledTrips, deductedQtyTotal };
+    const affectedOrderIds = Array.from(
+      new Set(
+        tripUpdates
+          .flatMap((u) => {
+            const snap = tripSnaps.find((ts) => ts.id === u.tripId);
+            return Array.isArray(snap?.data()?.orderIds) ? snap.data().orderIds : [];
+          })
+          .filter(Boolean)
+      )
+    );
+
+    return { reconciledTrips, deductedQtyTotal, affectedOrderIds };
   });
+
+  if (Array.isArray(txResult?.affectedOrderIds)) {
+    for (const oid of txResult.affectedOrderIds) {
+      await syncOrderDeliveryGlCore(db, oid, actorInfo).catch((e) =>
+        console.error(`Post-reconcile-stock COGS GL sync warn (${oid}):`, e)
+      );
+    }
+  }
+
+  return {
+    reconciledTrips: txResult.reconciledTrips || 0,
+    deductedQtyTotal: txResult.deductedQtyTotal || 0,
+  };
 }
 
 export const salesReconcilePendingDispatchStock = onCall(
@@ -1802,11 +1838,18 @@ export const salesSubmitReturnStep = onCall(
 
     const db = getFirestore();
     const nowIso = new Date().toISOString();
+    let tripOrderIds = [];
 
     await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
       const dispSnap = await tx.get(dispRef);
       const existing = dispSnap.exists ? dispSnap.data() : {};
+      tripOrderIds = Array.from(
+        new Set([
+          ...(Array.isArray(existing.orderIds) ? existing.orderIds : []),
+          ...(Array.isArray(payload.orderIds) ? payload.orderIds : []),
+        ].filter(Boolean))
+      );
 
       if (mode === "assign_task") {
         const taskEntry = data.taskEntry;
@@ -1966,6 +2009,12 @@ export const salesSubmitReturnStep = onCall(
       console.error("Post-return stock reconcile warn:", e)
     );
 
+    for (const oid of tripOrderIds) {
+      await syncOrderDeliveryGlCore(db, oid, actor).catch((e) =>
+        console.error(`Post-return-step GL sync warn (${oid}):`, e)
+      );
+    }
+
     return { success: true, tripId };
   }
 );
@@ -1997,14 +2046,49 @@ export const salesFinalizeReturnHandshake = onCall(
 
     const db = getFirestore();
     const nowIso = new Date().toISOString();
+    let tripOrderIds = [];
+
+    const fallbackCostsByCol = {};
+    if (actionType === "admin_writeoff") {
+      const prodsSnap = await db.collection("finished_products").get();
+      prodsSnap.docs.forEach((pSnap) => {
+        const pData = pSnap.data() || {};
+        const code = String(pData.code || pSnap.id || "").trim();
+        (Array.isArray(pData.packagingOptions) ? pData.packagingOptions : []).forEach((opt) => {
+          const obCost = Math.max(0, Number(opt?.openingCostPerLarge || 0));
+          if (obCost <= 0) return;
+          const sfx = String(opt?.suffix || "A").trim();
+          if (code) {
+            fallbackCostsByCol[`${code}::${sfx}`] = obCost;
+            if (!fallbackCostsByCol[code]) fallbackCostsByCol[code] = obCost;
+          }
+        });
+      });
+    }
 
     await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
-      const dispSnap = await tx.get(dispRef);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const woJeRef = db.collection("journal_entries").doc(`JE-RET-WO-${tripId}`);
+      const woRevRef = db.collection("journal_entries").doc(`JE-REV-RET-WO-${tripId}`);
+
+      const [dispSnap, linksSnap, woJeSnap, woRevSnap] = await Promise.all([
+        tx.get(dispRef),
+        tx.get(linksRef),
+        tx.get(woJeRef),
+        tx.get(woRevRef),
+      ]);
       if (!dispSnap.exists && actionType === "admin_reopen") {
         throw new HttpsError("not-found", `Dispatch ${tripId} not found.`);
       }
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
       const existing = dispSnap.exists ? dispSnap.data() : {};
+      tripOrderIds = Array.from(
+        new Set([
+          ...(Array.isArray(existing.orderIds) ? existing.orderIds : []),
+          ...(Array.isArray(payload.orderIds) ? payload.orderIds : []),
+        ].filter(Boolean))
+      );
       const prevAudit = Array.isArray(existing.auditTrail) ? existing.auditTrail : [];
       const auditEntry = data.auditEntry;
 
@@ -2035,6 +2119,23 @@ export const salesFinalizeReturnHandshake = onCall(
         updateFields.adminReopenedBy = actor.effectiveUserId;
         updateFields.adminReopenedByName = actor.effectiveUserName;
         updateFields.adminReopenedAt = nowIso;
+
+        const prevWoId = String(existing.returnWriteOffJeId || "").trim();
+        if (woJeSnap.exists && !woRevSnap.exists && (!prevWoId || prevWoId === woJeSnap.id)) {
+          const revWoJe = buildServerReversalJournalEntry(
+            { id: woJeSnap.id, ...woJeSnap.data() },
+            reason,
+            actor.effectiveUserName
+          );
+          if (revWoJe) {
+            revWoJe.id = `JE-REV-RET-WO-${tripId}`;
+            revWoJe.entryNumber = revWoJe.id;
+            revWoJe.sourceDocType = "truck_return_writeoff_reversal";
+            assertBalancedJournalEntryServer(revWoJe);
+            tx.set(woRevRef, revWoJe);
+            updateFields.returnWriteOffJePosted = false;
+          }
+        }
       } else {
         if (!existing.whReturnConfirmedAt) {
           updateFields.whReturnConfirmedBy = actor.effectiveUserId;
@@ -2062,6 +2163,32 @@ export const salesFinalizeReturnHandshake = onCall(
           updateFields.adminWriteOffBy = actor.effectiveUserId;
           updateFields.adminWriteOffByName = actor.effectiveUserName;
           updateFields.adminWriteOffAt = nowIso;
+
+          const alreadyPostedWo =
+            existing.returnWriteOffJePosted && woJeSnap.exists && !woRevSnap.exists;
+          if (!alreadyPostedWo) {
+            const woJe = buildReturnWriteOffJournalEntry({
+              tripId,
+              existing,
+              payload,
+              fallbackCostsByCol,
+              reason,
+              accountingLinks,
+              actorName: actor.effectiveUserName,
+              nowIso,
+            });
+            if (woJe) {
+              if (woJeSnap.exists || woRevSnap.exists) {
+                const repostId = `JE-RET-WO-${tripId}-R${Date.now()}`;
+                woJe.id = repostId;
+                woJe.entryNumber = repostId;
+              }
+              assertBalancedJournalEntryServer(woJe);
+              tx.set(db.collection("journal_entries").doc(woJe.id), woJe);
+              updateFields.returnWriteOffJePosted = true;
+              updateFields.returnWriteOffJeId = woJe.id;
+            }
+          }
         }
       }
 
@@ -2082,6 +2209,12 @@ export const salesFinalizeReturnHandshake = onCall(
     await reconcilePendingStockDispatchesCore(db, actor).catch((e) =>
       console.error("Post-finalize-return stock reconcile warn:", e)
     );
+
+    for (const oid of tripOrderIds) {
+      await syncOrderDeliveryGlCore(db, oid, actor).catch((e) =>
+        console.error(`Post-finalize-return GL sync warn (${oid}):`, e)
+      );
+    }
 
     return { success: true, tripId, actionType };
   }

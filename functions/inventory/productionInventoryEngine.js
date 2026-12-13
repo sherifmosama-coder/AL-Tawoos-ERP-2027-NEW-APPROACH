@@ -29,6 +29,11 @@ export const inventoryRegisterWorkOrderPallet = onCall(
     const vesselPatches = data.vesselPatches && typeof data.vesselPatches === "object"
       ? data.vesselPatches
       : {};
+    const allowUpdate = Boolean(data.allowUpdate);
+    const oldPalletIdToClean = String(data.oldPalletIdToClean || "").trim();
+    const workOrderPatch = data.workOrderPatch && typeof data.workOrderPatch === "object"
+      ? data.workOrderPatch
+      : {};
 
     if (!workOrderId || !palletId || !transformationDoc || !stagedPalletDoc || !updatedPallets) {
       throw new HttpsError(
@@ -47,33 +52,89 @@ export const inventoryRegisterWorkOrderPallet = onCall(
       const transRef = db.collection("production_transformations").doc(pTransId);
       const linksRef = db.collection("system_config").doc("accounting_links");
       const wipJeRef = db.collection("journal_entries").doc(`JE-WIP-${palletId}`);
+      const wipRevRef = db.collection("journal_entries").doc(`JE-REV-WIP-${palletId}`);
+
+      const hasOldCleanup = Boolean(oldPalletIdToClean && oldPalletIdToClean !== palletId);
+      const oldStagedRef = hasOldCleanup ? db.collection("staged_floor_pallets").doc(oldPalletIdToClean) : null;
+      const oldTransRef = hasOldCleanup ? db.collection("production_transformations").doc(`TRANS-PAL-${oldPalletIdToClean}`) : null;
+      const oldWipJeRef = hasOldCleanup ? db.collection("journal_entries").doc(`JE-WIP-${oldPalletIdToClean}`) : null;
 
       const vesselKeys = Object.keys(vesselPatches);
-      const [woSnap, prodWoSnap, existingStagedSnap, linksSnap, wipJeSnap, ...vesselSnaps] = await Promise.all([
+      const [
+        woSnap,
+        prodWoSnap,
+        existingStagedSnap,
+        linksSnap,
+        wipJeSnap,
+        wipRevSnap,
+        oldStagedSnap,
+        oldWipJeSnap,
+        ...vesselSnaps
+      ] = await Promise.all([
         tx.get(woRef),
         tx.get(prodWoRef),
         tx.get(stagedRef),
         tx.get(linksRef),
         tx.get(wipJeRef),
+        tx.get(wipRevRef),
+        oldStagedRef ? tx.get(oldStagedRef) : Promise.resolve(null),
+        oldWipJeRef ? tx.get(oldWipJeRef) : Promise.resolve(null),
         ...vesselKeys.map((matCode) => tx.get(db.collection("floor_liquid_vessels").doc(matCode))),
       ]);
 
       if (!woSnap.exists && !prodWoSnap.exists) {
         throw new HttpsError("not-found", `Work order ${workOrderId} not found.`);
       }
-      if (existingStagedSnap.exists && existingStagedSnap.data()?.status !== "reversed") {
+      if (!allowUpdate && existingStagedSnap.exists && existingStagedSnap.data()?.status !== "reversed") {
         throw new HttpsError(
           "already-exists",
           `Pallet ${palletId} is already staged (${existingStagedSnap.data()?.status}).`
         );
       }
 
+      const prevStagedData = existingStagedSnap.exists ? existingStagedSnap.data() || {} : {};
       const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
       const palletCost = round2(Number(stagedPalletDoc.palletTotalCost || 0));
       const qtyLargeInit = Number(stagedPalletDoc.qtyLarge || 0);
+      const prevDispatched = allowUpdate ? Number(prevStagedData.dispatchedQtyLarge || 0) : 0;
+      const prevReturned = allowUpdate ? Number(prevStagedData.returnedQtyLarge || 0) : 0;
+      const computedRemaining = round2(Math.max(0, qtyLargeInit - prevDispatched + prevReturned));
       const nowIso = new Date().toISOString();
 
+      const activeWipJeId = prevStagedData.wipJeId || `JE-WIP-${palletId}`;
+      const existingWipData = wipJeSnap.exists ? wipJeSnap.data() : null;
+      const existingWipCost = existingWipData && existingWipData.status !== "reversed" && !wipRevSnap.exists
+        ? round2(Number(existingWipData.totalDebit || 0))
+        : 0;
+      const wipCostChanged = Math.abs(existingWipCost - palletCost) >= 0.01;
+      const shouldPostWipJe = palletCost > 0 && (!existingWipData || existingWipData.status === "reversed" || wipRevSnap.exists || wipCostChanged);
+
       // --- WRITE PHASE ---
+      if (hasOldCleanup && oldStagedSnap?.exists) {
+        if (Number(oldStagedSnap.data()?.dispatchedQtyLarge || 0) > 0) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Cannot renumber pallet ${oldPalletIdToClean}: stock has already been dispatched from it.`
+          );
+        }
+        tx.delete(oldStagedRef);
+        tx.delete(oldTransRef);
+        if (oldWipJeSnap?.exists && oldWipJeSnap.data()?.status !== "reversed") {
+          const revOldWip = buildServerReversalJournalEntry(
+            { id: oldWipJeSnap.id, ...oldWipJeSnap.data() },
+            `تغيير رقم الباليتة إلى ${palletId}`,
+            actor.effectiveUserName
+          );
+          if (revOldWip) {
+            revOldWip.id = `JE-REV-WIP-${oldPalletIdToClean}`;
+            revOldWip.entryNumber = revOldWip.id;
+            revOldWip.sourceDocType = "work_order_pallet_reversal";
+            assertBalancedJournalEntryServer(revOldWip);
+            tx.set(db.collection("journal_entries").doc(revOldWip.id), revOldWip);
+          }
+        }
+      }
+
       vesselKeys.forEach((matCode, idx) => {
         const patch = vesselPatches[matCode];
         const vSnap = vesselSnaps[idx];
@@ -101,28 +162,30 @@ export const inventoryRegisterWorkOrderPallet = onCall(
           ...transformationDoc,
           id: pTransId,
           registeredBy: transformationDoc.registeredBy || actor.effectiveUserName,
-          createdAt: FieldValue.serverTimestamp(),
+          createdAt: prevStagedData.createdAt || FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
       );
 
-      tx.set(
-        stagedRef,
-        {
-          ...stagedPalletDoc,
-          id: palletId,
-          palletId,
-          dispatchedQtyLarge: 0,
-          returnedQtyLarge: 0,
-          remainingQtyLarge: qtyLargeInit,
-          materializedBy: stagedPalletDoc.materializedBy || actor.effectiveUserName,
-          updatedAt: FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
+      let postedWipJeId = prevStagedData.wipJeId || null;
 
-      if (palletCost > 0) {
+      if (shouldPostWipJe) {
+        if (existingWipData && existingWipData.status !== "reversed" && !wipRevSnap.exists) {
+          const revPrevWip = buildServerReversalJournalEntry(
+            { id: wipJeSnap.id, ...existingWipData },
+            `تحديث تكلفة أو كمية باليتة الإنتاج #${palletId}`,
+            actor.effectiveUserName
+          );
+          if (revPrevWip) {
+            const revId = `JE-REV-WIP-${palletId}-U${Date.now()}`;
+            revPrevWip.id = revId;
+            revPrevWip.entryNumber = revId;
+            revPrevWip.sourceDocType = "work_order_pallet_reversal";
+            assertBalancedJournalEntryServer(revPrevWip);
+            tx.set(db.collection("journal_entries").doc(revId), revPrevWip);
+          }
+        }
         const wipCode =
           accountingLinks?.wipInventoryAccount?.primaryCode ||
           accountingLinks?.wipInventoryAccount?.code ||
@@ -186,31 +249,56 @@ export const inventoryRegisterWorkOrderPallet = onCall(
         };
         assertBalancedJournalEntryServer(wipJe);
         tx.set(db.collection("journal_entries").doc(wipJeId), wipJe);
+        postedWipJeId = wipJeId;
       }
 
-      if (woSnap.exists) {
-        tx.update(woRef, {
-          pallets: updatedPallets,
+      tx.set(
+        stagedRef,
+        {
+          ...stagedPalletDoc,
+          id: palletId,
+          palletId,
+          dispatchedQtyLarge: prevDispatched,
+          returnedQtyLarge: prevReturned,
+          remainingQtyLarge: computedRemaining,
+          ...(postedWipJeId ? { wipJeId: postedWipJeId } : {}),
+          materializedBy: stagedPalletDoc.materializedBy || actor.effectiveUserName,
           updatedAt: FieldValue.serverTimestamp(),
-        });
+        },
+        { merge: true }
+      );
+
+      const safeWorkOrderPatch = { ...workOrderPatch };
+      if (safeWorkOrderPatch.auditEntry) {
+        const curWoData = (woSnap.exists ? woSnap.data() : prodWoSnap.data()) || {};
+        const prevAuditTrail = Array.isArray(curWoData.auditTrail) ? curWoData.auditTrail : [];
+        safeWorkOrderPatch.auditTrail = [safeWorkOrderPatch.auditEntry, ...prevAuditTrail].slice(0, 40);
+        delete safeWorkOrderPatch.auditEntry;
+      }
+
+      const woWritePayload = {
+        ...safeWorkOrderPatch,
+        pallets: updatedPallets,
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      if (woSnap.exists) {
+        tx.set(woRef, woWritePayload, { merge: true });
       }
       if (prodWoSnap.exists) {
-        tx.update(prodWoRef, {
-          pallets: updatedPallets,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
+        tx.set(prodWoRef, woWritePayload, { merge: true });
       }
 
       writeAuditLogInTx(tx, db, {
-        action: "register_work_order_pallet",
+        action: allowUpdate ? "update_work_order_pallet" : "register_work_order_pallet",
         module: "inventory",
         collectionName: "work_orders",
         docId: workOrderId,
         actor,
-        summary: `Materialized Pallet ${palletId} on Work Order ${workOrderId}`,
+        summary: `${allowUpdate ? "Updated" : "Materialized"} Pallet ${palletId} on Work Order ${workOrderId} (WIP Cost: ${palletCost})`,
         after: {
           palletId,
           pTransId,
+          wipJeId: postedWipJeId,
           qtyLarge: stagedPalletDoc.qtyLarge || 0,
           vesselsTouched: vesselKeys,
         },

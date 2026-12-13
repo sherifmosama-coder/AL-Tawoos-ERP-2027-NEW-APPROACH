@@ -6441,12 +6441,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         waitingMaterialsShortages: isWaiting ? finalShortages : null,
       };
 
+      let oldPalletIdToClean = '';
       if (editingPalletIndex !== null) {
         const oldPalletId = pallets[editingPalletIndex]?.palletId;
         const newPalletId = palletPayload.palletId;
         if (oldPalletId && oldPalletId !== newPalletId) {
-          await deleteDoc(doc(db, 'staged_floor_pallets', oldPalletId)).catch(() => {});
-          await deleteDoc(doc(db, 'production_transformations', `TRANS-PAL-${oldPalletId}`)).catch(() => {});
+          oldPalletIdToClean = oldPalletId;
         }
         if (isWaiting) {
           await deleteDoc(doc(db, 'staged_floor_pallets', newPalletId)).catch(() => {});
@@ -6487,29 +6487,76 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       const totalOpDur = segments.reduce((sum, s) => sum + (s.netDurationMins || s.durationMins || 0), 0);
 
-      // 1. Commit Work Order Pallet Passport State
-      await setDoc(
-        orderRef,
-        {
-          status: palletTargetOrder.status === 'scheduled' ? 'in_progress' : palletTargetOrder.status,
-          startTime: palletTargetOrder.startTime || palletFormData.startTime,
-          totalProducedQtySmall: totalProducedSmall,
-          totalProducedQtyLarge: totalProducedLarge,
-          completionPercentage: completionPct,
-          pallets,
-          segments,
-          metrics: {
-            operationalDurationMins: totalOpDur,
-            financialDurationMins: totalOpDur,
-            opAvgSpeedPerUnit: totalProducedSmall > 0 ? Number((totalOpDur / totalProducedSmall).toFixed(3)) : 0,
-            concurrencyCounts: palletTargetOrder.metrics?.concurrencyCounts || { '1': 0, '2': 0, '3': 0, '4+': 0 }
-          },
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      // Compute Two-Way Sync for Rework orders before atomic commit
+      let reworkOrderUpdates = {};
+      if (palletTargetOrder.isRework && Array.isArray(palletFormData.stepStaffing)) {
+        let pStaffing = palletFormData.stepStaffing;
+        let pProcId = palletFormData.processId || palletTargetOrder.processId || '';
+        let pProcCode = palletFormData.processCode || palletTargetOrder.processCode || '';
+        let pProcNameAr = palletFormData.processNameAr || palletTargetOrder.processNameAr || '';
+        let pProcNameEn = palletFormData.processNameEn || palletTargetOrder.processNameEn || '';
 
-      // 2. Commit Per-Pallet Material Consumption & Staged Pallet Sync
+        if (palletAutosaveRework && pStaffing.length > 0) {
+          const validSteps = pStaffing.filter((s) => (s.stepName || s.name || '').trim() !== '');
+          if (validSteps.length > 0 && !palletFormData.processId) {
+            try {
+              const targetProd = finishedProducts.find((p) => p.code === (palletTargetOrder.finishedProductId || palletTargetOrder.productCode));
+              const savedProc = await saveCustomReworkProcess({
+                targetProduct: targetProd || { code: palletTargetOrder.finishedProductId, nameAr: palletTargetOrder.productNameAr },
+                lineKey: targetProd?.productionLine || palletTargetOrder.productionLine || 'white_o',
+                faultTags: palletTargetOrder.reworkFaultTags || [],
+                steps: validSteps,
+              });
+              if (savedProc) {
+                pProcId = savedProc.id;
+                pProcCode = savedProc.processCode;
+                pProcNameAr = savedProc.nameAr;
+                pProcNameEn = savedProc.nameEn;
+                pStaffing = savedProc.steps;
+              }
+            } catch (procErr) {
+              console.error('Error autosaving rework process from pallet:', procErr);
+            }
+          }
+        }
+
+        reworkOrderUpdates = {
+          stepStaffing: pStaffing,
+          ...(pProcId ? { processId: pProcId } : {}),
+          ...(pProcCode ? { processCode: pProcCode } : {}),
+          ...(pProcNameAr ? { processNameAr: pProcNameAr } : {}),
+          ...(pProcNameEn ? { processNameEn: pProcNameEn } : {}),
+        };
+      }
+
+      const workOrderBasePatch = {
+        status: palletTargetOrder.status === 'scheduled' ? 'in_progress' : palletTargetOrder.status,
+        startTime: palletTargetOrder.startTime || palletFormData.startTime,
+        totalProducedQtySmall: totalProducedSmall,
+        totalProducedQtyLarge: totalProducedLarge,
+        completionPercentage: completionPct,
+        segments,
+        metrics: {
+          operationalDurationMins: totalOpDur,
+          financialDurationMins: totalOpDur,
+          opAvgSpeedPerUnit: totalProducedSmall > 0 ? Number((totalOpDur / totalProducedSmall).toFixed(3)) : 0,
+          concurrencyCounts: palletTargetOrder.metrics?.concurrencyCounts || { '1': 0, '2': 0, '3': 0, '4+': 0 }
+        },
+        ...reworkOrderUpdates,
+      };
+
+      const adminAuditEntry = isAdminPalletAction
+        ? {
+            action: 'admin_pallet_modified',
+            palletNumber: palletPayload.palletNumber,
+            qtyLarge: palletPayload.qtyLarge,
+            reason: adminPalletReason.trim(),
+            user: currentUserName,
+            timestamp: new Date().toISOString(),
+          }
+        : null;
+
+      // 2. Compute Target Pallet Consumption & Prepare Atomic Server Registration (SSOT with JE-WIP)
       const factoryWhId = factoryWarehouse?.id || factoryWarehouse?.code || '';
       const now = new Date();
       const nowIso = now.toISOString();
@@ -6518,8 +6565,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       // Clean up legacy single transformation doc if it existed
       await deleteDoc(doc(db, 'production_transformations', `TRANS-WO-${palletTargetOrder.id}`)).catch(() => {});
 
-      // Working copies of floor vessels to track continuous top-up liquid allocations across pallets
       const vesselWorkingCopies = {};
+      let targetTransformationDoc = null;
+      let targetStagedPalletDoc = null;
+      let targetPalletIdForServer = palletPayload.palletId;
 
       if (recipe && Array.isArray(recipe.components)) {
         for (let pIdx = 0; pIdx < pallets.length; pIdx++) {
@@ -6530,7 +6579,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           const pQtyLarge = Number(p.qtyLarge || 0);
           const pQtySmall = Number(p.qtySmall || (pQtyLarge * ratio) || 0);
 
-          // CRITICAL: If pallet is waiting_materials, skip consumption and staged_floor_pallets sync completely!
           if (p.isWaitingMaterials || p.stagingStatus === 'waiting_materials' || p.status === 'waiting_materials') {
             if (isTargetPallet) {
               await deleteDoc(doc(db, 'staged_floor_pallets', pId)).catch(() => {});
@@ -6539,7 +6587,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             continue;
           }
 
-          if (pQtyLarge > 0) {
+          if (isTargetPallet && pQtyLarge > 0) {
             let palletIntermediateTanks = (Array.isArray(p.intermediateLiquidTanks) && p.intermediateLiquidTanks.length > 0)
               ? [...p.intermediateLiquidTanks]
               : [];
@@ -6564,10 +6612,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
               const oldPallet = editingPalletIndex !== null ? palletTargetOrder.pallets?.[editingPalletIndex] : null;
               const qtyChanged = oldPallet && (Number(oldPallet.qtyLarge) !== pQtyLarge || Number(oldPallet.qtySmall) !== pQtySmall);
-              const shouldPreserveExistingTanks = palletIntermediateTanks.length > 0 && (!isTargetPallet || (editingPalletIndex !== null && !qtyChanged));
+              const shouldPreserveExistingTanks = palletIntermediateTanks.length > 0 && (editingPalletIndex !== null && !qtyChanged);
 
               if (isLiquidIntermediate) {
-                // If not target pallet or editing without qty change, preserve already allocated tanks without duplicate deduction
                 if (shouldPreserveExistingTanks) {
                   allocatedTanksForComp = palletIntermediateTanks;
                   finalLotNumber = palletIntermediateTanks
@@ -6587,8 +6634,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
                   const vCopy = vesselWorkingCopies[comp.itemId];
                   if (vCopy && vCopy.activeTanks.length > 0) {
-                    // Unroll previous allocation of this edited pallet so new allocation is purely atomic
-                    if (editingPalletIndex !== null && isTargetPallet && oldPallet) {
+                    if (editingPalletIndex !== null && oldPallet) {
                       const oldPId = oldPallet.palletId || `PAL-${palletTargetOrder.orderNumber}-P${String(oldPallet.palletNumber).padStart(2, '0')}`;
                       const unrollPalletFromTank = (t) => {
                         if (Array.isArray(t.consumedByPallets)) {
@@ -6674,7 +6720,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       }
                     }
 
-                    // Archive any tanks that have been completely drained to historyTanks
                     const depleted = vCopy.activeTanks.filter((t) => (Number(t.remainingVolume) || 0) <= 0);
                     vCopy.activeTanks = vCopy.activeTanks.filter((t) => (Number(t.remainingVolume) || 0) > 0);
                     depleted.forEach((dt) => {
@@ -6738,7 +6783,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               };
             });
 
-            // Calculate Rolled-up Pallet Costs
             const palletTotalCost = Number(pConsumed.reduce((sum, c) => sum + (c.totalCost || 0), 0).toFixed(2));
             const costPerLarge = pQtyLarge > 0 ? Number((palletTotalCost / pQtyLarge).toFixed(2)) : 0;
             const costPerSmall = pQtySmall > 0 ? Number((palletTotalCost / pQtySmall).toFixed(4)) : 0;
@@ -6746,13 +6790,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             p.palletTotalCost = palletTotalCost;
             p.costPerLarge = costPerLarge;
             p.costPerSmall = costPerSmall;
-
-            // Attach intermediate liquid tanks and R-material genealogy to pallet
+            p.consumedComponents = pConsumed;
             p.intermediateLiquidTanks = palletIntermediateTanks;
             p.intermediateLiquidTanksDisplay = palletIntermediateTanks.map((t) => `#${t.tankNumber}`).join(' + ');
 
-            // Write per-pallet consumption doc to production_transformations
-            await setDoc(doc(db, 'production_transformations', pTransId), {
+            targetPalletIdForServer = pId;
+            targetTransformationDoc = {
               id: pTransId,
               palletId: pId,
               workOrderId: palletTargetOrder.id,
@@ -6767,8 +6810,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               producedQty: pQtyLarge,
               yieldUnit: palletTargetOrder.outputLargeUnit,
               totalCost: palletTotalCost,
-              costPerLarge: costPerLarge,
-              costPerSmall: costPerSmall,
+              costPerLarge,
+              costPerSmall,
               unitCost: costPerLarge,
               unitPrice: costPerLarge,
               consumedComponents: pConsumed,
@@ -6776,12 +6819,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               intermediateLiquidTanksDisplay: palletIntermediateTanks.map((t) => `#${t.tankNumber}`).join(' + '),
               status: 'completed',
               registeredBy: currentUserName,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }, { merge: true });
+            };
 
-            // Sync to staged_floor_pallets with complete genealogy
-            await setDoc(doc(db, 'staged_floor_pallets', pId), {
+            targetStagedPalletDoc = {
               id: pId,
               palletId: pId,
               palletNumber: p.palletNumber,
@@ -6807,9 +6847,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               batchRangeDisplay: p.batchRangeDisplay,
               status: p.stagingStatus || 'staged_on_floor',
               qcStatus: p.qcStatus || 'passed',
-              palletTotalCost: palletTotalCost,
-              costPerLarge: costPerLarge,
-              costPerSmall: costPerSmall,
+              palletTotalCost,
+              costPerLarge,
+              costPerSmall,
               consumedComponents: pConsumed,
               intermediateLiquidTanks: palletIntermediateTanks,
               intermediateLiquidTanksDisplay: palletIntermediateTanks.map((t) => `#${t.tankNumber}`).join(' + '),
@@ -6829,81 +6869,37 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               notes: p.notes || '',
               imageUrl: p.imageUrl || '',
               imageFile: effectiveProductImage,
-            }, { merge: true });
+            };
           }
         }
+      }
 
-        // Commit updated state to floor_liquid_vessels
-        for (const [matCode, vCopy] of Object.entries(vesselWorkingCopies)) {
-          const vRef = doc(db, 'floor_liquid_vessels', matCode);
-          const newVol = vCopy.activeTanks.reduce((s, t) => s + (Number(t.remainingVolume) || 0), 0);
-          await setDoc(vRef, {
-            ...vCopy.originalData,
-            activeTanks: vCopy.activeTanks,
-            historyTanks: vCopy.historyTanks,
-            currentVolume: newVol,
-            updatedAt: serverTimestamp(),
-          }, { merge: true });
-        }
-
-        // Two-Way Sync for Rework orders & Autosave custom rework process
-        let reworkOrderUpdates = {};
-        if (palletTargetOrder.isRework && Array.isArray(palletFormData.stepStaffing)) {
-          let pStaffing = palletFormData.stepStaffing;
-          let pProcId = palletFormData.processId || palletTargetOrder.processId || '';
-          let pProcCode = palletFormData.processCode || palletTargetOrder.processCode || '';
-          let pProcNameAr = palletFormData.processNameAr || palletTargetOrder.processNameAr || '';
-          let pProcNameEn = palletFormData.processNameEn || palletTargetOrder.processNameEn || '';
-
-          if (palletAutosaveRework && pStaffing.length > 0) {
-            const validSteps = pStaffing.filter((s) => (s.stepName || s.name || '').trim() !== '');
-            if (validSteps.length > 0 && !palletFormData.processId) {
-              try {
-                const targetProd = finishedProducts.find((p) => p.code === (palletTargetOrder.finishedProductId || palletTargetOrder.productCode));
-                const savedProc = await saveCustomReworkProcess({
-                  targetProduct: targetProd || { code: palletTargetOrder.finishedProductId, nameAr: palletTargetOrder.productNameAr },
-                  lineKey: targetProd?.productionLine || palletTargetOrder.productionLine || 'white_o',
-                  faultTags: palletTargetOrder.reworkFaultTags || [],
-                  steps: validSteps,
-                });
-                if (savedProc) {
-                  pProcId = savedProc.id;
-                  pProcCode = savedProc.processCode;
-                  pProcNameAr = savedProc.nameAr;
-                  pProcNameEn = savedProc.nameEn;
-                  pStaffing = savedProc.steps;
-                }
-              } catch (procErr) {
-                console.error('Error autosaving rework process from pallet:', procErr);
-              }
-            }
-          }
-
-          reworkOrderUpdates = {
-            stepStaffing: pStaffing,
-            ...(pProcId ? { processId: pProcId } : {}),
-            ...(pProcCode ? { processCode: pProcCode } : {}),
-            ...(pProcNameAr ? { processNameAr: pProcNameAr } : {}),
-            ...(pProcNameEn ? { processNameEn: pProcNameEn } : {}),
-          };
-        }
-
-        // If admin action, record audit log on work order
-        if (isAdminPalletAction) {
-          const auditEntry = {
-            action: 'admin_pallet_modified',
-            palletNumber: palletPayload.palletNumber,
-            qtyLarge: palletPayload.qtyLarge,
-            reason: adminPalletReason.trim(),
-            user: currentUserName,
-            timestamp: nowIso,
-          };
-          const existingAudit = Array.isArray(palletTargetOrder.auditTrail) ? palletTargetOrder.auditTrail : [];
-          await setDoc(orderRef, { pallets, ...reworkOrderUpdates, auditTrail: [auditEntry, ...existingAudit].slice(0, 40) }, { merge: true });
-        } else {
-          // Update work order with enriched pallets containing intermediateLiquidTanks
-          await setDoc(orderRef, { pallets, ...reworkOrderUpdates }, { merge: true });
-        }
+      if (!isWaiting && targetTransformationDoc && targetStagedPalletDoc) {
+        const registerPalletFn = httpsCallable(functions, 'inventoryRegisterWorkOrderPallet');
+        await registerPalletFn({
+          workOrderId: palletTargetOrder.id,
+          palletId: targetPalletIdForServer,
+          vesselPatches: vesselWorkingCopies,
+          transformationDoc: targetTransformationDoc,
+          stagedPalletDoc: targetStagedPalletDoc,
+          updatedPallets,
+          allowUpdate: editingPalletIndex !== null,
+          oldPalletIdToClean,
+          workOrderPatch: {
+            ...workOrderBasePatch,
+            ...(adminAuditEntry ? { auditEntry: adminAuditEntry } : {}),
+          },
+          currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        });
+      } else {
+        const existingAudit = Array.isArray(palletTargetOrder.auditTrail) ? palletTargetOrder.auditTrail : [];
+        const fallbackPayload = {
+          ...workOrderBasePatch,
+          pallets,
+          ...(adminAuditEntry ? { auditTrail: [adminAuditEntry, ...existingAudit].slice(0, 40) } : {}),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(orderRef, fallbackPayload, { merge: true });
         try {
           await setDoc(doc(db, 'production_work_orders', palletTargetOrder.id), { pallets, ...reworkOrderUpdates }, { merge: true });
         } catch (_) {}
