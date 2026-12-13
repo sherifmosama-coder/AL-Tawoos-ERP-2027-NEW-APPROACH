@@ -17,6 +17,10 @@ import {
 import { round2, assertBalancedJournalEntryServer } from "../finance/financeValidators.js";
 import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
 import { reconcilePendingStockDispatchesCore } from "../sales/truckDispatchEngine.js";
+import {
+  buildBomCostLookupIndexes,
+  resolveBestSameSkuCostPerLarge,
+} from "../sales/palletCogsHelpers.js";
 
 function roundQty(val) {
   return Math.round((Number(val) || 0) * 1000) / 1000;
@@ -319,6 +323,46 @@ export const inventoryApproveFgDailyStocktake = onCall(
     const nowIso = new Date().toISOString();
     const queueId = `fg_stocktake_variance_${stocktakeId}`;
 
+    // Pre-fetch SKU/pallet/BOM cost context only if any discrepant line lacks avgCostPerSmall (I10 fallback)
+    const preSnap = await db.collection("fg_daily_stocktakes").doc(stocktakeId).get();
+    const candidateLines = adjustedLinesRaw || (preSnap.exists ? preSnap.data()?.lines : []) || [];
+    const needsFallbackCost = candidateLines.some((raw) => {
+      const n = normalizeLine(raw);
+      return n.isDiscrepant && n.avgCostPerSmall <= 0;
+    });
+
+    let costCtx = null;
+    if (needsFallbackCost) {
+      const [prodsSnap, palletsSnap, bomsSnap, irsSnap, itemsSnap, grnsSnap] = await Promise.all([
+        db.collection("finished_products").get(),
+        db.collection("staged_floor_pallets").get(),
+        db.collection("bom_recipes").get(),
+        db.collection("intermediate_recipes").get(),
+        db.collection("items").get(),
+        db.collection("goods_receipts").get(),
+      ]);
+      const finishedProducts = prodsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const stagedPallets = palletsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const bomRecipes = bomsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const intermediateRecipes = irsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const itemsMaster = itemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const goodsReceipts = grnsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const prodsByCode = {};
+      finishedProducts.forEach((p) => {
+        if (p.code) prodsByCode[String(p.code).trim()] = p;
+        if (p.id) prodsByCode[String(p.id).trim()] = p;
+      });
+      costCtx = {
+        prodsByCode,
+        stagedPallets,
+        bomRecipes,
+        intermediateRecipes,
+        itemsMaster,
+        goodsReceipts,
+        bomIndexes: buildBomCostLookupIndexes({ itemsMaster, goodsReceipts, intermediateRecipes }),
+      };
+    }
+
     const approvedDoc = await db.runTransaction(async (tx) => {
       // ─── READ PHASE (ALL tx.get BEFORE WRITES) ───
       const docRef = db.collection("fg_daily_stocktakes").doc(stocktakeId);
@@ -376,7 +420,31 @@ export const inventoryApproveFgDailyStocktake = onCall(
         tx.get(jeRef),
       ]);
 
-      const lines = (adjustedLinesRaw || existing.lines || []).map(normalizeLine);
+      const lines = (adjustedLinesRaw || existing.lines || []).map((raw) => {
+        const base = normalizeLine(raw);
+        if (base.isDiscrepant && base.avgCostPerSmall <= 0 && costCtx) {
+          const prod = costCtx.prodsByCode[base.skuCode] || null;
+          const costPerLarge = resolveBestSameSkuCostPerLarge({
+            ratio: base.packagingRatio,
+            prod,
+            productIds: [base.skuCode, prod?.id, prod?.code].filter(Boolean),
+            optSuffix: base.optionSuffix || "A",
+            stagedPallets: costCtx.stagedPallets,
+            bomRecipes: costCtx.bomRecipes,
+            intermediateRecipes: costCtx.intermediateRecipes,
+            itemsMaster: costCtx.itemsMaster,
+            goodsReceipts: costCtx.goodsReceipts,
+            bomIndexes: costCtx.bomIndexes,
+          });
+          if (costPerLarge > 0) {
+            return normalizeLine({
+              ...raw,
+              avgCostPerSmall: Math.round((costPerLarge / Math.max(1, base.packagingRatio)) * 10000) / 10000,
+            });
+          }
+        }
+        return base;
+      });
       const summary = summarizeLines(lines);
       if (summary.uncountedCount > 0) {
         throw new HttpsError(

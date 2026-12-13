@@ -131,6 +131,10 @@ import {
   convertLargeToSmall,
   resolveItemOrLotCost
 } from '../utils/stockResolver';
+import {
+  computeWeightedTankUnitCost,
+  pickFifoDiscreteLot,
+} from '../utils/palletCogsHelpers';
 import { getFinishedGoodsWarehouses, getWarehouseDisplayName } from '../utils/warehouseClassifier';
 import { calculatePalletBatchRange, buildBatchCode, translateBatchToPallets } from '../utils/inkjetBatchTranslator';
 import { useNotification } from '../context/NotificationContext';
@@ -5520,13 +5524,26 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             curTank.remainingVolume = Number((curRem - take).toFixed(2));
             neededLiters = Number((neededLiters - take).toFixed(2));
 
+            const curTankCost =
+              Number(curTank.unitCost || curTank.costPerUnit || 0) > 0
+                ? Number(curTank.unitCost || curTank.costPerUnit)
+                : resolveItemOrLotCost({
+                    itemId: comp.itemId,
+                    lotNumber: curTank.lotNumber || (curTank.tankNumber ? `TANK-${curTank.tankNumber}` : ''),
+                    tanks: liquidTanks,
+                    transformations,
+                    itemsMaster,
+                    goodsReceipts,
+                    intermediateRecipes,
+                  });
+
             const tankAllocationEntry = {
               tankNumber: curTank.tankNumber || curTank.id,
               lotNumber: curTank.lotNumber || (curTank.tankNumber ? `TANK-${curTank.tankNumber}` : null),
               materialCode: comp.itemId,
               materialNameAr: comp.materialNameAr || itmDoc?.nameAr || comp.itemId,
               allocatedLiters: take,
-              unitCost: Number(curTank.unitCost || curTank.costPerUnit || 0),
+              unitCost: Number(curTankCost || 0),
               qaStatus: curTank.qaStatus || 'passed',
               concentration: curTank.qaAcidity || 5.0,
               rMaterialLots: Array.isArray(curTank.rMaterialLots) ? curTank.rMaterialLots : [],
@@ -5548,18 +5565,34 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           }
         }
 
-        const unitCost = resolveItemOrLotCost({
-          itemId: comp.itemId,
-          variantCode: vCode,
-          lotNumber: finalLotNumber,
-          warehouseId: factoryWhId,
-          liveStockMatrix,
-          itemsMaster,
-          goodsReceipts,
-          tanks: liquidTanks,
-          transformations,
-          intermediateRecipes,
-        });
+        if (!finalLotNumber) {
+          finalLotNumber =
+            order?.componentSelections?.[comp.itemId]?.selectedLot ||
+            pickFifoDiscreteLot({
+              lotMap: liveStockMatrix?.lotMap,
+              itemId: comp.itemId,
+              variantCode: vCode,
+              warehouseId: factoryWhId,
+              matchWhFn: (whId) => matchWh(whId, factoryWarehouse),
+            });
+        }
+
+        const weightedTankCost = computeWeightedTankUnitCost(allocatedTanksForComp);
+        const unitCost =
+          weightedTankCost > 0
+            ? weightedTankCost
+            : resolveItemOrLotCost({
+                itemId: comp.itemId,
+                variantCode: vCode,
+                lotNumber: finalLotNumber,
+                warehouseId: factoryWhId,
+                liveStockMatrix,
+                itemsMaster,
+                goodsReceipts,
+                tanks: liquidTanks,
+                transformations,
+                intermediateRecipes,
+              });
         const totalCost = Number((cQty * unitCost).toFixed(2));
 
         return {
@@ -6740,27 +6773,33 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               }
 
               if (!finalLotNumber) {
-                const activeFactoryLots = Object.values(liveStockMatrix?.lotMap || {}).filter(
-                  (l) => l.itemId === comp.itemId && (vCode ? l.variantCode === vCode : true) && (l.warehouseId === factoryWhId || matchWh(l.warehouseId, factoryWarehouse)) && l.availableQty > 0
-                );
-                activeFactoryLots.sort((a, b) => (a.receivedDate || '').localeCompare(b.receivedDate || ''));
-                finalLotNumber = activeFactoryLots[0]?.lotNumber || '';
-              }
-
-              const unitCost = (allocatedTanksForComp.length > 0 && Number(allocatedTanksForComp[0]?.unitCost) > 0 && Number(allocatedTanksForComp[0]?.unitCost) !== 5)
-                ? Number(allocatedTanksForComp[0].unitCost)
-                : resolveItemOrLotCost({
+                finalLotNumber =
+                  palletTargetOrder?.componentSelections?.[comp.itemId]?.selectedLot ||
+                  pickFifoDiscreteLot({
+                    lotMap: liveStockMatrix?.lotMap,
                     itemId: comp.itemId,
                     variantCode: vCode,
-                    lotNumber: finalLotNumber,
                     warehouseId: factoryWhId,
-                    liveStockMatrix,
-                    itemsMaster,
-                    goodsReceipts,
-                    tanks: liquidTanks,
-                    transformations,
-                    intermediateRecipes,
+                    matchWhFn: (whId) => matchWh(whId, factoryWarehouse),
                   });
+              }
+
+              const weightedTankCost = computeWeightedTankUnitCost(allocatedTanksForComp);
+              const unitCost =
+                weightedTankCost > 0
+                  ? weightedTankCost
+                  : resolveItemOrLotCost({
+                      itemId: comp.itemId,
+                      variantCode: vCode,
+                      lotNumber: finalLotNumber,
+                      warehouseId: factoryWhId,
+                      liveStockMatrix,
+                      itemsMaster,
+                      goodsReceipts,
+                      tanks: liquidTanks,
+                      transformations,
+                      intermediateRecipes,
+                    });
               const totalCost = Number((cQty * unitCost).toFixed(2));
 
               return {

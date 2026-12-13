@@ -121,6 +121,53 @@ export async function computeFgBalancesRollup(db, nowIso = new Date().toISOStrin
   return payload;
 }
 
+export function accumulateTrialBalanceDocs({
+  journalDocs = [],
+  cashDocs = [],
+  monthKey = new Date().toISOString().slice(0, 7),
+} = {}) {
+  const normalizedMonth = /^\d{4}-\d{2}$/.test(monthKey)
+    ? monthKey
+    : new Date().toISOString().slice(0, 7);
+
+  let entryCount = 0;
+  let cashVoucherCount = 0;
+  let totalDebit = 0;
+  let totalCredit = 0;
+
+  (Array.isArray(journalDocs) ? journalDocs : []).forEach((je) => {
+    if (!je || je.isDeleted || je.status === "reversed" || je.isReversed) return;
+    const entryDate = String(je.entryDate || je.fiscalPeriod || "");
+    if (!entryDate.startsWith(normalizedMonth)) return;
+    entryCount += 1;
+    totalDebit = round2(totalDebit + (Number(je.totalDebit) || 0));
+    totalCredit = round2(totalCredit + (Number(je.totalCredit) || 0));
+  });
+
+  (Array.isArray(cashDocs) ? cashDocs : []).forEach((cv) => {
+    if (!cv || cv.isDeleted || cv.status !== "posted") return;
+    // Bank-linked safe vouchers (VCH-BNK-*) already carry a corresponding JE-BNK-* entry in journal_entries
+    if (cv.linkedBankTxId || String(cv.id || "").startsWith("VCH-BNK-")) return;
+    const txDate = String(cv.date || cv.voucherDate || "");
+    if (!txDate.startsWith(normalizedMonth)) return;
+    const amt = Math.abs(round2(Number(cv.amountInEGP ?? cv.amount) || 0));
+    if (amt <= 0) return;
+    cashVoucherCount += 1;
+    entryCount += 1;
+    totalDebit = round2(totalDebit + amt);
+    totalCredit = round2(totalCredit + amt);
+  });
+
+  return {
+    fiscalPeriod: normalizedMonth,
+    entryCount,
+    cashVoucherCount,
+    totalDebit,
+    totalCredit,
+    isBalanced: Math.abs(totalDebit - totalCredit) <= 0.01,
+  };
+}
+
 export async function computeMonthlyTrialBalanceRollup(
   db,
   monthKey = new Date().toISOString().slice(0, 7),
@@ -130,29 +177,18 @@ export async function computeMonthlyTrialBalanceRollup(
     ? monthKey
     : new Date().toISOString().slice(0, 7);
   const docId = `trial_balance_${normalizedMonth.replace("-", "_")}`;
-  const jeSnap = await db.collection("journal_entries").get();
+  const [jeSnap, cashSnap] = await Promise.all([
+    db.collection("journal_entries").get(),
+    db.collection("cash_transactions").get(),
+  ]);
 
-  let entryCount = 0;
-  let totalDebit = 0;
-  let totalCredit = 0;
-
-  jeSnap.forEach((d) => {
-    const je = d.data() || {};
-    if (je.isDeleted || je.status === "reversed" || je.isReversed) return;
-    const entryDate = String(je.entryDate || je.fiscalPeriod || "");
-    if (!entryDate.startsWith(normalizedMonth)) return;
-    entryCount += 1;
-    totalDebit = round2(totalDebit + (Number(je.totalDebit) || 0));
-    totalCredit = round2(totalCredit + (Number(je.totalCredit) || 0));
-  });
+  const journalDocs = jeSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const cashDocs = cashSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const tb = accumulateTrialBalanceDocs({ journalDocs, cashDocs, monthKey: normalizedMonth });
 
   const payload = {
     id: docId,
-    fiscalPeriod: normalizedMonth,
-    entryCount,
-    totalDebit,
-    totalCredit,
-    isBalanced: Math.abs(totalDebit - totalCredit) <= 0.01,
+    ...tb,
     updatedAt: nowIso,
     updatedAtServer: FieldValue.serverTimestamp(),
   };

@@ -156,7 +156,12 @@ function applyStockDeltasInTx({
     ).find(
       (o) => String(o.optionCode || `${pData.code || prodKey}-${o.suffix || "A"}`) === optCode
     );
-    const obQtyLarge = Number(matchedOpt?.openingQtyLarge || 0);
+    const obQtyLarge =
+      Number(matchedOpt?.openingQtyLarge || 0) > 0
+        ? Number(matchedOpt.openingQtyLarge)
+        : Number(matchedOpt?.openingQtySmall || 0) > 0
+        ? roundQty(Number(matchedOpt.openingQtySmall) / Math.max(1, Number(matchedOpt?.packagingRatio || pData.packagingRatio || 1)))
+        : 0;
     const prevTr = prevTrackingAll[optCode] || {};
     const prevDisp = Number(prevTr.dispatchedQtyLarge || 0);
     const prevRet = Number(prevTr.returnedQtyLarge || 0);
@@ -1731,7 +1736,12 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
       const matchedOpt = (Array.isArray(pData.packagingOptions) ? pData.packagingOptions : []).find(
         (o) => String(o.optionCode || `${pData.code || prodKey}-${o.suffix || "A"}`) === optCode
       );
-      const obQtyLarge = Number(matchedOpt?.openingQtyLarge || 0);
+      const obQtyLarge =
+        Number(matchedOpt?.openingQtyLarge || 0) > 0
+          ? Number(matchedOpt.openingQtyLarge)
+          : Number(matchedOpt?.openingQtySmall || 0) > 0
+          ? roundQty(Number(matchedOpt.openingQtySmall) / Math.max(1, Number(matchedOpt?.packagingRatio || pData.packagingRatio || 1)))
+          : 0;
       const prevTr = prevAll[optCode] || {};
       const prevDisp = Number(prevTr.dispatchedQtyLarge || 0);
       const prevRet = Number(prevTr.returnedQtyLarge || 0);
@@ -1758,6 +1768,7 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
         const unitCost = Number(entry.meta?.unitCostPerLarge ?? pData.costPerLarge ?? 0);
         const alreadyDispatched = Number(pData.dispatchedQtyLarge || 0);
         const newAbsQty = Math.max(0, Number(entry.nextAbsQtyLarge || 0));
+        const availDate = String(payload?.stockReturnDate || pData.availableFromDate || nowIso.slice(0, 10)).slice(0, 10);
         tx.update(wrap.ref, {
           qtyLarge: newAbsQty,
           qtySmall: roundQty(newAbsQty * ratio),
@@ -1766,6 +1777,7 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
           costPerLarge: unitCost,
           costPerSmall: ratio > 0 ? unitCost / ratio : 0,
           palletTotalCost: roundMoney(newAbsQty * unitCost),
+          availableFromDate: availDate,
           updatedAt: nowIso,
           lastReturnedAt: nowIso,
         });
@@ -1814,6 +1826,7 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
         costPerSmall: ratio > 0 ? unitCost / ratio : 0,
         palletTotalCost: roundMoney(qtyLarge * unitCost),
         batchRangeDisplay: `RET-${payload?.loadingOrderNumber || tripId.slice(-6)}`,
+        availableFromDate: String(payload?.stockReturnDate || nowIso.slice(0, 10)).slice(0, 10),
         acceptedAt: nowIso,
         acceptedBy: actor.effectiveUserId,
         acceptedByName: actor.effectiveUserName,

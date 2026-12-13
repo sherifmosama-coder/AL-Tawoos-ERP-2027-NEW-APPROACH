@@ -152,7 +152,7 @@ function buildBomCostLookupIndexes({
       return;
     }
     (Array.isArray(grn.lines) ? grn.lines : []).forEach((line) => {
-      const price = Number(line?.unitPrice || 0);
+      const price = Number(line?.unitPriceEgp || line?.unitPrice || 0);
       if (price <= 0) return;
       const lineItem = String(line?.itemId || (line?.code ? String(line.code).split('-')[0] : '')).trim();
       const lineVar = String(line?.variantCode || line?.code || lineItem).trim();
@@ -610,7 +610,11 @@ export function buildAvailableLotsByCol({
   itemsMaster = [],
   goodsReceipts = [],
   existingDispatch = null,
+  asOfDate = '',
 } = {}) {
+  const effectiveAsOfDate = String(
+    asOfDate || existingDispatch?.loadingDate || new Date().toISOString().slice(0, 10)
+  ).slice(0, 10);
   const prevPickedByColAndPallet = {};
   (Array.isArray(existingDispatch?.columns) ? existingDispatch.columns : []).forEach((c) => {
     const ck = String(c?.colKey || '');
@@ -757,6 +761,17 @@ export function buildAvailableLotsByCol({
       const palletId = String(pal?.palletId || pal?.id || '').trim();
       if (!palletId) return;
 
+      const prevPicked = Number(prevMap[palletId] || 0);
+      if (
+        pal?.isReturnPallet &&
+        pal?.availableFromDate &&
+        effectiveAsOfDate &&
+        String(pal.availableFromDate).slice(0, 10) > effectiveAsOfDate &&
+        prevPicked <= 0
+      ) {
+        return;
+      }
+
       const qtyLarge = Number(pal?.qtyLarge || 0);
       const dispatched = Math.max(0, Number(pal?.dispatchedQtyLarge || 0));
       const returned = Math.max(0, Number(pal?.returnedQtyLarge || 0));
@@ -764,7 +779,6 @@ export function buildAvailableLotsByCol({
         pal?.remainingQtyLarge !== undefined
           ? Math.max(0, Number(pal.remainingQtyLarge || 0))
           : roundQty(Math.max(0, qtyLarge - dispatched + returned));
-      const prevPicked = Number(prevMap[palletId] || 0);
       const selectableRem = roundQty(baseRem + prevPicked);
       if (selectableRem <= 0) return;
 
@@ -1046,4 +1060,56 @@ export function computePalletDeltaMap({ prevColumns = [], nextColumns = [] } = {
   });
 
   return map;
+}
+
+/**
+ * Computes weighted average unit cost across multiple intermediate liquid tank allocations
+ * for a single production component split (`sum(allocatedLiters * unitCost) / sum(allocatedLiters)`).
+ */
+export function computeWeightedTankUnitCost(allocatedTanks = []) {
+  const list = Array.isArray(allocatedTanks) ? allocatedTanks : [];
+  let totalLiters = 0;
+  let totalCost = 0;
+  list.forEach((t) => {
+    const liters = Math.max(0, Number(t?.allocatedLiters || 0));
+    const unitCost = Math.max(0, Number(t?.unitCost || t?.costPerUnit || 0));
+    if (liters > 0 && unitCost > 0) {
+      totalLiters += liters;
+      totalCost += liters * unitCost;
+    }
+  });
+  if (totalLiters <= 0 || totalCost <= 0) return 0;
+  return Math.round((totalCost / totalLiters) * 10000) / 10000;
+}
+
+/**
+ * Selects the oldest available (FIFO by `receivedDate`, then `lotNumber`) active lot
+ * for a discrete raw/packaging material on the factory floor warehouse.
+ */
+export function pickFifoDiscreteLot({
+  lotMap = {},
+  itemId = '',
+  variantCode = '',
+  warehouseId = '',
+  matchWhFn = null,
+} = {}) {
+  const cleanItem = String(itemId || '').trim();
+  const cleanVar = String(variantCode || '').trim();
+  if (!cleanItem || !lotMap || typeof lotMap !== 'object') return '';
+  const candidates = Object.values(lotMap).filter((l) => {
+    if (!l || Number(l.availableQty || 0) <= 0) return false;
+    if (String(l.itemId || '').trim() !== cleanItem) return false;
+    if (cleanVar && String(l.variantCode || '').trim() !== cleanVar) return false;
+    if (warehouseId) {
+      const sameWh = String(l.warehouseId || '') === String(warehouseId) || (matchWhFn ? matchWhFn(l.warehouseId) : false);
+      if (!sameWh) return false;
+    }
+    return true;
+  });
+  candidates.sort(
+    (a, b) =>
+      String(a.receivedDate || '').localeCompare(String(b.receivedDate || '')) ||
+      String(a.lotNumber || '').localeCompare(String(b.lotNumber || ''))
+  );
+  return candidates[0]?.lotNumber || '';
 }

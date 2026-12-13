@@ -709,3 +709,131 @@ export function buildBankJournalEntryPayload({
     updatedAt: nowIso,
   };
 }
+
+/**
+ * Builds the idempotent Opening Treasury Balances GL entry (`JE-OB-TREASURY-INIT`)
+ * capitalizing Cash Safes (`1020101`) & Corporate Bank Accounts (`1020102`) opening balances
+ * against Opening Retained Earnings / Capital Reserve (`20102`), supporting overdraft credit opening balances.
+ */
+export function buildOpeningTreasuryJournalEntry({
+  safes = [],
+  banks = [],
+  accountingLinks = {},
+  actorName = "System",
+  nowIso = new Date().toISOString(),
+} = {}) {
+  const safeGlCode =
+    accountingLinks?.cashSafeAccount?.primaryCode ||
+    accountingLinks?.cashSafeAccount?.code ||
+    "1020101";
+  const safeGlName =
+    accountingLinks?.cashSafeAccount?.nameAr || "خزائن ونقدية بالصندوق";
+
+  const defaultBankGlCode =
+    accountingLinks?.bankAccount?.primaryCode ||
+    accountingLinks?.bankAccount?.code ||
+    "1020102";
+  const defaultBankGlName =
+    accountingLinks?.bankAccount?.nameAr || "حسابات بنكية جارية";
+
+  const equityCode =
+    accountingLinks?.retainedEarningsAccount?.primaryCode ||
+    accountingLinks?.retainedEarningsAccount?.code ||
+    "20102";
+  const equityName =
+    accountingLinks?.retainedEarningsAccount?.nameAr ||
+    "الأرباح المحتجزة / الأرصدة الافتتاحية";
+
+  const lines = [];
+  let safesTotal = 0;
+  let banksNetTotal = 0;
+
+  (Array.isArray(safes) ? safes : []).forEach((s) => {
+    if (!s || s.isDeleted) return;
+    const ob = round2(
+      Number(s.openingBalance ?? s.balances?.EGP?.openingBalance ?? 0) || 0
+    );
+    if (Math.abs(ob) < 0.01) return;
+    safesTotal = round2(safesTotal + ob);
+    lines.push({
+      accountCode: s.glAccountCode || safeGlCode,
+      accountNameAr: s.nameAr || safeGlName,
+      nature: ob >= 0 ? "debit" : "credit",
+      debit: ob >= 0 ? ob : 0,
+      credit: ob < 0 ? Math.abs(ob) : 0,
+      subledgerType: "safe",
+      subledgerId: s.id || "",
+      subledgerName: s.nameAr || s.id || "",
+      notes: `رصيد افتتاحي للخزينة (${s.nameAr || s.id})`,
+    });
+  });
+
+  (Array.isArray(banks) ? banks : []).forEach((b) => {
+    if (!b || b.isDeleted || b.isInvestmentFund) return;
+    const fxRate = String(b.currency || "EGP").toUpperCase() === "EGP"
+      ? 1
+      : Math.max(0.0001, Number(b.exchangeRate || b.openingExchangeRate) || 1);
+    const rawOb = Number(b.openingBalance ?? b.balances?.EGP?.openingBalance ?? 0) || 0;
+    const obEgp = round2(rawOb * fxRate);
+    if (Math.abs(obEgp) < 0.01) return;
+    banksNetTotal = round2(banksNetTotal + obEgp);
+    const bGl = resolveServerBankGlCode(b, accountingLinks) || defaultBankGlCode;
+    const bLabel = b.bankNameAr || b.accountLabel || defaultBankGlName;
+    lines.push({
+      accountCode: bGl,
+      accountNameAr: bLabel,
+      nature: obEgp >= 0 ? "debit" : "credit",
+      debit: obEgp >= 0 ? obEgp : 0,
+      credit: obEgp < 0 ? Math.abs(obEgp) : 0,
+      subledgerType: "bank",
+      subledgerId: b.id || "",
+      subledgerName: bLabel,
+      notes: `رصيد افتتاحي للحساب البنكي (${bLabel})`,
+    });
+  });
+
+  if (lines.length === 0) return null;
+
+  const netTreasury = round2(safesTotal + banksNetTotal);
+  if (Math.abs(netTreasury) >= 0.01) {
+    lines.push({
+      accountCode: equityCode,
+      accountNameAr: equityName,
+      nature: netTreasury >= 0 ? "credit" : "debit",
+      debit: netTreasury < 0 ? Math.abs(netTreasury) : 0,
+      credit: netTreasury >= 0 ? netTreasury : 0,
+      subledgerId: null,
+      subledgerName: null,
+      subledgerType: null,
+      notes: "مقابل الأرصدة الافتتاحية للخزائن والحسابات البنكية",
+    });
+  }
+
+  const { totalDebit, totalCredit } = assertBalancedJournalEntryServer({ lines });
+  const jeId = "JE-OB-TREASURY-INIT";
+  return {
+    id: jeId,
+    entryNumber: jeId,
+    sourceDocType: "treasury_opening_balance_sync",
+    sourceDocId: "OB-TREASURY-INIT",
+    docLabelAr: "قيد الأرصدة الافتتاحية للخزائن والبنوك",
+    docLabelEn: "Opening Treasury (Cash Safes & Banks) GL Sync",
+    entryDate: nowIso.slice(0, 10),
+    descriptionAr: `قيد مزامنة الأرصدة الافتتاحية للخزائن (${safesTotal} ج.م) والبنوك (${banksNetTotal} ج.م)`,
+    descriptionEn: `Opening Treasury GL Sync (Safes: ${safesTotal} EGP, Banks: ${banksNetTotal} EGP)`,
+    referenceNumber: "OB-TREASURY-INIT",
+    status: "posted",
+    isTaxOfficial: true,
+    financials: {
+      safesTotal,
+      banksNetTotal,
+      netTreasury,
+    },
+    lines,
+    totalDebit,
+    totalCredit,
+    isBalanced: true,
+    updatedAt: nowIso,
+    createdBy: actorName,
+  };
+}

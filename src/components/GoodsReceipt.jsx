@@ -172,6 +172,10 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const [taxInvoiceDate, setTaxInvoiceDate] = useState('');
   const [etaPortalRegistered, setEtaPortalRegistered] = useState(false);
 
+  // FX Rate & Landed Cost Capitalization (EGP)
+  const [exchangeRate, setExchangeRate] = useState('1');
+  const [landedCostTotal, setLandedCostTotal] = useState('0');
+
   // Credit Note for Returns (إشعار دائن/خصم ضريبي للمرتجع)
   const [creditNoteNumber, setCreditNoteNumber] = useState('');
   const [creditNoteDate, setCreditNoteDate] = useState('');
@@ -1201,8 +1205,23 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     });
 
     const netPayable = subtotal + totalVat - totalWht;
-    return { hasPricing, currency: detectedCurrency, subtotal, totalVat, totalWht, netPayable };
-  }, [grnLines, isTaxOfficial, selectedSupplier]);
+    const effRate = detectedCurrency === 'EGP' ? 1 : Math.max(0.0001, parseFloat(exchangeRate) || 1);
+    const effLanded = docType !== 'return' ? Math.max(0, parseFloat(landedCostTotal) || 0) : 0;
+    const subtotalEgp = Math.round((subtotal * effRate + effLanded) * 100) / 100;
+    const netPayableEgp = Math.round((netPayable * effRate) * 100) / 100;
+    return {
+      hasPricing,
+      currency: detectedCurrency,
+      exchangeRate: effRate,
+      landedCostTotal: effLanded,
+      subtotal,
+      totalVat,
+      totalWht,
+      netPayable,
+      subtotalEgp,
+      netPayableEgp,
+    };
+  }, [grnLines, isTaxOfficial, selectedSupplier, exchangeRate, landedCostTotal, docType]);
 
   const handleOpenCreate = (targetDocType = 'receipt') => {
     setModalMode('create');
@@ -1222,6 +1241,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     setCreditNoteNumber('');
     setCreditNoteDate('');
     setEtaPortalRegistered(false);
+    setExchangeRate('1');
+    setLandedCostTotal('0');
     setStagedAttachments([]);
 
     const defaultWh = targetDocType === 'return'
@@ -1287,6 +1308,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     setCreditNoteNumber(grn.creditNoteNumber || '');
     setCreditNoteDate(grn.creditNoteDate || '');
     setEtaPortalRegistered(grn.etaPortalRegistered !== false);
+    setExchangeRate(String(grn.exchangeRate ?? grn.financials?.exchangeRate ?? '1'));
+    setLandedCostTotal(String(grn.landedCostTotal ?? grn.financials?.landedCostTotal ?? '0'));
     setGrnLines(grn.lines || []);
     setStagedAttachments(Array.isArray(grn.attachments) ? [...grn.attachments] : []);
     setShowModal(true);
@@ -1311,6 +1334,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     setCreditNoteNumber(grn.creditNoteNumber || '');
     setCreditNoteDate(grn.creditNoteDate || '');
     setEtaPortalRegistered(grn.etaPortalRegistered !== false);
+    setExchangeRate(String(grn.exchangeRate ?? grn.financials?.exchangeRate ?? '1'));
+    setLandedCostTotal(String(grn.landedCostTotal ?? grn.financials?.landedCostTotal ?? '0'));
     setGrnLines(grn.lines || []);
     setStagedAttachments(Array.isArray(grn.attachments) ? [...grn.attachments] : []);
     setShowModal(true);
@@ -1845,6 +1870,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         creditNoteNumber: isTaxOfficial && isReturn ? creditNoteNumber : '',
         creditNoteDate: isTaxOfficial && isReturn ? creditNoteDate : '',
         etaPortalRegistered: isTaxOfficial ? Boolean(etaPortalRegistered) : false,
+        exchangeRate: computedTotals.currency === 'EGP' ? 1 : computedTotals.exchangeRate,
+        landedCostTotal: computedTotals.landedCostTotal,
         notes,
         status: statusToSet,
         version: nextVersion,
@@ -3489,13 +3516,54 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
               {/* Financial Breakdown Summary Box */}
               {computedTotals.hasPricing && (
-                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-3">
+                  {(computedTotals.currency !== 'EGP' || docType !== 'return') && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-2.5 border-b border-slate-200">
+                      {computedTotals.currency !== 'EGP' && (
+                        <div>
+                          <label className="block text-[11px] font-bold text-indigo-800 mb-1">
+                            {isAr ? `سعر الصرف (${computedTotals.currency} → EGP)` : `FX Rate (${computedTotals.currency} → EGP)`}
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.01"
+                            disabled={isReadOnly}
+                            value={exchangeRate}
+                            onChange={(e) => setExchangeRate(e.target.value)}
+                            className="w-full p-1.5 border border-indigo-200 rounded-lg bg-white font-mono text-xs font-bold"
+                          />
+                        </div>
+                      )}
+                      {docType !== 'return' && (
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            {isAr ? 'مصاريف شحن / جمارك إضافية (ج.م للرسملة على التكلفة)' : 'Landed Costs — Freight / Customs (EGP)'}
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            disabled={isReadOnly}
+                            value={landedCostTotal}
+                            onChange={(e) => setLandedCostTotal(e.target.value)}
+                            className="w-full p-1.5 border border-slate-300 rounded-lg bg-white font-mono text-xs font-bold"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div>
                       <span className="text-slate-500 block">{isAr ? 'المجموع قبل الضريبة:' : 'Subtotal:'}</span>
                       <span className="font-mono font-extrabold text-slate-800 text-sm">
                         {computedTotals.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} {computedTotals.currency}
                       </span>
+                      {(computedTotals.currency !== 'EGP' || computedTotals.landedCostTotal > 0) && (
+                        <span className="block text-[10px] font-bold text-indigo-700 font-mono">
+                          ≈ {computedTotals.subtotalEgp.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP
+                        </span>
+                      )}
                     </div>
 
                     <div>

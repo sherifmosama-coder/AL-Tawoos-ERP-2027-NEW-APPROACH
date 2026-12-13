@@ -558,6 +558,16 @@ export function computeInvoiceCogsFromTrip(
   };
 }
 
+function resolveSalesCogsAccount(accountingLinks = {}) {
+  return (
+    accountingLinks?.cogsAccount?.primaryCode ||
+    accountingLinks?.cogsAccount?.code ||
+    accountingLinks?.rawMaterialsPurchasesAccount?.primaryCode ||
+    accountingLinks?.rawMaterialsPurchasesAccount?.code ||
+    "3010101"
+  );
+}
+
 export function buildSalesCogsJournalEntry(
   invData = {},
   {
@@ -582,10 +592,7 @@ export function buildSalesCogsJournalEntry(
 
   const isTaxOfficial = !isDN;
 
-  const cogsCode =
-    accountingLinks?.rawMaterialsPurchasesAccount?.primaryCode ||
-    accountingLinks?.rawMaterialsPurchasesAccount?.code ||
-    "3010101";
+  const cogsCode = resolveSalesCogsAccount(accountingLinks);
   const cogsNameAr = "تكلفة البضاعة المباعة (المبيعات)";
 
   const fgInvCode =
@@ -685,10 +692,7 @@ export function buildSalesCogsAdjustmentJournalEntry(
   const isIncrease = delta > 0;
   const absAmt = r2(Math.abs(delta));
 
-  const cogsCode =
-    accountingLinks?.rawMaterialsPurchasesAccount?.primaryCode ||
-    accountingLinks?.rawMaterialsPurchasesAccount?.code ||
-    "3010101";
+  const cogsCode = resolveSalesCogsAccount(accountingLinks);
   const cogsNameAr = "تكلفة البضاعة المباعة (المبيعات)";
   const fgInvCode =
     accountingLinks?.finishedGoodsInventoryAccount?.primaryCode ||
@@ -836,10 +840,7 @@ export function buildSalesReturnCogsJournalEntry(
       ? docType !== "DeliveryNote"
       : docOrOrderData.hasTax !== false && docOrOrderData.isTaxOfficial !== false;
 
-  const cogsCode =
-    accountingLinks?.rawMaterialsPurchasesAccount?.primaryCode ||
-    accountingLinks?.rawMaterialsPurchasesAccount?.code ||
-    "3010101";
+  const cogsCode = resolveSalesCogsAccount(accountingLinks);
   const cogsNameAr = "تكلفة البضاعة المباعة (المبيعات)";
   const fgInvCode =
     accountingLinks?.finishedGoodsInventoryAccount?.primaryCode ||

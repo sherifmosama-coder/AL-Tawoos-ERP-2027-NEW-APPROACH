@@ -1963,6 +1963,28 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
 - **UI & Tooling Major Upgrades (`framer-motion@15.0.2`, `i18next@27.2.12`, `react-i18next@18.0.3`, `lucide-react@1.91.0`, `@types/node@26.6.12`)**:
   - Upgraded all remaining root UI/tooling packages to current majors with zero outdated packages left in root or `functions/`, verified all 158 `lucide-react` import sites resolve cleanly against `lucide-react@1.91.0` exports (0 missing symbols), and verified `i18next@27` / `react-i18next@18`, `tsc --noEmit`, `npm test`, and `vite build`.
 
+---
+
+## 51. End-to-End Stock, Cost Inheritance & Financial Statements Integration (Waves 1–4, 2026-12-13)
+
+- **Wave 1 (`I13`, `I14`, `I15`, `I16` — Direct Inventory JEs, Stock Counts, Opening FG GL & COGS Fallback)**:
+  - Atomic GL posting on `inventoryExecuteFloorCleanout` (`JE-CLN-*`, `3020212` vs `1020201`), `inventoryPostDirectStockAdjustment` (`JE-ADJ-*`), and `inventoryApproveStockCountLines` (`JE-CNT-*`).
+  - `financeSyncOpeningFgInventoryGl` (`JE-OB-FG-INIT` debiting `1020203` vs `20102`) and same-SKU 4-tier COGS/valuation fallback (`resolveBestSameSkuCostPerLarge`: explicit -> historical/depleted pallets -> catalog opening cost -> active BOM estimate).
+- **Wave 2 (`I1`, `I2`, `I7`, `I8` — Delivery COGS Sync, Production Waste, Overheads & Dual-Ledger Return Guard)**:
+  - Delivery Note (`DeliveryNote`) stock movement / dispatch confirmation posts `JE-COGS-*` & updates `salesOrders.deliveredCost` (even without tax invoice conversion); partial Delivery Note conversion posts proportional residual revenue + COGS.
+  - Work Order finish & pallet acceptance capture process-loss waste (`wasteQty`, `wasteValue`, `yieldPct`, `JE-WST-*`) and optional overhead allocation (`laborPerHourRate`, `overheadPerLargeUnit` -> `3010201` / `1020202` -> `1020203`).
+  - Sales Return Orders (`return_deduct` / `return_no_deduct`) write immediate `JE-SRET-ORD-*` Client Credit Notes on `sales_orders` without waiting for `sales_invoices`.
+- **Wave 3 (`I9`, `I19`, `I20`, `I3` — Negative FG Stocktakes, Faulty Returns, WIP Variance & Tax Return JEs)**:
+  - Negative FG stocktake adjustments and `faulty_fg_returns` (`inventoryResolveFaultyFgReturn`, scrap `3020213` vs `1020203` or BOM rework re-staging) integrate directly into FIFO `buildAvailableLotsByCol`.
+  - Work Order finish settles WIP clearing (`JE-WIP-VAR-*`) against actual accepted pallet output; `truckDispatchEngine` enforces `sales_orders.status === 'delivered'` on return handshakes and emits `JE-WRITEOFF-*` (`3020210`/`4010205`) for unresolved shortages/surpluses.
+- **Wave 4 (`I4`, `I5`, `I6`, `I10`, `I11`, `I12`, `I17`, `I18` — Multi-Currency GRN, Work Order Tanks, Future Returns & Treasury Opening)**:
+  - GRN (`goodsReceiptEngine`, `GoodsReceipt`, `cashLedgerEngine`): multi-currency `exchangeRate` + optional EGP `landedCostTotal` capitalization (`2020199`) flow into `stock_ledger` & `JE-{grnId}`; approved GRN edits emit delta-only `stock_ledger` rows and unapproval posts `JE-REV-{grnId}`.
+  - Work Orders (`WorkOrdersMaster`, `palletCogsHelpers`): discrete materials inherit oldest FIFO lot and multi-tank liquid splits blend weighted-average unit cost.
+  - FG Stocktakes (`fgStocktakeEngine`): unpriced surpluses inherit `resolveBestSameSkuCostPerLarge / ratio` so `JE-FGST-*` is never skipped.
+  - Returns & COGS (`truckDispatchEngine`, `palletCogsHelpers`, `salesAccountingHelpers`, `salesAccountingEngine`): `RET-PAL-*` carries `availableFromDate` (blocked before return date); COGS builders check `accountingLinks.cogsAccount` first; `openingQtySmall / ratio` normalized everywhere.
+  - Treasury & Trial Balance (`bankTransactionsEngine`, `rollupsEngine`, `ChartOfAccountsMaster`): `not_yet -> done` transitions execute deferred `clientAllocation` / `duesItems` settlements; `computeMonthlyTrialBalanceRollup` includes native `cash_transactions`; `financeSyncOpeningTreasuryGl` posts idempotent `JE-OB-TREASURY-INIT` (`1020101` + `1020102` vs `20102`).
+
+
 
 
 

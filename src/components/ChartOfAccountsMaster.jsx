@@ -176,7 +176,40 @@ export default function ChartOfAccountsMaster({
   const [expandedJournalEntries, setExpandedJournalEntries] = useState({});
   const [isBackfillingSalesGl, setIsBackfillingSalesGl] = useState(false);
   const [isSyncingOpeningFgGl, setIsSyncingOpeningFgGl] = useState(false);
+  const [isSyncingOpeningTreasuryGl, setIsSyncingOpeningTreasuryGl] = useState(false);
   const [salesGlBackfillNotice, setSalesGlBackfillNotice] = useState('');
+
+  const handleSyncOpeningTreasuryGl = async () => {
+    if (!isGeneralAdmin || isSyncingOpeningTreasuryGl) return;
+    const confirmed = window.confirm(
+      isAr
+        ? 'هل تريد مزامنة القيد الافتتاحي للخزائن (1020101) والبنوك (1020102) في دليل الأستاذ العام؟'
+        : 'Sync the Opening Treasury GL entry (Cash Safes 1020101 & Banks 1020102)?'
+    );
+    if (!confirmed) return;
+    setIsSyncingOpeningTreasuryGl(true);
+    setSalesGlBackfillNotice('');
+    try {
+      const fn = httpsCallable(functions, 'financeSyncOpeningTreasuryGl');
+      const res = await fn({ currentUser });
+      const stats = res.data || {};
+      setSalesGlBackfillNotice(
+        stats.jeId
+          ? isAr
+            ? `تمت مزامنة الأرصدة الافتتاحية للخزائن والبنوك (${stats.jeId}) بإجمالي ${(stats.netTreasury || 0).toLocaleString()} ج.م (خزائن: ${(stats.safesTotal || 0).toLocaleString()} + بنوك: ${(stats.banksNetTotal || 0).toLocaleString()}).`
+            : `Synced Opening Treasury GL (${stats.jeId}): Net ${(stats.netTreasury || 0).toLocaleString()} EGP.`
+          : isAr
+          ? 'لا توجد أرصدة افتتاحية غير صفرية بالخزائن أو البنوك.'
+          : 'No non-zero opening safe or bank balances found.'
+      );
+    } catch (err) {
+      setSalesGlBackfillNotice(
+        err?.message || (isAr ? 'تعذر مزامنة الأرصدة الافتتاحية للخزائن والبنوك' : 'Failed to sync opening treasury GL')
+      );
+    } finally {
+      setIsSyncingOpeningTreasuryGl(false);
+    }
+  };
 
   const handleSyncOpeningFgGl = async () => {
     if (!isGeneralAdmin || isSyncingOpeningFgGl) return;
@@ -2479,6 +2512,25 @@ export default function ChartOfAccountsMaster({
 
                 {isGeneralAdmin && (
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSyncOpeningTreasuryGl}
+                      disabled={isSyncingOpeningTreasuryGl}
+                      title={
+                        isAr
+                          ? 'مزامنة الأرصدة الافتتاحية للخزائن والبنوك مع الأستاذ العام (إدارة عامة فقط)'
+                          : 'Sync Opening Treasury GL 1020101 & 1020102 (General Admin only)'
+                      }
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Database className={`h-3.5 w-3.5 text-sky-600 ${isSyncingOpeningTreasuryGl ? 'animate-spin' : ''}`} />
+                      <span>
+                        {isSyncingOpeningTreasuryGl
+                          ? (isAr ? 'جاري المزامنة...' : 'Syncing Treasury...')
+                          : (isAr ? 'مزامنة الخزائن والبنوك الافتتاحية' : 'Sync Opening Treasury GL')}
+                      </span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={handleSyncOpeningFgGl}

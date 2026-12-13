@@ -2833,10 +2833,16 @@ export function buildGrnJournalEntry({
   attachments = []
 }) {
   const isReturn = docType === 'return' || String(grnId).startsWith('RTN');
-  const subtotal = Number(computedTotals.subtotal) || 0;
-  const totalVat = isTaxOfficial ? (Number(computedTotals.totalVat) || 0) : 0;
-  const totalWht = isTaxOfficial ? (Number(computedTotals.totalWht) || 0) : 0;
-  const netPayable = (subtotal + totalVat - totalWht);
+  const currency = String(computedTotals.currency || 'EGP').trim().toUpperCase();
+  const exchangeRate = currency === 'EGP' ? 1 : Math.max(0.0001, Number(computedTotals.exchangeRate) || 1);
+  const landedCostTotal = Math.max(0, Math.round((Number(computedTotals.landedCostTotal) || 0) * 100) / 100);
+  const roundAmt = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
+  const baseSubtotalEgp = roundAmt((Number(computedTotals.subtotal) || 0) * exchangeRate);
+  const subtotal = roundAmt(baseSubtotalEgp + (!isReturn ? landedCostTotal : 0));
+  const totalVat = isTaxOfficial ? roundAmt((Number(computedTotals.totalVat) || 0) * exchangeRate) : 0;
+  const totalWht = isTaxOfficial ? roundAmt((Number(computedTotals.totalWht) || 0) * exchangeRate) : 0;
+  const netPayable = roundAmt(baseSubtotalEgp + totalVat - totalWht);
 
   // Helper to resolve account name
   const findName = (code, fallback) => {
@@ -2920,6 +2926,19 @@ export function buildGrnJournalEntry({
       subledgerType: 'supplier',
       notes: `صافي المستحق للمورد ${supplierName || supplierId} عن إذن ${grnId}`
     });
+
+    // 5. Credit Accrued Landed Costs (Freight / Customs Clearing) if landedCostTotal > 0
+    if (landedCostTotal > 0) {
+      lines.push({
+        accountCode: '2020199',
+        accountNameAr: findName('2020199', 'مصاريف استيراد وشحن وجمارك مستحقة'),
+        nature: 'credit',
+        debit: 0,
+        credit: landedCostTotal,
+        subledgerType: 'landed_cost',
+        notes: `رسملة تكاليف شحن/جمارك على مخزون إذن ${grnId}`
+      });
+    }
   } else {
     // Return: Reverse the legs
     // Debit Supplier for net payable
@@ -2996,6 +3015,11 @@ export function buildGrnJournalEntry({
     supplierName: supplierName || '',
     status: 'posted',
     financials: {
+      currency: 'EGP',
+      originalCurrency: currency,
+      exchangeRate,
+      landedCostTotal,
+      baseSubtotalEgp,
       subtotal,
       totalVat,
       totalWht,

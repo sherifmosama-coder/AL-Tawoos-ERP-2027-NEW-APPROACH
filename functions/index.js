@@ -38,6 +38,7 @@ import {
   financeRecordChequePrint,
   financeAttachChequeCopy,
   financeSignOffBankStatement,
+  financeSyncOpeningTreasuryGl,
 } from "./finance/bankTransactionsEngine.js";
 import {
   financeSaveGlobalBankOrdering,
@@ -213,6 +214,7 @@ export {
   salesSyncOrderDeliveryGl,
   salesBackfillDeliveredInvoicesGl,
   financeSyncOpeningFgInventoryGl,
+  financeSyncOpeningTreasuryGl,
   financeApplyClientAdvanceToInvoices,
   financeReverseClientAdvanceSettlement,
   financeApplyClientManyToManySettlement,

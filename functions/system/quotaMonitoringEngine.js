@@ -411,6 +411,11 @@ const ERP_FUNCTION_CATALOG = {
     labelEn: "Sync Opening FG Inventory GL",
     labelAr: "ترحيل أرصدة افتتاحية منتج تام للقيود",
   },
+  financeSyncOpeningTreasuryGl: {
+    category: "finance",
+    labelEn: "Sync Opening Treasury GL",
+    labelAr: "ترحيل أرصدة افتتاحية الخزائن والبنوك للقيود",
+  },
   financeApplyClientAdvanceToInvoices: {
     category: "finance",
     labelEn: "Apply Client Advance to Invoices",

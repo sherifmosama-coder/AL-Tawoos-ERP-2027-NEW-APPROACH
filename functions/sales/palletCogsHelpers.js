@@ -148,7 +148,7 @@ function buildBomCostLookupIndexes({
       return;
     }
     (Array.isArray(grn.lines) ? grn.lines : []).forEach((line) => {
-      const price = Number(line?.unitPrice || 0);
+      const price = Number(line?.unitPriceEgp || line?.unitPrice || 0);
       if (price <= 0) return;
       const lineItem = String(line?.itemId || (line?.code ? String(line.code).split("-")[0] : "")).trim();
       const lineVar = String(line?.variantCode || line?.code || lineItem).trim();
@@ -574,7 +574,11 @@ export function buildAvailableLotsByCol({
   itemsMaster = [],
   goodsReceipts = [],
   existingDispatch = null,
+  asOfDate = "",
 } = {}) {
+  const effectiveAsOfDate = String(
+    asOfDate || existingDispatch?.loadingDate || new Date().toISOString().slice(0, 10)
+  ).slice(0, 10);
   const prevPickedByColAndPallet = {};
   (Array.isArray(existingDispatch?.columns) ? existingDispatch.columns : []).forEach((c) => {
     const ck = String(c?.colKey || "");
@@ -719,6 +723,17 @@ export function buildAvailableLotsByCol({
       const palletId = String(pal?.palletId || pal?.id || "").trim();
       if (!palletId) return;
 
+      const prevPicked = Number(prevMap[palletId] || 0);
+      if (
+        pal?.isReturnPallet &&
+        pal?.availableFromDate &&
+        effectiveAsOfDate &&
+        String(pal.availableFromDate).slice(0, 10) > effectiveAsOfDate &&
+        prevPicked <= 0
+      ) {
+        return;
+      }
+
       const qtyLarge = Number(pal?.qtyLarge || 0);
       const dispatched = Math.max(0, Number(pal?.dispatchedQtyLarge || 0));
       const returned = Math.max(0, Number(pal?.returnedQtyLarge || 0));
@@ -726,7 +741,6 @@ export function buildAvailableLotsByCol({
         pal?.remainingQtyLarge !== undefined
           ? Math.max(0, Number(pal.remainingQtyLarge || 0))
           : roundQty(Math.max(0, qtyLarge - dispatched + returned));
-      const prevPicked = Number(prevMap[palletId] || 0);
       const selectableRem = roundQty(baseRem + prevPicked);
       if (selectableRem <= 0) return;
 

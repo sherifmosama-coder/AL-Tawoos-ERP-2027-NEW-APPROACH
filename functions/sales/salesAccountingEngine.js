@@ -813,7 +813,12 @@ export const financeSyncOpeningFgInventoryGl = onCall(
       const p = docSnap.data() || {};
       const opts = Array.isArray(p.packagingOptions) ? p.packagingOptions : [];
       opts.forEach((opt) => {
-        const qtyLarge = Math.max(0, Number(opt?.openingQtyLarge || 0));
+        const ratio = Math.max(1, Number(opt?.packagingRatio || p.packagingRatio || 1));
+        const qtyLarge =
+          Math.max(0, Number(opt?.openingQtyLarge || 0)) ||
+          (Number(opt?.openingQtySmall || 0) > 0
+            ? Math.round((Number(opt.openingQtySmall) / ratio) * 1000) / 1000
+            : 0);
         const costPerLarge = Math.max(0, Number(opt?.openingCostPerLarge || 0));
         if (qtyLarge > 0 && costPerLarge > 0) {
           openingStockVal += qtyLarge * costPerLarge;

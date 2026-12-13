@@ -32,9 +32,71 @@ import {
   resolveServerBankGlCode,
   computeBankTxFieldDiffs,
   buildBankJournalEntryPayload,
+  buildOpeningTreasuryJournalEntry,
   VALID_BANK_TRANX_TYPES,
   assertFinanceOrBankPermission,
 } from "./bankTransactionHelpers.js";
+
+function applyDuesItemsSettlementInTx({
+  tx,
+  duesSnaps = [],
+  duesItems = [],
+  bankTxId,
+  bankAccountId,
+  bankAccountNameAr,
+  tranxType,
+  chequeSerial,
+  refNumber,
+  valueDate,
+  postingDate,
+  actorName,
+  nowIso,
+}) {
+  duesSnaps.forEach((dSnap, idx) => {
+    const reqItem = duesItems[idx];
+    if (!reqItem) return;
+    const existingDue = dSnap.exists ? dSnap.data() : {};
+    const origDue = Number(existingDue.originalDueAmount ?? reqItem.originalDueAmount) || 0;
+    const prevPaid = round2(Number(existingDue.paidAmount) || 0);
+    const remaining = Math.max(0, round2(origDue - prevPaid));
+    const releaseAmt = assertValidDuesReleaseServer({
+      remainingAmount: remaining,
+      releaseAmount: reqItem.releaseAmount,
+      docType: existingDue.docType || reqItem.docType || "invoice",
+    });
+    const nextPaid = round2(prevPaid + releaseAmt);
+    const nextRemaining = Math.max(0, round2(origDue - nextPaid));
+    tx.set(
+      dSnap.ref,
+      {
+        paidAmount: nextPaid,
+        remainingAmount: nextRemaining,
+        status: nextRemaining <= 0.009 ? "closed" : "partially_closed",
+        lastPaymentDate: valueDate || postingDate,
+        lastPaymentMethod: tranxType === "cheque_out" ? "cheque" : "transfer",
+        lastPaymentSource: bankAccountNameAr,
+        bankTxId,
+        bankAccountId,
+        paymentsHistory: [
+          ...(Array.isArray(existingDue.paymentsHistory) ? existingDue.paymentsHistory : []),
+          {
+            bankTxId,
+            amount: releaseAmt,
+            paymentDate: valueDate || postingDate,
+            paymentMethod: tranxType === "cheque_out" ? "cheque" : "transfer",
+            sourceBankId: bankAccountId,
+            chequeNumber: chequeSerial || null,
+            transferRefNumber: refNumber || null,
+            recordedBy: actorName,
+            recordedAt: nowIso,
+          },
+        ],
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  });
+}
 
 function applyBankBalanceMutationInTx(tx, bankRef, bankData, delta, nowIso) {
   if (!bankRef || !bankData || !delta) return;
@@ -223,9 +285,10 @@ export const financePostBankTransaction = onCall(
     const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
 
     const duesItems =
-      status === "done" && payload.partnerType === "supplier" && Array.isArray(payload.duesItems)
+      payload.partnerType === "supplier" && Array.isArray(payload.duesItems)
         ? payload.duesItems
         : [];
+    const activeDuesToSettle = status === "done" ? duesItems : [];
 
     const result = await db.runTransaction(async (tx) => {
       // ─── READ PHASE ───
@@ -240,7 +303,7 @@ export const financePostBankTransaction = onCall(
         targetBankRef ? tx.get(targetBankRef) : Promise.resolve(null),
         safeRef ? tx.get(safeRef) : Promise.resolve(null),
         Promise.all(
-          duesItems.map((it) => tx.get(db.collection("dues_settlements").doc(String(it.id || "").trim())))
+          activeDuesToSettle.map((it) => tx.get(db.collection("dues_settlements").doc(String(it.id || "").trim())))
         ),
       ]);
 
@@ -322,6 +385,8 @@ export const financePostBankTransaction = onCall(
         attachments: Array.isArray(payload.attachments) ? payload.attachments : [],
         clientAllocation: payload.clientAllocation || null,
         duesItems: duesItems || [],
+        clientAllocationApplied: status === "done" && Boolean(payload.clientAllocation && payload.partnerType === "client" && debit > 0),
+        duesSettled: status === "done" && activeDuesToSettle.length > 0 && credit > 0,
         allocatedAmount: 0,
         unallocatedAmount: round2(debit > 0 ? debit : credit),
         settlementRefs: [],
@@ -470,49 +535,21 @@ export const financePostBankTransaction = onCall(
         });
       }
 
-      if (status === "done" && duesItems.length > 0 && credit > 0) {
-        duesSnaps.forEach((dSnap, idx) => {
-          const reqItem = duesItems[idx];
-          const existingDue = dSnap.exists ? dSnap.data() : {};
-          const origDue = Number(existingDue.originalDueAmount ?? reqItem.originalDueAmount) || 0;
-          const prevPaid = round2(Number(existingDue.paidAmount) || 0);
-          const remaining = Math.max(0, round2(origDue - prevPaid));
-          const releaseAmt = assertValidDuesReleaseServer({
-            remainingAmount: remaining,
-            releaseAmount: reqItem.releaseAmount,
-            docType: existingDue.docType || reqItem.docType || "invoice",
-          });
-          const nextPaid = round2(prevPaid + releaseAmt);
-          const nextRemaining = Math.max(0, round2(origDue - nextPaid));
-          tx.set(
-            dSnap.ref,
-            {
-              paidAmount: nextPaid,
-              remainingAmount: nextRemaining,
-              status: nextRemaining <= 0.009 ? "closed" : "partially_closed",
-              lastPaymentDate: valueDate || postingDate,
-              lastPaymentMethod: tranxType === "cheque_out" ? "cheque" : "transfer",
-              lastPaymentSource: mainDoc.bankAccountNameAr,
-              bankTxId: txId,
-              bankAccountId,
-              paymentsHistory: [
-                ...(Array.isArray(existingDue.paymentsHistory) ? existingDue.paymentsHistory : []),
-                {
-                  bankTxId: txId,
-                  amount: releaseAmt,
-                  paymentDate: valueDate || postingDate,
-                  paymentMethod: tranxType === "cheque_out" ? "cheque" : "transfer",
-                  sourceBankId: bankAccountId,
-                  chequeNumber: mainDoc.chequeSerial || null,
-                  transferRefNumber: mainDoc.refNumber || null,
-                  recordedBy: actor.effectiveUserName,
-                  recordedAt: nowIso,
-                },
-              ],
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true }
-          );
+      if (status === "done" && activeDuesToSettle.length > 0 && credit > 0) {
+        applyDuesItemsSettlementInTx({
+          tx,
+          duesSnaps,
+          duesItems: activeDuesToSettle,
+          bankTxId: txId,
+          bankAccountId,
+          bankAccountNameAr: mainDoc.bankAccountNameAr,
+          tranxType,
+          chequeSerial: mainDoc.chequeSerial,
+          refNumber: mainDoc.refNumber,
+          valueDate,
+          postingDate,
+          actorName: actor.effectiveUserName,
+          nowIso,
         });
       }
 
@@ -548,8 +585,28 @@ export const financeUpdateBankTransaction = onCall(
 
     const db = getFirestore();
     const nowIso = new Date().toISOString();
-    const linksSnap = await db.collection("system_config").doc("accounting_links").get();
+    const [linksSnap, preTxSnap] = await Promise.all([
+      db.collection("system_config").doc("accounting_links").get(),
+      db.collection("bank_transactions").doc(txId).get(),
+    ]);
     const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+    const preTx = preTxSnap.exists ? preTxSnap.data() : {};
+    const targetNextStatus = normalizeBankTxStatus(patch.status ?? preTx.status);
+    const targetPartnerType = String(patch.partnerType ?? preTx.partnerType ?? "").trim();
+    const effClientAllocation =
+      patch.clientAllocation !== undefined ? patch.clientAllocation : preTx.clientAllocation || null;
+    const effDuesItems = Array.isArray(patch.duesItems)
+      ? patch.duesItems
+      : Array.isArray(preTx.duesItems)
+        ? preTx.duesItems
+        : [];
+    const clientPrefetch =
+      targetNextStatus === "done" &&
+      targetPartnerType === "client" &&
+      !preTx.clientAllocationApplied &&
+      effClientAllocation
+        ? await prefetchClientAllocationContext(db, effClientAllocation)
+        : null;
 
     const updatedResult = await db.runTransaction(async (tx) => {
       // ─── READ PHASE ───
@@ -639,6 +696,39 @@ export const financeUpdateBankTransaction = onCall(
       const nextStatus = normalizeBankTxStatus(patch.status ?? existing.status);
       const nextDebit = round2(Math.max(0, Number(patch.debit ?? existing.debit) || 0));
       const nextCredit = round2(Math.max(0, Number(patch.credit ?? existing.credit) || 0));
+      const nextPartnerType = String(patch.partnerType ?? existing.partnerType ?? "").trim();
+      const nextClientAlloc =
+        patch.clientAllocation !== undefined ? patch.clientAllocation : existing.clientAllocation || null;
+      const nextDuesItems = Array.isArray(patch.duesItems)
+        ? patch.duesItems
+        : Array.isArray(existing.duesItems)
+          ? existing.duesItems
+          : [];
+      const shouldApplyDeferredClientAlloc =
+        nextStatus === "done" &&
+        !existing.clientAllocationApplied &&
+        nextPartnerType === "client" &&
+        nextDebit > 0 &&
+        Boolean(clientPrefetch && nextClientAlloc);
+      const shouldSettleDeferredDues =
+        nextStatus === "done" &&
+        !existing.duesSettled &&
+        nextPartnerType === "supplier" &&
+        nextCredit > 0 &&
+        nextDuesItems.length > 0;
+
+      const [clientPreRead, deferredDuesSnaps] = await Promise.all([
+        shouldApplyDeferredClientAlloc
+          ? readClientAllocationSnapsInTx(tx, db, { voucherId: txId, prefetch: clientPrefetch })
+          : Promise.resolve(null),
+        shouldSettleDeferredDues
+          ? Promise.all(
+              nextDuesItems.map((it) =>
+                tx.get(db.collection("dues_settlements").doc(String(it.id || "").trim()))
+              )
+            )
+          : Promise.resolve([]),
+      ]);
       const nextFeeAmount = round2(Math.max(0, Number(patch.feeAmount ?? existing.feeAmount) || 0));
       const nextPostingDate = String(patch.postingDate ?? existing.postingDate ?? nowIso.slice(0, 10)).trim();
       const nextExpectedDate = String(patch.expectedValueDate ?? existing.expectedValueDate ?? nextPostingDate).trim();
@@ -728,6 +818,10 @@ export const financeUpdateBankTransaction = onCall(
         allocatedAmount: prevAllocated,
         unallocatedAmount: round2(Math.max(0, nextGrossAmt - prevAllocated)),
         settlementRefs: Array.isArray(existing.settlementRefs) ? existing.settlementRefs : [],
+        clientAllocation: nextClientAlloc,
+        duesItems: nextDuesItems,
+        clientAllocationApplied: Boolean(existing.clientAllocationApplied || (shouldApplyDeferredClientAlloc && clientPreRead)),
+        duesSettled: Boolean(existing.duesSettled || shouldSettleDeferredDues),
         updatedAt: nowIso,
       };
 
@@ -1005,6 +1099,40 @@ export const financeUpdateBankTransaction = onCall(
             );
           }
         }
+      }
+
+      if (shouldApplyDeferredClientAlloc && clientPrefetch && clientPreRead) {
+        applyClientAllocationWritesInTx(tx, db, {
+          voucherId: txId,
+          voucherDate: nextValueDate || nextPostingDate,
+          safeId: nextBankId,
+          safeName: updatedDoc.bankAccountNameAr,
+          amountInEGP: nextDebit,
+          clientId: updatedDoc.partnerId,
+          clientName: updatedDoc.partnerName,
+          prefetch: clientPrefetch,
+          preRead: clientPreRead,
+          actor,
+          nowIso,
+        });
+      }
+
+      if (shouldSettleDeferredDues && deferredDuesSnaps.length > 0) {
+        applyDuesItemsSettlementInTx({
+          tx,
+          duesSnaps: deferredDuesSnaps,
+          duesItems: nextDuesItems,
+          bankTxId: txId,
+          bankAccountId: nextBankId,
+          bankAccountNameAr: updatedDoc.bankAccountNameAr,
+          tranxType: updatedDoc.tranxType,
+          chequeSerial: updatedDoc.chequeSerial,
+          refNumber: updatedDoc.refNumber,
+          valueDate: nextValueDate,
+          postingDate: nextPostingDate,
+          actorName: actor.effectiveUserName,
+          nowIso,
+        });
       }
 
       writeAuditLogInTx(tx, db, {
@@ -1557,6 +1685,76 @@ export const financeSignOffBankStatement = onCall(
       reconciledAt: nowIso,
       reconciledBy: actor.effectiveUserName,
       lockedTxCount: inPeriodRefs.length,
+    };
+  }
+);
+
+export const financeSyncOpeningTreasuryGl = onCall(
+  { region: "me-central1", cors: true, maxInstances: 5 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    if (!caller.isGeneralAdmin) {
+      throw new HttpsError(
+        "permission-denied",
+        "Only General Admin can sync Opening Treasury (Safes & Banks) GL entries."
+      );
+    }
+
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const [safesSnap, banksSnap, linksSnap] = await Promise.all([
+      db.collection("cash_safes").get(),
+      db.collection("corporate_banks").get(),
+      db.collection("system_config").doc("accounting_links").get(),
+    ]);
+
+    const safes = safesSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const banks = banksSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+
+    const jeDoc = buildOpeningTreasuryJournalEntry({
+      safes,
+      banks,
+      accountingLinks,
+      actorName: actor.effectiveUserName,
+      nowIso,
+    });
+
+    if (!jeDoc) {
+      return {
+        success: true,
+        jeId: null,
+        safesTotal: 0,
+        banksNetTotal: 0,
+        netTreasury: 0,
+        message: "No non-zero opening safe or bank balances found.",
+      };
+    }
+
+    await db.runTransaction(async (tx) => {
+      const jeRef = db.collection("journal_entries").doc(jeDoc.id);
+      const jeSnap = await tx.get(jeRef);
+      const prevCreatedAt = jeSnap.exists ? jeSnap.data()?.createdAt || nowIso : nowIso;
+      tx.set(jeRef, { ...jeDoc, createdAt: prevCreatedAt });
+      writeAuditLogInTx(tx, db, {
+        action: "FINANCE_SYNC_OPENING_TREASURY_GL",
+        module: "finance",
+        collectionName: "journal_entries",
+        docId: jeDoc.id,
+        actor,
+        summary: `Synced Opening Treasury GL ${jeDoc.id} (Safes: ${jeDoc.financials.safesTotal} EGP, Banks: ${jeDoc.financials.banksNetTotal} EGP)`,
+      });
+    });
+
+    return {
+      success: true,
+      jeId: jeDoc.id,
+      safesTotal: jeDoc.financials.safesTotal,
+      banksNetTotal: jeDoc.financials.banksNetTotal,
+      netTreasury: jeDoc.financials.netTreasury,
     };
   }
 );
