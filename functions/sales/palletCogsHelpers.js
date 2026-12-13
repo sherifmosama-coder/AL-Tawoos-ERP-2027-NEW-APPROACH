@@ -127,7 +127,7 @@ export function computeHistoricalPalletAvgCostPerLarge({
   return 0;
 }
 
-function buildBomCostLookupIndexes({
+export function buildBomCostLookupIndexes({
   itemsMaster = [],
   goodsReceipts = [],
   intermediateRecipes = [],
