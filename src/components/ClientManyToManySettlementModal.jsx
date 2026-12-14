@@ -25,11 +25,17 @@ import {
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import { useNotification } from '../context/NotificationContext';
 import { round2 } from '../utils/clientContractsEngine';
+import {
+  isClientBankReceipt,
+  isClientCashReceipt,
+  resolveTxUnallocatedAmount,
+} from '../utils/duesSyncHelpers';
 
 export default function ClientManyToManySettlementModal({
   isOpen,
   onClose,
   initialClientId = '',
+  initialTab = 'settle',
   clients = [],
   bankTransactions = [],
   cashTransactions = [],
@@ -42,7 +48,7 @@ export default function ClientManyToManySettlementModal({
 }) {
   const { toast, showAlert } = useNotification();
 
-  const [activeTab, setActiveTab] = useState('settle'); // 'settle' | 'history'
+  const [activeTab, setActiveTab] = useState(initialTab || 'settle'); // 'settle' | 'prepare' | 'history'
   const [selectedClientId, setSelectedClientId] = useState(initialClientId || '');
   const [settlementDate, setSettlementDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
@@ -61,7 +67,7 @@ export default function ClientManyToManySettlementModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setActiveTab('settle');
+    setActiveTab(initialTab || 'settle');
     setSelectedClientId(initialClientId || clients[0]?.id || '');
     setSettlementDate(new Date().toISOString().slice(0, 10));
     setNotes('');
@@ -93,20 +99,14 @@ export default function ClientManyToManySettlementModal({
   const clearedBankReceipts = useMemo(() => {
     if (!selectedClientId) return [];
     return (bankTransactions || [])
-      .filter(
-        (t) =>
-          !t.isDeleted &&
-          t.status === 'done' &&
-          Number(t.debit) > 0 &&
-          t.partnerType === 'client' &&
-          t.partnerId === selectedClientId
-      )
+      .filter((t) => {
+        if (!isClientBankReceipt(t) || t.status !== 'done') return false;
+        const cid = String(t.clientAllocation?.clientId || t.partnerId || '').trim();
+        return cid === selectedClientId;
+      })
       .map((t) => {
         const gross = round2(Number(t.debit) || 0);
-        const alloc = round2(Number(t.allocatedAmount) || 0);
-        const avail = round2(
-          t.unallocatedAmount !== undefined ? Number(t.unallocatedAmount) : Math.max(0, gross - alloc)
-        );
+        const avail = resolveTxUnallocatedAmount(t, gross);
         return { ...t, grossAmount: gross, availableAmount: avail };
       })
       .filter((t) => t.availableAmount > 0.01)
@@ -115,34 +115,37 @@ export default function ClientManyToManySettlementModal({
 
   const awaitingClearingBankReceipts = useMemo(() => {
     if (!selectedClientId) return [];
-    return (bankTransactions || []).filter(
-      (t) =>
-        !t.isDeleted &&
-        ['not_yet', 'expected'].includes(t.status) &&
-        Number(t.debit) > 0 &&
-        t.partnerType === 'client' &&
-        t.partnerId === selectedClientId
-    );
+    return (bankTransactions || []).filter((t) => {
+      if (!isClientBankReceipt(t) || !['not_yet', 'expected'].includes(t.status)) return false;
+      const cid = String(t.clientAllocation?.clientId || t.partnerId || '').trim();
+      return cid === selectedClientId;
+    });
   }, [bankTransactions, selectedClientId]);
 
   const postedCashCollections = useMemo(() => {
     if (!selectedClientId) return [];
     return (cashTransactions || [])
       .filter((v) => {
-        if (v.status !== 'posted' || v.direction !== 'in' || v.type !== 'collection') return false;
+        if (!isClientCashReceipt(v) || v.status !== 'posted') return false;
         const cid = v.clientAllocation?.clientId || v.subAccountId || '';
         return cid === selectedClientId;
       })
       .map((v) => {
         const gross = round2(Number(v.amountInEGP ?? v.amount) || 0);
-        const alloc = round2(Number(v.allocatedAmount) || 0);
-        const avail = round2(
-          v.unallocatedAmount !== undefined ? Number(v.unallocatedAmount) : Math.max(0, gross - alloc)
-        );
+        const avail = resolveTxUnallocatedAmount(v, gross);
         return { ...v, grossAmount: gross, availableAmount: avail };
       })
       .filter((v) => v.availableAmount > 0.01)
       .sort((a, b) => String(a.date || a.createdAt || '').localeCompare(String(b.date || b.createdAt || '')));
+  }, [cashTransactions, selectedClientId]);
+
+  const pendingApprovalCashCollections = useMemo(() => {
+    if (!selectedClientId) return [];
+    return (cashTransactions || []).filter((v) => {
+      if (!isClientCashReceipt(v) || v.status !== 'pending_approval') return false;
+      const cid = v.clientAllocation?.clientId || v.subAccountId || '';
+      return cid === selectedClientId;
+    });
   }, [cashTransactions, selectedClientId]);
 
   const openAdvances = useMemo(() => {
@@ -355,6 +358,50 @@ export default function ClientManyToManySettlementModal({
     }
   };
 
+  const handleSubmitPreparedCollection = async () => {
+    const itemsPayload = Object.entries(selectedTargets)
+      .filter(([, amt]) => Number(amt) > 0)
+      .map(([docId, amt]) => ({ docId, amount: round2(Number(amt)) }));
+
+    if (!selectedClientId || itemsPayload.length === 0) {
+      showAlert(
+        isAr ? 'بيانات غير مكتملة' : 'Missing Selection',
+        isAr ? 'يرجى اختيار العميل وفاتورة واحدة على الأقل بمبلغ موجب.' : 'Select a client and at least one invoice with positive amount.'
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const fn = httpsCallable(functions, 'financePrepareClientCollectionVoucher');
+      const res = await fn({
+        clientId: selectedClientId,
+        clientName,
+        collectionDate: settlementDate,
+        notes,
+        items: itemsPayload,
+        currentUser: currentUser
+          ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr }
+          : null,
+      });
+      const batchId = res?.data?.batchId || 'COL-PREP';
+      toast.success(
+        isAr
+          ? `تم إعداد إذن التحصيل (${batchId}) بمبلغ ${totals.targetTotal.toLocaleString()} ج.م — متاح الآن للاختيار في الخزينة والبنوك.`
+          : `Prepared Collection Voucher (${batchId}) for ${totals.targetTotal.toLocaleString()} EGP — ready in Cash Safes & Banks.`
+      );
+      onClose();
+    } catch (err) {
+      console.error('Prepare client collection failed:', err);
+      showAlert(
+        isAr ? 'خطأ في الإعداد' : 'Prepare Failed',
+        err?.message || (isAr ? 'تعذر إعداد إذن التحصيل.' : 'Failed to prepare collection voucher.')
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleReverseSettlement = async (stlId) => {
     const reason = String(reverseReasonMap[stlId] || '').trim();
     if (!reason) {
@@ -421,6 +468,15 @@ export default function ClientManyToManySettlementModal({
                 }`}
               >
                 {isAr ? 'تخصيص وتسوية' : 'Allocate & Settle'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('prepare')}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  activeTab === 'prepare' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {isAr ? 'إعداد إذن تحصيل (مُجهز)' : 'Prepare Voucher'}
               </button>
               <button
                 type="button"
@@ -495,12 +551,33 @@ export default function ClientManyToManySettlementModal({
         </div>
 
         {/* Body */}
-        {activeTab === 'settle' ? (
+        {activeTab === 'settle' || activeTab === 'prepare' ? (
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
             {/* Dual-Pane M2M Split */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              {/* LEFT PANE: RECEIPTS, ADVANCES & DEDUCTIONS POOL (5 cols) */}
-              <div className="lg:col-span-5 space-y-3">
+              {activeTab === 'prepare' ? (
+                <div className="lg:col-span-4 space-y-3">
+                  <div className="bg-indigo-50/80 border border-indigo-200 rounded-2xl p-4 space-y-2.5 text-xs text-indigo-950">
+                    <div className="font-black text-sm text-indigo-900 flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <span>{isAr ? 'إعداد إذن تحصيل عميل مُجهز' : 'Prepare Client Collection Voucher'}</span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-indigo-900/90 font-semibold">
+                      {isAr
+                        ? 'اختر فواتير العميل وحدد المبلغ المقرر تحصيله لكل فاتورة لإصدار إذن تحصيل مُجهز (COL-PREP). يمكن لمسؤول الخزينة أو البنك اختيار هذا الإذن عند استلام النقدية أو الشيك/التحويل، أما أي تحصيل يُسجل بدون إذن تحصيل فيُعتبر دفعة مقدمة (2020205) حتى ربطه هنا لاحقاً.'
+                        : 'Select client invoices and confirm expected collection amounts per invoice to issue a Prepared Collection Voucher (COL-PREP). Safe & Bank operators can pick it up when receiving cash, transfer, or cheque.'}
+                    </p>
+                    <div className="pt-2 border-t border-indigo-200/70 flex items-center justify-between font-bold">
+                      <span>{isAr ? 'صافي إذن التحصيل:' : 'Prepared Total:'}</span>
+                      <span className="font-mono font-black text-indigo-800 text-sm">
+                        {totals.targetTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* LEFT PANE: RECEIPTS, ADVANCES & DEDUCTIONS POOL (5 cols) */
+                <div className="lg:col-span-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-black text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
                     <Wallet className="w-4 h-4 text-emerald-600" />
@@ -733,17 +810,40 @@ export default function ClientManyToManySettlementModal({
                   </div>
                 )}
 
-                {/* E. Awaiting Clearing Cheques / Pending Bank Receipts (Read-Only Warning) */}
-                {awaitingClearingBankReceipts.length > 0 && (
+                {/* E. Awaiting Clearing Cheques / Pending Cash Vouchers (Read-Only Warning) */}
+                {(awaitingClearingBankReceipts.length > 0 || pendingApprovalCashCollections.length > 0) && (
                   <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-3 space-y-2">
                     <div className="flex items-center justify-between text-[11px] font-extrabold text-amber-900">
                       <span className="flex items-center gap-1.5">
                         <Clock className="w-3.5 h-3.5 text-amber-600" />
-                        {isAr ? 'شيكات / تحويلات بانتظار التحصيل (غير قابلة للتسوية بعد)' : 'Awaiting Clearing (Not Yet / Expected)'}
+                        {isAr ? 'تحصيلات قيد الانتظار (بنوك أو خزينة — غير قابلة للتسوية بعد)' : 'Awaiting Clearing / Cash Approval'}
                       </span>
-                      <span className="font-mono">{awaitingClearingBankReceipts.length}</span>
+                      <span className="font-mono">{awaitingClearingBankReceipts.length + pendingApprovalCashCollections.length}</span>
                     </div>
                     <div className="space-y-1.5 max-h-28 overflow-y-auto">
+                      {pendingApprovalCashCollections.map((v) => (
+                        <div key={v.id} className="flex items-center justify-between text-[11px] bg-white/80 px-2.5 py-1.5 rounded-lg border border-amber-200/80">
+                          <div>
+                            <span className="font-mono font-bold text-slate-800">{v.id}</span>
+                            <span className="ms-2 px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                              {isAr ? 'بانتظار اعتماد الخزينة' : 'pending_approval'}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-slate-900">{Number(v.amountInEGP ?? v.amount ?? 0).toLocaleString()}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }));
+                                onClose();
+                              }}
+                              className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold cursor-pointer"
+                            >
+                              {isAr ? 'الخزائن' : 'Safes'}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
                       {awaitingClearingBankReceipts.map((t) => (
                         <div key={t.id} className="flex items-center justify-between text-[11px] bg-white/80 px-2.5 py-1.5 rounded-lg border border-amber-200/80">
                           <div>
@@ -775,23 +875,26 @@ export default function ClientManyToManySettlementModal({
                   </div>
                 )}
               </div>
+              )}
 
-              {/* RIGHT PANE: TARGET OPEN SALES INVOICES (7 cols) */}
-              <div className="lg:col-span-7 space-y-3">
+              {/* RIGHT PANE: TARGET OPEN SALES INVOICES */}
+              <div className={`${activeTab === 'prepare' ? 'lg:col-span-8' : 'lg:col-span-7'} space-y-3`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-xs font-black text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
                     <Receipt className="w-4 h-4 text-indigo-600" />
                     <span>{isAr ? '٢. فواتير العميل المفتوحة (تخصيص 1 إلى متعدد)' : '2. Target Open Sales Invoices'}</span>
                   </h4>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAutoDistributeFifo}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold transition cursor-pointer shadow-xs"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'توزيع تلقائي (أقدم استحقاقاً أولاً FIFO)' : 'Auto-Distribute FIFO'}</span>
-                    </button>
+                    {activeTab === 'settle' && (
+                      <button
+                        type="button"
+                        onClick={handleAutoDistributeFifo}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold transition cursor-pointer shadow-xs"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'توزيع تلقائي (أقدم استحقاقاً أولاً FIFO)' : 'Auto-Distribute FIFO'}</span>
+                      </button>
+                    )}
                     {Object.keys(selectedTargets).length > 0 && (
                       <button
                         type="button"
@@ -1004,29 +1107,33 @@ export default function ClientManyToManySettlementModal({
         )}
 
         {/* Footer Live Match Summary */}
-        {activeTab === 'settle' && (
+        {(activeTab === 'settle' || activeTab === 'prepare') && (
           <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
             <div className="flex flex-wrap items-center gap-4 text-xs">
-              <div>
-                <span className="text-slate-500 font-bold">{isAr ? 'إجمالي المصادر والخصومات:' : 'Sources + Deductions:'}</span>{' '}
-                <span className="font-mono font-black text-emerald-700">{totals.availableTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP</span>
-              </div>
+              {activeTab === 'settle' && (
+                <div>
+                  <span className="text-slate-500 font-bold">{isAr ? 'إجمالي المصادر والخصومات:' : 'Sources + Deductions:'}</span>{' '}
+                  <span className="font-mono font-black text-emerald-700">{totals.availableTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP</span>
+                </div>
+              )}
               <div>
                 <span className="text-slate-500 font-bold">{isAr ? 'المخصص للفواتير:' : 'Allocated to Invoices:'}</span>{' '}
                 <span className="font-mono font-black text-indigo-700">{totals.targetTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP</span>
               </div>
-              <div
-                className={`px-2.5 py-1 rounded-full font-mono font-black text-[11px] border flex items-center gap-1 ${
-                  totals.isMatched
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                    : 'bg-amber-50 text-amber-800 border-amber-300'
-                }`}
-              >
-                {totals.isMatched ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                <span>
-                  {isAr ? 'الفرق:' : 'Diff:'} {totals.diff.toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP
-                </span>
-              </div>
+              {activeTab === 'settle' && (
+                <div
+                  className={`px-2.5 py-1 rounded-full font-mono font-black text-[11px] border flex items-center gap-1 ${
+                    totals.isMatched
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                      : 'bg-amber-50 text-amber-800 border-amber-300'
+                  }`}
+                >
+                  {totals.isMatched ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+                  <span>
+                    {isAr ? 'الفرق:' : 'Diff:'} {totals.diff.toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -1037,15 +1144,27 @@ export default function ClientManyToManySettlementModal({
               >
                 {isAr ? 'إغلاق' : 'Close'}
               </button>
-              <button
-                type="button"
-                disabled={isSubmitting || !totals.isMatched}
-                onClick={handleSubmitSettlement}
-                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black disabled:opacity-45 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
-              >
-                {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Handshake className="w-4 h-4" />}
-                <span>{isAr ? 'اعتماد وتنفيذ التسوية المتعددة' : 'Post Many-to-Many Settlement'}</span>
-              </button>
+              {activeTab === 'prepare' ? (
+                <button
+                  type="button"
+                  disabled={isSubmitting || totals.targetTotal <= 0}
+                  onClick={handleSubmitPreparedCollection}
+                  className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black disabled:opacity-45 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+                >
+                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  <span>{isAr ? 'إصدار إذن التحصيل للخزينة والبنك' : 'Issue Prepared Collection Voucher'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isSubmitting || !totals.isMatched}
+                  onClick={handleSubmitSettlement}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black disabled:opacity-45 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+                >
+                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Handshake className="w-4 h-4" />}
+                  <span>{isAr ? 'اعتماد وتنفيذ التسوية المتعددة' : 'Post Many-to-Many Settlement'}</span>
+                </button>
+              )}
             </div>
           </div>
         )}

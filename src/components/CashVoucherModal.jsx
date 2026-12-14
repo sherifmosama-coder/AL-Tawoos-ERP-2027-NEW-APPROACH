@@ -144,6 +144,10 @@ export default function CashVoucherModal({
     return accountingLinks?.suppliersAccount?.primaryCode || accountingLinks?.suppliersAccount?.code || '2020101';
   }, [accountingLinks]);
 
+  const defaultSupplierAdvanceAccount = useMemo(() => {
+    return accountingLinks?.supplierAdvancesAccount?.primaryCode || accountingLinks?.supplierAdvancesAccount?.code || '1020407';
+  }, [accountingLinks]);
+
   const defaultClientAccount = useMemo(() => {
     return accountingLinks?.clientsAccount?.primaryCode || accountingLinks?.clientsAccount?.code || '1020301';
   }, [accountingLinks]);
@@ -153,10 +157,14 @@ export default function CashVoucherModal({
   }, [accountingLinks]);
 
   // Two-Tier Accounting state
-  const [mainAccount, setMainAccount] = useState(() => (isOutflow ? '2020101' : '1020301'));
+  const [mainAccount, setMainAccount] = useState(() => (isOutflow ? '1020407' : '2020205'));
   const [subAccountId, setSubAccountId] = useState('');
   const [subAccountName, setSubAccountName] = useState('');
   const [targetSafeId, setTargetSafeId] = useState('');
+
+  // Prepared Payment / Collection Vouchers from #dues_tracking
+  const [preparedVouchers, setPreparedVouchers] = useState([]);
+  const [selectedPreparedBatchId, setSelectedPreparedBatchId] = useState('');
 
   // Salaries specific state
   const [payrollPeriod, setPayrollPeriod] = useState(() => {
@@ -166,18 +174,13 @@ export default function CashVoucherModal({
 
   // Clients specific state
   const [clientReference, setClientReference] = useState('');
-  const [clientCollectionMode, setClientCollectionMode] = useState('invoices'); // 'invoices' | 'advance'
+  const [clientCollectionMode, setClientCollectionMode] = useState('advance'); // 'invoices' | 'advance' (defaults In-Advance until linked or Prepared Voucher selected)
   const [selectedClientBranchId, setSelectedClientBranchId] = useState('all');
   const [clientInvoices, setClientInvoices] = useState([]);
   const [selectedClientInvoices, setSelectedClientInvoices] = useState({});
   const [loadingClientInvoices, setLoadingClientInvoices] = useState(false);
   const [clientOpenDeductions, setClientOpenDeductions] = useState([]);
   const [selectedClientDeductions, setSelectedClientDeductions] = useState({});
-
-  // Supplier invoices allocation state
-  const [supplierInvoices, setSupplierInvoices] = useState([]);
-  const [selectedInvoices, setSelectedInvoices] = useState({});
-  const [loadingInvoices, setLoadingInvoices] = useState(false);
 
   // Tax classification state
   const [taxDocumentType, setTaxDocumentType] = useState('no_document');
@@ -200,14 +203,26 @@ export default function CashVoucherModal({
 
   // Sync when initialType changes or default accounts resolve
   useEffect(() => {
+    setSelectedPreparedBatchId('');
     if (initialType === 'collection') {
       setVoucherType('collection');
-      setMainAccount(defaultClientAccount);
+      setClientCollectionMode('advance');
+      setMainAccount(defaultClientAdvanceAccount);
     } else {
       setVoucherType('disbursement');
-      setMainAccount(defaultSupplierAccount);
+      setMainAccount(defaultSupplierAdvanceAccount);
     }
-  }, [initialType, defaultClientAccount, defaultSupplierAccount]);
+  }, [initialType, defaultClientAdvanceAccount, defaultSupplierAdvanceAccount]);
+
+  // Subscribe to open Prepared Vouchers from #dues_tracking while modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const q = query(collection(db, 'dues_batches'), where('executionStatus', '==', 'prepared_for_treasury'));
+    const unsub = onSnapshot(q, (snap) => {
+      setPreparedVouchers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    return () => unsub();
+  }, [isOpen]);
 
   // Pre-select client when launched from Client Receivables Sub-Tab
   useEffect(() => {
@@ -458,76 +473,60 @@ export default function CashVoucherModal({
     }
   };
 
-  // Load Open POs & GRNs when a supplier is selected
-  useEffect(() => {
-    if (accountRole !== 'supplier' || !subAccountId) {
-      setSupplierInvoices([]);
-      setSelectedInvoices({});
+  const matchingPreparedVouchers = useMemo(() => {
+    if (!subAccountId) return [];
+    if (accountRole === 'supplier' && isOutflow) {
+      return preparedVouchers.filter(
+        (b) => b.voucherKind !== 'client_collection' && b.supplierId === subAccountId
+      );
+    }
+    if (accountRole === 'client' && isInflow) {
+      return preparedVouchers.filter(
+        (b) => b.voucherKind === 'client_collection' && b.clientId === subAccountId
+      );
+    }
+    return [];
+  }, [preparedVouchers, accountRole, isOutflow, isInflow, subAccountId]);
+
+  const activePreparedBatch = useMemo(
+    () => matchingPreparedVouchers.find((b) => b.id === selectedPreparedBatchId) || null,
+    [matchingPreparedVouchers, selectedPreparedBatchId]
+  );
+
+  const handleSelectPreparedBatch = (batchId) => {
+    if (!batchId) {
+      setSelectedPreparedBatchId('');
+      if (accountRole === 'supplier' && isOutflow) {
+        setMainAccount(defaultSupplierAdvanceAccount);
+      } else if (accountRole === 'client' && isInflow) {
+        setClientCollectionMode('advance');
+        setMainAccount(defaultClientAdvanceAccount);
+        setSelectedClientInvoices({});
+      }
       return;
     }
-
-    let isMounted = true;
-    setLoadingInvoices(true);
-
-    const fetchSupplierDocs = async () => {
-      try {
-        const poQuery = query(
-          collection(db, 'purchase_orders'),
-          where('supplierId', '==', subAccountId)
-        );
-        const grnQuery = query(
-          collection(db, 'goods_receipts'),
-          where('supplierId', '==', subAccountId)
-        );
-
-        const [poSnap, grnSnap] = await Promise.all([getDocs(poQuery), getDocs(grnQuery)]);
-        const docsList = [];
-
-        poSnap.forEach((doc) => {
-          const d = doc.data();
-          if (d.status !== 'cancelled' && (Number(d.totalAmount) || Number(d.finalTotal) || 0) > 0) {
-            docsList.push({
-              id: doc.id,
-              type: 'PO',
-              docNumber: d.poNumber || doc.id,
-              date: d.createdAt?.slice(0, 10) || d.date || '',
-              total: Number(d.totalAmount) || Number(d.finalTotal) || 0,
-              notes: d.notes || d.description || ''
-            });
-          }
-        });
-
-        grnSnap.forEach((doc) => {
-          const d = doc.data();
-          if (d.status !== 'cancelled') {
-            docsList.push({
-              id: doc.id,
-              type: 'GRN',
-              docNumber: d.grnNumber || doc.id,
-              date: d.createdAt?.slice(0, 10) || d.receivedDate || '',
-              total: Number(d.totalAmount) || Number(d.finalAmount) || 0,
-              invoiceNumber: d.supplierInvoiceNumber || d.invoiceNumber || '',
-              notes: d.notes || ''
-            });
-          }
-        });
-
-        if (isMounted) {
-          setSupplierInvoices(docsList);
-        }
-      } catch (err) {
-        console.warn('Error fetching supplier documents:', err);
-      } finally {
-        if (isMounted) setLoadingInvoices(false);
-      }
-    };
-
-    fetchSupplierDocs();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [accountRole, subAccountId]);
+    const batch = matchingPreparedVouchers.find((b) => b.id === batchId);
+    if (!batch) return;
+    setSelectedPreparedBatchId(batch.id);
+    setAmount(String(round2(Number(batch.netReleaseAmount) || 0)));
+    setCurrency('EGP');
+    setExchangeRate(1);
+    setTaxDocumentType(batch.isTaxOfficial ? 'taxable' : 'non_taxable');
+    if (batch.notes && !description) {
+      setDescription(batch.notes);
+    }
+    if (accountRole === 'supplier') {
+      setMainAccount(defaultSupplierAccount);
+    } else if (accountRole === 'client') {
+      setMainAccount(defaultClientAccount);
+      setClientCollectionMode('invoices');
+      const allocMap = {};
+      (batch.allocations || []).forEach((a) => {
+        if (a?.docId) allocMap[a.docId] = Number(a.amount) || 0;
+      });
+      setSelectedClientInvoices(allocMap);
+    }
+  };
 
   // Load Unpaid Sales Invoices / DNs + Contractual Due Dates & Open Deductions when a client is selected
   useEffect(() => {
@@ -789,26 +788,6 @@ export default function CashVoucherModal({
     return Math.round((receiptEgpEquivalent - clientAllocatedTotal) * 100) / 100;
   }, [clientAllocatedTotal, receiptEgpEquivalent]);
 
-  // Toggle invoice allocation
-  const handleToggleInvoice = (inv) => {
-    setSelectedInvoices((prev) => {
-      const updated = { ...prev };
-      if (updated[inv.id]) {
-        delete updated[inv.id];
-      } else {
-        updated[inv.id] = inv.total || 0;
-      }
-
-      // Auto-sum amount from allocated invoices
-      const sum = Object.values(updated).reduce((acc, v) => acc + (Number(v) || 0), 0);
-      if (sum > 0) {
-        setAmount(String(sum));
-      }
-
-      return updated;
-    });
-  };
-
   // Safe theme inheritance
   const safeTheme = SAFE_THEMES[safe?.color] || SAFE_THEMES.blue;
   const safeDisplayName = isAr ? safe?.nameAr : (safe?.nameEn || safe?.nameAr);
@@ -1053,11 +1032,8 @@ export default function CashVoucherModal({
         accountsMaster,
         subAccountId,
         subAccountName: accountRole === 'worker' ? `${subAccountName} [${payrollPeriod}]` : subAccountName,
-        supplierAllocation: accountRole === 'supplier' && subAccountId ? {
-          supplierId: subAccountId,
-          invoiceIds: Object.keys(selectedInvoices),
-          allocatedAmounts: selectedInvoices
-        } : null,
+        preparedDuesBatchId: selectedPreparedBatchId || null,
+        supplierAllocation: null,
         clientAllocation: clientAllocationPayload,
         taxDocumentType,
         taxDetails: taxDocumentType === 'taxable' ? {
@@ -1227,13 +1203,17 @@ export default function CashVoucherModal({
                   step="0.5"
                   min="0.5"
                   required
+                  readOnly={Boolean(activePreparedBatch)}
                   value={amount}
                   onChange={(e) => {
+                    if (activePreparedBatch) return;
                     setAmount(e.target.value);
                     setErrorMsg('');
                   }}
                   placeholder="0.00"
-                  className={`w-full px-3 py-2 text-xl font-black font-mono border rounded-xl focus:outline-none focus:ring-2 bg-white transition ${
+                  className={`w-full px-3 py-2 text-xl font-black font-mono border rounded-xl focus:outline-none focus:ring-2 transition ${
+                    activePreparedBatch ? 'bg-slate-100 cursor-not-allowed opacity-90' : 'bg-white'
+                  } ${
                     isOutflow
                       ? 'text-rose-700 border-rose-300 focus:ring-rose-500'
                       : 'text-emerald-700 border-emerald-300 focus:ring-emerald-500'
@@ -1439,8 +1419,8 @@ export default function CashVoucherModal({
                     setMainAccount(val);
                     setSubAccountId('');
                     setSubAccountName('');
+                    setSelectedPreparedBatchId('');
                     setSelectedClientBranchId('all');
-                    setSelectedInvoices({});
                     setSelectedClientInvoices({});
                   }}
                   isAr={isAr}
@@ -1482,8 +1462,8 @@ export default function CashVoucherModal({
                       const opt = subAccountOptions.find((o) => String(o.value) === String(val));
                       setSubAccountId(val);
                       setSubAccountName(opt?.label || val);
+                      setSelectedPreparedBatchId('');
                       setSelectedClientBranchId('all');
-                      setSelectedInvoices({});
                       setSelectedClientInvoices({});
                     }}
                     isAr={isAr}
@@ -1546,6 +1526,44 @@ export default function CashVoucherModal({
 
                 {voucherType === 'collection' && subAccountId && (
                   <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/60 space-y-3">
+                    {/* Prepared Collection Voucher Picker (if prepared in #dues_tracking) */}
+                    {matchingPreparedVouchers.length > 0 && (
+                      <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-extrabold text-indigo-900">
+                          <span>
+                            {isAr
+                              ? `ربط بإذن تحصيل مُجهز من متابعة المستحقات (${matchingPreparedVouchers.length}):`
+                              : `Link Prepared Collection Voucher (${matchingPreparedVouchers.length}):`}
+                          </span>
+                          {selectedPreparedBatchId && (
+                            <button
+                              type="button"
+                              onClick={() => handleSelectPreparedBatch('')}
+                              className="text-rose-700 hover:underline font-bold cursor-pointer"
+                            >
+                              {isAr ? 'فك الارتباط' : 'Unlink'}
+                            </button>
+                          )}
+                        </div>
+                        <select
+                          value={selectedPreparedBatchId}
+                          onChange={(e) => handleSelectPreparedBatch(e.target.value)}
+                          className="w-full p-2 border border-indigo-300 rounded-lg text-xs font-bold bg-white"
+                        >
+                          <option value="">
+                            {isAr
+                              ? '-- بدون إذن مُجهز (تحصيل عادي / دفعة مقدمة) --'
+                              : '-- None (Direct / In-Advance Collection) --'}
+                          </option>
+                          {matchingPreparedVouchers.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.id} — {Number(b.netReleaseAmount || 0).toLocaleString()} EGP ({(b.allocations || []).length} inv • {b.paymentDate})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
                     {/* 2-Mode Toggle: Invoice Allocation vs Advance Payment */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-extrabold text-slate-800 text-xs flex items-center gap-1.5">
@@ -1879,51 +1897,60 @@ export default function CashVoucherModal({
               </div>
             )}
 
-            {/* Supplier Invoices / POs Linking & Allocation */}
-            {accountRole === 'supplier' && subAccountId && (
-              <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/50 space-y-2.5">
+            {/* Supplier Prepared Voucher Linking & In-Advance Treatment */}
+            {accountRole === 'supplier' && subAccountId && isOutflow && (
+              <div className="border border-slate-200 rounded-xl p-3 bg-slate-50/70 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="font-extrabold text-slate-800 text-xs flex items-center gap-1.5">
-                    <Layers className="h-4 w-4 text-slate-500" />
-                    <span>{isAr ? 'سداد فواتير وأوامر الشراء (Purchase Invoices Allocation):' : 'Allocate Against Purchase Documents:'}</span>
+                    <Layers className="h-4 w-4 text-indigo-600" />
+                    <span>
+                      {isAr
+                        ? 'ربط بإذن سداد مُجهز من متابعة المستحقات:'
+                        : 'Link Prepared Supplier Payment Voucher (#dues_tracking):'}
+                    </span>
                   </span>
-                  <span className="text-[11px] text-slate-400">
-                    {loadingInvoices ? (isAr ? 'جاري التحميل...' : 'Loading...') : `${supplierInvoices.length} ${isAr ? 'مستند متاح' : 'Docs Available'}`}
-                  </span>
+                  {selectedPreparedBatchId && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPreparedBatch('')}
+                      className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                    >
+                      {isAr ? 'فك الارتباط' : 'Unlink'}
+                    </button>
+                  )}
                 </div>
 
-                {supplierInvoices.length === 0 && !loadingInvoices ? (
-                  <p className="text-slate-400 text-xs py-2">
-                    {isAr ? 'لا توجد أوامر شراء أو أذون استلام مفتوحة لهذا المورد حالياً (يمكن المتابعة بدفعة حرة).' : 'No open POs/GRNs found for this supplier (you may proceed with an open payment).'}
-                  </p>
+                {matchingPreparedVouchers.length > 0 ? (
+                  <select
+                    value={selectedPreparedBatchId}
+                    onChange={(e) => handleSelectPreparedBatch(e.target.value)}
+                    className="w-full p-2 border border-indigo-300 rounded-xl text-xs font-bold bg-white"
+                  >
+                    <option value="">
+                      {isAr
+                        ? `-- بدون إذن سداد (يُرحّل كدفعة مقدمة للمورد ${defaultSupplierAdvanceAccount}) --`
+                        : `-- None (Record as In-Advance on ${defaultSupplierAdvanceAccount}) --`}
+                    </option>
+                    {matchingPreparedVouchers.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.id} — {Number(b.netReleaseAmount || 0).toLocaleString()} EGP ({(b.allocatedItems || []).length}{' '}
+                        {isAr ? 'مستند' : 'doc'} • {b.paymentDate})
+                      </option>
+                    ))}
+                  </select>
                 ) : (
-                  <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
-                    {supplierInvoices.map((inv) => {
-                      const isSelected = Boolean(selectedInvoices[inv.id]);
-                      return (
-                        <div
-                          key={inv.id}
-                          onClick={() => handleToggleInvoice(inv)}
-                          className={`p-2.5 rounded-lg border flex items-center justify-between cursor-pointer transition text-xs ${
-                            isSelected ? 'bg-emerald-50 border-emerald-300 text-emerald-950 font-bold' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            {isSelected ? <CheckSquare className="h-4 w-4 text-emerald-600 shrink-0" /> : <Square className="h-4 w-4 text-slate-300 shrink-0" />}
-                            <div>
-                              <span className="font-mono font-extrabold text-slate-900">{inv.docNumber}</span>
-                              <span className="text-[10px] text-slate-400 mx-1.5 font-normal">({inv.type} • {inv.date})</span>
-                              {inv.invoiceNumber && (
-                                <span className="text-[10px] text-purple-700 font-mono">فاتورة: {inv.invoiceNumber}</span>
-                              )}
-                            </div>
-                          </div>
-                          <span className="font-mono font-black text-slate-900">
-                            {inv.total.toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
-                          </span>
-                        </div>
-                      );
-                    })}
+                  <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 font-semibold">
+                    {isAr
+                      ? `لا توجد أذون سداد مُجهزة لهذا المورد حالياً. سيتم تسجيل السداد كدفعة مقدمة على حساب (${defaultSupplierAdvanceAccount}) ويمكن ربطه بأذون الاستلام (GRN) لاحقاً من متابعة المستحقات.`
+                      : `No prepared payment vouchers for this supplier. Disbursement defaults to In-Advance (${defaultSupplierAdvanceAccount}) and can be linked to GRNs later inside #dues_tracking.`}
+                  </div>
+                )}
+
+                {activePreparedBatch && (
+                  <div className="text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 font-bold">
+                    {isAr
+                      ? `✓ مرتبط بالإذن (${activePreparedBatch.id}) — حساب المراقبة (${defaultSupplierAccount}) — المبلغ: ${Number(activePreparedBatch.netReleaseAmount || 0).toLocaleString()} ج.م`
+                      : `✓ Linked to ${activePreparedBatch.id} — AP GL (${defaultSupplierAccount}) — Amount: ${Number(activePreparedBatch.netReleaseAmount || 0).toLocaleString()} EGP`}
                   </div>
                 )}
               </div>

@@ -567,6 +567,7 @@ export default function BankChequesWorkspace({
           refNumber: issueForm.chequeSerial.trim(),
           partnerType: issueForm.partnerId ? 'supplier' : '',
           partnerId: issueForm.partnerId,
+          counterAccountCode: issueForm.partnerId ? '1020407' : '',
           partnerName: issueForm.partnerName.trim() || payee,
           payeeDisplayName: payee,
           isCrossed: issueForm.isCrossed,

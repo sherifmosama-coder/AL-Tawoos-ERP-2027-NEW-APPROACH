@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
 import {
   Wallet,
   Receipt,
@@ -17,7 +18,11 @@ import {
   ArrowUpRight,
   Vault,
   ArrowRightLeft,
+  Landmark,
+  CheckCircle2,
+  Sparkles,
 } from 'lucide-react';
+import { useNotification } from '../context/NotificationContext';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import ClientManyToManySettlementModal from './ClientManyToManySettlementModal';
 import {
@@ -32,30 +37,41 @@ import {
   normalizeDateStr,
   round2
 } from '../utils/clientContractsEngine';
+import {
+  computeClientReceiptPools,
+  buildClientReceiptsFeed,
+} from '../utils/duesSyncHelpers';
 
 export default function ClientReceivablesSubTab({
   cashSafes = [],
   bankAccounts = [],
   bankTransactions = [],
+  cashTransactions: propCashTransactions,
+  paymentBatches = [],
   focusedClientTarget = null,
   currentUser = null,
   onOpenClientCollection
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+  const { toast, showAlert } = useNotification();
 
   const [salesInvoices, setSalesInvoices] = useState([]);
   const [clients, setClients] = useState([]);
   const [contractDocs, setContractDocs] = useState([]);
-  const [cashTransactions, setCashTransactions] = useState([]);
+  const [localCashTransactions, setLocalCashTransactions] = useState([]);
+  const cashTransactions = propCashTransactions !== undefined ? propCashTransactions : localCashTransactions;
   const [clientAdvances, setClientAdvances] = useState([]);
   const [clientSettlements, setClientSettlements] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [isM2mModalOpen, setIsM2mModalOpen] = useState(false);
   const [m2mInitialClientId, setM2mInitialClientId] = useState('');
+  const [m2mInitialTab, setM2mInitialTab] = useState('settle');
+  const [onlyUnlinkedReceipts, setOnlyUnlinkedReceipts] = useState(false);
+  const [cancellingClientPrepId, setCancellingClientPrepId] = useState('');
 
-  const [viewMode, setViewMode] = useState('invoices'); // 'invoices' | 'clients_forecast'
+  const [viewMode, setViewMode] = useState('invoices'); // 'invoices' | 'clients_forecast' | 'all_receipts'
   const [searchTerm, setSearchTerm] = useState('');
   const [clientFilter, setClientFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
@@ -80,9 +96,13 @@ export default function ClientReceivablesSubTab({
       onSnapshot(collection(db, 'client_contracts'), (snap) => {
         setContractDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       }),
-      onSnapshot(collection(db, 'cash_transactions'), (snap) => {
-        setCashTransactions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      }),
+      ...(propCashTransactions === undefined
+        ? [
+            onSnapshot(collection(db, 'cash_transactions'), (snap) => {
+              setLocalCashTransactions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            })
+          ]
+        : []),
       onSnapshot(collection(db, 'client_advances'), (snap) => {
         setClientAdvances(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       }),
@@ -370,54 +390,83 @@ export default function ClientReceivablesSubTab({
       .sort((a, b) => b.netExpected - a.netExpected);
   }, [openInvoiceRecords, openDeductionsByClient, clientsById, clientFilter, searchTerm]);
 
-  // 5B. Per-Client Unallocated Receipts & Awaiting Clearing Pools
-  const receiptPoolByClient = useMemo(() => {
-    const map = {};
-    const ensure = (cid) => {
-      if (!cid) return null;
-      if (!map[cid]) map[cid] = { clearedUnalloc: 0, cashUnalloc: 0, advOpen: 0, awaitingClearing: 0, totalReady: 0 };
-      return map[cid];
-    };
-    (bankTransactions || []).forEach((t) => {
-      if (t.isDeleted || t.partnerType !== 'client' || !t.partnerId || !(Number(t.debit) > 0)) return;
-      const entry = ensure(t.partnerId);
-      if (t.status === 'done') {
-        const gross = round2(Number(t.debit) || 0);
-        const avail = t.unallocatedAmount !== undefined ? round2(Number(t.unallocatedAmount) || 0) : round2(Math.max(0, gross - (Number(t.allocatedAmount) || 0)));
-        if (avail > 0.01) entry.clearedUnalloc = round2(entry.clearedUnalloc + avail);
-      } else if (['not_yet', 'expected'].includes(t.status)) {
-        entry.awaitingClearing = round2(entry.awaitingClearing + (Number(t.debit) || 0));
-      }
-    });
-    (cashTransactions || []).forEach((v) => {
-      if (v.status !== 'posted' || v.direction !== 'in' || v.type !== 'collection') return;
-      const cid = v.clientAllocation?.clientId || v.subAccountId || '';
-      const entry = ensure(cid);
-      if (!entry) return;
-      const gross = round2(Number(v.amountInEGP ?? v.amount) || 0);
-      const avail = v.unallocatedAmount !== undefined ? round2(Number(v.unallocatedAmount) || 0) : round2(Math.max(0, gross - (Number(v.allocatedAmount) || 0)));
-      if (avail > 0.01) entry.cashUnalloc = round2(entry.cashUnalloc + avail);
-    });
-    (clientAdvances || []).forEach((a) => {
-      if (['reversed', 'closed', 'applied'].includes(a.status)) return;
-      const rem = round2(Number(a.remainingAmount) || 0);
-      if (rem <= 0.01) return;
-      const entry = ensure(a.clientId);
-      if (entry) entry.advOpen = round2(entry.advOpen + rem);
-    });
-    Object.values(map).forEach((e) => {
-      e.totalReady = round2(e.clearedUnalloc + e.cashUnalloc + e.advOpen);
-    });
-    return map;
-  }, [bankTransactions, cashTransactions, clientAdvances]);
-
-  const totalUnallocatedPoolAllClients = useMemo(
-    () => round2(Object.values(receiptPoolByClient).reduce((s, e) => s + e.totalReady, 0)),
-    [receiptPoolByClient]
+  // 5B. Per-Client Unallocated Receipts & Awaiting Clearing/Approval Pools (SSOT)
+  const clientPoolResult = useMemo(
+    () =>
+      computeClientReceiptPools({
+        bankTransactions,
+        cashTransactions,
+        clientAdvances,
+        clients,
+      }),
+    [bankTransactions, cashTransactions, clientAdvances, clients]
   );
 
-  const openM2mSettlementModal = (cid = '') => {
+  const receiptPoolByClient = useMemo(() => {
+    const out = {};
+    Object.entries(clientPoolResult.byClient || {}).forEach(([cid, entry]) => {
+      out[cid] = {
+        ...entry,
+        clearedUnalloc: entry.bankUnalloc,
+        awaitingClearing: entry.totalPending,
+      };
+    });
+    return out;
+  }, [clientPoolResult]);
+
+  const totalUnallocatedPoolAllClients = clientPoolResult.totals?.totalReadyUnallocated || 0;
+  const totalPendingReceiptsAllClients = clientPoolResult.totals?.totalPendingReceipts || 0;
+
+  const clientReceiptsFeed = useMemo(() => {
+    const all = buildClientReceiptsFeed({
+      bankTransactions,
+      cashTransactions,
+      clientAdvances,
+      clients,
+    });
+    const q = searchTerm.trim().toLowerCase();
+    return all.filter((row) => {
+      if (clientFilter !== 'all' && row.clientId !== clientFilter) return false;
+      if (onlyUnlinkedReceipts && row.allocationState === 'allocated') return false;
+      if (dueDateFrom && row.date < dueDateFrom) return false;
+      if (dueDateTo && row.date > dueDateTo) return false;
+      if (q) {
+        const hay = `${row.sourceId} ${row.ref} ${row.clientName} ${row.accountLabel} ${row.description}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [bankTransactions, cashTransactions, clientAdvances, clients, clientFilter, onlyUnlinkedReceipts, dueDateFrom, dueDateTo, searchTerm]);
+
+  const preparedClientVouchers = useMemo(
+    () =>
+      (paymentBatches || []).filter(
+        (b) =>
+          b.voucherKind === 'client_collection' &&
+          b.executionStatus === 'prepared_for_treasury' &&
+          (clientFilter === 'all' || b.clientId === clientFilter)
+      ),
+    [paymentBatches, clientFilter]
+  );
+
+  const handleCancelClientPrepared = async (batch) => {
+    setCancellingClientPrepId(batch.id);
+    try {
+      const fn = httpsCallable(functions, 'financeCancelPreparedDuesVoucher');
+      await fn({ batchId: batch.id, currentUser });
+      toast.success(
+        isAr ? `تم إلغاء إذن التحصيل المُجهز (${batch.id})` : `Prepared voucher ${batch.id} cancelled.`
+      );
+    } catch (err) {
+      showAlert(isAr ? 'خطأ' : 'Error', err?.message || 'Failed to cancel voucher');
+    } finally {
+      setCancellingClientPrepId('');
+    }
+  };
+
+  const openM2mSettlementModal = (cid = '', tab = 'settle') => {
     setM2mInitialClientId(cid || (clientFilter !== 'all' ? clientFilter : clients[0]?.id || ''));
+    setM2mInitialTab(tab);
     setIsM2mModalOpen(true);
   };
 
@@ -451,8 +500,8 @@ export default function ClientReceivablesSubTab({
 
   return (
     <div className="space-y-4">
-      {/* 5-Card Forecast KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      {/* 6-Card Forecast KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between text-xs text-slate-500 font-semibold mb-1">
             <span>{isAr ? 'إجمالي الفواتير المفتوحة' : 'Gross Open Receivables'}</span>
@@ -486,6 +535,27 @@ export default function ClientReceivablesSubTab({
           </div>
         </div>
 
+        <button
+          type="button"
+          onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '')}
+          className="bg-sky-50/70 hover:bg-sky-50 p-4 rounded-2xl border border-sky-200 shadow-xs text-start transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between text-xs text-sky-900 font-semibold mb-1">
+            <span>{isAr ? 'تحصيلات غير مخصصة' : 'Unallocated Receipts'}</span>
+            <ArrowRightLeft className="h-4 w-4 text-sky-600" />
+          </div>
+          <div className="text-lg font-black font-mono text-sky-800">
+            {totalUnallocatedPoolAllClients.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+            <span className="text-xs font-normal text-sky-600">EGP</span>
+          </div>
+          <div className="text-[11px] text-sky-700 mt-1">
+            {isAr ? 'تحت التحصيل/الاعتماد:' : 'Pending Clearing/Appr:'}{' '}
+            <span className="font-mono font-bold">
+              {totalPendingReceiptsAllClients.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+            </span>
+          </div>
+        </button>
+
         <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-xs">
           <div className="flex items-center justify-between text-xs text-rose-700 font-semibold mb-1">
             <span>{isAr ? 'فواتير متأخرة الاستحقاق' : 'Overdue Receivables'}</span>
@@ -509,10 +579,70 @@ export default function ClientReceivablesSubTab({
         </div>
       </div>
 
+      {/* PREPARED CLIENT COLLECTION VOUCHERS QUEUE */}
+      {preparedClientVouchers.length > 0 && (
+        <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-3.5 space-y-2">
+          <div className="flex items-center justify-between text-xs font-extrabold text-indigo-900">
+            <span className="flex items-center gap-1.5">
+              <Sparkles className="h-4 w-4 text-indigo-600" />
+              {isAr
+                ? `أذون تحصيل عملاء مُجهزة بانتظار الخزينة أو البنك (${preparedClientVouchers.length})`
+                : `Prepared Client Collection Vouchers Awaiting Safe / Bank (${preparedClientVouchers.length})`}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+            {preparedClientVouchers.map((b) => (
+              <div key={b.id} className="bg-white border border-indigo-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-mono font-black text-indigo-900 truncate">{b.id}</div>
+                  <div className="font-bold text-slate-800 truncate">{b.clientName || b.clientId}</div>
+                  <div className="text-[10px] text-slate-500">
+                    {b.paymentDate} • {(b.allocations || []).length} {isAr ? 'فاتورة' : 'invoice(s)'}
+                  </div>
+                </div>
+                <div className="text-end shrink-0 space-y-1">
+                  <div className="font-mono font-black text-emerald-700">
+                    {Number(b.netReleaseAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP
+                  </div>
+                  <div className="flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }))
+                      }
+                      className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
+                    >
+                      {isAr ? 'البنوك' : 'Banks'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }))
+                      }
+                      className="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                    >
+                      {isAr ? 'الخزائن' : 'Safes'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cancellingClientPrepId === b.id}
+                      onClick={() => handleCancelClientPrepared(b)}
+                      className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {isAr ? 'إلغاء' : 'Cancel'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* View Toggle & Filters */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setViewMode('invoices')}
@@ -531,24 +661,63 @@ export default function ClientReceivablesSubTab({
             >
               {isAr ? `توقعات التحصيل حسب العميل (${clientForecastRows.length})` : `Client Net Forecast (${clientForecastRows.length})`}
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('all_receipts')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
+                viewMode === 'all_receipts' ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <Landmark className="w-3.5 h-3.5" />
+              <span>
+                {isAr
+                  ? `سجل كافة التحصيلات (خزينة / بنوك / مقدم) (${clientReceiptsFeed.length})`
+                  : `All Receipts Ledger (${clientReceiptsFeed.length})`}
+              </span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition cursor-pointer shadow-xs"
-          >
-            <ArrowRightLeft className="w-4 h-4" />
-            <span>{isAr ? 'تسوية وتخصيص التحصيلات (M2M)' : 'Settle & Allocate Receipts (M2M)'}</span>
-            {totalUnallocatedPoolAllClients > 0.01 && (
-              <span className="px-2 py-0.5 rounded-full bg-white/20 font-mono text-[10px]">
-                {totalUnallocatedPoolAllClients.toLocaleString()} EGP
-              </span>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '', 'prepare')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition cursor-pointer shadow-xs"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{isAr ? 'إعداد إذن تحصيل (مُجهز)' : 'Prepare Collection Voucher'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '', 'settle')}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition cursor-pointer shadow-xs"
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              <span>{isAr ? 'تسوية وتخصيص التحصيلات (M2M)' : 'Settle & Allocate Receipts (M2M)'}</span>
+              {totalUnallocatedPoolAllClients > 0.01 && (
+                <span className="px-2 py-0.5 rounded-full bg-white/20 font-mono text-[10px]">
+                  {totalUnallocatedPoolAllClients.toLocaleString()} EGP
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {viewMode === 'all_receipts' && (
+            <button
+              type="button"
+              onClick={() => setOnlyUnlinkedReceipts((v) => !v)}
+              className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                onlyUnlinkedReceipts
+                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {isAr
+                ? onlyUnlinkedReceipts ? '✓ غير المربوطة / المقدمة فقط' : 'تصفية: غير المربوطة فقط'
+                : onlyUnlinkedReceipts ? '✓ Unlinked / In-Advance Only' : 'Filter: Unlinked Only'}
+            </button>
+          )}
           <div className="relative flex-1 min-w-[200px]">
             <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
             <input
@@ -680,6 +849,22 @@ export default function ClientReceivablesSubTab({
                             {r.branchName && (
                               <span className="text-[10px] text-slate-500">{r.branchName}</span>
                             )}
+                            {(receiptPoolByClient[r.clientId]?.totalReady || 0) > 0.01 && (
+                              <button
+                                type="button"
+                                onClick={() => openM2mSettlementModal(r.clientId)}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[9px] font-black font-mono cursor-pointer"
+                              >
+                                {isAr ? 'غير مخصص:' : 'Unalloc:'}{' '}
+                                {receiptPoolByClient[r.clientId].totalReady.toLocaleString()}
+                              </button>
+                            )}
+                            {(receiptPoolByClient[r.clientId]?.totalPending || 0) > 0.01 && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold font-mono">
+                                {isAr ? 'معلق:' : 'Pending:'}{' '}
+                                {receiptPoolByClient[r.clientId].totalPending.toLocaleString()}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-3">
@@ -728,6 +913,130 @@ export default function ClientReceivablesSubTab({
                       </tr>
                     );
                   })
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : viewMode === 'all_receipts' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'المستند / القناة' : 'Source / Channel'}</th>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'العميل' : 'Client'}</th>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'الحساب / الخزينة' : 'Account / Safe'}</th>
+                  <th className="py-3 px-3 text-start font-extrabold">{isAr ? 'التاريخ' : 'Date'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'إجمالي التحصيل' : 'Gross'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'المخصص' : 'Allocated'}</th>
+                  <th className="py-3 px-3 text-end font-extrabold">{isAr ? 'غير مخصص' : 'Unallocated'}</th>
+                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'الحالة' : 'Status'}</th>
+                  <th className="py-3 px-3 text-center font-extrabold">{isAr ? 'إجراء' : 'Action'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {clientReceiptsFeed.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-12 text-center text-slate-400 font-bold">
+                      {isAr ? 'لا توجد تحصيلات أو دفعات مقدمة مطابقة.' : 'No matching client receipts or advances.'}
+                    </td>
+                  </tr>
+                ) : (
+                  clientReceiptsFeed.map((rc) => (
+                    <tr key={rc.uid} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3">
+                        <div className="font-mono font-black text-slate-900">{rc.sourceId}</div>
+                        <div className="text-[10px] text-slate-500 flex flex-wrap items-center gap-1">
+                          <span>
+                            {rc.channel === 'bank_cheque'
+                              ? isAr ? 'شيك وارد' : 'Incoming Cheque'
+                              : rc.channel === 'bank_transfer'
+                                ? isAr ? 'تحويل بنكي وارد' : 'Bank Transfer In'
+                                : rc.channel === 'client_advance'
+                                  ? isAr ? 'دفعة عميل مقدمة' : 'Client Advance'
+                                  : isAr ? 'سند تحصيل خزينة' : 'Cash Receipt'}
+                          </span>
+                          {rc.isInAdvanceGl && (
+                            <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-bold">
+                              {isAr ? 'دفعة مقدمة (2020205)' : 'In-Advance (2020205)'}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900">{rc.clientName || '—'}</div>
+                        <div className="text-[10px] font-mono text-slate-400">{rc.clientId || '—'}</div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700 font-semibold">
+                        <div>{rc.accountLabel}</div>
+                        {rc.ref && rc.ref !== rc.sourceId && (
+                          <div className="text-[10px] font-mono text-slate-400">#{rc.ref}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 font-mono text-slate-600">{rc.date || '—'}</td>
+                      <td className="py-3 px-3 text-end font-mono font-bold text-slate-900">
+                        {rc.grossAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-3 px-3 text-end font-mono font-semibold text-emerald-700">
+                        {rc.allocatedAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="py-3 px-3 text-end font-mono font-black text-sky-700">
+                        {rc.unallocatedAmount > 0.01
+                          ? rc.unallocatedAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })
+                          : '—'}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        {rc.allocationState === 'awaiting_clearing' || rc.allocationState === 'awaiting_approval' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                            <Clock className="w-3 h-3" />
+                            {rc.allocationState === 'awaiting_approval'
+                              ? isAr ? 'بانتظار اعتماد الخزينة' : 'Pending Approval'
+                              : isAr ? 'شيك/تحويل تحت التحصيل' : 'Awaiting Clearing'}
+                          </span>
+                        ) : rc.allocationState === 'allocated' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            <CheckCircle2 className="w-3 h-3" />
+                            {isAr ? 'مخصص بالكامل' : 'Fully Allocated'}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
+                            {rc.allocationState === 'partial'
+                              ? isAr ? 'مخصص جزئياً' : 'Partial'
+                              : isAr ? 'غير مخصص' : 'Unallocated'}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {rc.unallocatedAmount > 0.01 && rc.clientId && (
+                            <button
+                              type="button"
+                              onClick={() => openM2mSettlementModal(rc.clientId)}
+                              className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition cursor-pointer"
+                            >
+                              {isAr ? 'تسوية' : 'Settle'}
+                            </button>
+                          )}
+                          {(rc.sourceType === 'bank_tx' || rc.sourceType === 'cash_tx') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (rc.sourceType === 'bank_tx') {
+                                  window.__appFocusBankTxId = rc.sourceId;
+                                  window.dispatchEvent(new CustomEvent('app_focus_bank_tx', { detail: { txId: rc.sourceId } }));
+                                  window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }));
+                                } else {
+                                  window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }));
+                                }
+                              }}
+                              className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold transition cursor-pointer"
+                            >
+                              {isAr ? 'المصدر' : 'Source'}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>
@@ -872,6 +1181,7 @@ export default function ClientReceivablesSubTab({
         isOpen={isM2mModalOpen}
         onClose={() => setIsM2mModalOpen(false)}
         initialClientId={m2mInitialClientId}
+        initialTab={m2mInitialTab}
         clients={clients}
         bankTransactions={bankTransactions}
         cashTransactions={cashTransactions}

@@ -411,6 +411,26 @@ const ERP_FUNCTION_CATALOG = {
     labelEn: "Issue WHT Tax Certificate",
     labelAr: "إصدار إشعار خصم ضريبي (WHT)",
   },
+  financeAllocateSupplierPaymentsToDues: {
+    category: "finance",
+    labelEn: "Allocate Supplier Payments to Dues",
+    labelAr: "تخصيص دفعات الموردين على المستحقات",
+  },
+  financeReverseSupplierPaymentAllocation: {
+    category: "finance",
+    labelEn: "Reverse Supplier Payment Allocation",
+    labelAr: "عكس تخصيص دفعات مورد",
+  },
+  financePrepareClientCollectionVoucher: {
+    category: "finance",
+    labelEn: "Prepare Client Collection Voucher",
+    labelAr: "إعداد إذن تحصيل عميل لمتابعة المستحقات",
+  },
+  financeCancelPreparedDuesVoucher: {
+    category: "finance",
+    labelEn: "Cancel Prepared Dues Voucher",
+    labelAr: "إلغاء إذن سداد/تحصيل مُجهز",
+  },
   financeSyncOpeningFgInventoryGl: {
     category: "finance",
     labelEn: "Sync Opening FG Inventory GL",

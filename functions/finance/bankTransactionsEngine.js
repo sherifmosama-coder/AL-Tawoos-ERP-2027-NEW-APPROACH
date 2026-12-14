@@ -24,7 +24,8 @@ import {
   applyClientReversalWritesInTx,
 } from "./clientReceivablesEngine.js";
 import { buildServerReversalJournalEntry } from "./journalEngine.js";
-import { restoreDuesBatchTranchesInTx } from "./duesSettlementEngine.js";
+import { restoreDuesBatchTranchesInTx, ensureSupplierAdvancesCoaExists } from "./duesSettlementEngine.js";
+import { ensureCustomerAdvancesCoaExists } from "../sales/salesAccountingEngine.js";
 import {
   round2,
   normalizeBankTxStatus,
@@ -97,6 +98,17 @@ function applyDuesItemsSettlementInTx({
       { merge: true }
     );
   });
+}
+
+function computeAppliedAllocTotal(appliedClientAlloc, settledDuesItems = [], grossAmount = 0) {
+  const clientSum = appliedClientAlloc
+    ? round2((Number(appliedClientAlloc.totalAllocated) || 0) + (Number(appliedClientAlloc.advanceAmount) || 0))
+    : 0;
+  const duesSum =
+    Array.isArray(settledDuesItems) && settledDuesItems.length > 0
+      ? round2(Math.max(0, settledDuesItems.reduce((s, it) => s + (Number(it?.releaseAmount) || 0), 0)))
+      : 0;
+  return round2(Math.min(Math.max(0, grossAmount), clientSum + duesSum));
 }
 
 function applyBankBalanceMutationInTx(tx, bankRef, bankData, delta, nowIso) {
@@ -277,11 +289,44 @@ export const financePostBankTransaction = onCall(
     const nowIso = new Date().toISOString();
     const dateCompact = postingDate.replace(/-/g, "") || nowIso.slice(0, 10).replace(/-/g, "");
     const counterId = `bank_tx_${dateCompact}`;
+    const preparedDuesBatchId = String(payload.preparedDuesBatchId || "").trim();
+
+    const prePreparedSnap = preparedDuesBatchId
+      ? await db.collection("dues_batches").doc(preparedDuesBatchId).get()
+      : null;
+    const prePreparedData = prePreparedSnap?.exists ? prePreparedSnap.data() || null : null;
+
+    let effectiveClientAlloc = payload.clientAllocation || null;
+    if (
+      !effectiveClientAlloc &&
+      prePreparedData?.voucherKind === "client_collection" &&
+      Array.isArray(prePreparedData.allocations) &&
+      prePreparedData.allocations.length > 0
+    ) {
+      effectiveClientAlloc = {
+        mode: "invoices",
+        clientId: prePreparedData.clientId || payload.partnerId,
+        allocations: prePreparedData.allocations.map((a) => ({
+          docId: a.docId,
+          amount: Number(a.amount) || 0,
+        })),
+      };
+    }
+
+    if (String(payload.counterAccountCode || "").trim() === "1020407") {
+      await ensureSupplierAdvancesCoaExists(db);
+    }
+    if (
+      String(payload.counterAccountCode || "").trim() === "2020205" ||
+      (status === "done" && payload.partnerType === "client" && effectiveClientAlloc)
+    ) {
+      await ensureCustomerAdvancesCoaExists(db);
+    }
 
     const [linksSnap, clientPrefetch] = await Promise.all([
       db.collection("system_config").doc("accounting_links").get(),
-      status === "done" && payload.partnerType === "client" && payload.clientAllocation
-        ? prefetchClientAllocationContext(db, payload.clientAllocation)
+      status === "done" && payload.partnerType === "client" && effectiveClientAlloc
+        ? prefetchClientAllocationContext(db, effectiveClientAlloc)
         : Promise.resolve(null),
     ]);
     const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
@@ -298,16 +343,51 @@ export const financePostBankTransaction = onCall(
       const bankRef = db.collection("corporate_banks").doc(bankAccountId);
       const targetBankRef = toOwnAccountId ? db.collection("corporate_banks").doc(toOwnAccountId) : null;
       const safeRef = linkedSafeId ? db.collection("cash_safes").doc(linkedSafeId) : null;
+      const preparedBatchRef = preparedDuesBatchId
+        ? db.collection("dues_batches").doc(preparedDuesBatchId)
+        : null;
 
-      const [counterSnap, bankSnap, targetBankSnap, safeSnap, duesSnaps] = await Promise.all([
+      const [counterSnap, bankSnap, targetBankSnap, safeSnap, preparedBatchSnap, duesSnaps] = await Promise.all([
         tx.get(counterRef),
         tx.get(bankRef),
         targetBankRef ? tx.get(targetBankRef) : Promise.resolve(null),
         safeRef ? tx.get(safeRef) : Promise.resolve(null),
+        preparedBatchRef ? tx.get(preparedBatchRef) : Promise.resolve(null),
         Promise.all(
           activeDuesToSettle.map((it) => tx.get(db.collection("dues_settlements").doc(String(it.id || "").trim())))
         ),
       ]);
+
+      let preparedBatchData = null;
+      if (preparedBatchRef) {
+        if (!preparedBatchSnap?.exists) {
+          throw new HttpsError("not-found", `Prepared voucher ${preparedDuesBatchId} not found.`);
+        }
+        preparedBatchData = preparedBatchSnap.data() || {};
+        if (preparedBatchData.executionStatus !== "prepared_for_treasury") {
+          throw new HttpsError(
+            "failed-precondition",
+            `Prepared voucher ${preparedDuesBatchId} is already ${preparedBatchData.executionStatus}.`
+          );
+        }
+        const expectedPartner =
+          preparedBatchData.voucherKind === "client_collection"
+            ? preparedBatchData.clientId
+            : preparedBatchData.supplierId;
+        if (expectedPartner && payload.partnerId && String(expectedPartner) !== String(payload.partnerId)) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Prepared voucher ${preparedDuesBatchId} belongs to another partner.`
+          );
+        }
+        const bankGross = round2(debit > 0 ? debit : credit);
+        if (Math.abs(bankGross - round2(Number(preparedBatchData.netReleaseAmount) || 0)) > 0.05) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Transaction amount (${bankGross}) must match Prepared Voucher net amount (${preparedBatchData.netReleaseAmount}).`
+          );
+        }
+      }
 
       if (!bankSnap.exists) {
         throw new HttpsError("not-found", `Bank account ${bankAccountId} not found.`);
@@ -385,9 +465,11 @@ export const financePostBankTransaction = onCall(
         feeChildId: feeAmount > 0 && tranxType !== "fees" ? `${txId}.2` : "",
         mirrorChildId: targetBankData ? `${txId}.3` : "",
         attachments: Array.isArray(payload.attachments) ? payload.attachments : [],
-        clientAllocation: payload.clientAllocation || null,
+        clientAllocation: effectiveClientAlloc || null,
+        duesBatchId: preparedDuesBatchId || "",
+        originModule: preparedDuesBatchId ? "dues_tracking" : String(payload.originModule || ""),
         duesItems: duesItems || [],
-        clientAllocationApplied: status === "done" && Boolean(payload.clientAllocation && payload.partnerType === "client" && debit > 0),
+        clientAllocationApplied: status === "done" && Boolean(effectiveClientAlloc && payload.partnerType === "client" && debit > 0),
         duesSettled: status === "done" && activeDuesToSettle.length > 0 && credit > 0,
         allocatedAmount: 0,
         unallocatedAmount: round2(debit > 0 ? debit : credit),
@@ -421,7 +503,81 @@ export const financePostBankTransaction = onCall(
 
       // ─── WRITE PHASE ───
       seqPlan.commitCounter(tx);
+
+      let appliedClientAlloc = null;
+      if (status === "done" && clientPrefetch && clientPreRead) {
+        appliedClientAlloc = applyClientAllocationWritesInTx(tx, db, {
+          voucherId: txId,
+          voucherDate: valueDate || postingDate,
+          safeId: bankAccountId,
+          safeName: mainDoc.bankAccountNameAr,
+          amountInEGP: debit,
+          clientId: mainDoc.partnerId,
+          clientName: mainDoc.partnerName,
+          prefetch: clientPrefetch,
+          preRead: clientPreRead,
+          actor,
+          nowIso,
+        });
+      }
+
+      if (status === "done" && activeDuesToSettle.length > 0 && credit > 0) {
+        applyDuesItemsSettlementInTx({
+          tx,
+          duesSnaps,
+          duesItems: activeDuesToSettle,
+          bankTxId: txId,
+          bankAccountId,
+          bankAccountNameAr: mainDoc.bankAccountNameAr,
+          tranxType,
+          chequeSerial: mainDoc.chequeSerial,
+          refNumber: mainDoc.refNumber,
+          valueDate,
+          postingDate,
+          actorName: actor.effectiveUserName,
+          nowIso,
+        });
+      }
+
+      const postGrossAmt = round2(debit > 0 ? debit : credit);
+      const isPreparedSupplierVoucher = Boolean(
+        preparedBatchData && preparedBatchData.voucherKind !== "client_collection"
+      );
+      const inlineAllocated = isPreparedSupplierVoucher
+        ? postGrossAmt
+        : computeAppliedAllocTotal(
+            appliedClientAlloc,
+            status === "done" && credit > 0 ? activeDuesToSettle : [],
+            postGrossAmt
+          );
+      if (appliedClientAlloc) {
+        mainDoc.clientAllocation = appliedClientAlloc;
+      }
+      mainDoc.allocatedAmount = inlineAllocated;
+      mainDoc.unallocatedAmount = round2(Math.max(0, postGrossAmt - inlineAllocated));
+      if (isPreparedSupplierVoucher) {
+        mainDoc.settlementRefs = [preparedDuesBatchId];
+      }
+
       tx.set(mainTxRef, mainDoc);
+
+      if (preparedBatchRef && preparedBatchData) {
+        tx.set(
+          preparedBatchRef,
+          {
+            executionStatus: status === "done" ? "completed" : "pending_execution",
+            linkedBankTxId: txId,
+            sourceBankId: bankAccountId,
+            paymentMethod: tranxType.startsWith("cheque") ? "cheque" : "transfer",
+            sourceLabel: mainDoc.bankAccountNameAr,
+            executedValueDate: status === "done" ? valueDate : "",
+            executedAt: status === "done" ? nowIso : "",
+            executedBy: status === "done" ? actor.effectiveUserName : "",
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
 
       const bankDeltas = new Map();
       const addBankDelta = (bId, delta) => {
@@ -519,40 +675,6 @@ export const financePostBankTransaction = onCall(
       }
       if (targetBankData && bankDeltas.has(targetBankData.id)) {
         applyBankBalanceMutationInTx(tx, targetBankRef, targetBankData, bankDeltas.get(targetBankData.id), nowIso);
-      }
-
-      if (status === "done" && clientPrefetch && clientPreRead) {
-        applyClientAllocationWritesInTx(tx, db, {
-          voucherId: txId,
-          voucherDate: valueDate || postingDate,
-          safeId: bankAccountId,
-          safeName: mainDoc.bankAccountNameAr,
-          amountInEGP: debit,
-          clientId: mainDoc.partnerId,
-          clientName: mainDoc.partnerName,
-          prefetch: clientPrefetch,
-          preRead: clientPreRead,
-          actor,
-          nowIso,
-        });
-      }
-
-      if (status === "done" && activeDuesToSettle.length > 0 && credit > 0) {
-        applyDuesItemsSettlementInTx({
-          tx,
-          duesSnaps,
-          duesItems: activeDuesToSettle,
-          bankTxId: txId,
-          bankAccountId,
-          bankAccountNameAr: mainDoc.bankAccountNameAr,
-          tranxType,
-          chequeSerial: mainDoc.chequeSerial,
-          refNumber: mainDoc.refNumber,
-          valueDate,
-          postingDate,
-          actorName: actor.effectiveUserName,
-          nowIso,
-        });
       }
 
       writeAuditLogInTx(tx, db, {
@@ -747,22 +869,22 @@ export const financeUpdateBankTransaction = onCall(
       const prevAllocated = round2(Number(existing.allocatedAmount) || 0);
       const nextGrossAmt = round2(Math.max(nextDebit, nextCredit));
       if (prevAllocated > 0.01) {
-        if (nextDebit + 0.01 < prevAllocated) {
+        if (nextGrossAmt + 0.01 < prevAllocated) {
           throw new HttpsError(
             "failed-precondition",
-            `Cannot reduce amount below ${prevAllocated.toFixed(2)} EGP because this receipt is already allocated in Dues Tracking.`
+            `Cannot reduce amount below ${prevAllocated.toFixed(2)} EGP because this transaction is already allocated in Dues Tracking.`
           );
         }
         if (String(patch.partnerId ?? existing.partnerId ?? "") !== String(existing.partnerId ?? "")) {
           throw new HttpsError(
             "failed-precondition",
-            "Cannot change the assigned client after receipts are allocated in Dues Tracking. Reverse the settlement first."
+            "Cannot change the assigned partner after receipts/payments are allocated in Dues Tracking. Reverse the settlement first."
           );
         }
         if (nextStatus !== "done") {
           throw new HttpsError(
             "failed-precondition",
-            "Cannot move a settled bank receipt out of 'Done' while it has active Dues Tracking allocations."
+            "Cannot move a settled bank transaction out of 'Done' while it has active Dues Tracking allocations."
           );
         }
       }
@@ -879,6 +1001,53 @@ export const financeUpdateBankTransaction = onCall(
       }
 
       // ─── WRITE PHASE ───
+      let deferredClientAlloc = null;
+      if (shouldApplyDeferredClientAlloc && clientPrefetch && clientPreRead) {
+        deferredClientAlloc = applyClientAllocationWritesInTx(tx, db, {
+          voucherId: txId,
+          voucherDate: nextValueDate || nextPostingDate,
+          safeId: nextBankId,
+          safeName: updatedDoc.bankAccountNameAr,
+          amountInEGP: nextDebit,
+          clientId: updatedDoc.partnerId,
+          clientName: updatedDoc.partnerName,
+          prefetch: clientPrefetch,
+          preRead: clientPreRead,
+          actor,
+          nowIso,
+        });
+      }
+
+      if (shouldSettleDeferredDues && deferredDuesSnaps.length > 0) {
+        applyDuesItemsSettlementInTx({
+          tx,
+          duesSnaps: deferredDuesSnaps,
+          duesItems: nextDuesItems,
+          bankTxId: txId,
+          bankAccountId: nextBankId,
+          bankAccountNameAr: updatedDoc.bankAccountNameAr,
+          tranxType: updatedDoc.tranxType,
+          chequeSerial: updatedDoc.chequeSerial,
+          refNumber: updatedDoc.refNumber,
+          valueDate: nextValueDate,
+          postingDate: nextPostingDate,
+          actorName: actor.effectiveUserName,
+          nowIso,
+        });
+      }
+
+      const deferredAllocSum = computeAppliedAllocTotal(
+        deferredClientAlloc,
+        shouldSettleDeferredDues ? nextDuesItems : [],
+        nextGrossAmt
+      );
+      if (deferredClientAlloc) {
+        updatedDoc.clientAllocation = deferredClientAlloc;
+      }
+      const nextTotalAllocated = round2(Math.min(nextGrossAmt, prevAllocated + deferredAllocSum));
+      updatedDoc.allocatedAmount = nextTotalAllocated;
+      updatedDoc.unallocatedAmount = round2(Math.max(0, nextGrossAmt - nextTotalAllocated));
+
       tx.set(txRef, updatedDoc);
 
       if (updatedDoc.hasFeeChild) {
@@ -1104,40 +1273,6 @@ export const financeUpdateBankTransaction = onCall(
         }
       }
 
-      if (shouldApplyDeferredClientAlloc && clientPrefetch && clientPreRead) {
-        applyClientAllocationWritesInTx(tx, db, {
-          voucherId: txId,
-          voucherDate: nextValueDate || nextPostingDate,
-          safeId: nextBankId,
-          safeName: updatedDoc.bankAccountNameAr,
-          amountInEGP: nextDebit,
-          clientId: updatedDoc.partnerId,
-          clientName: updatedDoc.partnerName,
-          prefetch: clientPrefetch,
-          preRead: clientPreRead,
-          actor,
-          nowIso,
-        });
-      }
-
-      if (shouldSettleDeferredDues && deferredDuesSnaps.length > 0) {
-        applyDuesItemsSettlementInTx({
-          tx,
-          duesSnaps: deferredDuesSnaps,
-          duesItems: nextDuesItems,
-          bankTxId: txId,
-          bankAccountId: nextBankId,
-          bankAccountNameAr: updatedDoc.bankAccountNameAr,
-          tranxType: updatedDoc.tranxType,
-          chequeSerial: updatedDoc.chequeSerial,
-          refNumber: updatedDoc.refNumber,
-          valueDate: nextValueDate,
-          postingDate: nextPostingDate,
-          actorName: actor.effectiveUserName,
-          nowIso,
-        });
-      }
-
       writeAuditLogInTx(tx, db, {
         action: `bank_transaction_${actionName}`,
         module: "finance",
@@ -1240,10 +1375,13 @@ export const financeReverseBankTransaction = onCall(
       throw new HttpsError("not-found", `Bank transaction ${txId} not found.`);
     }
     const mainPreview = mainSnap.data() || {};
-    if ((Number(mainPreview.allocatedAmount) || 0) > 0.01) {
+    const hasExternalM2mRefs =
+      Array.isArray(mainPreview.settlementRefs) &&
+      mainPreview.settlementRefs.some((r) => r && typeof r === "object" && (r.settlementId || r.supplierAllocId));
+    if ((hasExternalM2mRefs || mainPreview.duesSettled) && (Number(mainPreview.allocatedAmount) || 0) > 0.01) {
       throw new HttpsError(
         "failed-precondition",
-        `Transaction ${txId} has ${(Number(mainPreview.allocatedAmount) || 0).toFixed(2)} EGP allocated in Dues Tracking. Reverse its client settlement(s) first.`
+        `Transaction ${txId} has ${(Number(mainPreview.allocatedAmount) || 0).toFixed(2)} EGP allocated in Dues Tracking. Reverse its settlement(s) first.`
       );
     }
     const clientRevPrefetch = mainPreview.clientAllocation

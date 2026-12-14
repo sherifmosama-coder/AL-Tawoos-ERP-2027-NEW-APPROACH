@@ -75,6 +75,7 @@ export const UPLOADED_CHART_OF_ACCOUNTS_ROWS = [
   ['1020404', 'ضريبة قيمة مضافة مدخلات', 'Input Value Added Tax (VAT)', '4', 'sub', '10204', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'asset', 'FALSE', '41', '', ''],
   ['1020405', 'ضريبة أرباح تجارية وصناعية', 'Withholding Tax (WHT) Receivable', '4', 'sub', '10204', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'asset', 'FALSE', '42', '', ''],
   ['1020406', 'مصروفات مقدمة', 'Prepaid Expenses', '4', 'sub', '10204', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'asset', 'FALSE', '43', '', ''],
+  ['1020407', 'دفعات مقدمة للموردين', 'Supplier Advances (Prepayments)', '4', 'sub', '10204', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'supplier', 'TRUE', '43.5', 'الدفعات المقدمة والمبالغ المسددة للموردين قبل استلام المخزون', 'Advance payments and prepayments made to suppliers prior to stock receipt'],
 
   // =========================================================================
   // 2 - LIABILITIES & EQUITY (الالتزامات وحقوق الملكية)

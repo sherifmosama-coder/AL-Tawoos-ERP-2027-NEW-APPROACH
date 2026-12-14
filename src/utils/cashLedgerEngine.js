@@ -2446,7 +2446,7 @@ export function resolveAccountMasterRole(accountCodeOrId, accountsMaster = [], a
 
       if (linkedCodes.includes(cleanId) || primary === cleanId || cleanId === linkConfig.role) {
         return linkConfig.subType || (
-          key === 'suppliersAccount' ? 'supplier' :
+          (key === 'suppliersAccount' || key === 'supplierAdvancesAccount') ? 'supplier' :
           (key === 'clientsAccount' || key === 'customerAdvancesAccount') ? 'client' :
           key === 'workersCustodyAccount' ? 'worker' :
           key === 'cashSafesAccount' ? 'safe' :
@@ -2458,6 +2458,7 @@ export function resolveAccountMasterRole(accountCodeOrId, accountsMaster = [], a
     }
   }
   if (cleanId === '2020205') return 'client';
+  if (cleanId === '1020407') return 'supplier';
 
   // 2. Check directly against Chart of Accounts account definition (Tab 3)
   const acc = Array.isArray(accountsMaster)
@@ -2546,6 +2547,20 @@ export const DEFAULT_ACCOUNTING_LINKS = {
     labelAr: 'سجل الموردين (المشتريات الآجلة ومردوداتها)',
     labelEn: 'Suppliers Master (Purchases & Returns)',
     descAr: 'حسابات المراقبة لالتزامات الموردين؛ يُقيد فيها دائن بقيمة صافي الفواتير، ومدين عند سداد السندات أو المرتجعات.',
+    subType: 'supplier'
+  },
+  // 1.1 Supplier Advances / Prepayments (Current Asset)
+  supplierAdvancesAccount: {
+    primaryCode: '1020407',
+    linkedCodes: ['1020407'],
+    code: '1020407',
+    nameAr: 'دفعات مقدمة للموردين',
+    nameEn: 'Supplier Advances (Prepayments)',
+    masterCollection: 'suppliers',
+    role: 'supplier_advances',
+    labelAr: 'دفعات مقدمة للموردين (تحت التسوية المخزنية)',
+    labelEn: 'Supplier Advances (In-Advance Prepayments)',
+    descAr: 'أصل متداول يتتبع المبالغ المدفوعة مقدماً للموردين قبل استلام البضاعة ويُقفل مقابل أذون الاستلام من متابعة المستحقات.',
     subType: 'supplier'
   },
   // 2. Clients Master (Accounts Receivable)

@@ -227,6 +227,7 @@ export const financeApplyClientManyToManySettlement = onCall(
       const enrichedSources = [];
       let cashBankTotal = 0;
       let advanceTotal = 0;
+      let directAdvanceReclassTotal = 0;
 
       for (const src of sources) {
         if (src.sourceType === "bank_tx") {
@@ -258,6 +259,9 @@ export const financeApplyClientManyToManySettlement = onCall(
             );
           }
           cashBankTotal = r2(cashBankTotal + src.amount);
+          if (String(txDoc.counterAccountCode || "").trim() === advCode) {
+            directAdvanceReclassTotal = r2(directAdvanceReclassTotal + src.amount);
+          }
           enrichedSources.push({
             ...src,
             grossAmt,
@@ -275,8 +279,16 @@ export const financeApplyClientManyToManySettlement = onCall(
               `Cash voucher ${src.sourceId} must be posted before allocating (current: ${v.status}).`
             );
           }
-          if (v.direction !== "in" || v.type !== "collection") {
-            throw new HttpsError("failed-precondition", `Cash voucher ${src.sourceId} is not a client collection voucher.`);
+          const vMainAcc = String(v.mainAccount || "").trim();
+          const isValidClientCashInflow =
+            v.direction === "in" &&
+            (v.type === "collection" ||
+              Boolean(v.clientAllocation?.clientId) ||
+              vMainAcc === "1020301" ||
+              vMainAcc === "2020205" ||
+              vMainAcc.startsWith("10203"));
+          if (!isValidClientCashInflow) {
+            throw new HttpsError("failed-precondition", `Cash voucher ${src.sourceId} is not a valid client cash receipt.`);
           }
           const vClientId = String(v.clientAllocation?.clientId || v.subAccountId || "");
           if (vClientId && vClientId !== clientId) {
@@ -294,6 +306,9 @@ export const financeApplyClientManyToManySettlement = onCall(
             );
           }
           cashBankTotal = r2(cashBankTotal + src.amount);
+          if (vMainAcc === advCode) {
+            directAdvanceReclassTotal = r2(directAdvanceReclassTotal + src.amount);
+          }
           enrichedSources.push({
             ...src,
             grossAmt,
@@ -568,8 +583,9 @@ export const financeApplyClientManyToManySettlement = onCall(
         });
       }
 
-      // 4. Optional GL Journal Entry `JE-STL-{stlId}` when Advances (2020205) or Deductions (3020108) are used
-      const nonCashTotal = r2(advanceTotal + deductTotal);
+      // 4. Optional GL Journal Entry `JE-STL-{stlId}` when Advances (2020205 — incl. unlinked in-advance receipts) or Deductions (3020108) are used
+      const totalAdvanceReclass = r2(advanceTotal + directAdvanceReclassTotal);
+      const nonCashTotal = r2(totalAdvanceReclass + deductTotal);
       let jeId = null;
       if (nonCashTotal > 0.01) {
         jeId = `JE-${stlId}`;
@@ -603,12 +619,12 @@ export const financeApplyClientManyToManySettlement = onCall(
         }
 
         const lines = [];
-        if (advanceTotal > 0.01) {
+        if (totalAdvanceReclass > 0.01) {
           lines.push({
             accountCode: advCode,
             accountNameAr: advNameAr,
             nature: "debit",
-            debit: advanceTotal,
+            debit: totalAdvanceReclass,
             credit: 0,
             subledgerId: clientId,
             subledgerName: clientName || null,

@@ -34,6 +34,11 @@ import {
   resolveBankInstitutionLabel,
   getAccountDisplayName
 } from '../../utils/bankEngine';
+import {
+  isSupplierBankPayment,
+  isClientBankReceipt,
+  resolveTxUnallocatedAmount,
+} from '../../utils/duesSyncHelpers';
 import BankGroupAvatar from './BankGroupAvatar';
 import BankJournalInlineRow from './BankJournalInlineRow';
 import BankTransactionModal from './BankTransactionModal';
@@ -841,23 +846,21 @@ export default function BankTransactionsJournal({
                               <span>Batch: {tx.duesBatchId}</span>
                             </button>
                           )}
-                          {tx.partnerType === 'client' &&
-                            tx.partnerId &&
+                          {isClientBankReceipt(tx) &&
+                            (tx.clientAllocation?.clientId || tx.partnerId) &&
                             debitVal > 0 &&
                             tx.status === 'done' && (() => {
+                              const cid = tx.clientAllocation?.clientId || tx.partnerId;
                               const alloc = Number(tx.allocatedAmount) || 0;
-                              const unalloc =
-                                tx.unallocatedAmount !== undefined
-                                  ? Number(tx.unallocatedAmount)
-                                  : Math.max(0, debitVal - alloc);
+                              const unalloc = resolveTxUnallocatedAmount(tx, debitVal);
                               return unalloc > 0.01 ? (
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    window.__appFocusDuesTracking = { subTab: 'clients', clientId: tx.partnerId };
+                                    window.__appFocusDuesTracking = { subTab: 'clients', clientId: cid };
                                     window.dispatchEvent(
                                       new CustomEvent('app_focus_dues_tracking', {
-                                        detail: { subTab: 'clients', clientId: tx.partnerId },
+                                        detail: { subTab: 'clients', clientId: cid },
                                       })
                                     );
                                     window.dispatchEvent(
@@ -877,6 +880,51 @@ export default function BankTransactionsJournal({
                               ) : alloc > 0.01 ? (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
                                   {isAr ? 'مُخصص للفواتير ✓' : 'Settled ✓'}
+                                </span>
+                              ) : null;
+                            })()}
+                          {isSupplierBankPayment(tx) &&
+                            tx.partnerId &&
+                            (Number(tx.credit) || 0) > 0 &&
+                            tx.status === 'done' && (() => {
+                              const cred = Number(tx.credit) || 0;
+                              const alloc = Number(tx.allocatedAmount) || 0;
+                              const unalloc = resolveTxUnallocatedAmount(tx, cred);
+                              return unalloc > 0.01 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    window.__appFocusDuesTracking = {
+                                      subTab: 'suppliers',
+                                      supplierId: tx.partnerId,
+                                      openAllocModal: true,
+                                    };
+                                    window.dispatchEvent(
+                                      new CustomEvent('app_focus_dues_tracking', {
+                                        detail: {
+                                          subTab: 'suppliers',
+                                          supplierId: tx.partnerId,
+                                          openAllocModal: true,
+                                        },
+                                      })
+                                    );
+                                    window.dispatchEvent(
+                                      new CustomEvent('navigate_to_tab', {
+                                        detail: { module: 'finance', tab: 'dues_tracking' },
+                                      })
+                                    );
+                                  }}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[9px] font-black cursor-pointer"
+                                  title={isAr ? 'تخصيص سداد المورد على المستحقات المفتوحة' : 'Allocate Supplier Payment in Dues Tracking'}
+                                >
+                                  <ArrowRightLeft className="h-2.5 w-2.5" />
+                                  <span>
+                                    {isAr ? `غير مخصص (مورد): ${unalloc.toLocaleString()} ج` : `Unalloc Supplier: ${unalloc.toLocaleString()}`}
+                                  </span>
+                                </button>
+                              ) : alloc > 0.01 ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
+                                  {isAr ? 'مُخصص للمورد ✓' : 'Allocated ✓'}
                                 </span>
                               ) : null;
                             })()}

@@ -54,6 +54,10 @@ import {
 import {
   financeReleaseDuesBatchPayment,
   financeIssueWhtNote,
+  financeAllocateSupplierPaymentsToDues,
+  financeReverseSupplierPaymentAllocation,
+  financePrepareClientCollectionVoucher,
+  financeCancelPreparedDuesVoucher,
 } from "./finance/duesSettlementEngine.js";
 import {
   financeVerifyMasterLedgerPin,
@@ -174,6 +178,10 @@ export {
   financeSetMasterLedgerPin,
   financeReleaseDuesBatchPayment,
   financeIssueWhtNote,
+  financeAllocateSupplierPaymentsToDues,
+  financeReverseSupplierPaymentAllocation,
+  financePrepareClientCollectionVoucher,
+  financeCancelPreparedDuesVoucher,
   inventoryPostGoodsReceiptOrReturn,
   inventoryReverseGoodsReceipt,
   inventoryCreateStockTransfer,

@@ -33,7 +33,7 @@ import {
   applyClientReversalWritesInTx,
 } from "./clientReceivablesEngine.js";
 import { ensureCustomerAdvancesCoaExists } from "../sales/salesAccountingEngine.js";
-import { restoreDuesBatchTranchesInTx } from "./duesSettlementEngine.js";
+import { restoreDuesBatchTranchesInTx, ensureSupplierAdvancesCoaExists } from "./duesSettlementEngine.js";
 
 const CUSTODY_VOUCHER_TYPES = new Set([
   "custody_issue",
@@ -202,16 +202,42 @@ export const financePostCashVoucher = onCall(
 
     const db = getFirestore();
 
+    const preparedDuesBatchId = String(data.preparedDuesBatchId || "").trim();
+    const preBatchSnap = preparedDuesBatchId
+      ? await db.collection("dues_batches").doc(preparedDuesBatchId).get()
+      : null;
+    const preBatchData = preBatchSnap?.exists ? preBatchSnap.data() || null : null;
+
+    let effectiveClientAllocInput = data.clientAllocation || null;
+    if (
+      !effectiveClientAllocInput &&
+      preBatchData?.voucherKind === "client_collection" &&
+      Array.isArray(preBatchData.allocations) &&
+      preBatchData.allocations.length > 0
+    ) {
+      effectiveClientAllocInput = {
+        mode: "invoices",
+        clientId: preBatchData.clientId || subAccountId,
+        allocations: preBatchData.allocations.map((a) => ({
+          docId: a.docId,
+          amount: Number(a.amount) || 0,
+        })),
+      };
+    }
+
     const hasCustodySideEffect = Boolean(subAccountId && CUSTODY_VOUCHER_TYPES.has(type));
     const clientPrefetch =
-      type === "collection" && data.clientAllocation
+      type === "collection" && effectiveClientAllocInput
         ? await prefetchClientAllocationContext(db, {
-            ...data.clientAllocation,
-            clientId: data.clientAllocation.clientId || subAccountId,
+            ...effectiveClientAllocInput,
+            clientId: effectiveClientAllocInput.clientId || subAccountId,
           })
         : null;
     if (clientPrefetch) {
       await ensureCustomerAdvancesCoaExists(db);
+    }
+    if (mainAccount === "1020407") {
+      await ensureSupplierAdvancesCoaExists(db);
     }
 
     // Resolve COA hierarchy attributes server-side
@@ -281,7 +307,8 @@ export const financePostCashVoucher = onCall(
       subAccountId,
       subAccountName,
       supplierAllocation: data.supplierAllocation || null,
-      clientAllocation: data.clientAllocation || null,
+      clientAllocation: effectiveClientAllocInput || null,
+      duesBatchId: preparedDuesBatchId || null,
       allocatedAmount: 0,
       unallocatedAmount: round2(currency === "EGP" ? numAmount : numAmount * exchangeRate),
       settlementRefs: [],
@@ -334,6 +361,10 @@ export const financePostCashVoucher = onCall(
       const safeSnap = safeRef ? await tx.get(safeRef) : null;
       const targetSafeSnap = targetSafeRef ? await tx.get(targetSafeRef) : null;
       const custodySnap = custodyRef ? await tx.get(custodyRef) : null;
+      const preparedBatchRef = preparedDuesBatchId
+        ? db.collection("dues_batches").doc(preparedDuesBatchId)
+        : null;
+      const preparedBatchSnap = preparedBatchRef ? await tx.get(preparedBatchRef) : null;
       const clientPreRead =
         clientPrefetch && (isBank || !requiresApproval)
           ? await readClientAllocationSnapsInTx(tx, db, {
@@ -341,6 +372,36 @@ export const financePostCashVoucher = onCall(
               prefetch: clientPrefetch,
             })
           : null;
+
+      let preparedBatchData = null;
+      if (preparedBatchRef) {
+        if (!preparedBatchSnap?.exists) {
+          throw new HttpsError("not-found", `Prepared voucher ${preparedDuesBatchId} not found.`);
+        }
+        preparedBatchData = preparedBatchSnap.data() || {};
+        if (preparedBatchData.executionStatus !== "prepared_for_treasury") {
+          throw new HttpsError(
+            "failed-precondition",
+            `Prepared voucher ${preparedDuesBatchId} is already ${preparedBatchData.executionStatus}.`
+          );
+        }
+        const expectedPartner =
+          preparedBatchData.voucherKind === "client_collection"
+            ? preparedBatchData.clientId
+            : preparedBatchData.supplierId;
+        if (expectedPartner && subAccountId && String(expectedPartner) !== String(subAccountId)) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Prepared voucher ${preparedDuesBatchId} belongs to another partner (${expectedPartner}).`
+          );
+        }
+        if (Math.abs(round2(baseVoucherFields.amountInEGP) - round2(Number(preparedBatchData.netReleaseAmount) || 0)) > 0.05) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Voucher amount (${baseVoucherFields.amountInEGP}) must match Prepared Voucher net amount (${preparedBatchData.netReleaseAmount}).`
+          );
+        }
+      }
 
       if (isBank) {
         const liveBankDoc = safeSnap?.exists ? safeSnap.data() : null;
@@ -419,12 +480,32 @@ export const financePostCashVoucher = onCall(
         return "posted";
       }
 
+      const isPreparedSupplierVoucher = Boolean(
+        preparedBatchData && preparedBatchData.voucherKind !== "client_collection"
+      );
+
       if (requiresApproval) {
         const pendingDoc = {
           ...baseVoucherFields,
+          allocatedAmount: isPreparedSupplierVoucher ? round2(baseVoucherFields.amountInEGP) : 0,
+          unallocatedAmount: isPreparedSupplierVoucher ? 0 : round2(baseVoucherFields.amountInEGP),
           status: "pending_approval",
         };
         tx.set(voucherRef, pendingDoc);
+        if (preparedBatchRef && preparedBatchData) {
+          tx.set(
+            preparedBatchRef,
+            {
+              executionStatus: "pending_execution",
+              linkedCashTxId: voucherId,
+              sourceSafeId: safeId,
+              paymentMethod: "cash",
+              sourceLabel: safeSnap?.data()?.nameAr || safeId,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
         writeAuditLogInTx(tx, db, {
           action: "cash_voucher_staged_approval",
           module: "finance",
@@ -479,6 +560,18 @@ export const financePostCashVoucher = onCall(
         (appliedClientAlloc?.mode === "invoices" && appliedClientAlloc.allocations?.length > 0
           ? false
           : baseVoucherFields.isTaxOfficial);
+      const clientAllocatedEgp = appliedClientAlloc
+        ? round2(
+            Math.min(
+              baseVoucherFields.amountInEGP,
+              (Number(appliedClientAlloc.totalAllocated) || 0) +
+                (Number(appliedClientAlloc.advanceAmount) || 0)
+            )
+          )
+        : 0;
+      const totalVoucherAllocatedEgp = isPreparedSupplierVoucher
+        ? round2(baseVoucherFields.amountInEGP)
+        : clientAllocatedEgp;
       const postedDoc = {
         ...baseVoucherFields,
         isTaxOfficial: effectiveIsTax,
@@ -488,6 +581,8 @@ export const financePostCashVoucher = onCall(
           ? "non_taxable"
           : baseVoucherFields.taxDocumentType,
         clientAllocation: appliedClientAlloc || baseVoucherFields.clientAllocation || null,
+        allocatedAmount: totalVoucherAllocatedEgp,
+        unallocatedAmount: round2(Math.max(0, baseVoucherFields.amountInEGP - totalVoucherAllocatedEgp)),
         status: "posted",
         approvedByUserId: actor.effectiveUserId,
         approvedByName: actor.effectiveUserName,
@@ -495,6 +590,24 @@ export const financePostCashVoucher = onCall(
         balanceAfter: newBal,
       };
       tx.set(voucherRef, postedDoc);
+
+      if (preparedBatchRef && preparedBatchData) {
+        tx.set(
+          preparedBatchRef,
+          {
+            executionStatus: "completed",
+            linkedCashTxId: voucherId,
+            executedCashVoucherId: voucherId,
+            sourceSafeId: safeId,
+            paymentMethod: "cash",
+            sourceLabel: safeDataObj.nameAr || safeId,
+            executedAt: nowIso,
+            executedBy: actor.effectiveUserName,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
 
       if (targetSafeRef && targetSafeSnap?.exists) {
         const targetData = targetSafeSnap.data();
@@ -682,6 +795,19 @@ export const financeApproveCashVoucher = onCall(
             })
           : null;
 
+      const grossAmtEgp = round2(
+        Number(voucherData.amountInEGP) ||
+          numAmount * (Number(voucherData.exchangeRate) || 1)
+      );
+      const clientAllocatedEgp = appliedClientAlloc
+        ? round2(
+            (Number(appliedClientAlloc.totalAllocated) || 0) +
+              (Number(appliedClientAlloc.advanceAmount) || 0)
+          )
+        : 0;
+      const nextAllocatedEgp = round2(
+        Math.min(grossAmtEgp, (Number(voucherData.allocatedAmount) || 0) + clientAllocatedEgp)
+      );
       const updatePayload = {
         status: "posted",
         approvedByUserId: actor.effectiveUserId,
@@ -690,6 +816,8 @@ export const financeApproveCashVoucher = onCall(
         balanceAfter: newBal,
         approvalNotes,
         denominations: effectiveDenominations,
+        allocatedAmount: nextAllocatedEgp,
+        unallocatedAmount: round2(Math.max(0, grossAmtEgp - nextAllocatedEgp)),
         updatedAt: nowIso,
         ...(appliedClientAlloc ? { clientAllocation: appliedClientAlloc } : {}),
       };
@@ -880,10 +1008,13 @@ export const financeReverseCashVoucher = onCall(
 
     const preVoucherSnap = await db.collection("cash_transactions").doc(voucherId).get();
     const preVoucherData = preVoucherSnap.exists ? preVoucherSnap.data() : null;
-    if ((Number(preVoucherData?.allocatedAmount) || 0) > 0.01) {
+    const hasExternalM2mRefs =
+      Array.isArray(preVoucherData?.settlementRefs) &&
+      preVoucherData.settlementRefs.some((r) => r && typeof r === "object" && (r.settlementId || r.supplierAllocId));
+    if (hasExternalM2mRefs && (Number(preVoucherData?.allocatedAmount) || 0) > 0.01) {
       throw new HttpsError(
         "failed-precondition",
-        `هذا السند مخصص منه مبلغ (${Number(preVoucherData.allocatedAmount).toFixed(2)} ج.م) في متابعة مستحقات العملاء. يجب عكس التسوية في متابعة المستحقات أولاً.`
+        `هذا السند مخصص منه مبلغ (${Number(preVoucherData.allocatedAmount).toFixed(2)} ج.م) في متابعة المستحقات. يجب عكس التسوية في متابعة المستحقات أولاً.`
       );
     }
     const clientRevPrefetch = preVoucherData

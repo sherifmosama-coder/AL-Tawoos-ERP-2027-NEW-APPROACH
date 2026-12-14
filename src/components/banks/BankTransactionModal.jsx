@@ -42,7 +42,8 @@ import {
 } from '../../utils/bankEngine';
 import { getCairoTodayDateKey } from '../../utils/cairoTime';
 import { buildInitialDraft } from './BankJournalInlineRow';
-import { fileToDataUrl } from '../../firebase';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { db, fileToDataUrl } from '../../firebase';
 import BankGroupAvatar from './BankGroupAvatar';
 import SearchableSelect from '../SearchableSelect';
 import AdaptiveSelect from './AdaptiveSelect';
@@ -87,12 +88,15 @@ export default function BankTransactionModal({
   const [purposeMode, setPurposeMode] = useState('other_gl'); // 'supplier' | 'client' | 'own_transfer' | 'cash_safe' | 'other_gl'
   const [showGlOverride, setShowGlOverride] = useState(false);
   const [showJePreview, setShowJePreview] = useState(false);
+  const [preparedVouchers, setPreparedVouchers] = useState([]);
+  const [selectedPreparedBatchId, setSelectedPreparedBatchId] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       const next = buildInitialDraft(initialSeed, banksList, defaultBankId);
       setForm(next);
       setUploadError('');
+      setSelectedPreparedBatchId('');
       const initialPurpose = next.isOwnTransfer
         ? 'own_transfer'
         : next.linkedSafeId
@@ -107,6 +111,15 @@ export default function BankTransactionModal({
       setShowJePreview(false);
     }
   }, [isOpen, initialSeed, defaultBankId, banksList]);
+
+  useEffect(() => {
+    if (!isOpen || mode !== 'create') return;
+    const q = query(collection(db, 'dues_batches'), where('executionStatus', '==', 'prepared_for_treasury'));
+    const unsub = onSnapshot(q, (snap) => {
+      setPreparedVouchers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    return () => unsub();
+  }, [isOpen, mode]);
 
   const activeSortedBanks = useMemo(() => {
     return sortBankAccountsCurrentNonCpsFirst(
@@ -463,14 +476,15 @@ export default function BankTransactionModal({
   const handleSelectPurposeMode = (nextMode) => {
     setPurposeMode(nextMode);
     setShowGlOverride(false);
-    const defaultSupCode =
-      accountingLinks?.suppliersAccount?.primaryCode ||
-      accountingLinks?.suppliersAccount?.code ||
-      '2020101';
-    const defaultCliCode =
-      accountingLinks?.clientsAccount?.primaryCode ||
-      accountingLinks?.clientsAccount?.code ||
-      '1020301';
+    setSelectedPreparedBatchId('');
+    const defaultSupAdvCode =
+      accountingLinks?.supplierAdvancesAccount?.primaryCode ||
+      accountingLinks?.supplierAdvancesAccount?.code ||
+      '1020407';
+    const defaultCliAdvCode =
+      accountingLinks?.customerAdvancesAccount?.primaryCode ||
+      accountingLinks?.customerAdvancesAccount?.code ||
+      '2020205';
     const firstOwn = activeSortedBanks.find((b) => b.id !== form.bankAccountId);
     const firstSafe = cashSafesList.find((s) => !s.isDeleted);
 
@@ -512,7 +526,7 @@ export default function BankTransactionModal({
           partnerId: p.partnerType === 'supplier' ? p.partnerId : '',
           partnerName: p.partnerType === 'supplier' ? p.partnerName : '',
           counterAccountCode:
-            p.partnerType === 'supplier' && p.counterAccountCode ? p.counterAccountCode : defaultSupCode,
+            p.partnerType === 'supplier' && p.counterAccountCode ? p.counterAccountCode : defaultSupAdvCode,
         };
       }
       if (nextMode === 'client') {
@@ -526,7 +540,7 @@ export default function BankTransactionModal({
           partnerId: p.partnerType === 'client' ? p.partnerId : '',
           partnerName: p.partnerType === 'client' ? p.partnerName : '',
           counterAccountCode:
-            p.partnerType === 'client' && p.counterAccountCode ? p.counterAccountCode : defaultCliCode,
+            p.partnerType === 'client' && p.counterAccountCode ? p.counterAccountCode : defaultCliAdvCode,
         };
       }
       return {
@@ -610,6 +624,58 @@ export default function BankTransactionModal({
     }
   };
 
+  const matchingPreparedVouchers = useMemo(() => {
+    if (mode !== 'create' || !form.partnerId) return [];
+    if (purposeMode === 'supplier' && form.direction === 'out') {
+      return preparedVouchers.filter(
+        (b) => b.voucherKind !== 'client_collection' && b.supplierId === form.partnerId
+      );
+    }
+    if (purposeMode === 'client' && form.direction === 'in') {
+      return preparedVouchers.filter(
+        (b) => b.voucherKind === 'client_collection' && b.clientId === form.partnerId
+      );
+    }
+    return [];
+  }, [mode, preparedVouchers, purposeMode, form.partnerId, form.direction]);
+
+  const activePreparedBatch = useMemo(
+    () => matchingPreparedVouchers.find((b) => b.id === selectedPreparedBatchId) || null,
+    [matchingPreparedVouchers, selectedPreparedBatchId]
+  );
+
+  const handleSelectPreparedBatch = (batchId) => {
+    const defaultSupCode =
+      accountingLinks?.suppliersAccount?.primaryCode || accountingLinks?.suppliersAccount?.code || '2020101';
+    const defaultSupAdvCode =
+      accountingLinks?.supplierAdvancesAccount?.primaryCode || accountingLinks?.supplierAdvancesAccount?.code || '1020407';
+    const defaultCliCode =
+      accountingLinks?.clientsAccount?.primaryCode || accountingLinks?.clientsAccount?.code || '1020301';
+    const defaultCliAdvCode =
+      accountingLinks?.customerAdvancesAccount?.primaryCode || accountingLinks?.customerAdvancesAccount?.code || '2020205';
+
+    if (!batchId) {
+      setSelectedPreparedBatchId('');
+      setForm((p) => ({
+        ...p,
+        counterAccountCode: purposeMode === 'supplier' ? defaultSupAdvCode : defaultCliAdvCode,
+        feeManuallyEdited: false,
+      }));
+      return;
+    }
+    const batch = matchingPreparedVouchers.find((b) => b.id === batchId);
+    if (!batch) return;
+    setSelectedPreparedBatchId(batch.id);
+    setForm((p) => ({
+      ...p,
+      amount: String(Number(batch.netReleaseAmount) || 0),
+      counterAccountCode: purposeMode === 'supplier' ? defaultSupCode : defaultCliCode,
+      isTaxOfficial: Boolean(batch.isTaxOfficial),
+      description: p.description || batch.notes || `${isAr ? 'تنفيذ إذن مُجهز' : 'Prepared Voucher'} (${batch.id})`,
+      feeManuallyEdited: false,
+    }));
+  };
+
   const cairoToday = getCairoTodayDateKey();
   const hasFutureDoneValueDate = isFutureDoneValueDate(form.status, form.valueDate, cairoToday);
 
@@ -626,6 +692,7 @@ export default function BankTransactionModal({
 
     onSave({
       ...form,
+      preparedDuesBatchId: selectedPreparedBatchId || '',
       tranxType: resolvedTranxType,
       tranxTypeLabelAr: typeMeta?.labelAr || '',
       tranxTypeLabelEn: typeMeta?.labelEn || '',
@@ -949,10 +1016,16 @@ export default function BankTransactionModal({
                     required
                     min="0.01"
                     step="0.01"
+                    readOnly={Boolean(activePreparedBatch)}
                     value={form.amount}
-                    onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value, feeManuallyEdited: false }))}
+                    onChange={(e) => {
+                      if (activePreparedBatch) return;
+                      setForm((p) => ({ ...p, amount: e.target.value, feeManuallyEdited: false }));
+                    }}
                     placeholder="0.00"
-                    className={`w-full px-3 py-2 bg-slate-50 border rounded-xl font-mono font-black text-sm text-end focus:bg-white focus:ring-2 focus:ring-blue-500 ${
+                    className={`w-full px-3 py-2 border rounded-xl font-mono font-black text-sm text-end focus:bg-white focus:ring-2 focus:ring-blue-500 ${
+                      activePreparedBatch ? 'bg-slate-100 cursor-not-allowed' : 'bg-slate-50'
+                    } ${
                       form.direction === 'in' ? 'border-emerald-300 text-emerald-800' : 'border-rose-300 text-rose-800'
                     }`}
                   />
@@ -1283,15 +1356,20 @@ export default function BankTransactionModal({
                           value={form.partnerId}
                           onChange={(val) => {
                             const found = partnerOptions.find((o) => o.value === val);
+                            setSelectedPreparedBatchId('');
                             let nextCounterCode = form.counterAccountCode;
-                            if (purposeMode === 'supplier') {
-                              const supDoc = suppliersList.find((s) => s.id === val);
-                              const isService = supDoc?.supplierType === 'services' || supDoc?.category === 'services';
-                              nextCounterCode = isService
-                                ? '2020102'
-                                : (accountingLinks?.suppliersAccount?.primaryCode || '2020101');
-                            } else {
-                              nextCounterCode = accountingLinks?.clientsAccount?.primaryCode || '1020301';
+                            if (mode === 'create') {
+                              if (purposeMode === 'supplier') {
+                                nextCounterCode =
+                                  accountingLinks?.supplierAdvancesAccount?.primaryCode ||
+                                  accountingLinks?.supplierAdvancesAccount?.code ||
+                                  '1020407';
+                              } else {
+                                nextCounterCode =
+                                  accountingLinks?.customerAdvancesAccount?.primaryCode ||
+                                  accountingLinks?.customerAdvancesAccount?.code ||
+                                  '2020205';
+                              }
                             }
                             setForm((p) => ({
                               ...p,
@@ -1326,6 +1404,63 @@ export default function BankTransactionModal({
                         />
                       </div>
                     </div>
+
+                    {mode === 'create' && form.partnerId && (
+                      <div className="bg-indigo-50/75 border border-indigo-200 rounded-xl p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-extrabold text-indigo-900">
+                          <span>
+                            {purposeMode === 'supplier'
+                              ? isAr
+                                ? `ربط بإذن سداد مُجهز من متابعة المستحقات (${matchingPreparedVouchers.length}):`
+                                : `Link Prepared Payment Voucher (${matchingPreparedVouchers.length}):`
+                              : isAr
+                                ? `ربط بإذن تحصيل مُجهز من متابعة المستحقات (${matchingPreparedVouchers.length}):`
+                                : `Link Prepared Collection Voucher (${matchingPreparedVouchers.length}):`}
+                          </span>
+                          {selectedPreparedBatchId && (
+                            <button
+                              type="button"
+                              onClick={() => handleSelectPreparedBatch('')}
+                              className="text-rose-700 hover:underline font-bold cursor-pointer"
+                            >
+                              {isAr ? 'فك الارتباط' : 'Unlink'}
+                            </button>
+                          )}
+                        </div>
+                        {matchingPreparedVouchers.length > 0 ? (
+                          <select
+                            value={selectedPreparedBatchId}
+                            onChange={(e) => handleSelectPreparedBatch(e.target.value)}
+                            className="w-full p-2 border border-indigo-300 rounded-lg text-xs font-bold bg-white"
+                          >
+                            <option value="">
+                              {purposeMode === 'supplier'
+                                ? isAr
+                                  ? '-- بدون إذن مُجهز (يُرحّل كدفعة مقدمة 1020407) --'
+                                  : '-- None (Record In-Advance on 1020407) --'
+                                : isAr
+                                  ? '-- بدون إذن مُجهز (يُرحّل كدفعة مقدمة 2020205) --'
+                                  : '-- None (Record In-Advance on 2020205) --'}
+                            </option>
+                            {matchingPreparedVouchers.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.id} — {Number(b.netReleaseAmount || 0).toLocaleString()} EGP ({b.paymentDate})
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <div className="text-[10px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                            {purposeMode === 'supplier'
+                              ? isAr
+                                ? 'لا توجد أذون سداد مُجهزة لهذا المورد — ستُسجل كدفعة مقدمة (1020407) لحين ربطها بالاستلام المخزني من #dues_tracking.'
+                                : 'No prepared vouchers — recorded as Supplier Advance (1020407) until linked to GRN in #dues_tracking.'
+                              : isAr
+                                ? 'لا توجد أذون تحصيل مُجهزة لهذا العميل — ستُسجل كدفعة مقدمة (2020205) لحين ربطها بالفواتير من #dues_tracking.'
+                                : 'No prepared vouchers — recorded as Client Advance (2020205) until linked to invoices in #dues_tracking.'}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-white/90 border border-slate-200 rounded-xl text-[11px]">
                       <div className="flex items-center gap-1.5">

@@ -68,6 +68,11 @@ import EditCashVoucherModal from './EditCashVoucherModal.jsx';
 import AttachmentViewerModal from './AttachmentViewerModal.jsx';
 import CashVoucherApprovalModal from './CashVoucherApprovalModal.jsx';
 import { highlightTargetRow } from '../utils/notificationEngine.js';
+import {
+  isClientCashReceipt,
+  isSupplierCashPayment,
+  resolveTxUnallocatedAmount,
+} from '../utils/duesSyncHelpers.js';
 
 /**
  * Visual Theme definitions for individual Safes to guarantee prominent, distinct aesthetics
@@ -1513,20 +1518,29 @@ export default function CashSafesMaster({
                               <div className="text-[11px] text-slate-500 font-medium">{subAccLabel}</div>
                             )}
                             {tx.duesBatchId && (
-                              <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-mono font-extrabold">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  window.__appFocusDuesTracking = { subTab: 'suppliers' };
+                                  window.dispatchEvent(
+                                    new CustomEvent('app_focus_dues_tracking', { detail: { subTab: 'suppliers' } })
+                                  );
+                                  window.dispatchEvent(
+                                    new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'dues_tracking' } })
+                                  );
+                                }}
+                                className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[9px] font-mono font-extrabold cursor-pointer"
+                              >
                                 Batch: {tx.duesBatchId}
-                              </span>
+                              </button>
                             )}
-                            {tx.type === 'collection' &&
+                            {isClientCashReceipt(tx) &&
                               tx.status === 'posted' &&
                               (tx.clientAllocation?.clientId || tx.subAccountId) && (() => {
                                 const cid = tx.clientAllocation?.clientId || tx.subAccountId;
                                 const gross = Number(tx.amountInEGP ?? tx.amount) || 0;
                                 const alloc = Number(tx.allocatedAmount) || 0;
-                                const unalloc =
-                                  tx.unallocatedAmount !== undefined
-                                    ? Number(tx.unallocatedAmount)
-                                    : Math.max(0, gross - alloc);
+                                const unalloc = resolveTxUnallocatedAmount(tx, gross);
                                 return unalloc > 0.01 ? (
                                   <button
                                     type="button"
@@ -1555,6 +1569,52 @@ export default function CashSafesMaster({
                                 ) : alloc > 0.01 ? (
                                   <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
                                     {isAr ? 'مُخصص بالكامل ✓' : 'Settled ✓'}
+                                  </span>
+                                ) : null;
+                              })()}
+                            {isSupplierCashPayment(tx) &&
+                              tx.status === 'posted' &&
+                              (tx.supplierAllocation?.supplierId || tx.subAccountId) && (() => {
+                                const sid = tx.supplierAllocation?.supplierId || tx.subAccountId;
+                                const gross = Number(tx.amountInEGP ?? tx.amount) || 0;
+                                const alloc = Number(tx.allocatedAmount) || 0;
+                                const unalloc = resolveTxUnallocatedAmount(tx, gross);
+                                return unalloc > 0.01 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      window.__appFocusDuesTracking = {
+                                        subTab: 'suppliers',
+                                        supplierId: sid,
+                                        openAllocModal: true,
+                                      };
+                                      window.dispatchEvent(
+                                        new CustomEvent('app_focus_dues_tracking', {
+                                          detail: {
+                                            subTab: 'suppliers',
+                                            supplierId: sid,
+                                            openAllocModal: true,
+                                          },
+                                        })
+                                      );
+                                      window.dispatchEvent(
+                                        new CustomEvent('navigate_to_tab', {
+                                          detail: { module: 'finance', tab: 'dues_tracking' },
+                                        })
+                                      );
+                                    }}
+                                    className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[9px] font-black cursor-pointer"
+                                    title={isAr ? 'فتح في متابعة المستحقات لتخصيص دفعة المورد' : 'Allocate Supplier Payment in Dues Tracking'}
+                                  >
+                                    <span>
+                                      {isAr
+                                        ? `تخصيص للمورد (${unalloc.toLocaleString()} ج)`
+                                        : `Allocate Supplier (${unalloc.toLocaleString()})`}
+                                    </span>
+                                  </button>
+                                ) : alloc > 0.01 ? (
+                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
+                                    {isAr ? 'مُخصص للمورد ✓' : 'Allocated ✓'}
                                   </span>
                                 ) : null;
                               })()}
