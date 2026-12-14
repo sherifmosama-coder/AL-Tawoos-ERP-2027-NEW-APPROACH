@@ -167,16 +167,6 @@ export default function InvoicePreviewModal({
     }
   }, [isOpen, order?.id, docType, serialNo, isRevisionMode, editMetadataMode, existingCommittedDoc?.id]);
 
-  // Escape key closes modal cleanly
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape' && !isSaving) onClose?.();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isSaving, onClose]);
-
   const effectiveSerial = isCommittedAndLocked
     ? effectiveCommittedDoc?.serialNo
     : draftSerialInput;

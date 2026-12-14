@@ -134,15 +134,6 @@ export default function BatchSerialPlacerModal({
     setCheckedKeys(initialChecked);
   }, [isOpen, seqType, activeAudit?.suggestedNextSerial, eligibleSlots.length]);
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
-
   const checkedSlots = useMemo(
     () => eligibleSlots.filter((sl) => checkedKeys[sl.rowKey]),
     [eligibleSlots, checkedKeys]

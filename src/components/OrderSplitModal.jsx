@@ -158,14 +158,6 @@ export default function OrderSplitModal({
     ]);
   }, [isOpen, order, sortedExistingChildren]);
 
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === 'Escape' && isOpen && !isSaving) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, isSaving, onClose]);
-
   // Row target totals & alignment check
   const rowStats = useMemo(() => {
     return lines.map((line, lineIdx) => {

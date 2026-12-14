@@ -51,18 +51,13 @@ export default function BankSmartChipPopover({
 
   useEffect(() => {
     if (!anchorRect || !chipType) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
-    };
     const onMouseDown = (e) => {
       if (popRef.current && !popRef.current.contains(e.target)) {
         onClose();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
     document.addEventListener('mousedown', onMouseDown);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onMouseDown);
     };
   }, [anchorRect, chipType, onClose]);

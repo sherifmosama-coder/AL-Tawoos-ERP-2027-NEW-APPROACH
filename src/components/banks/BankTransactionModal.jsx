@@ -105,15 +105,6 @@ export default function BankTransactionModal({
     }
   }, [isOpen, initialSeed, defaultBankId, banksList]);
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
-
   const activeSortedBanks = useMemo(() => {
     return sortBankAccountsCurrentNonCpsFirst(
       (banksList || []).filter((b) => b.isActive !== false)
