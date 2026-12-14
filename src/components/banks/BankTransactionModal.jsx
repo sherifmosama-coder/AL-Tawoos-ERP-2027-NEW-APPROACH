@@ -305,6 +305,147 @@ export default function BankTransactionModal({
     ];
   }, [costCentersList, isAr]);
 
+  const isCheque = form.baseType === 'cheque';
+  const isCashType = form.baseType === 'cash';
+  const supportsOwnTransfer = ['cheque', 'transfer', 'cash'].includes(form.baseType);
+  const formatMoney = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const jePreviewData = useMemo(() => {
+    const amt = Math.max(0, Number(form.amount) || 0);
+    const fee = Math.max(0, Number(form.feeAmount) || 0);
+    const bankName = activeBank?.id
+      ? getAccountDisplayName(activeBank, isAr)
+      : (isAr ? 'حساب البنك' : 'Bank Account');
+    const isIn = form.direction === 'in';
+    const accName = (code, fallback) => {
+      const found = accountsByCode.get(String(code || '').trim());
+      return found ? (isAr ? (found.nameAr || found.nameEn) : (found.nameEn || found.nameAr)) : fallback;
+    };
+    const partnerObj = partnerOptions.find((o) => o.value === form.partnerId);
+    const partnerSubLabel = partnerObj?.label || form.partnerName || '';
+
+    let counterCode = String(form.counterAccountCode || '').trim();
+    let counterSub = '';
+    if (purposeMode === 'own_transfer' && form.toOwnAccountId) {
+      const targetBank = activeSortedBanks.find((b) => b.id === form.toOwnAccountId) || {};
+      counterCode = resolveBankAccountGlCode(targetBank, accountingLinks, accountsList, form.valueDate || form.postingDate);
+      counterSub = getAccountDisplayName(targetBank, isAr);
+    } else if (purposeMode === 'cash_safe' && form.linkedSafeId) {
+      counterCode = accountingLinks?.cashSafesAccount?.primaryCode || '1020101';
+      const safeObj = cashSafesList.find((s) => s.id === form.linkedSafeId);
+      counterSub = safeObj ? (safeObj.nameAr || safeObj.id) : form.linkedSafeId;
+    } else if (purposeMode === 'supplier') {
+      counterCode = counterCode || accountingLinks?.suppliersAccount?.primaryCode || '2020101';
+      counterSub = partnerSubLabel;
+    } else if (purposeMode === 'client') {
+      counterCode = counterCode || accountingLinks?.clientsAccount?.primaryCode || '1020301';
+      counterSub = partnerSubLabel;
+    } else {
+      counterCode =
+        counterCode ||
+        (resolvedTranxType === 'fees'
+          ? '3020301'
+          : resolvedTranxType === 'interest'
+            ? (isIn ? '4010202' : '3020302')
+            : resolvedTranxType === 'installment'
+              ? (accountingLinks?.shortTermLoansAccount?.primaryCode || '2020402')
+              : (isIn ? '4010204' : '3020209'));
+    }
+
+    const bankLeg = (dr, cr) => ({
+      code: resolvedBankGlCode,
+      name: accName(resolvedBankGlCode, isAr ? 'النقدية بالبنوك' : 'Cash at Banks'),
+      sub: bankName,
+      dr,
+      cr,
+    });
+    const counterLeg = (code, sub, dr, cr) => ({
+      code,
+      name: accName(code, code),
+      sub,
+      dr,
+      cr,
+    });
+
+    const transitRef = form.chequeSerial || form.refNumber || (isAr ? 'شيك' : 'Chq');
+    const usingTransit = isCheque && form.useNotesTransit && purposeMode !== 'own_transfer';
+    const notesGl = isIn ? '1020302' : '2020103';
+
+    const stages = [];
+    if (usingTransit) {
+      stages.push({
+        key: 'transit',
+        title: isAr ? 'مرحلة ١ — قيد الوسيط (TRANSIT عند تسجيل الشيك)' : 'Stage 1 — Transit JE (on Creation)',
+        lines: isIn
+          ? [counterLeg(notesGl, `#${transitRef}`, amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
+          : [counterLeg(counterCode, counterSub, amt, 0), counterLeg(notesGl, `#${transitRef}`, 0, amt)],
+      });
+      stages.push({
+        key: 'cleared',
+        title: isAr ? 'مرحلة ٢ — قيد التحصيل/الصرف الفعلي (DONE)' : 'Stage 2 — Cleared Bank JE (when Done)',
+        lines: isIn
+          ? [bankLeg(amt, 0), counterLeg(notesGl, `#${transitRef}`, 0, amt)]
+          : [counterLeg(notesGl, `#${transitRef}`, amt, 0), bankLeg(0, amt)],
+      });
+    } else if (purposeMode === 'cash_safe' && form.linkedSafeId) {
+      stages.push({
+        key: 'safe_voucher',
+        title: isAr ? 'سند الخزينة الموحد (الخزينة ↔ البنك)' : 'Unified Safe–Bank Cash Voucher',
+        lines: isIn
+          ? [bankLeg(amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
+          : [counterLeg(counterCode, counterSub, amt, 0), bankLeg(0, amt)],
+      });
+    } else {
+      stages.push({
+        key: 'cleared',
+        title: isAr ? 'القيد المحاسبي عند التنفيذ (DONE)' : 'Journal Entry on Settlement (DONE)',
+        lines: isIn
+          ? [bankLeg(amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
+          : [counterLeg(counterCode, counterSub, amt, 0), bankLeg(0, amt)],
+      });
+    }
+
+    if (fee > 0 && form.baseType !== 'fees') {
+      stages.push({
+        key: 'fee',
+        title: isAr ? 'عمولة بنكية تلقائية (.2)' : 'Auto Bank Fee Child (.2)',
+        lines: [
+          counterLeg('3020301', bankName, fee, 0),
+          bankLeg(0, fee),
+        ],
+      });
+    }
+
+    return { amt, fee, stages };
+  }, [
+    form.amount,
+    form.feeAmount,
+    form.direction,
+    form.baseType,
+    form.useNotesTransit,
+    form.chequeSerial,
+    form.refNumber,
+    form.counterAccountCode,
+    form.toOwnAccountId,
+    form.linkedSafeId,
+    form.partnerId,
+    form.partnerName,
+    form.valueDate,
+    form.postingDate,
+    activeBank,
+    activeSortedBanks,
+    cashSafesList,
+    accountingLinks,
+    accountsList,
+    accountsByCode,
+    partnerOptions,
+    purposeMode,
+    resolvedBankGlCode,
+    resolvedTranxType,
+    isCheque,
+    isAr,
+  ]);
+
   if (!isOpen) return null;
 
   const handleSelectBankGroup = (nextGroup) => {
@@ -500,148 +641,6 @@ export default function BankTransactionModal({
       partnerName: selectedPartner ? selectedPartner.label : form.partnerName,
     });
   };
-
-  const isCheque = form.baseType === 'cheque';
-  const isCashType = form.baseType === 'cash';
-  const supportsOwnTransfer = ['cheque', 'transfer', 'cash'].includes(form.baseType);
-  const formatMoney = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-  const jePreviewData = useMemo(() => {
-    const amt = Math.max(0, Number(form.amount) || 0);
-    const fee = Math.max(0, Number(form.feeAmount) || 0);
-    const bankName = activeBank?.id
-      ? getAccountDisplayName(activeBank, isAr)
-      : (isAr ? 'حساب البنك' : 'Bank Account');
-    const isIn = form.direction === 'in';
-    const accName = (code, fallback) => {
-      const found = accountsByCode.get(String(code || '').trim());
-      return found ? (isAr ? (found.nameAr || found.nameEn) : (found.nameEn || found.nameAr)) : fallback;
-    };
-    const partnerObj = partnerOptions.find((o) => o.value === form.partnerId);
-    const partnerSubLabel = partnerObj?.label || form.partnerName || '';
-
-    let counterCode = String(form.counterAccountCode || '').trim();
-    let counterSub = '';
-    if (purposeMode === 'own_transfer' && form.toOwnAccountId) {
-      const targetBank = activeSortedBanks.find((b) => b.id === form.toOwnAccountId) || {};
-      counterCode = resolveBankAccountGlCode(targetBank, accountingLinks, accountsList, form.valueDate || form.postingDate);
-      counterSub = getAccountDisplayName(targetBank, isAr);
-    } else if (purposeMode === 'cash_safe' && form.linkedSafeId) {
-      counterCode = accountingLinks?.cashSafesAccount?.primaryCode || '1020101';
-      const safeObj = cashSafesList.find((s) => s.id === form.linkedSafeId);
-      counterSub = safeObj ? (safeObj.nameAr || safeObj.id) : form.linkedSafeId;
-    } else if (purposeMode === 'supplier') {
-      counterCode = counterCode || accountingLinks?.suppliersAccount?.primaryCode || '2020101';
-      counterSub = partnerSubLabel;
-    } else if (purposeMode === 'client') {
-      counterCode = counterCode || accountingLinks?.clientsAccount?.primaryCode || '1020301';
-      counterSub = partnerSubLabel;
-    } else {
-      counterCode =
-        counterCode ||
-        (resolvedTranxType === 'fees'
-          ? '3020301'
-          : resolvedTranxType === 'interest'
-            ? (isIn ? '4010202' : '3020302')
-            : resolvedTranxType === 'installment'
-              ? (accountingLinks?.shortTermLoansAccount?.primaryCode || '2020402')
-              : (isIn ? '4010204' : '3020209'));
-    }
-
-    const bankLeg = (dr, cr) => ({
-      code: resolvedBankGlCode,
-      name: accName(resolvedBankGlCode, isAr ? 'النقدية بالبنوك' : 'Cash at Banks'),
-      sub: bankName,
-      dr,
-      cr,
-    });
-    const counterLeg = (code, sub, dr, cr) => ({
-      code,
-      name: accName(code, code),
-      sub,
-      dr,
-      cr,
-    });
-
-    const transitRef = form.chequeSerial || form.refNumber || (isAr ? 'شيك' : 'Chq');
-    const usingTransit = isCheque && form.useNotesTransit && purposeMode !== 'own_transfer';
-    const notesGl = isIn ? '1020302' : '2020103';
-    const notesName = accName(notesGl, isIn ? (isAr ? 'أوراق القبض' : 'Notes Receivable') : (isAr ? 'أوراق الدفع' : 'Notes Payable'));
-
-    const stages = [];
-    if (usingTransit) {
-      stages.push({
-        key: 'transit',
-        title: isAr ? 'مرحلة ١ — قيد الوسيط (TRANSIT عند تسجيل الشيك)' : 'Stage 1 — Transit JE (on Creation)',
-        lines: isIn
-          ? [counterLeg(notesGl, `#${transitRef}`, amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
-          : [counterLeg(counterCode, counterSub, amt, 0), counterLeg(notesGl, `#${transitRef}`, 0, amt)],
-      });
-      stages.push({
-        key: 'cleared',
-        title: isAr ? 'مرحلة ٢ — قيد التحصيل/الصرف الفعلي (DONE)' : 'Stage 2 — Cleared Bank JE (when Done)',
-        lines: isIn
-          ? [bankLeg(amt, 0), counterLeg(notesGl, `#${transitRef}`, 0, amt)]
-          : [counterLeg(notesGl, `#${transitRef}`, amt, 0), bankLeg(0, amt)],
-      });
-    } else if (purposeMode === 'cash_safe' && form.linkedSafeId) {
-      stages.push({
-        key: 'safe_voucher',
-        title: isAr ? 'سند الخزينة الموحد (الخزينة ↔ البنك)' : 'Unified Safe–Bank Cash Voucher',
-        lines: isIn
-          ? [bankLeg(amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
-          : [counterLeg(counterCode, counterSub, amt, 0), bankLeg(0, amt)],
-      });
-    } else {
-      stages.push({
-        key: 'cleared',
-        title: isAr ? 'القيد المحاسبي عند التنفيذ (DONE)' : 'Journal Entry on Settlement (DONE)',
-        lines: isIn
-          ? [bankLeg(amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
-          : [counterLeg(counterCode, counterSub, amt, 0), bankLeg(0, amt)],
-      });
-    }
-
-    if (fee > 0 && form.baseType !== 'fees') {
-      stages.push({
-        key: 'fee',
-        title: isAr ? 'عمولة بنكية تلقائية (.2)' : 'Auto Bank Fee Child (.2)',
-        lines: [
-          counterLeg('3020301', bankName, fee, 0),
-          bankLeg(0, fee),
-        ],
-      });
-    }
-
-    return { amt, fee, stages };
-  }, [
-    form.amount,
-    form.feeAmount,
-    form.direction,
-    form.baseType,
-    form.useNotesTransit,
-    form.chequeSerial,
-    form.refNumber,
-    form.counterAccountCode,
-    form.toOwnAccountId,
-    form.linkedSafeId,
-    form.partnerId,
-    form.partnerName,
-    form.valueDate,
-    form.postingDate,
-    activeBank,
-    activeSortedBanks,
-    cashSafesList,
-    accountingLinks,
-    accountsList,
-    accountsByCode,
-    partnerOptions,
-    purposeMode,
-    resolvedBankGlCode,
-    resolvedTranxType,
-    isCheque,
-    isAr,
-  ]);
 
   return createPortal(
     <div
