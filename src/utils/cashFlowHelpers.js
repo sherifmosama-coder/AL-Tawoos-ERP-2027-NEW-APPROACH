@@ -5,15 +5,16 @@
  * intra-cash transfers so Ending Cash reconciles cleanly with Cash & Banks GL balances.
  */
 
-const DEFAULT_BANK_GL_CODES = ['1020102'];
+const DEFAULT_BANK_GL_CODES = ['1020103'];
+const DEFAULT_INVESTMENT_GL_CODES = ['1020104'];
 const DEFAULT_CASH_SAFE_GL_CODES = ['1020101'];
 
-function resolveCounterCategory(counterCode, hierarchyMap, explicitFallback = 'operating') {
+function resolveCounterCategory(counterCode, hierarchyMap, explicitFallback = 'operating', investmentCodes = null) {
   const code = String(counterCode || '').trim();
   const acc = code ? hierarchyMap.get(code) : null;
   if (acc?.cashFlowCategory) return acc.cashFlowCategory;
   if (code.startsWith('20204') || code.startsWith('2010') || code.startsWith('203')) return 'financing';
-  if (code.startsWith('1020103') || code.startsWith('101')) return 'investing';
+  if ((investmentCodes && investmentCodes.has(code)) || code.startsWith('101')) return 'investing';
   return explicitFallback || 'operating';
 }
 
@@ -41,13 +42,16 @@ export function computeUnifiedCashFlow({
   hierarchyMap = new Map(),
   bankGlCodes = DEFAULT_BANK_GL_CODES,
   cashSafeGlCodes = DEFAULT_CASH_SAFE_GL_CODES,
+  investmentGlCodes = DEFAULT_INVESTMENT_GL_CODES,
   internalTransferGlCode = ''
 } = {}) {
   const bankCodes = new Set(Array.from(bankGlCodes || DEFAULT_BANK_GL_CODES).map((c) => String(c).trim()).filter(Boolean));
-  if (bankCodes.size === 0) bankCodes.add('1020102');
+  if (bankCodes.size === 0) bankCodes.add('1020103');
 
   const safeCodes = new Set(Array.from(cashSafeGlCodes || DEFAULT_CASH_SAFE_GL_CODES).map((c) => String(c).trim()).filter(Boolean));
   if (safeCodes.size === 0) safeCodes.add('1020101');
+
+  const investCodes = new Set(Array.from(investmentGlCodes || DEFAULT_INVESTMENT_GL_CODES).map((c) => String(c).trim()).filter(Boolean));
 
   const cashAndBankCodes = new Set([...bankCodes, ...safeCodes]);
   if (internalTransferGlCode) {
@@ -128,7 +132,8 @@ export function computeUnifiedCashFlow({
     const cat = resolveCounterCategory(
       tx.resolvedLegs?.mainAccountCode,
       hierarchyMap,
-      tx.cashFlowCategory || 'operating'
+      tx.cashFlowCategory || 'operating',
+      investCodes
     );
 
     pushCashFlowItem(cat, isCashIn, amount, {
@@ -181,7 +186,7 @@ export function computeUnifiedCashFlow({
 
     const counterCode = String(dominantCounter?.accountCode || '').trim();
     const matchedCounterAcc = hierarchyMap.get(counterCode);
-    const cat = resolveCounterCategory(counterCode, hierarchyMap, 'operating');
+    const cat = resolveCounterCategory(counterCode, hierarchyMap, 'operating', investCodes);
 
     const resolvedDate = typeof (je.entryDate || je.date || je.createdAt) === 'string'
       ? (je.entryDate || je.date || je.createdAt).slice(0, 10)

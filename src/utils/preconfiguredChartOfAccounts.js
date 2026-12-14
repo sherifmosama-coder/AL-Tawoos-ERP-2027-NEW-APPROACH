@@ -59,7 +59,8 @@ export const UPLOADED_CHART_OF_ACCOUNTS_ROWS = [
   ['102', 'الأصول المتداولة', 'Current Assets', '2', 'main', '1', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'asset', 'FALSE', '26', 'الأصول المتداولة السائلة وقصيرة الأجل', 'Liquid and short-term current assets'],
   ['10201', 'النقدية وما في حكمها', 'Cash and Cash Equivalents', '3', 'main', '102', 'balance_sheet', 'current_asset', 'add', 'debit', 'cash_equivalent', 'safe', 'FALSE', '27', 'إجمالي النقدية بالصناديق والحسابات البنكية', 'Total cash on hand and corporate bank balances'],
   ['1020101', 'النقدية بالصندوق', 'Cash on Hand / Petty Cash', '4', 'main', '10201', 'balance_sheet', 'current_asset', 'add', 'debit', 'cash_equivalent', 'safe', 'FALSE', '28', '', ''],
-  ['1020102', 'النقدية بالبنوك', 'Cash at Banks', '4', 'main', '10201', 'balance_sheet', 'current_asset', 'add', 'debit', 'cash_equivalent', 'bank', 'TRUE', '29', '', ''],
+  ['1020103', 'النقدية بالبنوك', 'Cash at Banks', '4', 'sub', '10201', 'balance_sheet', 'current_asset', 'add', 'debit', 'cash_equivalent', 'bank', 'TRUE', '29', 'حساب مراقبة النقدية الجارية والودائع البنكية (مع تتبع كل بنك كحساب تحليلي)', 'Control account for corporate current & saving bank accounts (tracked per bank sub-ledger)'],
+  ['1020104', 'استثمارات قصيرة الأجل — صناديق استثمار', 'Short-Term Investment Funds', '4', 'sub', '10201', 'balance_sheet', 'current_asset', 'add', 'debit', 'investing', 'bank', 'FALSE', '29.5', 'وثائق وأرصدة صناديق الاستثمار النقدية القصيرة الأجل', 'Short-term money-market and fixed-income investment funds'],
   ['10202', 'المخزون', 'Inventory', '3', 'main', '102', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'inventory', 'TRUE', '30', 'إجمالي مخزون الخامات والإنتاج تحت التشغيل والإنتاج التام', 'Total raw materials, WIP, and finished goods inventory'],
   ['1020201', 'مخزون المواد الخام', 'Raw Materials Inventory', '4', 'main', '10202', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'inventory', 'TRUE', '31', '', ''],
   ['1020202', 'مخزون المواد تحت التشغيل', 'Work in Progress (WIP) Inventory', '4', 'main', '10202', 'balance_sheet', 'current_asset', 'add', 'debit', 'operating', 'inventory', 'TRUE', '32', '', ''],
@@ -92,7 +93,8 @@ export const UPLOADED_CHART_OF_ACCOUNTS_ROWS = [
   ['20201', 'الموردين وأوراق الدفع', 'Accounts and Notes Payable', '3', 'main', '202', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '54', 'إجمالي مستحقات موردي الخامات والخدمات وأوراق الدفع', 'Total trade payables to suppliers and notes payable'],
   ['2020101', 'موردين خامات', 'Raw Material Suppliers', '4', 'main', '20201', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'supplier', 'FALSE', '55', '', ''],
   ['2020102', 'موردين خدمات', 'Service Suppliers', '4', 'main', '20201', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'supplier', 'FALSE', '56', '', ''],
-  ['2020103', 'أوراق الدفع', 'Notes Payable', '4', 'main', '20201', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '57', '', ''],
+  ['2020103', 'أوراق الدفع', 'Notes Payable', '4', 'sub', '20201', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '57', '', ''],
+  ['2020199', 'مصاريف استيراد وشحن وجمارك مستحقة', 'Accrued Landed Costs (Freight & Customs)', '4', 'sub', '20201', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '57.5', 'مصاريف الشحن والجمارك المرسملة على تكلفة أذون استلام الخامات', 'Capitalized freight & customs accrued on imported raw material receipts'],
   ['20202', 'دائنون وأرصدة دائنة أخرى', 'Other Credit Balances', '3', 'main', '202', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '58', 'مستحقات الضرائب والتأمينات الاجتماعية والأرصدة الدائنة', 'Tax authority payables, social insurance, and other credit balances'],
   ['2020201', 'ضريبة قيمة مضافة مخرجات', 'Output Value Added Tax (VAT)', '4', 'sub', '20202', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '59', '', ''],
   ['2020202', 'تسوية حساب ضريبة القيمة المضافة', 'VAT Settlement Account', '4', 'sub', '20202', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '60', '', ''],
@@ -105,16 +107,13 @@ export const UPLOADED_CHART_OF_ACCOUNTS_ROWS = [
   ['2020303', 'إيجارات مستحقة', 'Accrued Rent', '4', 'sub', '20203', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '66', '', ''],
   ['2020304', 'مصروفات عقود بيع مستحقة', 'Accrued Sales Contract Expenses', '4', 'sub', '20203', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '67', '', ''],
   ['2020309', 'مصروفات أخرى مستحقة', 'Other Accrued Expenses', '4', 'sub', '20203', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '68', '', ''],
-  ['20204', 'القروض قصيرة الأجل', 'Short-Term Loans and Bank Overdrafts', '3', 'main', '202', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '69', 'التسهيلات الائتمانية والقروض البنكية قصيرة الأجل', 'Short-term bank loans and credit overdraft facilities'],
-  ['2020401', 'UNB LOAN 2', 'UNB Loan 2', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '70', '', ''],
-  ['2020402', 'QNB Equipments ( Tahini machine )', 'QNB Equipment Loan (Tahini Machine)', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '71', '', ''],
-  ['2020403', 'QNB CAR LOAN DABABA', 'QNB Car Loan (Dababa)', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '72', '', ''],
-  ['2020404', 'QNB CAR LOAN NEW JUMBO', 'QNB Car Loan (New Jumbo)', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '73', '', ''],
-  ['2020405', 'QNB Equipments ( Vinegar machine )', 'QNB Equipment Loan (Vinegar Machine)', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '74', '', ''],
-  ['2020406', 'CIB Real Loan', 'CIB Real Estate Loan', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '75', '', ''],
-  ['2020407', 'AAIB Real LOAN', 'AAIB Real Estate Loan', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '76', '', ''],
-  ['2020408', 'NBE Purchasing OD', 'NBE Purchasing Overdraft', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '77', '', ''],
-  ['2020409', 'NBE Cash OD', 'NBE Cash Overdraft', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '78', '', ''],
+  ['20204', 'التسهيلات الائتمانية والقروض قصيرة الأجل', 'Short-Term Loans and Bank Overdrafts', '3', 'main', '202', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '69', 'التسهيلات الائتمانية والقروض البنكية قصيرة الأجل (حتى ١٢ شهراً)', 'Short-term bank loans (<= 12 months) and credit overdraft facilities'],
+  ['2020401', 'تسهيلات جاري مدين بنكي', 'Bank Overdrafts', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'bank', 'FALSE', '70', 'حساب مراقبة تسهيلات الجاري المدين بالبنوك (كحسابات تحليلية)', 'Control account for revolving bank overdrafts tracked per facility sub-ledger'],
+  ['2020402', 'قروض بنكية قصيرة الأجل (≤ ١٢ شهراً)', 'Short-Term Bank Loans (<= 12 Months)', '4', 'sub', '20204', 'balance_sheet', 'current_liability', 'add', 'credit', 'financing', 'bank', 'FALSE', '71', 'الأقساط والقروض البنكية المستحقة خلال ١٢ شهراً (كحسابات تحليلية)', 'Control account for bank loans and principal tranches maturing within 12 months'],
+
+  // 203 - Non-Current Liabilities (الالتزامات غير المتداولة)
+  ['203', 'الالتزامات غير المتداولة', 'Non-Current Liabilities', '2', 'main', '2', 'balance_sheet', 'long_term_liability', 'add', 'credit', 'financing', 'liability', 'FALSE', '78.2', 'القروض والالتزامات التمويلية طويلة الأجل (> ١٢ شهراً)', 'Long-term financing obligations maturing beyond 12 months'],
+  ['20301', 'قروض بنكية طويلة الأجل (> ١٢ شهراً)', 'Long-Term Bank Loans (> 12 Months)', '3', 'sub', '203', 'balance_sheet', 'long_term_liability', 'add', 'credit', 'financing', 'bank', 'FALSE', '78.5', 'أصل القروض البنكية والأقساط المستحقة بعد أكثر من ١٢ شهراً (كحسابات تحليلية)', 'Control account for bank loans and principal tranches maturing beyond 12 months'],
 
   // =========================================================================
   // 3 - EXPENSES (المصروفات والتكاليف)
@@ -160,6 +159,8 @@ export const UPLOADED_CHART_OF_ACCOUNTS_ROWS = [
   ['3020207', 'إكراميات عمومية', 'Tips and Gratuities (Administrative)', '4', 'sub', '30202', 'income_statement', 'admin_expense', 'add', 'debit', 'operating', 'cost_center', 'TRUE', '114', '', ''],
   ['3020208', 'مصروف إهلاك أصول ثابتة عمومية وإدارية', 'Depreciation Expense (G&A Assets)', '4', 'sub', '30202', 'income_statement', 'admin_expense', 'add', 'debit', 'operating', 'cost_center', 'TRUE', '115', '', ''],
   ['3020209', 'عجز وفروق تسوية جرد الخزينة', 'Cash Shortage & Discrepancy Expense', '4', 'sub', '30202', 'income_statement', 'admin_expense', 'add', 'debit', 'operating', 'cost_center', 'FALSE', '116', '', ''],
+  ['3020210', 'عجز وفروق تسوية مخزون الإنتاج التام', 'FG Stocktake & Return Shortage Expense', '4', 'sub', '30202', 'income_statement', 'admin_expense', 'add', 'debit', 'operating', 'cost_center', 'FALSE', '116.2', '', ''],
+  ['3020213', 'إعدام وتلف مخزون الإنتاج التام', 'Faulty FG Scrap & Write-Off Expense', '4', 'sub', '30202', 'income_statement', 'admin_expense', 'add', 'debit', 'operating', 'cost_center', 'FALSE', '116.5', '', ''],
 
   ['30203', 'مصروفات تمويل', 'Financing Expenses / Costs', '3', 'main', '302', 'income_statement', 'financing_expense', 'add', 'debit', 'operating', 'cost_center', 'FALSE', '117', 'العمولات البنكية ومصروفات وفوائد القروض والتسهيلات', 'Bank charges, loan interest, and financing costs'],
   ['3020301', 'مصروف ورسوم بنكية', 'Bank Charges and Fees', '4', 'sub', '30203', 'income_statement', 'financing_expense', 'add', 'debit', 'financing', 'bank', 'TRUE', '118', '', ''],
@@ -172,11 +173,13 @@ export const UPLOADED_CHART_OF_ACCOUNTS_ROWS = [
   ['401', 'إيرادات النشاط', 'Operating Revenues', '2', 'main', '4', 'income_statement', 'section_header', 'add', 'credit', 'operating', 'revenue', 'FALSE', '121', 'إيرادات المبيعات والإيرادات المتنوعة', 'Sales revenues and miscellaneous income'],
   ['40101', 'إيرادات مبيعات', 'Sales Revenues', '3', 'main', '401', 'income_statement', 'operating_revenue', 'add', 'credit', 'operating', 'revenue', 'FALSE', '122', 'صافي إيرادات مبيعات الإنتاج التام', 'Net sales revenue from finished goods'],
   ['4010101', 'إيراد مبيعات إنتاج تام', 'Sales of Finished Goods', '4', 'sub', '40101', 'income_statement', 'operating_revenue', 'add', 'credit', 'operating', 'revenue', 'FALSE', '123', '', ''],
+  ['4010102', 'مرتجعات ومسموحات المبيعات', 'Sales Returns & Allowances', '4', 'sub', '40101', 'income_statement', 'operating_revenue', 'deduct', 'debit', 'operating', 'revenue', 'FALSE', '123.5', '', ''],
   ['40102', 'إيرادات أخرى', 'Other Revenues / Income', '3', 'main', '401', 'income_statement', 'other_revenue_expense', 'add', 'credit', 'operating', 'revenue', 'FALSE', '124', 'إيرادات بيع الهوالك والفوائد الدائنة وفروق الجرد', 'Scrap sales, credit interest, and surplus adjustments'],
   ['4010201', 'إيراد بيع توالف وهوالك', 'Scrap and Waste Sales Revenue', '4', 'sub', '40102', 'income_statement', 'other_revenue_expense', 'add', 'credit', 'operating', 'revenue', 'FALSE', '125', '', ''],
   ['4010202', 'فوائد دائنة', 'Interest Income', '4', 'sub', '40102', 'income_statement', 'other_revenue_expense', 'add', 'credit', 'operating', 'bank', 'FALSE', '126', '', ''],
   ['4010203', 'إيرادات استثمارات بنكية', 'Banking Investments Income', '4', 'sub', '40102', 'income_statement', 'other_revenue_expense', 'add', 'credit', 'operating', 'bank', 'FALSE', '127', '', ''],
-  ['4010204', 'أرباح وفروق تسوية جرد الخزينة', 'Cash Surplus & Discrepancy Revenue', '4', 'sub', '40102', 'income_statement', 'other_revenue_expense', 'add', 'credit', 'operating', 'revenue', 'FALSE', '128', '', '']
+  ['4010204', 'أرباح وفروق تسوية جرد الخزينة', 'Cash Surplus & Discrepancy Revenue', '4', 'sub', '40102', 'income_statement', 'other_revenue_expense', 'add', 'credit', 'operating', 'revenue', 'FALSE', '128', '', ''],
+  ['4010205', 'أرباح وفروق تسوية مخزون الإنتاج التام', 'FG Stocktake & Return Surplus Revenue', '4', 'sub', '40102', 'income_statement', 'other_revenue_expense', 'add', 'credit', 'operating', 'revenue', 'FALSE', '129', '', '']
 ];
 
 /**

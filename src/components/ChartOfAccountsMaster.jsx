@@ -77,7 +77,7 @@ import {
   subscribeToLedgerModeChange,
   isTransactionTaxOfficial
 } from '../utils/dualLedgerEngine.js';
-import { collection, doc, setDoc, onSnapshot, query, orderBy, getDocs } from 'firebase/firestore';
+import { collection, doc, setDoc, onSnapshot, query, orderBy, getDocs, writeBatch } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase.js';
 import {
@@ -181,10 +181,12 @@ export default function ChartOfAccountsMaster({
 
   const handleSyncOpeningTreasuryGl = async () => {
     if (!isGeneralAdmin || isSyncingOpeningTreasuryGl) return;
+    const safeGlCode = accountingLinks?.cashSafesAccount?.primaryCode || accountingLinks?.cashSafesAccount?.code || '1020101';
+    const bankGlCode = accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020103';
     const confirmed = window.confirm(
       isAr
-        ? 'هل تريد مزامنة القيد الافتتاحي للخزائن (1020101) والبنوك (1020102) في دليل الأستاذ العام؟'
-        : 'Sync the Opening Treasury GL entry (Cash Safes 1020101 & Banks 1020102)?'
+        ? `هل تريد مزامنة القيد الافتتاحي للخزائن (${safeGlCode}) والبنوك والتمويل (${bankGlCode}) في دليل الأستاذ العام؟`
+        : `Sync the Opening Treasury GL entry (Cash Safes ${safeGlCode} & Banks/Facilities ${bankGlCode})?`
     );
     if (!confirmed) return;
     setIsSyncingOpeningTreasuryGl(true);
@@ -599,6 +601,69 @@ export default function ChartOfAccountsMaster({
       e.target.value = '';
     };
     reader.readAsText(file);
+  };
+
+  const [isSyncingMissingCoa, setIsSyncingMissingCoa] = useState(false);
+
+  const handleSyncMissingSystemAccounts = async () => {
+    if (!isGeneralAdmin || isSyncingMissingCoa) return;
+    const existingCodes = new Set(accountsList.map((a) => String(a.code || a.id || '').trim()).filter(Boolean));
+    const missingRows = UPLOADED_CHART_OF_ACCOUNTS_ROWS.filter((r) => !existingCodes.has(String(r[0] || '').trim()));
+    if (missingRows.length === 0) {
+      setSuccessMsg(isAr ? 'جميع الحسابات القياسية موجودة بالفعل في دليل الحسابات ✓' : 'All standard system accounts already exist in COA ✓');
+      setTimeout(() => setSuccessMsg(''), 4000);
+      return;
+    }
+    const previewCodes = missingRows.map((r) => `${r[0]} (${isAr ? r[1] : r[2]})`).join('، ');
+    const confirmed = window.confirm(
+      isAr
+        ? `تم اكتشاف ${missingRows.length} حساباً ناقصاً فقط (دون المساس بالحسابات الحالية):\n${previewCodes}\nهل تريد إضافتها الآن؟`
+        : `Found ${missingRows.length} missing standard account(s) (existing accounts stay untouched):\n${previewCodes}\nAdd them now?`
+    );
+    if (!confirmed) return;
+
+    setIsSyncingMissingCoa(true);
+    setErrorMsg('');
+    try {
+      const batch = writeBatch(db);
+      const nowIso = new Date().toISOString();
+      missingRows.forEach((r, idx) => {
+        const code = String(r[0]).trim();
+        batch.set(doc(db, 'chart_of_accounts', code), {
+          id: code,
+          code,
+          nameAr: r[1] || code,
+          nameEn: r[2] || code,
+          level: Number(r[3]) || 4,
+          type: r[4] || 'sub',
+          parentCode: r[5] || '',
+          parentAccountId: r[5] || '',
+          statement: r[6] || 'balance_sheet',
+          reportCategory: r[7] || 'current_asset',
+          statementEffect: r[8] || 'add',
+          nature: r[9] || 'debit',
+          cashFlowCategory: r[10] || 'operating',
+          subType: r[11] || 'cost_center',
+          requiresCostCenter: String(r[12]).toUpperCase() === 'TRUE',
+          displayOrder: Number(r[13]) || 900 + idx,
+          descriptionAr: r[14] || '',
+          descriptionEn: r[15] || '',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      });
+      await batch.commit();
+      setSuccessMsg(
+        isAr
+          ? `تمت إضافة ${missingRows.length} حساباً ناقصاً بنجاح دون تعديل الحسابات القائمة ✓`
+          : `Added ${missingRows.length} missing account(s) without modifying existing accounts ✓`
+      );
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to sync missing COA accounts');
+    } finally {
+      setIsSyncingMissingCoa(false);
+    }
   };
 
   // Confirm CSV import
@@ -2174,6 +2239,20 @@ export default function ChartOfAccountsMaster({
                   <span>{isAr ? 'تصدير الشجرة الحالية' : 'Export Live COA'}</span>
                 </button>
 
+                {/* Non-Destructive Missing System Accounts Sync */}
+                {isGeneralAdmin && (
+                  <button
+                    type="button"
+                    onClick={handleSyncMissingSystemAccounts}
+                    disabled={isSyncingMissingCoa}
+                    title={isAr ? 'فحص وإضافة الحسابات القياسية الناقصة فقط دون تعديل أي حساب موجود' : 'Detect & add missing standard accounts without overwriting existing accounts'}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold text-xs transition cursor-pointer shadow-2xs disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 text-blue-700 ${isSyncingMissingCoa ? 'animate-spin' : ''}`} />
+                    <span>{isAr ? 'مزامنة الحسابات الناقصة بالدليل' : 'Sync Missing System Accounts'}</span>
+                  </button>
+                )}
+
                 {/* 1-Click Sync of Updated 127-Account Structure */}
                 {isGeneralAdmin && (
                   <button
@@ -2518,8 +2597,8 @@ export default function ChartOfAccountsMaster({
                       disabled={isSyncingOpeningTreasuryGl}
                       title={
                         isAr
-                          ? 'مزامنة الأرصدة الافتتاحية للخزائن والبنوك مع الأستاذ العام (إدارة عامة فقط)'
-                          : 'Sync Opening Treasury GL 1020101 & 1020102 (General Admin only)'
+                          ? 'مزامنة الأرصدة الافتتاحية للخزائن والبنوك والتسهيلات مع الأستاذ العام (إدارة عامة فقط)'
+                          : `Sync Opening Treasury GL (${accountingLinks?.cashSafesAccount?.primaryCode || '1020101'} & ${accountingLinks?.corporateBanksAccount?.primaryCode || '1020103'})`
                       }
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
                     >

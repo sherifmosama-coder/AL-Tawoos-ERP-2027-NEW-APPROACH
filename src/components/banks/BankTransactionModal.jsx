@@ -18,7 +18,10 @@ import {
   BookOpen,
   Info,
   Lock,
-  FileText
+  FileText,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal
 } from 'lucide-react';
 import {
   BANK_BASE_TRANX_CATEGORIES,
@@ -31,6 +34,7 @@ import {
   resolveTranxTypeFromBaseAndDirection,
   sortBankAccountsCurrentNonCpsFirst,
   resolveTransactionRuleDefaults,
+  resolveBankAccountGlCode,
   getAccountDisplayName,
   getAccountBookBalance
 } from '../../utils/bankEngine';
@@ -67,6 +71,7 @@ export default function BankTransactionModal({
   suppliersList = [],
   cashSafesList = [],
   costCentersList = [],
+  accountingLinks = {},
   isSaving = false,
   onSave = () => {},
   onClose = () => {},
@@ -76,11 +81,27 @@ export default function BankTransactionModal({
   const [form, setForm] = useState(() => buildInitialDraft(initialSeed, banksList, defaultBankId));
   const [uploadError, setUploadError] = useState('');
   const [isUploading, setIsUploading] = useState(false);
+  const [purposeMode, setPurposeMode] = useState('other_gl'); // 'supplier' | 'client' | 'own_transfer' | 'cash_safe' | 'other_gl'
+  const [showGlOverride, setShowGlOverride] = useState(false);
+  const [showJePreview, setShowJePreview] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
-      setForm(buildInitialDraft(initialSeed, banksList, defaultBankId));
+      const next = buildInitialDraft(initialSeed, banksList, defaultBankId);
+      setForm(next);
       setUploadError('');
+      const initialPurpose = next.isOwnTransfer
+        ? 'own_transfer'
+        : next.linkedSafeId
+          ? 'cash_safe'
+          : next.partnerType === 'supplier'
+            ? 'supplier'
+            : next.partnerType === 'client'
+              ? 'client'
+              : 'other_gl';
+      setPurposeMode(initialPurpose);
+      setShowGlOverride(false);
+      setShowJePreview(false);
     }
   }, [isOpen, initialSeed, defaultBankId, banksList]);
 
@@ -205,16 +226,51 @@ export default function BankTransactionModal({
     });
   }, [rulePreview]);
 
-  const glOptions = useMemo(() => {
-    return [
-      { value: '', label: isAr ? 'توجيه تلقائي حسب نوع الحركة والطرف (AUTO)' : 'Auto Route by Type & Partner', sublabel: 'AUTO' },
-      ...accountsList.map((a) => ({
-        value: String(a.code || a.id),
-        label: `${a.code || a.id} — ${isAr ? (a.nameAr || a.nameEn) : (a.nameEn || a.nameAr)}`,
-        sublabel: a.type || '',
-      })),
-    ];
-  }, [accountsList, isAr]);
+  const resolvedBankGlCode = useMemo(() => {
+    return resolveBankAccountGlCode(
+      activeBank,
+      accountingLinks,
+      accountsList,
+      form.valueDate || form.postingDate
+    );
+  }, [activeBank, accountingLinks, accountsList, form.valueDate, form.postingDate]);
+
+  const accountsByCode = useMemo(() => {
+    const map = new Map();
+    (accountsList || []).forEach((a) => {
+      const code = String(a.code || a.id || '').trim();
+      if (code) map.set(code, a);
+    });
+    return map;
+  }, [accountsList]);
+
+  const leafGlOptions = useMemo(() => {
+    const parentSet = new Set();
+    (accountsList || []).forEach((a) => {
+      const pc = String(a.parentCode || a.parentAccountId || '').trim();
+      if (pc) parentSet.add(pc);
+    });
+    return (accountsList || [])
+      .filter((a) => {
+        const code = String(a.code || a.id || '').trim();
+        if (!code) return false;
+        if (parentSet.has(code)) return false;
+        if (a.type === 'main' && Number(a.level) <= 2) return false;
+        return true;
+      })
+      .map((a) => {
+        const code = String(a.code || a.id || '').trim();
+        const parent = accountsByCode.get(String(a.parentCode || a.parentAccountId || '').trim());
+        const parentLabel = parent
+          ? (isAr ? (parent.nameAr || parent.nameEn) : (parent.nameEn || parent.nameAr))
+          : '';
+        return {
+          value: code,
+          label: `${code} — ${isAr ? (a.nameAr || a.nameEn) : (a.nameEn || a.nameAr)}`,
+          sublabel: parentLabel || a.type || 'sub',
+        };
+      });
+  }, [accountsList, accountsByCode, isAr]);
 
   const partnerOptions = useMemo(() => {
     if (form.partnerType === 'client') {
@@ -269,11 +325,100 @@ export default function BankTransactionModal({
     }));
   };
 
+  const handleSelectPurposeMode = (nextMode) => {
+    setPurposeMode(nextMode);
+    setShowGlOverride(false);
+    const defaultSupCode =
+      accountingLinks?.suppliersAccount?.primaryCode ||
+      accountingLinks?.suppliersAccount?.code ||
+      '2020101';
+    const defaultCliCode =
+      accountingLinks?.clientsAccount?.primaryCode ||
+      accountingLinks?.clientsAccount?.code ||
+      '1020301';
+    const firstOwn = activeSortedBanks.find((b) => b.id !== form.bankAccountId);
+    const firstSafe = cashSafesList.find((s) => !s.isDeleted);
+
+    setForm((p) => {
+      if (nextMode === 'own_transfer') {
+        return {
+          ...p,
+          isOwnTransfer: true,
+          toOwnBankGroup: p.toOwnBankGroup || (firstOwn ? inferBankGroup(firstOwn) : ''),
+          toOwnAccountId: p.toOwnAccountId || firstOwn?.id || '',
+          linkedSafeId: '',
+          partnerType: '',
+          partnerId: '',
+          partnerName: '',
+          counterAccountCode: '',
+        };
+      }
+      if (nextMode === 'cash_safe') {
+        return {
+          ...p,
+          isOwnTransfer: false,
+          toOwnAccountId: '',
+          toOwnBankGroup: '',
+          linkedSafeId: p.linkedSafeId || firstSafe?.id || '',
+          partnerType: '',
+          partnerId: '',
+          partnerName: '',
+          counterAccountCode: '',
+        };
+      }
+      if (nextMode === 'supplier') {
+        return {
+          ...p,
+          isOwnTransfer: false,
+          toOwnAccountId: '',
+          toOwnBankGroup: '',
+          linkedSafeId: '',
+          partnerType: 'supplier',
+          partnerId: p.partnerType === 'supplier' ? p.partnerId : '',
+          partnerName: p.partnerType === 'supplier' ? p.partnerName : '',
+          counterAccountCode:
+            p.partnerType === 'supplier' && p.counterAccountCode ? p.counterAccountCode : defaultSupCode,
+        };
+      }
+      if (nextMode === 'client') {
+        return {
+          ...p,
+          isOwnTransfer: false,
+          toOwnAccountId: '',
+          toOwnBankGroup: '',
+          linkedSafeId: '',
+          partnerType: 'client',
+          partnerId: p.partnerType === 'client' ? p.partnerId : '',
+          partnerName: p.partnerType === 'client' ? p.partnerName : '',
+          counterAccountCode:
+            p.partnerType === 'client' && p.counterAccountCode ? p.counterAccountCode : defaultCliCode,
+        };
+      }
+      return {
+        ...p,
+        isOwnTransfer: false,
+        toOwnAccountId: '',
+        toOwnBankGroup: '',
+        linkedSafeId: '',
+        partnerType: '',
+        partnerId: '',
+        partnerName: '',
+        counterAccountCode: (p.partnerType || p.isOwnTransfer || p.linkedSafeId) ? '' : p.counterAccountCode,
+      };
+    });
+  };
+
   const handleBaseTypeChange = (nextBase) => {
     const cat = BANK_BASE_CATEGORY_MAP[nextBase] || BANK_BASE_CATEGORY_MAP.cheque;
     const nextDir = cat.allowDirectionToggle ? form.direction : cat.defaultDirection;
     const nextType = resolveTranxTypeFromBaseAndDirection(nextBase, nextDir);
     const nextMeta = BANK_TRANX_TYPE_MAP[nextType];
+    const disableOwn = ['fees', 'installment', 'hold'].includes(nextBase);
+    if (disableOwn && purposeMode === 'own_transfer') {
+      setPurposeMode('other_gl');
+    } else if (nextBase !== 'cash' && purposeMode === 'cash_safe') {
+      setPurposeMode('other_gl');
+    }
     setForm((p) => ({
       ...p,
       baseType: nextBase,
@@ -282,9 +427,16 @@ export default function BankTransactionModal({
       feeManuallyEdited: false,
       expectedManuallyEdited: false,
       linkedSafeId: nextBase === 'cash' ? p.linkedSafeId : '',
-      isOwnTransfer: ['fees', 'installment', 'hold'].includes(nextBase) ? false : p.isOwnTransfer,
-      toOwnAccountId: ['fees', 'installment', 'hold'].includes(nextBase) ? '' : p.toOwnAccountId,
-      counterAccountCode: nextMeta?.defaultCounterGl || p.counterAccountCode,
+      isOwnTransfer: disableOwn ? false : p.isOwnTransfer,
+      toOwnAccountId: disableOwn ? '' : p.toOwnAccountId,
+      counterAccountCode:
+        nextBase === 'fees'
+          ? '3020301'
+          : nextBase === 'interest'
+            ? (nextDir === 'in' ? '4010202' : '3020302')
+            : nextBase === 'installment'
+              ? (accountingLinks?.shortTermLoansAccount?.primaryCode || '2020402')
+              : p.counterAccountCode || nextMeta?.defaultCounterGl || '',
     }));
   };
 
@@ -353,6 +505,143 @@ export default function BankTransactionModal({
   const isCashType = form.baseType === 'cash';
   const supportsOwnTransfer = ['cheque', 'transfer', 'cash'].includes(form.baseType);
   const formatMoney = (n) => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const jePreviewData = useMemo(() => {
+    const amt = Math.max(0, Number(form.amount) || 0);
+    const fee = Math.max(0, Number(form.feeAmount) || 0);
+    const bankName = activeBank?.id
+      ? getAccountDisplayName(activeBank, isAr)
+      : (isAr ? 'حساب البنك' : 'Bank Account');
+    const isIn = form.direction === 'in';
+    const accName = (code, fallback) => {
+      const found = accountsByCode.get(String(code || '').trim());
+      return found ? (isAr ? (found.nameAr || found.nameEn) : (found.nameEn || found.nameAr)) : fallback;
+    };
+    const partnerObj = partnerOptions.find((o) => o.value === form.partnerId);
+    const partnerSubLabel = partnerObj?.label || form.partnerName || '';
+
+    let counterCode = String(form.counterAccountCode || '').trim();
+    let counterSub = '';
+    if (purposeMode === 'own_transfer' && form.toOwnAccountId) {
+      const targetBank = activeSortedBanks.find((b) => b.id === form.toOwnAccountId) || {};
+      counterCode = resolveBankAccountGlCode(targetBank, accountingLinks, accountsList, form.valueDate || form.postingDate);
+      counterSub = getAccountDisplayName(targetBank, isAr);
+    } else if (purposeMode === 'cash_safe' && form.linkedSafeId) {
+      counterCode = accountingLinks?.cashSafesAccount?.primaryCode || '1020101';
+      const safeObj = cashSafesList.find((s) => s.id === form.linkedSafeId);
+      counterSub = safeObj ? (safeObj.nameAr || safeObj.id) : form.linkedSafeId;
+    } else if (purposeMode === 'supplier') {
+      counterCode = counterCode || accountingLinks?.suppliersAccount?.primaryCode || '2020101';
+      counterSub = partnerSubLabel;
+    } else if (purposeMode === 'client') {
+      counterCode = counterCode || accountingLinks?.clientsAccount?.primaryCode || '1020301';
+      counterSub = partnerSubLabel;
+    } else {
+      counterCode =
+        counterCode ||
+        (resolvedTranxType === 'fees'
+          ? '3020301'
+          : resolvedTranxType === 'interest'
+            ? (isIn ? '4010202' : '3020302')
+            : resolvedTranxType === 'installment'
+              ? (accountingLinks?.shortTermLoansAccount?.primaryCode || '2020402')
+              : (isIn ? '4010204' : '3020209'));
+    }
+
+    const bankLeg = (dr, cr) => ({
+      code: resolvedBankGlCode,
+      name: accName(resolvedBankGlCode, isAr ? 'النقدية بالبنوك' : 'Cash at Banks'),
+      sub: bankName,
+      dr,
+      cr,
+    });
+    const counterLeg = (code, sub, dr, cr) => ({
+      code,
+      name: accName(code, code),
+      sub,
+      dr,
+      cr,
+    });
+
+    const transitRef = form.chequeSerial || form.refNumber || (isAr ? 'شيك' : 'Chq');
+    const usingTransit = isCheque && form.useNotesTransit && purposeMode !== 'own_transfer';
+    const notesGl = isIn ? '1020302' : '2020103';
+    const notesName = accName(notesGl, isIn ? (isAr ? 'أوراق القبض' : 'Notes Receivable') : (isAr ? 'أوراق الدفع' : 'Notes Payable'));
+
+    const stages = [];
+    if (usingTransit) {
+      stages.push({
+        key: 'transit',
+        title: isAr ? 'مرحلة ١ — قيد الوسيط (TRANSIT عند تسجيل الشيك)' : 'Stage 1 — Transit JE (on Creation)',
+        lines: isIn
+          ? [counterLeg(notesGl, `#${transitRef}`, amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
+          : [counterLeg(counterCode, counterSub, amt, 0), counterLeg(notesGl, `#${transitRef}`, 0, amt)],
+      });
+      stages.push({
+        key: 'cleared',
+        title: isAr ? 'مرحلة ٢ — قيد التحصيل/الصرف الفعلي (DONE)' : 'Stage 2 — Cleared Bank JE (when Done)',
+        lines: isIn
+          ? [bankLeg(amt, 0), counterLeg(notesGl, `#${transitRef}`, 0, amt)]
+          : [counterLeg(notesGl, `#${transitRef}`, amt, 0), bankLeg(0, amt)],
+      });
+    } else if (purposeMode === 'cash_safe' && form.linkedSafeId) {
+      stages.push({
+        key: 'safe_voucher',
+        title: isAr ? 'سند الخزينة الموحد (الخزينة ↔ البنك)' : 'Unified Safe–Bank Cash Voucher',
+        lines: isIn
+          ? [bankLeg(amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
+          : [counterLeg(counterCode, counterSub, amt, 0), bankLeg(0, amt)],
+      });
+    } else {
+      stages.push({
+        key: 'cleared',
+        title: isAr ? 'القيد المحاسبي عند التنفيذ (DONE)' : 'Journal Entry on Settlement (DONE)',
+        lines: isIn
+          ? [bankLeg(amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
+          : [counterLeg(counterCode, counterSub, amt, 0), bankLeg(0, amt)],
+      });
+    }
+
+    if (fee > 0 && form.baseType !== 'fees') {
+      stages.push({
+        key: 'fee',
+        title: isAr ? 'عمولة بنكية تلقائية (.2)' : 'Auto Bank Fee Child (.2)',
+        lines: [
+          counterLeg('3020301', bankName, fee, 0),
+          bankLeg(0, fee),
+        ],
+      });
+    }
+
+    return { amt, fee, stages };
+  }, [
+    form.amount,
+    form.feeAmount,
+    form.direction,
+    form.baseType,
+    form.useNotesTransit,
+    form.chequeSerial,
+    form.refNumber,
+    form.counterAccountCode,
+    form.toOwnAccountId,
+    form.linkedSafeId,
+    form.partnerId,
+    form.partnerName,
+    form.valueDate,
+    form.postingDate,
+    activeBank,
+    activeSortedBanks,
+    cashSafesList,
+    accountingLinks,
+    accountsList,
+    accountsByCode,
+    partnerOptions,
+    purposeMode,
+    resolvedBankGlCode,
+    resolvedTranxType,
+    isCheque,
+    isAr,
+  ]);
 
   return createPortal(
     <div
@@ -856,99 +1145,159 @@ export default function BankTransactionModal({
                 </div>
               )}
 
-              {supportsOwnTransfer && (
-                <div className="p-3 bg-cyan-50/40 border border-cyan-200/80 rounded-2xl space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-cyan-950">
-                      <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-700" />
-                      <span>{isAr ? 'طرف الحركة المقابل:' : 'Transaction Counterparty / Destination:'}</span>
-                    </span>
-                    <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
-                      <button
-                        type="button"
-                        onClick={() => setForm((p) => ({ ...p, isOwnTransfer: false, toOwnAccountId: '', toOwnBankGroup: '' }))}
-                        className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                          !form.isOwnTransfer ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {isAr ? 'طرف خارجي / بنك آخر' : 'External Party / Bank'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const firstOther = activeSortedBanks.find((b) => b.id !== form.bankAccountId);
+              {/* Unified Purpose / Counterparty & Transit Panel */}
+              <div className="p-3.5 bg-cyan-50/40 border border-cyan-200/80 rounded-2xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-cyan-950">
+                    <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-700" />
+                    <span>{isAr ? 'الطرف المقابل / توجيه الحركة:' : 'Counterparty & Purpose:'}</span>
+                  </span>
+                  <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold gap-0.5">
+                    {[
+                      { id: 'supplier', label: isAr ? 'مورد' : 'Supplier', show: true },
+                      { id: 'client', label: isAr ? 'عميل' : 'Client', show: true },
+                      { id: 'own_transfer', label: isAr ? 'تحويل بين حساباتنا (.3)' : 'Own Bank (.3)', show: supportsOwnTransfer },
+                      { id: 'cash_safe', label: isAr ? 'خزينة نقدية' : 'Cash Safe', show: isCashType },
+                      { id: 'other_gl', label: isAr ? 'حساب فرعي / مصروف' : 'Leaf GL / Expense', show: true },
+                    ]
+                      .filter((t) => t.show)
+                      .map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => handleSelectPurposeMode(tab.id)}
+                          className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                            purposeMode === tab.id ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+
+                {purposeMode === 'own_transfer' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[10px] font-bold text-cyan-900 mb-1">
+                        {isAr ? 'بنك حسابنا المقابل:' : 'Target / Source Own Bank:'} *
+                      </label>
+                      <AdaptiveSelect
+                        required
+                        options={[
+                          { value: '', label: isAr ? 'كل بنوك الشركة' : 'All Company Banks' },
+                          ...bankGroups.map((g) => ({ value: g, label: g })),
+                        ]}
+                        value={form.toOwnBankGroup}
+                        onChange={(nextGrp) => {
+                          const candidates = sortBankAccountsCurrentNonCpsFirst(
+                            activeSortedBanks.filter((b) => b.id !== form.bankAccountId && (!nextGrp || inferBankGroup(b) === nextGrp))
+                          );
                           setForm((p) => ({
                             ...p,
-                            isOwnTransfer: true,
-                            linkedSafeId: '',
-                            toOwnBankGroup: p.toOwnBankGroup || (firstOther ? inferBankGroup(firstOther) : ''),
-                            toOwnAccountId: p.toOwnAccountId || firstOther?.id || '',
+                            toOwnBankGroup: nextGrp,
+                            toOwnAccountId: candidates[0]?.id || '',
                           }));
                         }}
-                        className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                          form.isOwnTransfer ? 'bg-cyan-700 text-white' : 'text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {isAr ? 'تحويل بين حساباتنا (.3)' : 'Internal Own-Account (.3)'}
-                      </button>
+                        placeholder={isAr ? 'اختر البنك...' : 'Select bank...'}
+                        isAr={isAr}
+                        className="w-full px-3 py-2 bg-white border border-cyan-300 rounded-xl font-bold text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-cyan-900 mb-1">
+                        {isAr ? 'حسابنا المقابل (يولد سطر .3 تلقائياً):' : 'Own Account (auto-spawns .3 mirror):'} *
+                      </label>
+                      <AdaptiveSelect
+                        required
+                        options={[
+                          { value: '', label: isAr ? 'اختر الحساب...' : 'Select own account...' },
+                          ...ownTargetAccounts.map((b) => ({
+                            value: b.id,
+                            label: `${getAccountDisplayName(b, isAr)}${b.isCps ? ' [CPS]' : ''}`,
+                            sublabel: `${inferBankGroup(b)} • ${b.currency || 'EGP'}`,
+                          })),
+                        ]}
+                        value={form.toOwnAccountId}
+                        onChange={(val) => setForm((p) => ({ ...p, toOwnAccountId: val }))}
+                        placeholder={isAr ? 'اختر الحساب...' : 'Select own account...'}
+                        isAr={isAr}
+                        className="w-full px-3 py-2 bg-white border border-cyan-300 rounded-xl font-bold text-slate-900"
+                      />
                     </div>
                   </div>
+                )}
 
-                  {form.isOwnTransfer ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-[10px] font-bold text-cyan-900 mb-1">
-                          {isAr ? 'بنك حسابنا المقابل:' : 'Target / Source Own Bank:'} *
-                        </label>
-                        <AdaptiveSelect
-                          required
-                          options={[
-                            { value: '', label: isAr ? 'كل بنوك الشركة' : 'All Company Banks' },
-                            ...bankGroups.map((g) => ({ value: g, label: g })),
-                          ]}
-                          value={form.toOwnBankGroup}
-                          onChange={(nextGrp) => {
-                            const candidates = sortBankAccountsCurrentNonCpsFirst(
-                              activeSortedBanks.filter((b) => b.id !== form.bankAccountId && (!nextGrp || inferBankGroup(b) === nextGrp))
-                            );
-                            setForm((p) => ({
-                              ...p,
-                              toOwnBankGroup: nextGrp,
-                              toOwnAccountId: candidates[0]?.id || '',
-                            }));
-                          }}
-                          placeholder={isAr ? 'اختر البنك...' : 'Select bank...'}
-                          isAr={isAr}
-                          className="w-full px-3 py-2 bg-white border border-cyan-300 rounded-xl font-bold text-slate-900"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] font-bold text-cyan-900 mb-1">
-                          {isAr ? 'حسابنا المقابل (يولد سطر .3 تلقائياً):' : 'Own Account (auto-spawns .3 mirror):'} *
-                        </label>
-                        <AdaptiveSelect
-                          required
-                          options={[
-                            { value: '', label: isAr ? 'اختر الحساب...' : 'Select own account...' },
-                            ...ownTargetAccounts.map((b) => ({
-                              value: b.id,
-                              label: `${getAccountDisplayName(b, isAr)}${b.isCps ? ' [CPS]' : ''}`,
-                              sublabel: `${inferBankGroup(b)} • ${b.currency || 'EGP'}`,
-                            })),
-                          ]}
-                          value={form.toOwnAccountId}
-                          onChange={(val) => setForm((p) => ({ ...p, toOwnAccountId: val }))}
-                          placeholder={isAr ? 'اختر الحساب...' : 'Select own account...'}
-                          isAr={isAr}
-                          className="w-full px-3 py-2 bg-white border border-cyan-300 rounded-xl font-bold text-slate-900"
-                        />
+                {purposeMode === 'cash_safe' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[10px] font-bold text-emerald-800 mb-1">
+                        {isAr ? 'اختر الخزينة النقدية:' : 'Select Cash Safe:'} *
+                      </label>
+                      <AdaptiveSelect
+                        required
+                        options={[
+                          { value: '', label: isAr ? 'اختر الخزينة...' : 'Select safe...' },
+                          ...cashSafesList.filter((s) => !s.isDeleted).map((s) => ({
+                            value: s.id,
+                            label: isAr ? (s.nameAr || s.id) : (s.nameEn || s.nameAr || s.id),
+                            sublabel: s.id,
+                          })),
+                        ]}
+                        value={form.linkedSafeId}
+                        onChange={(val) => setForm((p) => ({ ...p, linkedSafeId: val }))}
+                        placeholder={isAr ? 'اختر الخزينة...' : 'Select safe...'}
+                        isAr={isAr}
+                        className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl font-bold text-slate-800"
+                      />
+                    </div>
+                    <div className="flex items-end">
+                      <div className="w-full px-3 py-2 bg-white/80 border border-emerald-200 rounded-xl text-[11px] font-bold text-emerald-900">
+                        {isAr ? 'الحساب التلقائي:' : 'Auto GL:'}{' '}
+                        <span className="font-mono">{accountingLinks?.cashSafesAccount?.primaryCode || '1020101'}</span> ↔{' '}
+                        <span className="font-mono">{resolvedBankGlCode}</span>
                       </div>
                     </div>
-                  ) : (
+                  </div>
+                )}
+
+                {(purposeMode === 'supplier' || purposeMode === 'client') && (
+                  <div className="space-y-2.5">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
+                        <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                          {purposeMode === 'client' ? (isAr ? 'اختر العميل (حساب تحليلي):' : 'Select Client (Sub-Ledger):') : (isAr ? 'اختر المورد (حساب تحليلي):' : 'Select Supplier (Sub-Ledger):')} *
+                        </label>
+                        <SearchableSelect
+                          options={partnerOptions}
+                          value={form.partnerId}
+                          onChange={(val) => {
+                            const found = partnerOptions.find((o) => o.value === val);
+                            let nextCounterCode = form.counterAccountCode;
+                            if (purposeMode === 'supplier') {
+                              const supDoc = suppliersList.find((s) => s.id === val);
+                              const isService = supDoc?.supplierType === 'services' || supDoc?.category === 'services';
+                              nextCounterCode = isService
+                                ? '2020102'
+                                : (accountingLinks?.suppliersAccount?.primaryCode || '2020101');
+                            } else {
+                              nextCounterCode = accountingLinks?.clientsAccount?.primaryCode || '1020301';
+                            }
+                            setForm((p) => ({
+                              ...p,
+                              partnerId: val || '',
+                              partnerName: found?.label || '',
+                              counterAccountCode: nextCounterCode,
+                            }));
+                          }}
+                          placeholder={isAr ? 'ابحث بالاسم أو الكود...' : 'Search partner...'}
+                          isAr={isAr}
+                        />
+                      </div>
+
+                      <div>
                         <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                          {isAr ? 'البنك المقابل (لتطبيق قواعد العمولات والمقاصة):' : 'Counterparty Bank (for Fee & Clearing Rules):'}
+                          {isAr ? 'البنك المقابل (لتطبيق قواعد العمولات والمقاصة):' : 'Counterparty Bank (Fee Rules):'}
                         </label>
                         <AdaptiveSelect
                           options={[
@@ -966,52 +1315,91 @@ export default function BankTransactionModal({
                           className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-bold text-slate-800"
                         />
                       </div>
-
-                      {isCashType && (
-                        <div>
-                          <label className="block text-[10px] font-bold text-emerald-800 mb-1">
-                            {isAr ? 'ربط بخزينة نقدية (اختياري):' : 'Link Cash Safe (Optional):'}
-                          </label>
-                          <AdaptiveSelect
-                            options={[
-                              { value: '', label: isAr ? 'بدون ربط خزينة' : 'No Safe Link' },
-                              ...cashSafesList.filter((s) => !s.isDeleted).map((s) => ({
-                                value: s.id,
-                                label: isAr ? (s.nameAr || s.id) : (s.nameEn || s.nameAr || s.id),
-                                sublabel: s.id,
-                              })),
-                            ]}
-                            value={form.linkedSafeId}
-                            onChange={(val) => setForm((p) => ({ ...p, linkedSafeId: val }))}
-                            placeholder={isAr ? 'اختر الخزينة...' : 'Select safe...'}
-                            isAr={isAr}
-                            className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl font-bold text-slate-800"
-                          />
-                        </div>
-                      )}
-
-                      {isCheque && (
-                        <label className="flex items-center gap-2.5 bg-white border border-indigo-200 rounded-xl px-3 py-2 cursor-pointer self-end">
-                          <input
-                            type="checkbox"
-                            checked={form.useNotesTransit}
-                            onChange={(e) => setForm((p) => ({ ...p, useNotesTransit: e.target.checked }))}
-                            className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                          />
-                          <div className="text-[11px]">
-                            <span className="font-extrabold text-indigo-900 block">
-                              {isAr ? 'توسيط أوراق القبض / الدفع قبل التحصيل' : 'Notes Receivable/Payable Transit'}
-                            </span>
-                            <span className="text-[10px] text-slate-500">
-                              {form.direction === 'in' ? '1020302' : '2020103'} → 1020102
-                            </span>
-                          </div>
-                        </label>
-                      )}
                     </div>
-                  )}
-                </div>
-              )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-white/90 border border-slate-200 rounded-xl text-[11px]">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-slate-500 font-bold">{isAr ? 'حساب المراقبة المقابل:' : 'Control GL:'}</span>
+                        <span className="font-mono font-black text-blue-800">{form.counterAccountCode || 'AUTO'}</span>
+                        <span className="text-slate-600 font-bold truncate max-w-[220px]">
+                          {(() => {
+                            const acc = accountsByCode.get(String(form.counterAccountCode || '').trim());
+                            return acc ? `— ${isAr ? (acc.nameAr || acc.nameEn) : (acc.nameEn || acc.nameAr)}` : '';
+                          })()}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowGlOverride((v) => !v)}
+                        className="inline-flex items-center gap-1 text-indigo-700 hover:underline font-bold cursor-pointer"
+                      >
+                        <SlidersHorizontal className="h-3 w-3" />
+                        <span>{showGlOverride ? (isAr ? 'إخفاء التعديل' : 'Hide Override') : (isAr ? 'تغيير الحساب يدوياً' : 'Override GL')}</span>
+                      </button>
+                    </div>
+
+                    {showGlOverride && (
+                      <div>
+                        <SearchableSelect
+                          options={leafGlOptions}
+                          value={form.counterAccountCode}
+                          onChange={(val) => setForm((p) => ({ ...p, counterAccountCode: val || '' }))}
+                          placeholder={isAr ? 'اختر حساباً فرعياً فقط...' : 'Select leaf GL sub-account...'}
+                          isAr={isAr}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {purposeMode === 'other_gl' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-700 mb-1">
+                        {isAr ? 'الحساب المحاسبي الفرعي المقابل (Sub-Account):' : 'Counter Leaf GL Sub-Account:'}
+                      </label>
+                      <SearchableSelect
+                        options={leafGlOptions}
+                        value={form.counterAccountCode}
+                        onChange={(val) => setForm((p) => ({ ...p, counterAccountCode: val || '' }))}
+                        placeholder={isAr ? 'اختر الحساب الفرعي...' : 'Select leaf sub-account...'}
+                        isAr={isAr}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                        {isAr ? 'مركز التكلفة (اختياري):' : 'Cost Center (Optional):'}
+                      </label>
+                      <SearchableSelect
+                        options={costCenterOptions}
+                        value={form.costCenterId}
+                        onChange={(val) => setForm((p) => ({ ...p, costCenterId: val || '' }))}
+                        placeholder={isAr ? 'اختر مركز التكلفة...' : 'Select cost center...'}
+                        isAr={isAr}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {isCheque && purposeMode !== 'own_transfer' && (
+                  <label className="flex items-center gap-2.5 bg-white border border-indigo-200 rounded-xl px-3 py-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.useNotesTransit}
+                      onChange={(e) => setForm((p) => ({ ...p, useNotesTransit: e.target.checked }))}
+                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    />
+                    <div className="text-[11px] flex-1">
+                      <span className="font-extrabold text-indigo-900 block">
+                        {isAr ? 'توسيط أوراق القبض / الدفع قبل التحصيل' : 'Notes Receivable/Payable Transit'}
+                      </span>
+                      <span className="text-[10px] font-mono font-bold text-indigo-700">
+                        {form.direction === 'in' ? '1020302' : '2020103'} → {resolvedBankGlCode}
+                      </span>
+                    </div>
+                  </label>
+                )}
+              </div>
             </section>
 
             {/* ═══════════════════════════════════════════════════════════════ */}
@@ -1098,67 +1486,6 @@ export default function BankTransactionModal({
                 </div>
               </div>
 
-              {/* Other Fields: GL, Cost Center, Partner, Tax Official */}
-              {!form.isOwnTransfer && !form.linkedSafeId && (
-                <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      {isAr ? 'حساب الأستاذ العام المقابل:' : 'Counter GL Account:'}
-                    </label>
-                    <SearchableSelect
-                      options={glOptions}
-                      value={form.counterAccountCode}
-                      onChange={(val) => setForm((p) => ({ ...p, counterAccountCode: val || '' }))}
-                      placeholder={isAr ? 'اختر الحساب المحاسبي...' : 'Select GL account...'}
-                      isAr={isAr}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      {isAr ? 'مركز التكلفة (اختياري):' : 'Cost Center (Optional):'}
-                    </label>
-                    <SearchableSelect
-                      options={costCenterOptions}
-                      value={form.costCenterId}
-                      onChange={(val) => setForm((p) => ({ ...p, costCenterId: val || '' }))}
-                      placeholder={isAr ? 'اختر مركز التكلفة...' : 'Select cost center...'}
-                      isAr={isAr}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      {isAr ? 'نوع الطرف (العميل / المورد):' : 'Partner Type:'}
-                    </label>
-                    <select
-                      value={form.partnerType}
-                      onChange={(e) => setForm((p) => ({ ...p, partnerType: e.target.value, partnerId: '', partnerName: '' }))}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
-                    >
-                      <option value="">{isAr ? 'بدون طرف' : 'None'}</option>
-                      <option value="client">{isAr ? 'عميل (Client)' : 'Client'}</option>
-                      <option value="supplier">{isAr ? 'مورد (Supplier)' : 'Supplier'}</option>
-                    </select>
-                  </div>
-                  {form.partnerType && (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        {form.partnerType === 'client' ? (isAr ? 'اختر العميل:' : 'Select Client:') : (isAr ? 'اختر المورد:' : 'Select Supplier:')}
-                      </label>
-                      <SearchableSelect
-                        options={partnerOptions}
-                        value={form.partnerId}
-                        onChange={(val) => {
-                          const found = partnerOptions.find((o) => o.value === val);
-                          setForm((p) => ({ ...p, partnerId: val || '', partnerName: found?.label || '' }));
-                        }}
-                        placeholder={isAr ? 'ابحث بالاسم أو الكود...' : 'Search partner...'}
-                        isAr={isAr}
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
-
               <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
                 <label className="inline-flex items-center gap-2 cursor-pointer bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
                   <input
@@ -1174,6 +1501,59 @@ export default function BankTransactionModal({
                 </label>
               </div>
             </section>
+
+            {/* Collapsible Compact 2-Line Live JE Preview Bar (default collapsed) */}
+            {jePreviewData.amt > 0 && (
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setShowJePreview((v) => !v)}
+                  className="w-full px-4 py-2.5 flex items-center justify-between gap-2 bg-slate-50/80 hover:bg-slate-100/80 transition cursor-pointer text-[11px]"
+                >
+                  <div className="flex items-center gap-2 font-extrabold text-slate-800">
+                    <BookOpen className="h-3.5 w-3.5 text-blue-600" />
+                    <span>{isAr ? 'معاينة القيد المحاسبي التلقائي (DR / CR)' : 'Live Double-Entry JE Preview (DR / CR)'}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-800 font-mono text-[10px]">
+                      {jePreviewData.stages.length} {isAr ? 'قيود' : 'JE(s)'} • {formatMoney(jePreviewData.amt)}
+                    </span>
+                  </div>
+                  {showJePreview ? <ChevronUp className="h-4 w-4 text-slate-500" /> : <ChevronDown className="h-4 w-4 text-slate-500" />}
+                </button>
+                {showJePreview && (
+                  <div className="p-3 space-y-2.5 border-t border-slate-200 bg-white">
+                    {jePreviewData.stages.map((st) => (
+                      <div key={st.key} className="space-y-1">
+                        <div className="text-[10px] font-extrabold text-slate-500">{st.title}</div>
+                        <div className="border border-slate-200 rounded-xl overflow-hidden text-[11px]">
+                          {st.lines.map((ln, idx) => (
+                            <div
+                              key={idx}
+                              className={`px-3 py-1.5 flex items-center justify-between gap-2 ${idx > 0 ? 'border-t border-slate-100' : ''}`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-black ${ln.dr > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700'}`}>
+                                  {ln.dr > 0 ? 'DR' : 'CR'}
+                                </span>
+                                <span className="font-mono font-bold text-slate-900">{ln.code}</span>
+                                <span className="font-bold text-slate-700 truncate">{ln.name}</span>
+                                {ln.sub && (
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold text-[10px] truncate max-w-[160px]">
+                                    {ln.sub}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono font-black text-slate-900 shrink-0">
+                                {formatMoney(ln.dr > 0 ? ln.dr : ln.cr)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Modal Footer */}

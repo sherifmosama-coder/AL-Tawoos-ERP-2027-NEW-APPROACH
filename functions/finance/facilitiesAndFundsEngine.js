@@ -240,10 +240,10 @@ export const financePostLoanInstallment = onCall(
 
       const seq = prepareSequentialCounterFromSnap(counterSnap, counterRef, `BNK-${dateCompact}-`, 4);
       const primaryTxId = seq.formattedId || seq.id;
-      const loanGlCode = resolveServerBankGlCode(loanData, accountingLinks) || "20204";
+      const loanGlCode = resolveServerBankGlCode(loanData, accountingLinks, valueDate);
       const fundingGlCode = fundingData
-        ? resolveServerBankGlCode(fundingData, accountingLinks) || "1020102"
-        : accountingLinks?.corporateBanksAccount?.primaryCode || "1020102";
+        ? resolveServerBankGlCode(fundingData, accountingLinks, valueDate)
+        : accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || "1020103";
 
       const loanLabel = loanData.bankNameAr || loanData.accountLabel || loanAccountId;
       const fundingLabel = fundingData
@@ -532,7 +532,7 @@ export const financePostOverdraftCharges = onCall(
         throw new HttpsError("not-found", `Overdraft account ${overdraftAccountId} not found.`);
       }
       const odData = odSnap.data() || {};
-      const odGl = resolveServerBankGlCode(odData, accountingLinks) || "20204";
+      const odGl = resolveServerBankGlCode(odData, accountingLinks, valueDate);
       const odLabel = odData.bankNameAr || odData.accountLabel || overdraftAccountId;
       const desc = descriptionInput || `فوائد وعمولات تسهيل جاري مدين — ${odLabel}`;
 
@@ -737,7 +737,7 @@ export const financePushFacilityScheduleToLedger = onCall(
     const facilityData = facilitySnap.data() || {};
     const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
     const facilityLabel = facilityData.bankNameAr || facilityData.accountLabel || accountId;
-    const facilityGlCode = resolveServerBankGlCode(facilityData, accountingLinks) || "20204";
+    const facilityGlCode = resolveServerBankGlCode(facilityData, accountingLinks);
 
     const existingScheduleKeys = new Set();
     existingSnap.forEach((d) => {
@@ -1365,7 +1365,7 @@ export const financeApplyInvestmentNavUpdate = onCall(
       }
       const fundingData = fundingSnap?.exists ? fundingSnap.data() : null;
 
-      const bankGlCode = resolveServerBankGlCode(bankData, accountingLinks) || "1020102";
+      const bankGlCode = resolveServerBankGlCode(bankData, accountingLinks);
       const bankLabel = bankData.bankNameAr || bankData.accountLabel || bankAccountId;
       let workingUnits = round4(
         heldUnitsOverride !== null ? heldUnitsOverride : Number(bankData.heldUnits || 0)
@@ -1386,7 +1386,7 @@ export const financeApplyInvestmentNavUpdate = onCall(
           4
         );
         tradeTxId = seq.id;
-        const fundingGlCode = resolveServerBankGlCode(fundingData, accountingLinks) || "1020102";
+        const fundingGlCode = resolveServerBankGlCode(fundingData, accountingLinks);
         const fundingLabel = fundingData.bankNameAr || fundingData.accountLabel || fundingAccountId;
         const tradeDesc = isBuy
           ? `شراء ${unitDelta} وثيقة في ${bankLabel} بسعر ${unitPrice}`

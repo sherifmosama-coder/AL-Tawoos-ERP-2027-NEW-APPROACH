@@ -812,8 +812,8 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                     {
                       value: '',
                       label: isAr
-                        ? 'افتراضي حسب الطبيعة (1020102 للبنوك / 20204 للقروض والتسهيلات)'
-                        : 'Auto by Nature (1020102 Banks / 20204 Loans & OD)',
+                        ? 'افتراضي حسب الطبيعة (1020103 بنوك / 1020104 صناديق / 2020401 جاري مدين / 2020402–20301 قروض)'
+                        : 'Auto by Nature (1020103 Banks / 1020104 Funds / 2020401 OD / 2020402–20301 Loans)',
                       sublabel: 'AUTO',
                     },
                     ...accountsList.map((a) => ({

@@ -219,17 +219,94 @@ export function resolveBankRuleDefaultsServer({
   };
 }
 
-export function resolveServerBankGlCode(accountDoc = {}, accountingLinks = {}) {
+function parseMonthsBetween(startIso, endIso) {
+  const s = String(startIso || "").slice(0, 10);
+  const e = String(endIso || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) return null;
+  const [sy, sm, sd] = s.split("-").map(Number);
+  const [ey, em, ed] = e.split("-").map(Number);
+  return (ey - sy) * 12 + (em - sm) + (ed > sd ? 0.5 : 0);
+}
+
+/**
+ * Classifies a bank loan facility as 'short_term' (<= 12 months) or 'long_term' (> 12 months)
+ * using its maturity/endDate, latest unpaid schedule installment date, or program tenor.
+ */
+export function classifyLoanMaturityTerm(accountDoc = {}, referenceDateIso = "") {
+  const refDate = String(referenceDateIso || getCairoTodayIso()).slice(0, 10);
+  const schedule = Array.isArray(accountDoc?.installmentSchedule)
+    ? accountDoc.installmentSchedule
+    : Array.isArray(accountDoc?.loanSchedule)
+      ? accountDoc.loanSchedule
+      : [];
+
+  let targetEndDate = String(
+    accountDoc?.loanProgram?.endDate || accountDoc?.maturityDate || accountDoc?.endDate || ""
+  ).slice(0, 10);
+
+  if (!targetEndDate && schedule.length > 0) {
+    const unpaidDates = schedule
+      .filter((row) => !row?.isPaid && row?.status !== "paid" && (row?.dueDate || row?.date))
+      .map((row) => String(row.dueDate || row.date).slice(0, 10))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort();
+    if (unpaidDates.length > 0) {
+      targetEndDate = unpaidDates[unpaidDates.length - 1];
+    }
+  }
+
+  if (targetEndDate) {
+    const remMonths = parseMonthsBetween(refDate, targetEndDate);
+    if (remMonths !== null) {
+      return remMonths > 12 ? "long_term" : "short_term";
+    }
+  }
+
+  const tenor = Number(
+    accountDoc?.loanProgram?.tenorMonths ?? accountDoc?.tenorMonths ?? accountDoc?.defaultTenorMonths ?? 0
+  );
+  if (tenor > 12) return "long_term";
+  return "short_term";
+}
+
+export function resolveServerBankGlCode(accountDoc = {}, accountingLinks = {}, referenceDateIso = "") {
   const explicit = String(accountDoc?.glAccountCode || "").trim();
   if (explicit) return explicit;
   const nature = String(accountDoc?.accountType || "current");
-  if (nature === "overdraft" || nature === "loan") {
-    return "20204";
+  const cat = String(accountDoc?.accountCategory || "").toLowerCase();
+  if (nature === "investment_fund" || cat === "fund" || Boolean(accountDoc?.isInvestmentFund)) {
+    return (
+      accountingLinks?.investmentFundsAccount?.primaryCode ||
+      accountingLinks?.investmentFundsAccount?.code ||
+      "1020104"
+    );
+  }
+  if (nature === "overdraft" || cat === "overdraft") {
+    return (
+      accountingLinks?.bankOverdraftsAccount?.primaryCode ||
+      accountingLinks?.bankOverdraftsAccount?.code ||
+      "2020401"
+    );
+  }
+  if (nature === "loan" || cat === "loan") {
+    const term = classifyLoanMaturityTerm(accountDoc, referenceDateIso);
+    if (term === "long_term") {
+      return (
+        accountingLinks?.longTermLoansAccount?.primaryCode ||
+        accountingLinks?.longTermLoansAccount?.code ||
+        "20301"
+      );
+    }
+    return (
+      accountingLinks?.shortTermLoansAccount?.primaryCode ||
+      accountingLinks?.shortTermLoansAccount?.code ||
+      "2020402"
+    );
   }
   return (
     accountingLinks?.corporateBanksAccount?.primaryCode ||
     accountingLinks?.corporateBanksAccount?.code ||
-    "1020102"
+    "1020103"
   );
 }
 
@@ -249,13 +326,13 @@ export function resolveDefaultCounterGlCode(txDoc = {}, accountingLinks = {}) {
     return Number(txDoc?.debit) > 0 ? "4010202" : "3020302";
   }
   if (txDoc?.tranxType === "installment") {
-    return "20204";
+    return accountingLinks?.shortTermLoansAccount?.primaryCode || accountingLinks?.shortTermLoansAccount?.code || "2020402";
   }
   if (txDoc?.linkedSafeId) {
     return accountingLinks?.cashSafesAccount?.primaryCode || "1020101";
   }
   if (txDoc?.toOwnAccountId) {
-    return accountingLinks?.corporateBanksAccount?.primaryCode || "1020102";
+    return accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || "1020103";
   }
   return Number(txDoc?.debit) > 0 ? "4010204" : "3020209";
 }
@@ -361,6 +438,10 @@ export function buildBankJournalEntryPayload({
         ? "Post-Dated Cheque Received (Notes Receivable)"
         : "Post-Dated Cheque Issued (Notes Payable)";
 
+    const transitRefId = String(txDoc.chequeSerial || txDoc.refNumber || txDoc.id || "").trim();
+    const transitSubType = txDoc.tranxType === "cheque_in" ? "notes_receivable" : "notes_payable";
+    const transitMemo = `${txDoc.description || docLabelAr}${txDoc.partnerName ? ` — ${txDoc.partnerName}` : ""}`;
+
     if (txDoc.tranxType === "cheque_in") {
       lines = [
         {
@@ -369,10 +450,10 @@ export function buildBankJournalEntryPayload({
           nature: "debit",
           debit: amount,
           credit: 0,
-          subledgerType: txDoc.partnerType || "bank",
-          subledgerId: txDoc.partnerId || txDoc.bankAccountId || "",
-          subledgerName: txDoc.partnerName || bankLabel,
-          notes: txDoc.description || docLabelAr,
+          subledgerType: transitSubType,
+          subledgerId: transitRefId,
+          subledgerName: transitRefId || notesName,
+          notes: transitMemo,
         },
         {
           accountCode: counterGl,
@@ -405,10 +486,10 @@ export function buildBankJournalEntryPayload({
           nature: "credit",
           debit: 0,
           credit: amount,
-          subledgerType: txDoc.partnerType || "bank",
-          subledgerId: txDoc.partnerId || txDoc.bankAccountId || "",
-          subledgerName: txDoc.partnerName || bankLabel,
-          notes: txDoc.description || docLabelAr,
+          subledgerType: transitSubType,
+          subledgerId: transitRefId,
+          subledgerName: transitRefId || notesName,
+          notes: transitMemo,
         },
       ];
     }
@@ -436,8 +517,10 @@ export function buildBankJournalEntryPayload({
 
       const loanGlCode =
         String(txDoc.counterAccountCode || "").trim() ||
-        (targetAccountDoc ? resolveServerBankGlCode(targetAccountDoc, accountingLinks) : "") ||
-        "20204";
+        (targetAccountDoc ? resolveServerBankGlCode(targetAccountDoc, accountingLinks, entryDate) : "") ||
+        accountingLinks?.shortTermLoansAccount?.primaryCode ||
+        accountingLinks?.shortTermLoansAccount?.code ||
+        "2020402";
       const loanLabel =
         targetAccountDoc?.bankNameAr ||
         targetAccountDoc?.accountLabel ||
@@ -614,6 +697,10 @@ export function buildBankJournalEntryPayload({
         txDoc.tranxTypeLabelEn ||
         (isInflow ? "Bank Inflow" : "Bank Outflow");
 
+      const transitRefId = String(txDoc.chequeSerial || txDoc.refNumber || txDoc.id || "").trim();
+      const transitSubType = txDoc.tranxType === "cheque_in" ? "notes_receivable" : "notes_payable";
+      const transitClearedMemo = `${txDoc.description || docLabelAr} — ${bankLabel}`;
+
       if (isInflow) {
         lines = [
           {
@@ -633,15 +720,15 @@ export function buildBankJournalEntryPayload({
             nature: "credit",
             debit: 0,
             credit: amount,
-            subledgerType: usingTransitClear ? "bank" : txDoc.partnerType || "",
+            subledgerType: usingTransitClear ? transitSubType : txDoc.partnerType || "",
             subledgerId: usingTransitClear
-              ? txDoc.bankAccountId
+              ? transitRefId
               : txDoc.partnerId || "",
             subledgerName: usingTransitClear
-              ? bankLabel
+              ? transitRefId || counterName
               : txDoc.partnerName || "",
             costCenterId: txDoc.costCenterId || "",
-            notes: txDoc.description || docLabelAr,
+            notes: usingTransitClear ? transitClearedMemo : txDoc.description || docLabelAr,
           },
         ];
       } else {
@@ -652,15 +739,15 @@ export function buildBankJournalEntryPayload({
             nature: "debit",
             debit: amount,
             credit: 0,
-            subledgerType: usingTransitClear ? "bank" : txDoc.partnerType || "",
+            subledgerType: usingTransitClear ? transitSubType : txDoc.partnerType || "",
             subledgerId: usingTransitClear
-              ? txDoc.bankAccountId
+              ? transitRefId
               : txDoc.partnerId || "",
             subledgerName: usingTransitClear
-              ? bankLabel
+              ? transitRefId || counterName
               : txDoc.partnerName || "",
             costCenterId: txDoc.costCenterId || "",
-            notes: txDoc.description || docLabelAr,
+            notes: usingTransitClear ? transitClearedMemo : txDoc.description || docLabelAr,
           },
           {
             accountCode: bankGlCode,
@@ -712,8 +799,9 @@ export function buildBankJournalEntryPayload({
 
 /**
  * Builds the idempotent Opening Treasury Balances GL entry (`JE-OB-TREASURY-INIT`)
- * capitalizing Cash Safes (`1020101`) & Corporate Bank Accounts (`1020102`) opening balances
- * against Opening Retained Earnings / Capital Reserve (`20102`), supporting overdraft credit opening balances.
+ * capitalizing Cash Safes (`1020101`), Current/Saving Banks (`1020103`),
+ * Investment Funds (`1020104`), Bank Overdrafts (`2020401`), Short-Term Loans (`2020402`),
+ * and Long-Term Loans (`20301`) against Retained Earnings / Opening Equity (`20102`).
  */
 export function buildOpeningTreasuryJournalEntry({
   safes = [],
@@ -723,18 +811,24 @@ export function buildOpeningTreasuryJournalEntry({
   nowIso = new Date().toISOString(),
 } = {}) {
   const safeGlCode =
+    accountingLinks?.cashSafesAccount?.primaryCode ||
+    accountingLinks?.cashSafesAccount?.code ||
     accountingLinks?.cashSafeAccount?.primaryCode ||
     accountingLinks?.cashSafeAccount?.code ||
     "1020101";
   const safeGlName =
-    accountingLinks?.cashSafeAccount?.nameAr || "خزائن ونقدية بالصندوق";
+    accountingLinks?.cashSafesAccount?.nameAr ||
+    accountingLinks?.cashSafeAccount?.nameAr ||
+    "خزائن ونقدية بالصندوق";
 
-  const defaultBankGlCode =
-    accountingLinks?.bankAccount?.primaryCode ||
-    accountingLinks?.bankAccount?.code ||
-    "1020102";
-  const defaultBankGlName =
-    accountingLinks?.bankAccount?.nameAr || "حسابات بنكية جارية";
+  const shortLoanGlCode =
+    accountingLinks?.shortTermLoansAccount?.primaryCode ||
+    accountingLinks?.shortTermLoansAccount?.code ||
+    "2020402";
+  const longLoanGlCode =
+    accountingLinks?.longTermLoansAccount?.primaryCode ||
+    accountingLinks?.longTermLoansAccount?.code ||
+    "20301";
 
   const equityCode =
     accountingLinks?.retainedEarningsAccount?.primaryCode ||
@@ -744,9 +838,12 @@ export function buildOpeningTreasuryJournalEntry({
     accountingLinks?.retainedEarningsAccount?.nameAr ||
     "الأرباح المحتجزة / الأرصدة الافتتاحية";
 
+  const refDate = String(nowIso || getCairoTodayIso()).slice(0, 10);
   const lines = [];
   let safesTotal = 0;
   let banksNetTotal = 0;
+  let fundsTotal = 0;
+  let facilitiesNetTotal = 0;
 
   (Array.isArray(safes) ? safes : []).forEach((s) => {
     if (!s || s.isDeleted) return;
@@ -768,33 +865,85 @@ export function buildOpeningTreasuryJournalEntry({
     });
   });
 
-  (Array.isArray(banks) ? banks : []).forEach((b) => {
-    if (!b || b.isDeleted || b.isInvestmentFund) return;
-    const fxRate = String(b.currency || "EGP").toUpperCase() === "EGP"
-      ? 1
-      : Math.max(0.0001, Number(b.exchangeRate || b.openingExchangeRate) || 1);
-    const rawOb = Number(b.openingBalance ?? b.balances?.EGP?.openingBalance ?? 0) || 0;
-    const obEgp = round2(rawOb * fxRate);
-    if (Math.abs(obEgp) < 0.01) return;
-    banksNetTotal = round2(banksNetTotal + obEgp);
-    const bGl = resolveServerBankGlCode(b, accountingLinks) || defaultBankGlCode;
-    const bLabel = b.bankNameAr || b.accountLabel || defaultBankGlName;
+  const pushBankLeg = ({ b, bGl, amtEgp, labelSuffix = "" }) => {
+    const bLabel = b.bankNameAr || b.accountLabel || b.bankNameEn || b.id;
     lines.push({
       accountCode: bGl,
-      accountNameAr: bLabel,
-      nature: obEgp >= 0 ? "debit" : "credit",
-      debit: obEgp >= 0 ? obEgp : 0,
-      credit: obEgp < 0 ? Math.abs(obEgp) : 0,
+      accountNameAr: labelSuffix ? `${bLabel} ${labelSuffix}` : bLabel,
+      nature: amtEgp >= 0 ? "debit" : "credit",
+      debit: amtEgp >= 0 ? amtEgp : 0,
+      credit: amtEgp < 0 ? Math.abs(amtEgp) : 0,
       subledgerType: "bank",
       subledgerId: b.id || "",
       subledgerName: bLabel,
-      notes: `رصيد افتتاحي للحساب البنكي (${bLabel})`,
+      notes: `رصيد افتتاحي ${labelSuffix ? `${labelSuffix} ` : ""}(${bLabel})`,
     });
+  };
+
+  (Array.isArray(banks) ? banks : []).forEach((b) => {
+    if (!b || b.isDeleted) return;
+    const fxRate = String(b.currency || "EGP").toUpperCase() === "EGP"
+      ? 1
+      : Math.max(0.0001, Number(b.exchangeRate || b.openingExchangeRate) || 1);
+    const nature = String(b.accountType || "current");
+    const cat = String(b.accountCategory || "").toLowerCase();
+    const isFund = nature === "investment_fund" || cat === "fund" || Boolean(b.isInvestmentFund);
+    const isLoan = nature === "loan" || cat === "loan";
+    const isOd = nature === "overdraft" || cat === "overdraft";
+
+    let rawOb = Number(b.openingBalance ?? b.balances?.EGP?.openingBalance ?? 0) || 0;
+    if (isFund && Math.abs(rawOb) < 0.01) {
+      const units = Number(b.openingUnits ?? b.heldUnits ?? 0) || 0;
+      const nav = Number(b.openingNav ?? b.navPerUnit ?? 0) || 0;
+      rawOb = units * nav;
+    }
+    const obEgp = round2(rawOb * fxRate);
+    if (Math.abs(obEgp) < 0.01) return;
+
+    if (isFund) {
+      fundsTotal = round2(fundsTotal + obEgp);
+    } else if (isLoan || isOd) {
+      facilitiesNetTotal = round2(facilitiesNetTotal + obEgp);
+    } else {
+      banksNetTotal = round2(banksNetTotal + obEgp);
+    }
+
+    // If a loan carries an explicit unpaid schedule with due dates, split <=12m vs >12m portions
+    const schedule = isLoan
+      ? (Array.isArray(b.installmentSchedule) ? b.installmentSchedule : Array.isArray(b.loanSchedule) ? b.loanSchedule : [])
+      : [];
+    const unpaidRows = schedule.filter((row) => row && !row.isPaid && row.status !== "paid" && Number(row.principalAmount ?? row.principal ?? 0) > 0);
+
+    if (isLoan && unpaidRows.length > 0 && !b.glAccountCode) {
+      let shortSum = 0;
+      let longSum = 0;
+      unpaidRows.forEach((row) => {
+        const pAmt = Number(row.principalAmount ?? row.principal ?? 0) || 0;
+        const mDiff = parseMonthsBetween(refDate, row.dueDate || row.date);
+        if (mDiff !== null && mDiff > 12) longSum += pAmt;
+        else shortSum += pAmt;
+      });
+      const totalSched = shortSum + longSum;
+      if (totalSched > 0) {
+        const shortAmt = round2(obEgp * (shortSum / totalSched));
+        const longAmt = round2(obEgp - shortAmt);
+        if (Math.abs(shortAmt) >= 0.01) {
+          pushBankLeg({ b, bGl: shortLoanGlCode, amtEgp: shortAmt, labelSuffix: "(قصير الأجل ≤ ١٢ش)" });
+        }
+        if (Math.abs(longAmt) >= 0.01) {
+          pushBankLeg({ b, bGl: longLoanGlCode, amtEgp: longAmt, labelSuffix: "(طويل الأجل > ١٢ش)" });
+        }
+        return;
+      }
+    }
+
+    const bGl = resolveServerBankGlCode(b, accountingLinks, refDate);
+    pushBankLeg({ b, bGl, amtEgp: obEgp });
   });
 
   if (lines.length === 0) return null;
 
-  const netTreasury = round2(safesTotal + banksNetTotal);
+  const netTreasury = round2(safesTotal + banksNetTotal + fundsTotal + facilitiesNetTotal);
   if (Math.abs(netTreasury) >= 0.01) {
     lines.push({
       accountCode: equityCode,
@@ -805,7 +954,7 @@ export function buildOpeningTreasuryJournalEntry({
       subledgerId: null,
       subledgerName: null,
       subledgerType: null,
-      notes: "مقابل الأرصدة الافتتاحية للخزائن والحسابات البنكية",
+      notes: "مقابل الأرصدة الافتتاحية للخزائن والبنوك وصناديق الاستثمار والتسهيلات",
     });
   }
 
@@ -816,17 +965,19 @@ export function buildOpeningTreasuryJournalEntry({
     entryNumber: jeId,
     sourceDocType: "treasury_opening_balance_sync",
     sourceDocId: "OB-TREASURY-INIT",
-    docLabelAr: "قيد الأرصدة الافتتاحية للخزائن والبنوك",
-    docLabelEn: "Opening Treasury (Cash Safes & Banks) GL Sync",
+    docLabelAr: "قيد الأرصدة الافتتاحية للخزائن والبنوك والتسهيلات",
+    docLabelEn: "Opening Treasury (Safes, Banks, Funds & Facilities) GL Sync",
     entryDate: nowIso.slice(0, 10),
-    descriptionAr: `قيد مزامنة الأرصدة الافتتاحية للخزائن (${safesTotal} ج.م) والبنوك (${banksNetTotal} ج.م)`,
-    descriptionEn: `Opening Treasury GL Sync (Safes: ${safesTotal} EGP, Banks: ${banksNetTotal} EGP)`,
+    descriptionAr: `قيد مزامنة الأرصدة الافتتاحية (خزائن: ${safesTotal} | بنوك: ${banksNetTotal} | صناديق: ${fundsTotal} | تسهيلات وقروض: ${facilitiesNetTotal} ج.م)`,
+    descriptionEn: `Opening Treasury GL Sync (Safes: ${safesTotal}, Banks: ${banksNetTotal}, Funds: ${fundsTotal}, Facilities: ${facilitiesNetTotal} EGP)`,
     referenceNumber: "OB-TREASURY-INIT",
     status: "posted",
     isTaxOfficial: true,
     financials: {
       safesTotal,
       banksNetTotal,
+      fundsTotal,
+      facilitiesNetTotal,
       netTreasury,
     },
     lines,

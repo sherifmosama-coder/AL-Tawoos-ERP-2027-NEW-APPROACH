@@ -625,7 +625,7 @@ export function normalizeAccountAttributes(rawAcc = {}) {
   if (!['operating', 'investing', 'financing', 'cash_equivalent'].includes(cashFlowCategory)) {
     if (rawAcc.subType === 'safe' || rawAcc.subType === 'bank' || c2 === '11' || code.startsWith('10201')) cashFlowCategory = 'cash_equivalent';
     else if (reportCategory === 'fixed_asset' || c2 === '15' || code.startsWith('101')) cashFlowCategory = 'investing';
-    else if (reportCategory === 'equity' || reportCategory === 'long_term_liability' || code.startsWith('201') || code.startsWith('20204')) cashFlowCategory = 'financing';
+    else if (reportCategory === 'equity' || reportCategory === 'long_term_liability' || code.startsWith('201') || code.startsWith('20204') || code.startsWith('203')) cashFlowCategory = 'financing';
     else cashFlowCategory = 'operating';
   }
 
@@ -755,7 +755,7 @@ export function resolveCashTransactionPostingLegs(tx = {}, accountingLinks = {},
   };
 
   const defaultSafeCode = hasAcc('1020101') ? '1020101' : (hasAcc('10201') ? '10201' : '1110');
-  const defaultBankCode = hasAcc('1020102') ? '1020102' : (hasAcc('10201') ? '10201' : '1130');
+  const defaultBankCode = hasAcc('1020103') ? '1020103' : (hasAcc('1020102') ? '1020102' : (hasAcc('10201') ? '10201' : '1130'));
 
   const configuredSafeCode = accountingLinks?.cashSafesAccount?.primaryCode || accountingLinks?.cashSafesAccount?.code || defaultSafeCode;
   const configuredBankCode = accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || defaultBankCode;
@@ -2566,18 +2566,74 @@ export const DEFAULT_ACCOUNTING_LINKS = {
     descAr: 'حساب مراقبة النقدية السائلة بالخزائن الفعلية للمصنع.',
     subType: 'safe'
   },
-  // 5. Corporate Banks Control
+  // 5. Corporate Banks Control (Current & Saving)
   corporateBanksAccount: {
-    primaryCode: '1020102',
-    linkedCodes: ['1020102'],
-    code: '1020102',
-    nameAr: 'البنوك',
-    nameEn: 'Corporate Banks',
+    primaryCode: '1020103',
+    linkedCodes: ['1020103'],
+    code: '1020103',
+    nameAr: 'النقدية بالبنوك',
+    nameEn: 'Cash at Banks (Current & Saving)',
     masterCollection: 'corporate_banks',
     role: 'corporate_banks',
-    labelAr: 'الحسابات والودائع البنكية',
-    labelEn: 'Corporate Bank Accounts',
-    descAr: 'حساب مراقبة أرصدة الحسابات الجارية والودائع بالبنوك المعتمدة.',
+    labelAr: 'الحسابات الجارية والودائع البنكية',
+    labelEn: 'Corporate Current & Saving Bank Accounts',
+    descAr: 'حساب مراقبة أرصدة الحسابات الجارية والادخارية بالبنوك (كل بنك حساب تحليلي).',
+    subType: 'bank'
+  },
+  // 5.1 Short-Term Investment Funds Control
+  investmentFundsAccount: {
+    primaryCode: '1020104',
+    linkedCodes: ['1020104'],
+    code: '1020104',
+    nameAr: 'استثمارات قصيرة الأجل — صناديق استثمار',
+    nameEn: 'Short-Term Investment Funds',
+    masterCollection: 'corporate_banks',
+    role: 'investment_funds',
+    labelAr: 'صناديق الاستثمار النقدية والقصيرة الأجل',
+    labelEn: 'Money-Market & Bank Investment Funds',
+    descAr: 'حساب مراقبة وثائق صناديق الاستثمار البنكية القصيرة الأجل (مستقل عن النقدية الجارية).',
+    subType: 'bank'
+  },
+  // 5.2 Bank Overdrafts Control
+  bankOverdraftsAccount: {
+    primaryCode: '2020401',
+    linkedCodes: ['2020401'],
+    code: '2020401',
+    nameAr: 'تسهيلات جاري مدين بنكي',
+    nameEn: 'Bank Overdrafts',
+    masterCollection: 'corporate_banks',
+    role: 'bank_overdrafts',
+    labelAr: 'تسهيلات السحب على المكشوف (جاري مدين)',
+    labelEn: 'Revolving Bank Overdraft Facilities',
+    descAr: 'حساب مراقبة تسهيلات الجاري المدين تحت الالتزامات المتداولة.',
+    subType: 'bank'
+  },
+  // 5.3 Short-Term Bank Loans Control (<= 12 Months)
+  shortTermLoansAccount: {
+    primaryCode: '2020402',
+    linkedCodes: ['2020402'],
+    code: '2020402',
+    nameAr: 'قروض بنكية قصيرة الأجل (≤ ١٢ شهراً)',
+    nameEn: 'Short-Term Bank Loans (<= 12 Months)',
+    masterCollection: 'corporate_banks',
+    role: 'short_term_loans',
+    labelAr: 'القروض والأقساط البنكية المستحقة خلال ١٢ شهراً',
+    labelEn: 'Short-Term Bank Loans (<= 12m Maturity)',
+    descAr: 'حساب مراقبة القروض والأقساط البنكية قصيرة الأجل تحت الالتزامات المتداولة.',
+    subType: 'bank'
+  },
+  // 5.4 Long-Term Bank Loans Control (> 12 Months)
+  longTermLoansAccount: {
+    primaryCode: '20301',
+    linkedCodes: ['20301'],
+    code: '20301',
+    nameAr: 'قروض بنكية طويلة الأجل (> ١٢ شهراً)',
+    nameEn: 'Long-Term Bank Loans (> 12 Months)',
+    masterCollection: 'corporate_banks',
+    role: 'long_term_loans',
+    labelAr: 'القروض البنكية طويلة الأجل (أكثر من ١٢ شهراً)',
+    labelEn: 'Long-Term Bank Loans (> 12m Maturity)',
+    descAr: 'حساب مراقبة أصل القروض والأقساط البنكية المستحقة بعد أكثر من ١٢ شهراً تحت الالتزامات غير المتداولة.',
     subType: 'bank'
   },
   // 6. Raw Materials Inventory (GRN Debit)

@@ -1,3 +1,5 @@
+import { getCairoTodayDateKey } from './cairoTime.js';
+
 export const BANK_ACCOUNT_NATURES = [
   {
     id: 'current',
@@ -135,7 +137,7 @@ export const BANK_JOURNAL_TRANX_TYPES = [
     sheetType: 'قسط',
     direction: 'out',
     supportsCounterparty: false,
-    defaultCounterGl: '20204',
+    defaultCounterGl: '2020402',
   },
   {
     id: 'interest',
@@ -153,7 +155,7 @@ export const BANK_JOURNAL_TRANX_TYPES = [
     sheetType: 'HOLD',
     direction: 'out',
     supportsCounterparty: false,
-    defaultCounterGl: '1020102',
+    defaultCounterGl: '1020103',
   },
 ];
 
@@ -356,23 +358,61 @@ export const BANK_TX_STATUS_MAP = Object.fromEntries(
   BANK_TX_STATUSES.map((s) => [s.id, s])
 );
 
-export function resolveBankAccountGlCode(account = {}, accountingLinks = {}, accountsList = []) {
+export function classifyLoanMaturityTerm(account = {}, referenceDateIso = '') {
+  const refDate = String(referenceDateIso || getCairoTodayDateKey()).slice(0, 10);
+  const schedule = Array.isArray(account?.installmentSchedule)
+    ? account.installmentSchedule
+    : Array.isArray(account?.loanSchedule)
+      ? account.loanSchedule
+      : [];
+
+  let targetEndDate = String(
+    account?.loanProgram?.endDate || account?.maturityDate || account?.endDate || ''
+  ).slice(0, 10);
+
+  if (!targetEndDate && schedule.length > 0) {
+    const unpaidDates = schedule
+      .filter((row) => !row?.isPaid && row?.status !== 'paid' && (row?.dueDate || row?.date))
+      .map((row) => String(row.dueDate || row.date).slice(0, 10))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort();
+    if (unpaidDates.length > 0) {
+      targetEndDate = unpaidDates[unpaidDates.length - 1];
+    }
+  }
+
+  if (targetEndDate && /^\d{4}-\d{2}-\d{2}$/.test(targetEndDate) && /^\d{4}-\d{2}-\d{2}$/.test(refDate)) {
+    const [sy, sm, sd] = refDate.split('-').map(Number);
+    const [ey, em, ed] = targetEndDate.split('-').map(Number);
+    const remMonths = (ey - sy) * 12 + (em - sm) + (ed > sd ? 0.5 : 0);
+    return remMonths > 12 ? 'long_term' : 'short_term';
+  }
+
+  const tenor = Number(
+    account?.loanProgram?.tenorMonths ?? account?.tenorMonths ?? account?.defaultTenorMonths ?? 0
+  );
+  return tenor > 12 ? 'long_term' : 'short_term';
+}
+
+export function resolveBankAccountGlCode(account = {}, accountingLinks = {}, accountsList = [], referenceDateIso = '') {
   const explicit = String(account?.glAccountCode || '').trim();
   if (explicit) return explicit;
   const nature = String(account?.accountType || 'current');
-  if (nature === 'overdraft' || nature === 'loan') {
-    const labelHay = `${account.accountLabel || ''} ${account.bankNameEn || ''}`.toLowerCase();
-    const matchedLoan = (accountsList || []).find((a) => {
-      const code = String(a.code || a.id || '').trim();
-      if (!code.startsWith('20204')) return false;
-      const nm = `${a.nameEn || ''} ${a.nameAr || ''}`.toLowerCase();
-      return labelHay && (nm.includes(labelHay) || labelHay.includes(nm));
-    });
-    if (matchedLoan) return String(matchedLoan.code || matchedLoan.id).trim();
-    const has20204 = (accountsList || []).some((a) => String(a.code || a.id || '').trim() === '20204');
-    return has20204 ? '20204' : (accountingLinks?.corporateBanksAccount?.primaryCode || '1020102');
+  const cat = String(account?.accountCategory || '').toLowerCase();
+  if (nature === 'investment_fund' || cat === 'fund' || Boolean(account?.isInvestmentFund)) {
+    return accountingLinks?.investmentFundsAccount?.primaryCode || accountingLinks?.investmentFundsAccount?.code || '1020104';
   }
-  return accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020102';
+  if (nature === 'overdraft' || cat === 'overdraft') {
+    return accountingLinks?.bankOverdraftsAccount?.primaryCode || accountingLinks?.bankOverdraftsAccount?.code || '2020401';
+  }
+  if (nature === 'loan' || cat === 'loan') {
+    const term = classifyLoanMaturityTerm(account, referenceDateIso);
+    if (term === 'long_term') {
+      return accountingLinks?.longTermLoansAccount?.primaryCode || accountingLinks?.longTermLoansAccount?.code || '20301';
+    }
+    return accountingLinks?.shortTermLoansAccount?.primaryCode || accountingLinks?.shortTermLoansAccount?.code || '2020402';
+  }
+  return accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020103';
 }
 
 export function computeAccountLiveAndProjectedMetrics(account = {}, bankTransactions = []) {

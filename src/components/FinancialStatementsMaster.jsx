@@ -912,28 +912,38 @@ export default function FinancialStatementsMaster({
   // --------------------------------------------------------------------------
   // FINANCIAL STATEMENT 3: STATEMENT OF CASH FLOWS (قائمة التدفقات النقدية — Setup & Scope Driven)
   // --------------------------------------------------------------------------
-  const { bankGlCodes, cashSafeGlCodes, internalTransferGlCode } = useMemo(() => {
-    const bankSet = new Set([
-      accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020102'
-    ]);
-    const safeSet = new Set([
-      accountingLinks?.cashSafesAccount?.primaryCode || accountingLinks?.cashSafesAccount?.code || '1020101'
-    ]);
+  const { bankGlCodes, cashSafeGlCodes, investmentGlCodes, internalTransferGlCode } = useMemo(() => {
+    const corpBankCode = accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020103';
+    const safeCode = accountingLinks?.cashSafesAccount?.primaryCode || accountingLinks?.cashSafesAccount?.code || '1020101';
+    const investFundCode = accountingLinks?.investmentFundsAccount?.primaryCode || accountingLinks?.investmentFundsAccount?.code || '1020104';
+    const odCode = accountingLinks?.bankOverdraftsAccount?.primaryCode || accountingLinks?.bankOverdraftsAccount?.code || '2020401';
+    const shortLoanCode = accountingLinks?.shortTermLoansAccount?.primaryCode || accountingLinks?.shortTermLoansAccount?.code || '2020402';
+    const longLoanCode = accountingLinks?.longTermLoansAccount?.primaryCode || accountingLinks?.longTermLoansAccount?.code || '20301';
+
+    const bankSet = new Set([corpBankCode]);
+    const safeSet = new Set([safeCode]);
+    const investSet = new Set([investFundCode]);
+    const excludedNonCashBankCodes = new Set([investFundCode, odCode, shortLoanCode, longLoanCode]);
 
     accountsList.forEach((acc) => {
       const code = String(acc.code || acc.id || '').trim();
-      if (!code) return;
-      if (acc.subtype === 'bank' || code.startsWith('1020102')) {
-        bankSet.add(code);
-      } else if (acc.subtype === 'safe' || code.startsWith('1020101')) {
+      if (!code || excludedNonCashBankCodes.has(code)) return;
+      if (acc.subType === 'bank' && !code.startsWith('20204') && !code.startsWith('203')) {
+        if (acc.cashFlowCategory === 'investing') investSet.add(code);
+        else bankSet.add(code);
+      } else if (acc.subType === 'safe') {
         safeSet.add(code);
       }
     });
 
     banksList.forEach((b) => {
       const gl = String(b.glAccountCode || '').trim();
-      const cat = String(b.accountCategory || '').toLowerCase();
-      if (!gl || cat === 'loan' || cat === 'overdraft' || cat === 'fund' || gl.startsWith('20204') || gl.startsWith('1020103')) {
+      const cat = String(b.accountCategory || b.accountType || '').toLowerCase();
+      if (cat === 'fund' || cat === 'investment_fund' || b.isInvestmentFund) {
+        if (gl) investSet.add(gl);
+        return;
+      }
+      if (!gl || cat === 'loan' || cat === 'overdraft' || excludedNonCashBankCodes.has(gl) || gl.startsWith('20204') || gl.startsWith('203')) {
         return;
       }
       bankSet.add(gl);
@@ -942,6 +952,7 @@ export default function FinancialStatementsMaster({
     return {
       bankGlCodes: Array.from(bankSet),
       cashSafeGlCodes: Array.from(safeSet),
+      investmentGlCodes: Array.from(investSet),
       internalTransferGlCode: accountingLinks?.internalTransfersAccount?.primaryCode || accountingLinks?.internalTransfersAccount?.code || ''
     };
   }, [accountsList, banksList, accountingLinks]);
@@ -954,8 +965,19 @@ export default function FinancialStatementsMaster({
     hierarchyMap,
     bankGlCodes,
     cashSafeGlCodes,
+    investmentGlCodes,
     internalTransferGlCode
-  }), [periodCashTxs, priorCashTxs, periodJournalEntries, priorJournalEntries, hierarchyMap, bankGlCodes, cashSafeGlCodes, internalTransferGlCode]);
+  }), [
+    priorCashTxs,
+    periodCashTxs,
+    priorJournalEntries,
+    periodJournalEntries,
+    hierarchyMap,
+    bankGlCodes,
+    cashSafeGlCodes,
+    investmentGlCodes,
+    internalTransferGlCode
+  ]);
 
   // --------------------------------------------------------------------------
   // FINANCIAL STATEMENT 4: COST CENTER PERFORMANCE (تحليل مراكز التكلفة — Setup-Driven)
