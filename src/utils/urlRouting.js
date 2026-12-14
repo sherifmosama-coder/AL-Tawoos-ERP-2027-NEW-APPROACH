@@ -14,7 +14,7 @@ export const TAB_ALLOWED_PARAMS = {
   banks: ['subTab', 'recordId', 'id', 'highlight'],
   dues_tracking: ['subTab', 'clientId', 'recordId', 'id', 'highlight'],
   accounts: ['subTab', 'highlight'],
-  party_statements: ['subTab', 'highlight'],
+  party_statements: ['subTab', 'partyId', 'id', 'highlight'],
   financial_statements: ['subTab', 'highlight'],
   stock: ['subTab', 'highlight'],
   work_orders: ['subTab', 'highlight'],

@@ -25,6 +25,7 @@ import {
   Check,
   X,
   Layers,
+  Landmark,
   ArrowUpRight,
   ArrowDownLeft,
   FileSpreadsheet,
@@ -32,6 +33,7 @@ import {
 } from 'lucide-react';
 import {
   collection,
+  doc,
   onSnapshot,
   query,
   orderBy
@@ -51,6 +53,8 @@ import {
 import { resolveMainClientDisplayName } from '../utils/clientDirectoryHelpers.js';
 import { tafqeetArabic } from '../utils/tafqeet.js';
 import { triggerDatabaseRefresh } from '../utils/universalRefresh.js';
+import { buildPartnerStatementData } from '../utils/partyStatementHelpers.js';
+import { computeSupplierPaymentPools, computeClientReceiptPools } from '../utils/duesSyncHelpers.js';
 
 // Predefined Period Filter Helpers
 const getPeriodDates = (periodKey) => {
@@ -103,6 +107,8 @@ export default function PartnerStatementsMaster({ currentUser }) {
   const [purchaseOrders, setPurchaseOrders] = useState([]);
   const [salesInvoices, setSalesInvoices] = useState([]);
   const [clientAdvances, setClientAdvances] = useState([]);
+  const [bankTransactions, setBankTransactions] = useState([]);
+  const [accountingLinks, setAccountingLinks] = useState({});
   const [loading, setLoading] = useState(true);
   const isGeneralAdmin = Boolean(
     currentUser?.isGeneralAdmin ||
@@ -110,23 +116,59 @@ export default function PartnerStatementsMaster({ currentUser }) {
     currentUser?.role === 'admin'
   );
 
-  // 2. Selection & Filter State (Synchronized with URL hash subTab)
+  // 2. Selection & Filter State (Synchronized with URL search/hash & cross-tab focus events)
   const [partyType, setPartyType] = useState(() => {
     if (typeof window !== 'undefined') {
-      const s = getScopedHashParams(['party_statements', 'partner_statements', 'statements']).get('subTab');
-      if (s === 'supplier' || s === 'client') return s;
+      const focusObj = window.__appFocusPartyStatement;
+      if (focusObj?.partyType === 'supplier' || focusObj?.partyType === 'client') {
+        return focusObj.partyType;
+      }
+      const searchParams = new URLSearchParams(window.location.search || '');
+      const qPt = searchParams.get('partyType') || searchParams.get('subTab');
+      if (qPt === 'supplier' || qPt === 'client') return qPt;
+      const hashParams = getScopedHashParams(['party_statements', 'partner_statements', 'statements']);
+      const hPt = hashParams.get('partyType') || hashParams.get('subTab');
+      if (hPt === 'supplier' || hPt === 'client') return hPt;
     }
     return 'supplier';
   });
 
-  // Sync partyType into URL hash subTab so refresh returns to same view
+  const [selectedPartyId, setSelectedPartyId] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const focusObj = window.__appFocusPartyStatement;
+      if (focusObj?.partyId || focusObj?.id) {
+        const target = String(focusObj.partyId || focusObj.id);
+        window.__appFocusPartyStatement = null;
+        return target;
+      }
+      const searchParams = new URLSearchParams(window.location.search || '');
+      const hashParams = getScopedHashParams(['party_statements', 'partner_statements', 'statements']);
+      return (
+        hashParams.get('partyId') ||
+        hashParams.get('id') ||
+        searchParams.get('partyId') ||
+        searchParams.get('id') ||
+        searchParams.get('supplierId') ||
+        searchParams.get('clientId') ||
+        ''
+      );
+    }
+    return '';
+  });
+
+  // Sync partyType & selectedPartyId into URL hash so refresh / deep-links preserve exact view
   useEffect(() => {
     syncTabHashParams(['party_statements', 'partner_statements', 'statements'], 'finance', (params) => {
       params.set('subTab', partyType);
+      if (selectedPartyId) {
+        params.set('partyId', selectedPartyId);
+      } else {
+        params.delete('partyId');
+      }
     });
-  }, [partyType]);
+  }, [partyType, selectedPartyId]);
 
-  const [selectedPartyId, setSelectedPartyId] = useState('');
+  const [accountScope, setAccountScope] = useState('combined'); // 'combined' | 'control' | 'advances'
   const [periodPreset, setPeriodPreset] = useState('this_month');
   const [fromDate, setFromDate] = useState(() => getPeriodDates('this_month').from);
   const [toDate, setToDate] = useState(() => getPeriodDates('this_month').to);
@@ -175,12 +217,33 @@ export default function PartnerStatementsMaster({ currentUser }) {
           )
       );
     });
+    const unsubBankTxs = onSnapshot(collection(db, 'bank_transactions'), (snap) => {
+      setBankTransactions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+    const unsubAccLinks = onSnapshot(doc(db, 'system_config', 'accounting_links'), (snap) => {
+      if (snap.exists()) setAccountingLinks(snap.data() || {});
+    });
     const unsubPo = onSnapshot(collection(db, 'purchase_orders'), (snap) => {
       setPurchaseOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       setLoading(false);
     });
 
+    const handleFocusEvent = (evt) => {
+      const d = evt?.detail || {};
+      if (d.partyType === 'supplier' || d.partyType === 'client') {
+        setPartyType(d.partyType);
+      }
+      if (d.partyId || d.id) {
+        setSelectedPartyId(String(d.partyId || d.id));
+      }
+      if (d.accountScope === 'combined' || d.accountScope === 'control' || d.accountScope === 'advances') {
+        setAccountScope(d.accountScope);
+      }
+    };
+    window.addEventListener('app_focus_party_statement', handleFocusEvent);
+
     return () => {
+      window.removeEventListener('app_focus_party_statement', handleFocusEvent);
       unsubSup();
       unsubClients();
       unsubGrn();
@@ -188,6 +251,8 @@ export default function PartnerStatementsMaster({ currentUser }) {
       unsubJe();
       unsubAdv();
       unsubInv();
+      unsubBankTxs();
+      unsubAccLinks();
       unsubPo();
     };
   }, []);
@@ -300,11 +365,6 @@ export default function PartnerStatementsMaster({ currentUser }) {
     }
   };
 
-  // Reset selected party when partyType toggles
-  useEffect(() => {
-    setSelectedPartyId('');
-  }, [partyType]);
-
   // Options for SearchableSelect
   const partySelectOptions = useMemo(() => {
     const list = partyType === 'supplier' ? suppliersList : clientsList;
@@ -337,9 +397,9 @@ export default function PartnerStatementsMaster({ currentUser }) {
     return list.find((p) => p.id === selectedPartyId) || null;
   }, [selectedPartyId, partyType, suppliersList, clientsList]);
 
-  // Raw Unified Transaction Stream for the Selected Partner
-  const rawPartnerTransactions = useMemo(() => {
-    if (!selectedPartyId) return [];
+  // Raw Unified Transaction Stream + Awaiting Approval/Clearing Items for the Selected Partner
+  const { rawPartnerTransactions, pendingItems } = useMemo(() => {
+    if (!selectedPartyId) return { rawPartnerTransactions: [], pendingItems: [] };
     const partyName =
       partyType === 'supplier'
         ? selectedParty?.name || selectedParty?.tradeName || ''
@@ -356,404 +416,58 @@ export default function PartnerStatementsMaster({ currentUser }) {
         .filter(Boolean)
         .map((s) => String(s).trim())
     );
-    const partyId = selectedPartyId;
-    const items = [];
-
-    if (partyType === 'supplier') {
-      // 1. Goods Receipts (GRNs) -> Credits (Liability to Supplier increases)
-      goodsReceipts.forEach((grn) => {
-        const matchesSupplier =
-          grn.supplierId === partyId ||
-          (partyName && (grn.supplierName === partyName || grn.supplierNameAr === partyName));
-
-        if (!matchesSupplier) return;
-
-        const isReturn = grn.docType === 'return' || grn.id?.startsWith('RTN');
-        const isCancelled = grn.status === 'cancelled' || grn.status === 'rejected';
-        const isReversed = Boolean(grn.isReversed) || grn.status === 'reversed';
-        const amount = Number(grn.financials?.totalNetWithTax ?? grn.financials?.netPayable ?? grn.financials?.grandTotal ?? 0);
-
-        // For Supplier: Standard GRN = Credit (Payable), Return = Debit (reduces Payable)
-        const debit = isReturn ? amount : 0;
-        const credit = isReturn ? 0 : amount;
-
-        const date = grn.receiptDate || (grn.createdAt ? (typeof grn.createdAt === 'string' ? grn.createdAt.slice(0, 10) : new Date(grn.createdAt.seconds * 1000).toISOString().slice(0, 10)) : '');
-
-        // Resolve Taxable Document Details (Invoice / Credit Note / Debit Note)
-        let taxDocType = null;
-        let taxDocNumber = '';
-        let taxDocDate = '';
-
-        if (isReturn) {
-          if (grn.creditNoteNumber) {
-            taxDocType = 'credit_note';
-            taxDocNumber = grn.creditNoteNumber;
-            taxDocDate = grn.creditNoteDate || date;
-          } else if (grn.debitNoteNumber) {
-            taxDocType = 'debit_note';
-            taxDocNumber = grn.debitNoteNumber;
-            taxDocDate = grn.debitNoteDate || date;
-          } else if (grn.taxInvoiceNumber) {
-            taxDocType = 'credit_note';
-            taxDocNumber = grn.taxInvoiceNumber;
-            taxDocDate = grn.taxInvoiceDate || date;
-          }
-        } else {
-          if (grn.taxInvoiceNumber) {
-            taxDocType = 'invoice';
-            taxDocNumber = grn.taxInvoiceNumber;
-            taxDocDate = grn.taxInvoiceDate || date;
-          } else if (grn.creditNoteNumber) {
-            taxDocType = 'credit_note';
-            taxDocNumber = grn.creditNoteNumber;
-            taxDocDate = grn.creditNoteDate || date;
-          } else if (grn.debitNoteNumber) {
-            taxDocType = 'debit_note';
-            taxDocNumber = grn.debitNoteNumber;
-            taxDocDate = grn.debitNoteDate || date;
-          }
-        }
-
-        const isTaxOfficial = Boolean(grn.isTaxOfficial || taxDocNumber);
-        const etaPortalRegistered = Boolean(grn.etaPortalRegistered);
-
-        items.push({
-          id: grn.id,
-          sourceDocType: 'grn',
-          typeLabel: isReturn ? (isAr ? 'مرتجع بضاعة' : 'Goods Return') : (isAr ? 'إذن استلام بضاعة' : 'Goods Receipt'),
-          docNo: grn.id,
-          reference: grn.poId || grn.supplierDeliveryNote || '—',
-          date,
-          createdAt: date,
-          description: grn.notes || (isReturn ? `مرتجع بضاعة إلى المورد ${partyName}` : `توريد بضاعة بموجب إذن الاستلام ${grn.id}`),
-          taxDocType,
-          taxDocNumber,
-          taxDocDate,
-          etaPortalRegistered,
-          taxInvoiceNo: taxDocNumber,
-          isTaxOfficial,
-          debit,
-          credit,
-          status: isReversed ? 'reversed' : isCancelled ? 'cancelled' : grn.status || 'approved',
-          isReversed: isReversed || isCancelled,
-          reversalReason: grn.reversalReason || '',
-          raw: grn
-        });
-      });
-
-      // 2. Cash Transactions -> Debits (Disbursements to Supplier reduce liability)
-      cashTransactions.forEach((tx) => {
-        const matchesSupplier =
-          tx.subAccountId === partyId ||
-          (partyName && tx.subAccountName === partyName) ||
-          tx.supplierAllocation?.supplierId === partyId ||
-          tx.supplierId === partyId;
-
-        if (!matchesSupplier) return;
-
-        const amt = Number(tx.amountInEGP || tx.amount || 0);
-        const isOutflow = tx.direction === 'out' || tx.type === 'disbursement';
-        const isRev = tx.status === 'reversed' || tx.isReversed === true || tx.id.startsWith('REV-');
-
-        // Cash paid to supplier = Debit; Cash refund from supplier = Credit
-        const debit = isOutflow ? amt : 0;
-        const credit = isOutflow ? 0 : amt;
-
-        const date = tx.date || (tx.createdAt ? tx.createdAt.slice(0, 10) : '');
-
-        let taxDocType = null;
-        let taxDocNumber = '';
-        let taxDocDate = '';
-
-        if (tx.creditNoteNumber || tx.taxDetails?.creditNoteNumber) {
-          taxDocType = 'credit_note';
-          taxDocNumber = tx.creditNoteNumber || tx.taxDetails?.creditNoteNumber;
-          taxDocDate = tx.creditNoteDate || tx.taxDetails?.creditNoteDate || date;
-        } else if (tx.debitNoteNumber || tx.taxDetails?.debitNoteNumber) {
-          taxDocType = 'debit_note';
-          taxDocNumber = tx.debitNoteNumber || tx.taxDetails?.debitNoteNumber;
-          taxDocDate = tx.debitNoteDate || tx.taxDetails?.debitNoteDate || date;
-        } else if (tx.taxInvoiceNumber || tx.taxDetails?.invoiceNumber || tx.taxDetails?.taxInvoiceNumber) {
-          taxDocType = 'invoice';
-          taxDocNumber = tx.taxInvoiceNumber || tx.taxDetails?.invoiceNumber || tx.taxDetails?.taxInvoiceNumber;
-          taxDocDate = tx.taxInvoiceDate || tx.taxDetails?.invoiceDate || date;
-        }
-
-        const isTaxOfficial = tx.taxDocumentType === 'taxable' || tx.isTaxOfficial === true || Boolean(taxDocNumber);
-        const etaPortalRegistered = Boolean(tx.etaPortalRegistered || tx.taxDetails?.etaPortalRegistered);
-
-        items.push({
-          id: tx.id,
-          sourceDocType: 'disbursement',
-          typeLabel: tx.typeAr || (isOutflow ? (isAr ? 'سند صرف نقدية' : 'Cash Disbursement') : (isAr ? 'سند تحصيل نقدية' : 'Cash Receipt')),
-          docNo: tx.voucherNumber || tx.id,
-          reference: tx.referenceNumber || tx.id,
-          date,
-          createdAt: tx.createdAt || date,
-          description: tx.description || `${tx.typeAr || ''} - ${partyName}`,
-          taxDocType,
-          taxDocNumber,
-          taxDocDate,
-          etaPortalRegistered,
-          taxInvoiceNo: taxDocNumber,
-          isTaxOfficial,
-          debit,
-          credit,
-          status: isRev ? 'reversed' : tx.status || 'posted',
-          isReversed: isRev,
-          reversalReason: tx.reversalReason || '',
-          raw: tx
-        });
-      });
-
-      // 3. Journal Entries & Manual Adjustments linked to this Supplier
-      journalEntries.forEach((je) => {
-        const matchesSupplier =
-          je.subLedgerId === partyId ||
-          je.supplierId === partyId ||
-          (partyName && (je.subLedgerName === partyName || je.supplierName === partyName)) ||
-          (je.lines || []).some((l) => l.subledgerId === partyId || (partyName && l.subledgerName === partyName));
-
-        if (!matchesSupplier) return;
-
-        // Sum lines specifically allocated to this supplier
-        let debit = 0;
-        let credit = 0;
-        (je.lines || []).forEach((l) => {
-          if (l.subledgerId === partyId || (partyName && l.subledgerName === partyName) || l.accountCode === '2020101') {
-            debit += Number(l.debit) || 0;
-            credit += Number(l.credit) || 0;
-          }
-        });
-
-        if (debit === 0 && credit === 0) {
-          debit = Number(je.totalDebit) || 0;
-          credit = Number(je.totalCredit) || 0;
-        }
-
-        const isRev = je.status === 'reversed' || je.id?.startsWith('JE-REV-');
-        const date = je.entryDate || (je.createdAt ? je.createdAt.slice(0, 10) : '');
-
-        let taxDocType = null;
-        let taxDocNumber = '';
-        let taxDocDate = '';
-
-        const refLower = (je.referenceNumber || '').toLowerCase();
-        if (je.creditNoteNumber || refLower.includes('cn-') || refLower.includes('دائن') || refLower.includes('خصم')) {
-          taxDocType = 'credit_note';
-          taxDocNumber = je.creditNoteNumber || je.referenceNumber;
-          taxDocDate = je.creditNoteDate || date;
-        } else if (je.debitNoteNumber || refLower.includes('dn-') || refLower.includes('مدين') || refLower.includes('إضافة')) {
-          taxDocType = 'debit_note';
-          taxDocNumber = je.debitNoteNumber || je.referenceNumber;
-          taxDocDate = je.debitNoteDate || date;
-        } else if (je.taxInvoiceNumber || je.invoiceNumber || refLower.includes('inv-') || refLower.includes('فاتورة')) {
-          taxDocType = 'invoice';
-          taxDocNumber = je.taxInvoiceNumber || je.invoiceNumber || je.referenceNumber;
-          taxDocDate = je.taxInvoiceDate || date;
-        }
-
-        const isTaxOfficial = Boolean(je.isTaxOfficial || taxDocNumber);
-        const etaPortalRegistered = Boolean(je.etaPortalRegistered);
-
-        items.push({
-          id: je.id,
-          sourceDocType: 'journal',
-          typeLabel: isRev ? (isAr ? 'قيد عكسي وتسوية' : 'Reversal Journal') : (isAr ? 'قيد تسوية ومشتريات' : 'Journal Entry'),
-          docNo: je.entryNumber || je.id,
-          reference: je.referenceNumber || je.id,
-          date,
-          createdAt: je.createdAt || date,
-          description: je.descriptionAr || je.description || `قيد يومية - ${partyName}`,
-          taxDocType,
-          taxDocNumber,
-          taxDocDate,
-          etaPortalRegistered,
-          taxInvoiceNo: taxDocNumber,
-          isTaxOfficial,
-          debit,
-          credit,
-          status: isRev ? 'reversed' : je.status || 'posted',
-          isReversed: isRev,
-          reversalReason: je.reversalReason || '',
-          raw: je
-        });
-      });
-    } else {
-      // CLIENTS STREAM
-      // 1. Cash Collections from Client -> Credits (Reduces Client Receivable)
-      cashTransactions.forEach((tx) => {
-        const matchesClient =
-          tx.subAccountId === partyId ||
-          (tx.subAccountName && partyAliasSet.has(String(tx.subAccountName).trim())) ||
-          tx.clientId === partyId;
-
-        if (!matchesClient) return;
-
-        const amt = Number(tx.amountInEGP || tx.amount || 0);
-        const isInflow = tx.direction === 'in' || tx.type === 'collection';
-        const isRev = tx.status === 'reversed' || tx.isReversed === true || tx.id.startsWith('REV-');
-
-        // Cash collection from client = Credit (receivable reduced); Refund to client = Debit
-        const debit = isInflow ? 0 : amt;
-        const credit = isInflow ? amt : 0;
-
-        const date = tx.date || (tx.createdAt ? tx.createdAt.slice(0, 10) : '');
-
-        let taxDocType = null;
-        let taxDocNumber = '';
-        let taxDocDate = '';
-
-        if (tx.creditNoteNumber || tx.taxDetails?.creditNoteNumber) {
-          taxDocType = 'credit_note';
-          taxDocNumber = tx.creditNoteNumber || tx.taxDetails?.creditNoteNumber;
-          taxDocDate = tx.creditNoteDate || tx.taxDetails?.creditNoteDate || date;
-        } else if (tx.debitNoteNumber || tx.taxDetails?.debitNoteNumber) {
-          taxDocType = 'debit_note';
-          taxDocNumber = tx.debitNoteNumber || tx.taxDetails?.debitNoteNumber;
-          taxDocDate = tx.debitNoteDate || tx.taxDetails?.debitNoteDate || date;
-        } else if (tx.taxInvoiceNumber || tx.taxDetails?.invoiceNumber || tx.taxDetails?.taxInvoiceNumber) {
-          taxDocType = 'invoice';
-          taxDocNumber = tx.taxInvoiceNumber || tx.taxDetails?.invoiceNumber || tx.taxDetails?.taxInvoiceNumber;
-          taxDocDate = tx.taxInvoiceDate || tx.taxDetails?.invoiceDate || date;
-        }
-
-        const isTaxOfficial = tx.taxDocumentType === 'taxable' || tx.isTaxOfficial === true || Boolean(taxDocNumber);
-        const etaPortalRegistered = Boolean(tx.etaPortalRegistered || tx.taxDetails?.etaPortalRegistered);
-
-        const isAdvanceReceipt = tx.clientAllocation?.mode === 'advance' || String(tx.mainAccount || '') === '2020205';
-
-        items.push({
-          id: tx.id,
-          sourceDocType: 'collection',
-          typeLabel: isAdvanceReceipt
-            ? (isAr ? 'دفعة مقدمة من عميل (2020205)' : 'Customer Advance (2020205)')
-            : (tx.typeAr || (isInflow ? (isAr ? 'سند تحصيل نقدية' : 'Cash Receipt') : (isAr ? 'سند صرف نقدية' : 'Cash Disbursement'))),
-          docNo: tx.voucherNumber || tx.id,
-          reference: tx.referenceNumber || tx.id,
-          date,
-          createdAt: tx.createdAt || date,
-          description: tx.description || `${tx.typeAr || ''} - ${partyName}`,
-          taxDocType,
-          taxDocNumber,
-          taxDocDate,
-          etaPortalRegistered,
-          taxInvoiceNo: taxDocNumber,
-          isTaxOfficial,
-          debit,
-          credit,
-          status: isRev ? 'reversed' : tx.status || 'posted',
-          isReversed: isRev,
-          reversalReason: tx.reversalReason || '',
-          raw: tx
-        });
-      });
-
-      // 2. Journal Entries & Invoices for Client
-      journalEntries.forEach((je) => {
-        const matchesClient =
-          je.subLedgerId === partyId ||
-          je.clientId === partyId ||
-          (je.subLedgerName && partyAliasSet.has(String(je.subLedgerName).trim())) ||
-          (je.clientName && partyAliasSet.has(String(je.clientName).trim())) ||
-          (je.lines || []).some(
-            (l) => l.subledgerId === partyId || (l.subledgerName && partyAliasSet.has(String(l.subledgerName).trim()))
-          );
-
-        if (!matchesClient) return;
-
-        let debit = 0;
-        let credit = 0;
-        (je.lines || []).forEach((l) => {
-          if (l.subledgerId === partyId || (l.subledgerName && partyAliasSet.has(String(l.subledgerName).trim()))) {
-            debit += Number(l.debit) || 0;
-            credit += Number(l.credit) || 0;
-          }
-        });
-
-        if (debit === 0 && credit === 0) {
-          debit = Number(je.totalDebit) || 0;
-          credit = Number(je.totalCredit) || 0;
-        }
-
-        const isRev = je.status === 'reversed' || je.id?.startsWith('JE-REV-');
-        const date = je.entryDate || (je.createdAt ? je.createdAt.slice(0, 10) : '');
-
-        let taxDocType = null;
-        let taxDocNumber = '';
-        let taxDocDate = '';
-
-        const refLower = (je.referenceNumber || '').toLowerCase();
-        if (je.creditNoteNumber || refLower.includes('cn-') || refLower.includes('دائن') || refLower.includes('خصم')) {
-          taxDocType = 'credit_note';
-          taxDocNumber = je.creditNoteNumber || je.referenceNumber;
-          taxDocDate = je.creditNoteDate || date;
-        } else if (je.debitNoteNumber || refLower.includes('dn-') || refLower.includes('مدين') || refLower.includes('إضافة')) {
-          taxDocType = 'debit_note';
-          taxDocNumber = je.debitNoteNumber || je.referenceNumber;
-          taxDocDate = je.debitNoteDate || date;
-        } else if (je.taxInvoiceNumber || je.invoiceNumber || je.serialNo || refLower.includes('inv-') || refLower.includes('فاتورة')) {
-          const isDnDoc = je.docType === DOC_TYPES.DELIVERY_NOTE;
-          if (!isDnDoc || je.isTaxOfficial) {
-            taxDocType = 'invoice';
-            taxDocNumber = je.taxInvoiceNumber || je.invoiceNumber || (je.serialNo ? formatSerialWithPrefix(je.serialNo, je.docType) : je.referenceNumber);
-            taxDocDate = je.taxInvoiceDate || date;
-          }
-        }
-
-        const isTaxOfficial = Boolean(je.isTaxOfficial || taxDocNumber);
-        const etaPortalRegistered = Boolean(je.etaPortalRegistered);
-
-        let resolvedTypeLabel = isRev
-          ? (isAr ? 'قيد عكسي' : 'Reversal Journal')
-          : (isAr ? 'قيد يومية ومبيعات' : 'Sales Journal');
-        if (!isRev) {
-          if (je.sourceDocType === 'sales_invoice') {
-            resolvedTypeLabel =
-              je.docType === DOC_TYPES.DELIVERY_NOTE
-                ? (isAr ? 'إذن تسليم مبيعات' : 'Sales Delivery Note')
-                : (isAr ? 'فاتورة مبيعات' : 'Sales Invoice');
-          } else if (je.sourceDocType === 'client_advance_settlement') {
-            resolvedTypeLabel = isAr ? 'تسوية دفعة مقدمة' : 'Advance Settlement';
-          } else if (je.sourceDocType === 'client_advance_reclass') {
-            resolvedTypeLabel = isAr ? 'ترحيل فائض كدفعة مقدمة' : 'Overpayment -> Advance';
-          }
-        }
-
-        items.push({
-          id: je.id,
-          sourceDocType: 'journal',
-          typeLabel: resolvedTypeLabel,
-          docNo: je.entryNumber || je.id,
-          reference: je.serialNo ? `#${formatSerialWithPrefix(je.serialNo, je.docType)}` : (je.referenceNumber || je.id),
-          date,
-          createdAt: je.createdAt || date,
-          description: (isAr ? je.descriptionAr : (je.descriptionEn || je.descriptionAr)) || je.description || `قيد عميل - ${partyName}`,
-          taxDocType,
-          taxDocNumber,
-          taxDocDate,
-          etaPortalRegistered,
-          taxInvoiceNo: taxDocNumber,
-          isTaxOfficial,
-          debit,
-          credit,
-          status: isRev ? 'reversed' : je.status || 'posted',
-          isReversed: isRev,
-          reversalReason: je.reversalReason || '',
-          raw: je
-        });
-      });
-    }
-
-    // Sort chronologically ascending for standard statement ledger flow
-    items.sort((a, b) => {
-      const dateA = a.date || a.createdAt || '';
-      const dateB = b.date || b.createdAt || '';
-      return dateA.localeCompare(dateB);
+    const res = buildPartnerStatementData({
+      partyType,
+      partyId: selectedPartyId,
+      partyName,
+      partyAliasSet,
+      accountScope,
+      goodsReceipts,
+      cashTransactions,
+      journalEntries,
+      bankTransactions,
+      accountingLinks,
+      isAr,
+      formatClientSerial: formatSerialWithPrefix,
     });
+    return {
+      rawPartnerTransactions: res.transactions,
+      pendingItems: res.pendingItems,
+    };
+  }, [
+    selectedPartyId,
+    partyType,
+    selectedParty,
+    accountScope,
+    goodsReceipts,
+    cashTransactions,
+    journalEntries,
+    bankTransactions,
+    accountingLinks,
+    isAr,
+  ]);
 
-    return items;
-  }, [selectedPartyId, partyType, selectedParty, goodsReceipts, cashTransactions, journalEntries, isAr]);
+  // Real-Time Sync with #dues_tracking Unallocated & Advance Pools
+  const supplierPoolForSelected = useMemo(() => {
+    if (partyType !== 'supplier' || !selectedPartyId) return null;
+    const { bySupplier } = computeSupplierPaymentPools({
+      bankTransactions,
+      cashTransactions,
+      suppliers: suppliersList,
+    });
+    return bySupplier[selectedPartyId] || null;
+  }, [partyType, selectedPartyId, bankTransactions, cashTransactions, suppliersList]);
+
+  const clientPoolForSelected = useMemo(() => {
+    if (partyType !== 'client' || !selectedPartyId) return null;
+    const { byClient } = computeClientReceiptPools({
+      bankTransactions,
+      cashTransactions,
+      clientAdvances,
+      clients: clientsList,
+    });
+    return byClient[selectedPartyId] || null;
+  }, [partyType, selectedPartyId, bankTransactions, cashTransactions, clientAdvances, clientsList]);
 
   // Count reversed transactions for indicator badge
   const reversedCount = useMemo(() => {
@@ -1008,7 +722,11 @@ export default function PartnerStatementsMaster({ currentUser }) {
           <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200">
             <button
               type="button"
-              onClick={() => setPartyType('supplier')}
+              onClick={() => {
+                setPartyType('supplier');
+                setSelectedPartyId('');
+                setAccountScope('combined');
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
                 partyType === 'supplier'
                   ? 'bg-indigo-600 text-white shadow-xs'
@@ -1023,7 +741,11 @@ export default function PartnerStatementsMaster({ currentUser }) {
             </button>
             <button
               type="button"
-              onClick={() => setPartyType('client')}
+              onClick={() => {
+                setPartyType('client');
+                setSelectedPartyId('');
+                setAccountScope('combined');
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
                 partyType === 'client'
                   ? 'bg-emerald-600 text-white shadow-xs'
@@ -1127,6 +849,40 @@ export default function PartnerStatementsMaster({ currentUser }) {
             <h4 className="font-black text-xs sm:text-sm text-slate-900">
               {isAr ? 'شريط الفلاتر الشامل وتحديد الفترات' : 'Comprehensive Filter & Period Assignment Bar'}
             </h4>
+          </div>
+
+          {/* Account Scope Switcher (Combined vs Control vs In-Advance GL) */}
+          <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1">
+            {[
+              {
+                id: 'combined',
+                labelAr: 'كشف مدمج (صافي الموقف)',
+                labelEn: 'Combined (Net Position)',
+              },
+              {
+                id: 'control',
+                labelAr: partyType === 'supplier' ? 'ذمم الموردين (2020101)' : 'عملاء مبيعات (1020301)',
+                labelEn: partyType === 'supplier' ? 'AP Control (2020101)' : 'AR Control (1020301)',
+              },
+              {
+                id: 'advances',
+                labelAr: partyType === 'supplier' ? 'دفعات مقدمة (1020407)' : 'دفعات عملاء مقدمة (2020205)',
+                labelEn: partyType === 'supplier' ? 'Advances (1020407)' : 'Advances (2020205)',
+              },
+            ].map((sc) => (
+              <button
+                key={sc.id}
+                type="button"
+                onClick={() => setAccountScope(sc.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  accountScope === sc.id
+                    ? 'bg-white text-indigo-700 shadow-2xs border border-indigo-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {isAr ? sc.labelAr : sc.labelEn}
+              </button>
+            ))}
           </div>
 
           {/* Reversed / Void Transactions Toggle Switch */}
@@ -1441,8 +1197,95 @@ export default function PartnerStatementsMaster({ currentUser }) {
         </div>
       )}
 
-      {/* 4B. Open Customer Advances (2020205) Card for Clients */}
-      {partyType === 'client' && selectedParty && (clientOpenAdvances.length > 0 || clientRecentSettlements.length > 0) && (
+      {/* 4B-Supplier. Open In-Advance (1020407) & Unlinked Bank/Cash Payments Card */}
+      {partyType === 'supplier' && selectedParty && supplierPoolForSelected && (
+        supplierPoolForSelected.totalReadyToAllocate > 0.01 || supplierPoolForSelected.totalPending > 0.01
+      ) && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 shadow-2xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+                <Wallet className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-black text-amber-950">
+                  {isAr
+                    ? 'دفعات مقدمة ومدفوعات غير مربوطة بمستندات استلام (1020407 / بنوك وخزائن)'
+                    : 'Open In-Advance & Unlinked Payments (Account 1020407 / Banks & Safes)'}
+                </h4>
+                <p className="text-[11px] text-amber-800 font-bold">
+                  {isAr
+                    ? `جاهز للربط بالاستلامات: ${supplierPoolForSelected.totalReadyToAllocate.toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م (بنوك: ${supplierPoolForSelected.clearedBankUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })} • خزائن: ${supplierPoolForSelected.postedCashUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })})`
+                    : `Ready to Link to GRNs: ${supplierPoolForSelected.totalReadyToAllocate.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP (Banks: ${supplierPoolForSelected.clearedBankUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })} • Cash: ${supplierPoolForSelected.postedCashUnalloc.toLocaleString(undefined, { minimumFractionDigits: 2 })})`}
+                </p>
+              </div>
+            </div>
+
+            {supplierPoolForSelected.totalReadyToAllocate > 0.01 && (
+              <button
+                type="button"
+                onClick={() => {
+                  window.dispatchEvent(
+                    new CustomEvent('navigate_to_tab', {
+                      detail: { module: 'finance', tab: 'dues_tracking', subTab: 'suppliers' },
+                    })
+                  );
+                  setTimeout(() => {
+                    window.dispatchEvent(
+                      new CustomEvent('app_focus_dues_tracking', {
+                        detail: { subTab: 'suppliers', supplierId: selectedPartyId, openAllocModal: true },
+                      })
+                    );
+                  }, 350);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] shadow-xs cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>{isAr ? 'ربط بمستندات الاستلام في متابعة المستحقات' : 'Link to GRNs in #dues_tracking'}</span>
+              </button>
+            )}
+          </div>
+
+          {supplierPoolForSelected.unallocatedSources?.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {supplierPoolForSelected.unallocatedSources.slice(0, 6).map((src) => (
+                <div
+                  key={`${src.sourceType}-${src.sourceId}`}
+                  className="bg-white border border-amber-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${src.sourceType === 'bank_tx' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}`}>
+                        {src.sourceType === 'bank_tx' ? (isAr ? 'بنك' : 'Bank') : (isAr ? 'خزينة' : 'Cash')}
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">{src.ref || src.sourceId}</span>
+                      <span className="text-[10px] font-mono text-slate-400">{src.date}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate mt-0.5">{src.accountLabel}</div>
+                  </div>
+                  <div className="text-end shrink-0">
+                    <div className="font-mono font-black text-amber-800">
+                      {Number(src.availableAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'}
+                    </div>
+                    {src.allocatedAmount > 0.01 && (
+                      <div className="text-[10px] text-slate-400 font-mono">
+                        {isAr ? 'من' : 'of'} {Number(src.grossAmount || 0).toLocaleString()}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4B. Open Customer Advances (2020205) & Unallocated Receipts Card for Clients */}
+      {partyType === 'client' && selectedParty && (
+        clientOpenAdvances.length > 0 ||
+        clientRecentSettlements.length > 0 ||
+        (clientPoolForSelected && (clientPoolForSelected.bankUnalloc > 0.01 || clientPoolForSelected.cashUnalloc > 0.01))
+      ) && (
         <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 shadow-2xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -1451,15 +1294,36 @@ export default function PartnerStatementsMaster({ currentUser }) {
               </div>
               <div>
                 <h4 className="text-xs font-black text-amber-950">
-                  {isAr ? 'دفعات العملاء المقدمة المفتوحة (حساب 2020205)' : 'Open Customer Advances (Account 2020205)'}
+                  {isAr ? 'دفعات العملاء المقدمة وتحصيلات غير مربوطة (2020205 / بنوك وخزائن)' : 'Open Customer Advances & Unlinked Receipts (2020205 / Banks & Safes)'}
                 </h4>
                 <p className="text-[11px] text-amber-800 font-bold">
                   {isAr
-                    ? `الرصيد المتاح للتسوية: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م`
-                    : `Total Open Balance: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP`}
+                    ? `رصيد الدفعات المقدمة: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م${clientPoolForSelected && (clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc > 0.01) ? ` • تحصيلات جاهزة للربط: ${(clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc).toLocaleString(undefined, { minimumFractionDigits: 2 })} ج.م` : ''}`
+                    : `Advance Balance: ${clientOpenAdvances.reduce((s, a) => s + Number(a.remainingAmount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP${clientPoolForSelected && (clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc > 0.01) ? ` • Ready Unlinked Receipts: ${(clientPoolForSelected.bankUnalloc + clientPoolForSelected.cashUnalloc).toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP` : ''}`}
                 </p>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(
+                  new CustomEvent('navigate_to_tab', {
+                    detail: { module: 'finance', tab: 'dues_tracking', subTab: 'clients' },
+                  })
+                );
+                setTimeout(() => {
+                  window.dispatchEvent(
+                    new CustomEvent('app_focus_dues_tracking', {
+                      detail: { subTab: 'clients', clientId: selectedPartyId },
+                    })
+                  );
+                }, 350);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-black text-[11px] shadow-2xs cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>{isAr ? 'تسوية في متابعة المستحقات' : 'Reconcile in #dues_tracking'}</span>
+            </button>
           </div>
 
           {clientOpenAdvances.length > 0 && (
@@ -1526,6 +1390,96 @@ export default function PartnerStatementsMaster({ currentUser }) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* 4C. Awaiting Approval / Clearing Banner (Non-Posted Treasury Items) */}
+      {selectedParty && pendingItems.length > 0 && (
+        <div className="bg-slate-50 border border-amber-300/80 rounded-2xl p-4 shadow-2xs space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 border border-amber-300 flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-xs font-black text-slate-900">
+                  {isAr
+                    ? `حركات قيد الاعتماد / التحصيل البنكي (${pendingItems.length})`
+                    : `Awaiting Approval / Bank Clearing (${pendingItems.length})`}
+                </h4>
+                <p className="text-[11px] text-slate-500 font-medium">
+                  {isAr
+                    ? 'هذه المستندات بانتظار الاعتماد الإداري أو التحصيل/الصرف البنكي الفعلي ولا تدخل ضمن الرصيد الختامي المرحّل أعلاه.'
+                    : 'These vouchers/cheques are awaiting approval or actual bank clearing and are excluded from the posted closing balance.'}
+                </p>
+              </div>
+            </div>
+            <div className="font-mono text-xs font-black text-amber-800 bg-amber-100/80 border border-amber-300 rounded-lg px-2.5 py-1">
+              {pendingItems.reduce((s, p) => s + Number(p.amount || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+            {pendingItems.map((p) => {
+              const isBank = p.channel !== 'cash_voucher';
+              const statusLabel =
+                p.status === 'pending_approval'
+                  ? (isAr ? 'قيد الاعتماد' : 'Pending Approval')
+                  : p.status === 'expected'
+                  ? (isAr ? 'متوقع' : 'Expected')
+                  : (isAr ? 'قيد التحصيل/التسوية' : 'Awaiting Clearing');
+              const channelLabel =
+                p.channel === 'cash_voucher'
+                  ? (isAr ? 'سند خزينة' : 'Cash Safe')
+                  : p.channel === 'bank_cheque'
+                  ? (isAr ? 'شيك بنكي' : 'Bank Cheque')
+                  : (isAr ? 'تحويل بنكي' : 'Bank Transfer');
+
+              return (
+                <div
+                  key={p.uid || p.id}
+                  className="bg-white border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                        {statusLabel}
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">{p.ref || p.id}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {p.date} • {channelLabel}{p.accountLabel ? ` (${p.accountLabel})` : ''}
+                    </div>
+                  </div>
+                  <div className="text-end shrink-0 flex items-center gap-2">
+                    <span className="font-mono font-black text-slate-900">
+                      {Number(p.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isBank) {
+                          window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }));
+                          setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('app_focus_bank_tx', { detail: { txId: p.id, subTab: 'journal' } }));
+                          }, 350);
+                        } else {
+                          window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }));
+                          setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('app_focus_transaction', { detail: { voucherId: p.id, recordId: p.id } }));
+                          }, 350);
+                        }
+                      }}
+                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 transition cursor-pointer"
+                      title={isAr ? 'فتح في الخزائن / البنوك' : 'Open in Safes / Banks'}
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
