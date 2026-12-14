@@ -1017,3 +1017,30 @@ export function buildMonthCoverageMap(statements = [], bankAccountId = '', year,
     gapRanges,
   };
 }
+
+/**
+ * Returns true if a transaction with status `'done'` has a Value Date in the future
+ * compared against Cairo today (`YYYY-MM-DD`).
+ */
+export function isFutureDoneValueDate(status, valueDate, todayIso = getCairoTodayDateKey()) {
+  if (String(status || '').trim().toLowerCase() !== 'done') return false;
+  const cleanDate = String(valueDate || '').trim().slice(0, 10);
+  if (!cleanDate) return false;
+  const today = String(todayIso || getCairoTodayDateKey()).trim().slice(0, 10);
+  return cleanDate > today;
+}
+
+/**
+ * Picks a safe non-future default Value Date when transitioning a bank transaction to `'done'`.
+ */
+export function resolveDefaultDoneValueDate(record = {}, todayIso = getCairoTodayDateKey()) {
+  const today = String(todayIso || getCairoTodayDateKey()).trim().slice(0, 10);
+  const candidates = [record?.valueDate, record?.expectedValueDate, record?.postingDate];
+  for (const cand of candidates) {
+    const clean = String(cand || '').trim().slice(0, 10);
+    if (clean && /^\d{4}-\d{2}-\d{2}$/.test(clean) && clean <= today) {
+      return clean;
+    }
+  }
+  return today;
+}

@@ -28,6 +28,7 @@ import { restoreDuesBatchTranchesInTx } from "./duesSettlementEngine.js";
 import {
   round2,
   normalizeBankTxStatus,
+  assertValidDoneValueDate,
   computeBankTxClearedEffect,
   resolveServerBankGlCode,
   computeBankTxFieldDiffs,
@@ -251,7 +252,7 @@ export const financePostBankTransaction = onCall(
     const documentDate = String(payload.documentDate || payload.chequeDueDate || "").trim();
     const chequeDueDate = String(payload.chequeDueDate || (tranxType.startsWith("cheque") ? documentDate : "")).trim();
     const expectedValueDate = String(payload.expectedValueDate || postingDate).trim();
-    const valueDate = status === "done" ? String(payload.valueDate || expectedValueDate || postingDate).trim() : "";
+    const valueDate = status === "done" ? String(payload.valueDate || expectedValueDate || postingDate).trim().slice(0, 10) : "";
     const toOwnAccountId = String(payload.toOwnAccountId || "").trim();
     const linkedSafeId = String(payload.linkedSafeId || "").trim();
 
@@ -261,6 +262,7 @@ export const financePostBankTransaction = onCall(
     if (!VALID_BANK_TRANX_TYPES.has(tranxType)) {
       throw new HttpsError("invalid-argument", `Unsupported transaction type: ${tranxType}`);
     }
+    assertValidDoneValueDate(status, valueDate);
     if ((debit <= 0 && credit <= 0) || (debit > 0 && credit > 0)) {
       throw new HttpsError("invalid-argument", "Exactly one of Debit or Credit must be > 0.");
     }
@@ -734,9 +736,10 @@ export const financeUpdateBankTransaction = onCall(
       const nextExpectedDate = String(patch.expectedValueDate ?? existing.expectedValueDate ?? nextPostingDate).trim();
       const nextValueDate =
         nextStatus === "done"
-          ? String(patch.valueDate || existing.valueDate || nextExpectedDate || nextPostingDate).trim()
+          ? String(patch.valueDate || existing.valueDate || nextExpectedDate || nextPostingDate).trim().slice(0, 10)
           : "";
 
+      assertValidDoneValueDate(nextStatus, nextValueDate);
       if ((nextDebit <= 0 && nextCredit <= 0) || (nextDebit > 0 && nextCredit > 0)) {
         throw new HttpsError("invalid-argument", "Exactly one of Debit or Credit must be > 0.");
       }

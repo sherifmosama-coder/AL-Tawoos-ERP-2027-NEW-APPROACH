@@ -710,6 +710,14 @@ export default function BankFacilitiesWorkspace({
   const handleConfirmApplyNav = async (e) => {
     e.preventDefault();
     if (!activeFund) return;
+    if (String(navModal.asOfDate || '').slice(0, 10) > cairoToday) {
+      showErr(
+        isAr
+          ? 'لا يمكن تحديد تاريخ مستقبلي لحركة صندوق استثمار منفذة (Done).'
+          : 'As-Of Date cannot be in the future for Done fund transactions.'
+      );
+      return;
+    }
     if (!navModal.confirmedExplicitDate) {
       showErr(
         isAr
@@ -2007,6 +2015,7 @@ export default function BankFacilitiesWorkspace({
               <input
                 type="date"
                 required
+                max={cairoToday}
                 value={navModal.asOfDate}
                 onChange={(e) =>
                   setNavModal((p) => ({

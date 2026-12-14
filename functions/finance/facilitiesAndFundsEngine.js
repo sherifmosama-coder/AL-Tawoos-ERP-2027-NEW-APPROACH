@@ -18,6 +18,7 @@ import {
   round2,
   getCairoTodayIso,
   normalizeBankTxStatus,
+  assertValidDoneValueDate,
   resolveServerBankGlCode,
   assertFinanceOrBankPermission,
 } from "./bankTransactionHelpers.js";
@@ -192,6 +193,7 @@ export const financePostLoanInstallment = onCall(
     const descriptionInput = String(payload.description || "").trim();
     const targetStatus = normalizeBankTxStatus(payload.status || "not_yet");
     const isCleared = targetStatus === "done";
+    assertValidDoneValueDate(targetStatus, valueDate);
 
     if (!loanAccountId) {
       throw new HttpsError("invalid-argument", "loanAccountId is required.");
@@ -510,6 +512,7 @@ export const financePostOverdraftCharges = onCall(
     const scheduleKey = String(payload.scheduleKey || "").trim();
     const targetStatus = normalizeBankTxStatus(payload.status || "expected");
     const isCleared = targetStatus === "done";
+    assertValidDoneValueDate(targetStatus, valueDate);
 
     if (!overdraftAccountId) {
       throw new HttpsError("invalid-argument", "overdraftAccountId is required.");
@@ -1315,6 +1318,7 @@ export const financeApplyInvestmentNavUpdate = onCall(
     if (!/^\d{4}-\d{2}-\d{2}$/.test(asOfDate)) {
       throw new HttpsError("invalid-argument", "Valid YYYY-MM-DD asOfDate is required.");
     }
+    assertValidDoneValueDate("done", asOfDate);
     if (unitPrice <= 0) {
       throw new HttpsError("invalid-argument", "unitPrice must be > 0.");
     }

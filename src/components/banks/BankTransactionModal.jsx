@@ -36,8 +36,11 @@ import {
   resolveTransactionRuleDefaults,
   resolveBankAccountGlCode,
   getAccountDisplayName,
-  getAccountBookBalance
+  getAccountBookBalance,
+  isFutureDoneValueDate,
+  resolveDefaultDoneValueDate
 } from '../../utils/bankEngine';
+import { getCairoTodayDateKey } from '../../utils/cairoTime';
 import { buildInitialDraft } from './BankJournalInlineRow';
 import { fileToDataUrl } from '../../firebase';
 import BankGroupAvatar from './BankGroupAvatar';
@@ -607,11 +610,15 @@ export default function BankTransactionModal({
     }
   };
 
+  const cairoToday = getCairoTodayDateKey();
+  const hasFutureDoneValueDate = isFutureDoneValueDate(form.status, form.valueDate, cairoToday);
+
   const handleSubmit = (e) => {
     e.preventDefault();
     const numAmount = Math.max(0, Number(form.amount) || 0);
     if (!form.bankAccountId || numAmount <= 0 || isSaving) return;
     if (form.isOwnTransfer && !form.toOwnAccountId) return;
+    if (form.status === 'done' && (!form.valueDate || hasFutureDoneValueDate)) return;
 
     const isInflow = form.direction === 'in';
     const selectedGl = accountsList.find((a) => String(a.code || a.id) === String(form.counterAccountCode));
@@ -994,7 +1001,7 @@ export default function BankTransactionModal({
                         status: nextStatus,
                         valueDate:
                           nextStatus === 'done'
-                            ? (p.valueDate || p.expectedValueDate || p.postingDate || new Date().toISOString().slice(0, 10))
+                            ? resolveDefaultDoneValueDate(p, cairoToday)
                             : '',
                       }));
                     }}
@@ -1076,10 +1083,23 @@ export default function BankTransactionModal({
                     <input
                       type="date"
                       disabled={form.status !== 'done'}
+                      max={cairoToday}
+                      required={form.status === 'done'}
                       value={form.valueDate}
                       onChange={(e) => setForm((p) => ({ ...p, valueDate: e.target.value }))}
-                      className="w-full px-2.5 py-1.5 bg-emerald-50 border border-emerald-200 rounded-xl font-mono text-[11px] font-bold text-emerald-900 disabled:opacity-45"
+                      className={`w-full px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-bold disabled:opacity-45 ${
+                        hasFutureDoneValueDate
+                          ? 'bg-rose-50 border border-rose-400 text-rose-800'
+                          : 'bg-emerald-50 border border-emerald-200 text-emerald-900'
+                      }`}
                     />
+                    {hasFutureDoneValueDate && (
+                      <p className="mt-1 text-[10px] font-extrabold text-rose-600">
+                        {isAr
+                          ? 'لا يمكن تحديد تاريخ قيمة مستقبلي لحركة منفذة (Done).'
+                          : 'Value Date cannot be in the future for a Done transaction.'}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1566,7 +1586,8 @@ export default function BankTransactionModal({
                   isUploading ||
                   !form.bankAccountId ||
                   !(Number(form.amount) > 0) ||
-                  (form.isOwnTransfer && !form.toOwnAccountId)
+                  (form.isOwnTransfer && !form.toOwnAccountId) ||
+                  (form.status === 'done' && (!form.valueDate || hasFutureDoneValueDate))
                 }
                 className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-50"
               >

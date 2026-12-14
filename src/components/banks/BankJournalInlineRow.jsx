@@ -19,8 +19,11 @@ import {
   splitTranxTypeToBaseAndDirection,
   sortBankAccountsCurrentNonCpsFirst,
   resolveTransactionRuleDefaults,
-  getAccountDisplayName
+  getAccountDisplayName,
+  isFutureDoneValueDate,
+  resolveDefaultDoneValueDate
 } from '../../utils/bankEngine';
+import { getCairoTodayDateKey } from '../../utils/cairoTime';
 import SearchableSelect from '../SearchableSelect';
 import AdaptiveSelect from './AdaptiveSelect';
 
@@ -252,19 +255,26 @@ export default function BankJournalInlineRow({
     }));
   };
 
+  const cairoToday = getCairoTodayDateKey();
+  const hasFutureDoneValueDate = isFutureDoneValueDate(draft.status, draft.valueDate, cairoToday);
+
   const handleStatusChange = (nextStatus) => {
     setDraft((prev) => ({
       ...prev,
       status: nextStatus,
       valueDate:
         nextStatus === 'done'
-          ? (prev.valueDate || prev.expectedValueDate || prev.postingDate || new Date().toISOString().slice(0, 10))
+          ? resolveDefaultDoneValueDate(prev, cairoToday)
           : '',
     }));
   };
 
   const numAmount = Math.max(0, Number(draft.amount) || 0);
-  const canSave = Boolean(draft.bankAccountId) && numAmount > 0 && !isSaving;
+  const canSave =
+    Boolean(draft.bankAccountId) &&
+    numAmount > 0 &&
+    !(draft.status === 'done' && (!draft.valueDate || hasFutureDoneValueDate)) &&
+    !isSaving;
 
   const submitInline = () => {
     if (!canSave) return;
@@ -429,13 +439,29 @@ export default function BankJournalInlineRow({
             </select>
 
             {draft.status === 'done' ? (
-              <input
-                type="date"
-                value={draft.valueDate}
-                onChange={(e) => setDraft((p) => ({ ...p, valueDate: e.target.value }))}
-                title={isAr ? 'تاريخ القيمة الفعلي (Value Date)' : 'Actual Value Date'}
-                className="px-1.5 py-1 bg-emerald-50 border border-emerald-300 rounded-lg text-[10px] font-mono font-bold text-emerald-900"
-              />
+              <div className="space-y-0.5">
+                <input
+                  type="date"
+                  max={cairoToday}
+                  value={draft.valueDate}
+                  onChange={(e) => setDraft((p) => ({ ...p, valueDate: e.target.value }))}
+                  title={
+                    hasFutureDoneValueDate
+                      ? (isAr ? 'لا يمكن تحديد تاريخ قيمة مستقبلي لحركة منفذة' : 'Value Date cannot be in the future')
+                      : (isAr ? 'تاريخ القيمة الفعلي (Value Date)' : 'Actual Value Date')
+                  }
+                  className={`w-full px-1.5 py-1 rounded-lg text-[10px] font-mono font-bold border ${
+                    hasFutureDoneValueDate
+                      ? 'bg-rose-50 border-rose-400 text-rose-800'
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  }`}
+                />
+                {hasFutureDoneValueDate && (
+                  <span className="text-[9px] font-extrabold text-rose-600 block">
+                    {isAr ? 'التاريخ مستقبلي' : 'Future date!'}
+                  </span>
+                )}
+              </div>
             ) : (
               <AdaptiveSelect
                 options={[

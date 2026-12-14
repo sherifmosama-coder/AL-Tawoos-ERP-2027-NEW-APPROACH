@@ -21,7 +21,14 @@ import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase.js';
 import { createActionRequired, completeActionRequired } from './notificationEngine.js';
 import { buildAccountsCSVString, UPLOADED_CHART_OF_ACCOUNTS_ROWS } from './preconfiguredChartOfAccounts.js';
+import {
+  PRECONFIGURED_COA_MAP,
+  inferParentCodeFromHierarchy,
+  detectMisplacedHierarchyAccounts
+} from './coaHierarchyHelpers.js';
 import { getCairoTodayDateKey } from './cairoTime.js';
+
+export { PRECONFIGURED_COA_MAP, inferParentCodeFromHierarchy, detectMisplacedHierarchyAccounts };
 
 async function callFinanceCallable(functionName, payload = {}) {
   try {
@@ -555,10 +562,12 @@ export function normalizeAccountAttributes(rawAcc = {}) {
   const c1 = code.charAt(0);
   const c2 = code.slice(0, 2);
 
-  // Sanitize parentCode (prevent self-parenting loops such as 20203 -> 20203)
+  // Sanitize parentCode (prevent self-parenting loops or unparented standard/prefixed child codes)
   let parentCode = String(rawAcc.parentCode ?? rawAcc.parentAccountId ?? '').trim();
   if (parentCode === code) {
-    parentCode = code.length > 3 ? code.slice(0, 3) : (code.length > 1 ? code.slice(0, 1) : '');
+    parentCode = inferParentCodeFromHierarchy(code) || (code.length > 3 ? code.slice(0, 3) : (code.length > 1 ? code.slice(0, 1) : ''));
+  } else if (!parentCode && code.length > 1) {
+    parentCode = inferParentCodeFromHierarchy(code);
   }
 
   // 1. Resolve Statement (Strictly preserve explicit 'balance_sheet' | 'income_statement')
@@ -643,12 +652,16 @@ export function normalizeAccountAttributes(rawAcc = {}) {
   }
 
   // 8. Resolve Hierarchy Level (1..5+)
+  // Accounts that belong under a parent prefix must never stay pinned at Level 1.
+  const presetMeta = PRECONFIGURED_COA_MAP.get(code);
   let level = Number(rawAcc.level);
-  if (!Number.isFinite(level) || level < 1) {
+  if (!Number.isFinite(level) || level < 1 || (parentCode && level <= 1)) {
     if (!parentCode) level = 1;
+    else if (presetMeta?.level && presetMeta.level > 1) level = presetMeta.level;
     else if (code.length <= 3) level = 2;
     else if (code.length <= 5 && !code.includes('-')) level = 3;
-    else level = 4;
+    else if (code.length <= 7 && !code.includes('-')) level = 4;
+    else level = 5;
   }
 
   // 9. Resolve Display Order
@@ -694,6 +707,17 @@ export function buildAccountHierarchyMap(accountsList = []) {
     }
   });
 
+  // Auto-link any remaining unparented/orphan child codes against live chart codes
+  byCode.forEach((acc) => {
+    if (!acc.parentCode || !byCode.has(acc.parentCode) || acc.parentCode === acc.code) {
+      const inferred = inferParentCodeFromHierarchy(acc.code, (c) => c !== acc.code && byCode.has(c));
+      if (inferred) {
+        acc.parentCode = inferred;
+        acc.parentAccountId = inferred;
+      }
+    }
+  });
+
   // Link parents & children and compute exact tree depth
   byCode.forEach((acc) => {
     const ancestors = [];
@@ -706,9 +730,9 @@ export function buildAccountHierarchyMap(accountsList = []) {
       currParent = parentObj?.parentCode || '';
     }
     acc.ancestorCodes = ancestors;
-    // Tree depth is 1 + number of existing ancestors (or explicit acc.level if parent is missing)
+    // Tree depth is 1 + number of existing ancestors (never stays L1 if ancestors exist)
     acc.treeLevel = ancestors.length > 0 ? ancestors.length + 1 : (acc.level || 1);
-    acc.level = acc.level || acc.treeLevel;
+    acc.level = ancestors.length > 0 ? acc.treeLevel : (acc.level || 1);
 
     if (acc.parentCode && byCode.has(acc.parentCode) && acc.parentCode !== acc.code) {
       byCode.get(acc.parentCode).childrenCodes.push(acc.code);

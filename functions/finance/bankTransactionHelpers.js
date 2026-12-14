@@ -120,6 +120,27 @@ export function normalizeBankTxStatus(status = "not_yet") {
   return "not_yet";
 }
 
+/**
+ * Ensures any transaction saved in 'done' (cleared) state has a valid, non-future Value Date.
+ */
+export function assertValidDoneValueDate(status, valueDate, referenceTodayIso = null) {
+  if (normalizeBankTxStatus(status) !== "done") return;
+  const cleanDate = String(valueDate || "").trim().slice(0, 10);
+  if (!cleanDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    throw new HttpsError(
+      "invalid-argument",
+      "A valid YYYY-MM-DD Value Date is required when transaction status is 'Done'."
+    );
+  }
+  const todayIso = String(referenceTodayIso || getCairoTodayIso()).trim().slice(0, 10);
+  if (cleanDate > todayIso) {
+    throw new HttpsError(
+      "invalid-argument",
+      `Value Date (${cleanDate}) cannot be in the future for a 'Done' transaction (today is ${todayIso}).`
+    );
+  }
+}
+
 export function resolveSignedDelta(txDoc = {}) {
   const debit = Math.max(0, Number(txDoc.debit) || 0);
   const credit = Math.max(0, Number(txDoc.credit) || 0);

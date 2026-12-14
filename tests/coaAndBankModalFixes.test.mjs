@@ -6,11 +6,23 @@ import {
   resolveServerBankGlCode,
   buildBankJournalEntryPayload,
   buildOpeningTreasuryJournalEntry,
+  assertValidDoneValueDate,
 } from '../functions/finance/bankTransactionHelpers.js';
 import {
   classifyLoanMaturityTerm as clientClassifyLoanMaturityTerm,
   resolveBankAccountGlCode,
+  isFutureDoneValueDate,
+  resolveDefaultDoneValueDate,
 } from '../src/utils/bankEngine.js';
+import {
+  inferParentCodeFromHierarchy,
+  resolveHierarchyPlacements,
+  detectMisplacedHierarchyAccounts,
+  computeAutoCollapsedCodesForLevel,
+  buildHierarchicalTrialBalanceRows,
+  recordAccountSubledgerLeg,
+  attachSubledgersToTrialBalanceMap,
+} from '../src/utils/coaHierarchyHelpers.js';
 import { computeUnifiedCashFlow } from '../src/utils/cashFlowHelpers.js';
 import { UPLOADED_CHART_OF_ACCOUNTS_ROWS } from '../src/utils/preconfiguredChartOfAccounts.js';
 
@@ -228,4 +240,144 @@ test('computeUnifiedCashFlow uses 1020103 for Cash at Banks and classifies 10201
   for (const requiredCode of ['1020103', '1020104', '2020199', '2020401', '2020402', '203', '20301', '3020210', '3020213', '4010102', '4010205']) {
     assert.ok(codes.has(requiredCode), `Missing required COA code: ${requiredCode}`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// 5. Done Transaction Value Date Future Guard & COA Misplaced L1 Rescue
+// ---------------------------------------------------------------------------
+test('Done transaction Value Date cannot be in the future (server + client helpers)', () => {
+  const refToday = '2026-12-14';
+  const futureDate = '2026-12-15';
+  const pastDate = '2026-12-10';
+
+  // Server validation
+  assert.throws(
+    () => assertValidDoneValueDate('done', futureDate, refToday),
+    /cannot be in the future/
+  );
+  assert.throws(
+    () => assertValidDoneValueDate('done', '', refToday),
+    /Value Date is required/
+  );
+  assert.doesNotThrow(() => assertValidDoneValueDate('done', refToday, refToday));
+  assert.doesNotThrow(() => assertValidDoneValueDate('done', pastDate, refToday));
+  assert.doesNotThrow(() => assertValidDoneValueDate('not_yet', futureDate, refToday));
+  assert.doesNotThrow(() => assertValidDoneValueDate('expected', futureDate, refToday));
+
+  // Client helpers
+  assert.equal(isFutureDoneValueDate('done', futureDate, refToday), true);
+  assert.equal(isFutureDoneValueDate('done', refToday, refToday), false);
+  assert.equal(isFutureDoneValueDate('not_yet', futureDate, refToday), false);
+
+  // Transitioning from future expected cheque to Done clamps default valueDate to today
+  assert.equal(
+    resolveDefaultDoneValueDate({ postingDate: '2026-12-12', expectedValueDate: futureDate }, refToday),
+    '2026-12-12'
+  );
+  assert.equal(
+    resolveDefaultDoneValueDate({ postingDate: futureDate, expectedValueDate: futureDate }, refToday),
+    refToday
+  );
+});
+
+test('COA hierarchy auto-links misplaced Level 1 accounts (e.g. 1020101, 1020103, custom sub-accounts) under parent hierarchy', () => {
+  const corruptedDocs = [
+    { code: '1', nameAr: 'الأصول', level: 1, parentCode: '' },
+    { code: '102', nameAr: 'الأصول المتداولة', level: 2, parentCode: '1' },
+    { code: '10201', nameAr: 'النقدية وما في حكمها', level: 3, parentCode: '102' },
+    // Corrupted docs persisted as L1 with blank parentCode:
+    { code: '1020101', nameAr: 'النقدية بالصندوق بالجنيه', level: 1, parentCode: '' },
+    { code: '1020103', nameAr: 'النقدية بالبنوك', level: 1, parentCode: '' },
+    { code: '1020109', nameAr: 'حساب فرعي مخصص', level: 1, parentCode: '' },
+  ];
+
+  const resolvedMap = resolveHierarchyPlacements(corruptedDocs);
+  assert.equal(resolvedMap.get('1020101').parentCode, '10201');
+  assert.equal(resolvedMap.get('1020101').level, 4);
+  assert.equal(resolvedMap.get('1020101').nameAr, 'النقدية بالصندوق بالجنيه');
+  assert.equal(resolvedMap.get('1020103').parentCode, '10201');
+  assert.equal(resolvedMap.get('1020103').level, 4);
+  assert.equal(resolvedMap.get('1020109').parentCode, '10201');
+  assert.equal(resolvedMap.get('1020109').level, 4);
+  assert.deepEqual(resolvedMap.get('10201').childrenCodes.sort(), ['1020101', '1020103', '1020109']);
+
+  assert.equal(inferParentCodeFromHierarchy('20301'), '203');
+  const misplaced = detectMisplacedHierarchyAccounts(corruptedDocs);
+  assert.deepEqual(
+    misplaced.map((m) => ({ code: m.code, expectedParentCode: m.expectedParentCode, expectedLevel: m.expectedLevel })),
+    [
+      { code: '1020101', expectedParentCode: '10201', expectedLevel: 4 },
+      { code: '1020103', expectedParentCode: '10201', expectedLevel: 4 },
+      { code: '1020109', expectedParentCode: '10201', expectedLevel: 4 },
+    ]
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 6. Trial Balance Tree Rollup Expand/Collapse & Leaf Sub-Ledger Chips
+// ---------------------------------------------------------------------------
+test('Trial Balance Tree Rollup auto-collapses below selected level, expands dynamically, and aggregates leaf subledgers', () => {
+  const nodesMap = {
+    '1': { code: '1', level: 1, parentCode: '', hasChildren: true, nature: 'debit' },
+    '102': { code: '102', level: 2, parentCode: '1', hasChildren: true, nature: 'debit' },
+    '10201': { code: '10201', level: 3, parentCode: '102', hasChildren: true, nature: 'debit' },
+    '1020103': { code: '1020103', level: 4, parentCode: '10201', hasChildren: false, nature: 'debit' },
+    '2': { code: '2', level: 1, parentCode: '', hasChildren: false, nature: 'credit' },
+  };
+  const childrenByParent = new Map([
+    ['1', ['102']],
+    ['102', ['10201']],
+    ['10201', ['1020103']],
+  ]);
+  const allMatched = new Set(['1', '102', '10201', '1020103', '2']);
+
+  // Level 'all' or '4' => full expanded
+  assert.equal(computeAutoCollapsedCodesForLevel(nodesMap, 'all').size, 0);
+  assert.equal(computeAutoCollapsedCodesForLevel(nodesMap, '4').size, 0);
+  assert.deepEqual(
+    buildHierarchicalTrialBalanceRows(nodesMap, {
+      matchedCodesSet: allMatched,
+      childrenByParent,
+      collapsedCodes: computeAutoCollapsedCodesForLevel(nodesMap, '4'),
+      viewMode: 'hierarchy',
+    }).map((r) => r.code),
+    ['1', '102', '10201', '1020103', '2']
+  );
+
+  // Level '2' => Level 1 expanded, Level 2+ collapsed
+  const collapsedL2 = computeAutoCollapsedCodesForLevel(nodesMap, '2');
+  assert.deepEqual(
+    buildHierarchicalTrialBalanceRows(nodesMap, {
+      matchedCodesSet: allMatched,
+      childrenByParent,
+      collapsedCodes: collapsedL2,
+      viewMode: 'hierarchy',
+    }).map((r) => r.code),
+    ['1', '102', '2']
+  );
+
+  // Dynamically expand '102' while '10201' stays collapsed
+  collapsedL2.delete('102');
+  assert.deepEqual(
+    buildHierarchicalTrialBalanceRows(nodesMap, {
+      matchedCodesSet: allMatched,
+      childrenByParent,
+      collapsedCodes: collapsedL2,
+      viewMode: 'hierarchy',
+    }).map((r) => r.code),
+    ['1', '102', '10201', '2']
+  );
+
+  // Aggregate subledger balances onto leaf account '1020103' only (not parent '10201')
+  const subMaps = new Map();
+  recordAccountSubledgerLeg(subMaps, '1020103', { id: 'BNK-QNB', name: 'QNB Current', type: 'bank', debit: 50000, credit: 30000 });
+  recordAccountSubledgerLeg(subMaps, '1020103', { id: 'BNK-CIB', name: 'CIB Current', type: 'bank', debit: 10000, credit: 25000 });
+  attachSubledgersToTrialBalanceMap(subMaps, nodesMap);
+
+  assert.equal(nodesMap['10201'].subledgerCount, 0);
+  assert.equal(nodesMap['1020103'].subledgerCount, 2);
+  assert.equal(nodesMap['1020103'].subledgers[0].id, 'BNK-QNB');
+  assert.equal(nodesMap['1020103'].subledgers[0].netBalance, 20000);
+  assert.equal(nodesMap['1020103'].subledgers[1].id, 'BNK-CIB');
+  assert.equal(nodesMap['1020103'].subledgers[1].netBalance, -15000);
 });

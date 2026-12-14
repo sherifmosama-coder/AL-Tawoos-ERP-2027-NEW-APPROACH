@@ -17,8 +17,11 @@ import {
 import {
   BANK_TX_STATUS_MAP,
   BANK_TRANX_TYPE_MAP,
-  resolveBankAccountGlCode
+  resolveBankAccountGlCode,
+  isFutureDoneValueDate,
+  resolveDefaultDoneValueDate
 } from '../../utils/bankEngine';
+import { getCairoTodayDateKey } from '../../utils/cairoTime';
 
 export default function BankSmartChipPopover({
   anchorRect = null,
@@ -39,15 +42,14 @@ export default function BankSmartChipPopover({
   isAr = true,
 }) {
   const popRef = useRef(null);
+  const cairoToday = getCairoTodayDateKey();
   const [quickValueDate, setQuickValueDate] = useState(
-    () => tx?.valueDate || tx?.expectedValueDate || tx?.postingDate || new Date().toISOString().slice(0, 10)
+    () => resolveDefaultDoneValueDate(tx, cairoToday)
   );
 
   useEffect(() => {
-    setQuickValueDate(
-      tx?.valueDate || tx?.expectedValueDate || tx?.postingDate || new Date().toISOString().slice(0, 10)
-    );
-  }, [tx?.id, tx?.valueDate, tx?.expectedValueDate, tx?.postingDate]);
+    setQuickValueDate(resolveDefaultDoneValueDate(tx, cairoToday));
+  }, [tx?.id, tx?.valueDate, tx?.expectedValueDate, tx?.postingDate, cairoToday]);
 
   useEffect(() => {
     if (!anchorRect || !chipType) return undefined;
@@ -154,25 +156,42 @@ export default function BankSmartChipPopover({
 
             {editableNow && tx.status !== 'cancelled' && tx.status !== 'rejected' && (
               <div className="pt-2 border-t border-slate-100 space-y-2">
-                {tx.status !== 'done' && (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="date"
-                      value={quickValueDate}
-                      onChange={(e) => setQuickValueDate(e.target.value)}
-                      className="flex-1 px-2 py-1.5 rounded-xl border border-slate-200 text-[11px] font-mono font-bold text-slate-800"
-                    />
-                    <button
-                      type="button"
-                      disabled={isSaving || !quickValueDate}
-                      onClick={() => onQuickTransition(tx, 'done', quickValueDate)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'تأكيد Done' : 'Confirm Done'}</span>
-                    </button>
-                  </div>
-                )}
+                {tx.status !== 'done' && (() => {
+                  const hasFutureQuickDate = isFutureDoneValueDate('done', quickValueDate, cairoToday);
+                  return (
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="date"
+                          max={cairoToday}
+                          value={quickValueDate}
+                          onChange={(e) => setQuickValueDate(e.target.value)}
+                          className={`flex-1 px-2 py-1.5 rounded-xl border text-[11px] font-mono font-bold ${
+                            hasFutureQuickDate
+                              ? 'border-rose-400 bg-rose-50 text-rose-800'
+                              : 'border-slate-200 text-slate-800'
+                          }`}
+                        />
+                        <button
+                          type="button"
+                          disabled={isSaving || !quickValueDate || hasFutureQuickDate}
+                          onClick={() => onQuickTransition(tx, 'done', quickValueDate)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'تأكيد Done' : 'Confirm Done'}</span>
+                        </button>
+                      </div>
+                      {hasFutureQuickDate && (
+                        <p className="text-[10px] font-bold text-rose-600">
+                          {isAr
+                            ? 'لا يمكن أن يكون تاريخ القيمة الفعلي في المستقبل عند التنفيذ.'
+                            : 'Value Date cannot be in the future for Done.'}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   {tx.status === 'not_yet' && (
