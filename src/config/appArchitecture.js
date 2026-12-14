@@ -1906,10 +1906,14 @@ export function getMasterCollectionsRegistry(architecture = APP_ARCHITECTURE) {
   const masterTabs = architecture?.modules?.master_data?.tabs || {};
   const collections = new Set([
     'users',
+    'user_overrides',
     'system_config',
     'chart_of_accounts',
     'clients',
     'client_segments',
+    'client_contracts',
+    'price_lists',
+    'pricing_strategies',
     'cash_safes',
     'corporate_banks',
     'bank_accounts',

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { db } from '../../firebase';
+import { db, functions } from '../../firebase';
+import { httpsCallable } from 'firebase/functions';
 import {
   collection,
   doc,
@@ -218,74 +219,72 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
         }
       }
 
-      // 1. Purge Full Primary Collections (with Master Data & Chart of Accounts Immunity Lock for operational targets)
+      // 1. Resolve Primary Collections & Match Cross-Collection Cascade IDs (executed server-side via Admin SDK)
       let finalCollectionsToPurge = Array.from(new Set(collectionsToPurge));
       if (selectedPurgeTargetKey === 'operational_only' || targetCatalogEntry?.category === 'operational') {
         finalCollectionsToPurge = finalCollectionsToPurge.filter(
-          (coll) => !masterCollectionsSet.has(coll) && coll !== 'chart_of_accounts' && coll !== 'system_config'
+          (coll) => !masterCollectionsSet.has(coll) && coll !== 'chart_of_accounts' && coll !== 'system_config' && coll !== 'user_overrides'
         );
       }
 
-      let deletedPrimaryCount = 0;
-      for (const collName of finalCollectionsToPurge) {
-        const snap = await getDocs(collection(db, collName));
-        if (!snap.empty) {
-          const ops = snap.docs.map((d) => (batch) => batch.delete(d.ref));
-          deletedPrimaryCount += await commitChunkedOperations(ops);
-        }
-      }
-
-      // 2. Execute Selective Cross-Collection Cascade Deletions (Auto-Made Records in Related Tables)
-      let deletedCascadeCount = 0;
+      const cascadeDeletesByCollection = {};
       const primaryPurgedSet = new Set(finalCollectionsToPurge);
       for (const [collName, predicates] of Object.entries(cascadesByCollection)) {
-        // Skip if the entire collection was already purged in step 1
         if (primaryPurgedSet.has(collName)) continue;
-        // Immunity check for operational targets
         if (targetCatalogEntry?.category === 'operational' && masterCollectionsSet.has(collName)) continue;
 
         const snap = await getDocs(collection(db, collName));
         if (!snap.empty) {
-          const matchingDocs = snap.docs.filter((docSnap) => {
-            const data = docSnap.data() || {};
-            return predicates.some((predFn) => {
-              try {
-                return Boolean(predFn(data, docSnap.id));
-              } catch (_) {
-                return false;
-              }
-            });
-          });
-          if (matchingDocs.length > 0) {
-            const ops = matchingDocs.map((d) => (batch) => batch.delete(d.ref));
-            deletedCascadeCount += await commitChunkedOperations(ops);
+          const matchingIds = snap.docs
+            .filter((docSnap) => {
+              const data = docSnap.data() || {};
+              return predicates.some((predFn) => {
+                try {
+                  return Boolean(predFn(data, docSnap.id));
+                } catch (_) {
+                  return false;
+                }
+              });
+            })
+            .map((d) => d.id);
+          if (matchingIds.length > 0) {
+            cascadeDeletesByCollection[collName] = matchingIds;
           }
         }
       }
 
-      // 3. Cascade: Zero or Dynamically Recalculate Stock in Item Master (preserves 100% of item definitions & specs)
-      if (shouldZeroStock) {
-        const itemsSnap = await getDocs(collection(db, 'items'));
-        if (!itemsSnap.empty) {
-          const ops = itemsSnap.docs.map((itemDoc) => (batch) => {
-            const data = itemDoc.data();
-            const resetVariations = (data.variations || []).map((v) => ({
-              ...v,
-              stock: 0,
-              openingQtySmall: 0,
-              openingWarehouse: '',
-              openingUnitCost: 0,
-              openingBatchNo: '',
-            }));
-            batch.set(
-              itemDoc.ref,
-              { stock: 0, variations: resetVariations, updatedAt: serverTimestamp() },
-              { merge: true }
-            );
-          });
-          await commitChunkedOperations(ops);
-        }
-      } else if (shouldRecalcItemsStock) {
+      const resetMode =
+        selectedPurgeTargetKey === 'operational_only'
+          ? 'operational_only'
+          : selectedPurgeTargetKey === 'all'
+            ? 'all'
+            : targetCatalogEntry?.category === 'master'
+              ? 'master_target'
+              : 'operational_target';
+
+      const resetFn = httpsCallable(functions, 'systemExecuteFactoryReset');
+      const resetRes = await resetFn({
+        mode: resetMode,
+        targetKey: selectedPurgeTargetKey,
+        collectionsToPurge: finalCollectionsToPurge,
+        cascadeDeletesByCollection,
+        recalcFlags: {
+          shouldZeroStock,
+          shouldResetFinishedProductsTracking: selectedPurgeTargetKey === 'operational_only' || selectedPurgeTargetKey === 'all',
+          shouldZeroSafeAndBankBalances,
+          shouldResetFloorVessels,
+          shouldResetPoReceivedQuantities,
+          shouldUnlinkGrnPoRefs,
+          shouldResetStagedPalletsToFloor,
+        },
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
+
+      const deletedPrimaryCount = Number(resetRes?.data?.deletedPrimaryCount || 0);
+      const deletedCascadeCount = Number(resetRes?.data?.deletedCascadeCount || 0);
+
+      // 2. Partial targeted purges: dynamically recalculate remaining Item Master stock when not full-zeroing
+      if (!shouldZeroStock && shouldRecalcItemsStock) {
         // Dynamically recalculate items.stock from remaining stock_ledger records
         const [itemsSnap, ledgerSnap] = await Promise.all([
           getDocs(collection(db, 'items')),
@@ -336,64 +335,9 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
         }
       }
 
-      // 4. Cascade: Zero or Dynamically Recalculate Cash Safes & Corporate Banks Balances (preserves 100% of safe/bank definitions)
+      // 3. Partial targeted purges: dynamically recalculate remaining Safes & Banks when not full-resetting to openingBalance
       const zeroDenominations = { 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0, 1: 0, '0.5': 0 };
-      if (shouldZeroSafeAndBankBalances) {
-        const safesSnap = await getDocs(collection(db, 'cash_safes'));
-        if (!safesSnap.empty) {
-          const ops = safesSnap.docs.map((safeDoc) => (batch) => {
-            const sData = safeDoc.data() || {};
-            const existingBalances = sData.balances && typeof sData.balances === 'object' ? sData.balances : {};
-            const resetBalances = {
-              EGP: { currentBalance: 0, denominations: { ...zeroDenominations } },
-            };
-            Object.keys(existingBalances).forEach((currKey) => {
-              resetBalances[currKey] = {
-                ...(existingBalances[currKey] || {}),
-                currentBalance: 0,
-                denominations: { ...zeroDenominations },
-              };
-            });
-            batch.set(
-              safeDoc.ref,
-              {
-                currentBalance: 0,
-                balance: 0,
-                denominations: { ...zeroDenominations },
-                balances: resetBalances,
-                updatedAt: serverTimestamp(),
-              },
-              { merge: true }
-            );
-          });
-          await commitChunkedOperations(ops);
-        }
-
-        const banksSnap = await getDocs(collection(db, 'corporate_banks'));
-        if (!banksSnap.empty) {
-          const ops = banksSnap.docs.map((bankDoc) => (batch) => {
-            const bData = bankDoc.data() || {};
-            const baseOpening = Number(bData.openingBalance) || 0;
-            const payload = {
-              currentBalance: baseOpening,
-              balance: baseOpening,
-              updatedAt: serverTimestamp(),
-            };
-            if (bData.balances && typeof bData.balances === 'object') {
-              const resetBankBalances = {};
-              Object.keys(bData.balances).forEach((currKey) => {
-                resetBankBalances[currKey] = {
-                  ...(bData.balances[currKey] || {}),
-                  currentBalance: currKey === (bData.currency || 'EGP') ? baseOpening : 0,
-                };
-              });
-              payload.balances = resetBankBalances;
-            }
-            batch.set(bankDoc.ref, payload, { merge: true });
-          });
-          await commitChunkedOperations(ops);
-        }
-      } else if (shouldRecalcSafesAndBanks) {
+      if (!shouldZeroSafeAndBankBalances && shouldRecalcSafesAndBanks) {
         const [safesSnap, banksSnap, txSnap, bankTxSnap] = await Promise.all([
           getDocs(collection(db, 'cash_safes')),
           getDocs(collection(db, 'corporate_banks')),
@@ -545,100 +489,6 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
             }
             batch.set(bankDoc.ref, payload, { merge: true });
           });
-          await commitChunkedOperations(ops);
-        }
-      }
-
-      // 5. Cascade: Reset Transient Operational Volumes in Floor Liquid Vessels (preserves 100% of vessel master capacity setup)
-      if (shouldResetFloorVessels) {
-        const vesselsSnap = await getDocs(collection(db, 'floor_liquid_vessels'));
-        if (!vesselsSnap.empty) {
-          const ops = vesselsSnap.docs.map((vDoc) => (batch) => {
-            batch.set(
-              vDoc.ref,
-              {
-                currentVolume: 0,
-                activeTanksCount: 0,
-                activeTanks: [],
-                historyTanks: [],
-                cleanoutLogs: [],
-                consumptionLogs: [],
-                overrideLogs: [],
-                updatedAt: serverTimestamp(),
-              },
-              { merge: true }
-            );
-          });
-          await commitChunkedOperations(ops);
-        }
-      }
-
-      // 6. Relational Cleanup: Reset received quantities on POs when GRNs are wiped
-      if (shouldResetPoReceivedQuantities) {
-        const poSnap = await getDocs(collection(db, 'purchase_orders'));
-        if (!poSnap.empty) {
-          const ops = poSnap.docs.map((poDoc) => (batch) => {
-            const po = poDoc.data() || {};
-            const resetLines = (po.lines || []).map((l) => ({
-              ...l,
-              receivedQty: 0,
-              receivedSmallUnits: 0,
-              receivedLargeUnits: 0,
-            }));
-            batch.set(
-              poDoc.ref,
-              {
-                lines: resetLines,
-                deliveryStatus: 'pending',
-                receivedPercentage: 0,
-                updatedAt: serverTimestamp(),
-              },
-              { merge: true }
-            );
-          });
-          await commitChunkedOperations(ops);
-        }
-      }
-
-      // 7. Relational Cleanup: Unlink deleted PO references on remaining GRNs when POs are wiped
-      if (shouldUnlinkGrnPoRefs) {
-        const grnSnap = await getDocs(collection(db, 'goods_receipts'));
-        if (!grnSnap.empty) {
-          const ops = grnSnap.docs
-            .filter((gDoc) => Boolean(gDoc.data()?.poId || gDoc.data()?.poNumber))
-            .map((gDoc) => (batch) => {
-              batch.set(
-                gDoc.ref,
-                { poId: '', poNumber: '', updatedAt: serverTimestamp() },
-                { merge: true }
-              );
-            });
-          await commitChunkedOperations(ops);
-        }
-      }
-
-      // 8. Relational Cleanup: Reset staged floor pallets status when FG Inward transfers are wiped
-      if (shouldResetStagedPalletsToFloor) {
-        const palletsSnap = await getDocs(collection(db, 'staged_floor_pallets'));
-        if (!palletsSnap.empty) {
-          const ops = palletsSnap.docs
-            .filter((pDoc) => {
-              const p = pDoc.data() || {};
-              return p.status === 'transferred_to_fg' || p.stagingStatus === 'transferred_to_fg' || Boolean(p.transferId);
-            })
-            .map((pDoc) => (batch) => {
-              batch.set(
-                pDoc.ref,
-                {
-                  status: 'staged_on_floor',
-                  stagingStatus: 'staged_on_floor',
-                  transferId: null,
-                  targetWarehouseId: null,
-                  updatedAt: serverTimestamp(),
-                },
-                { merge: true }
-              );
-            });
           await commitChunkedOperations(ops);
         }
       }
@@ -826,8 +676,8 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
                   <p className="text-slate-700 leading-relaxed font-medium">
                     {selectedPurgeTargetKey === 'operational_only'
                       ? (isAr
-                          ? `سيتم مسح وتصفير كافة الحركات التشغيلية والمحاسبية (${OPERATIONAL_COLLECTIONS_REGISTRY.length} جدول تشغيلي: أوامر الشراء، أذون الاستلام والمرتجعات، التحويلات، أوامر التشغيل، تانكات السوائل، قيود اليومية، سندات الخزينة والبنوك، العهد والسلف، تسويات الاستحقاقات، وشهادات الخصم) وتصفير الأرصدة الدفترية العابرة للخامات والخزائن والبنوك وخزانات الصالة إلى (0)، دون المساس نهائياً بأي سجل من البيانات الأساسية أو إعدادات دليل الحسابات.`
-                          : `Wipes all ${OPERATIONAL_COLLECTIONS_REGISTRY.length} operational/transactional collections (POs, GRNs/RTNs, Transfers, Work Orders, Liquid Tanks, Journal Entries, Cash Vouchers, Custodies, Dues Settlements, WHT Notes, etc.) and resets transient item stock, safe/bank balances, and floor vessel volumes to 0, while 100% preserving all Master Data and Chart of Accounts setups.`)
+                          ? `سيتم مسح وتصفير كافة الحركات التشغيلية والمحاسبية عبر الخادم (${OPERATIONAL_COLLECTIONS_REGISTRY.length} جدول تشغيلي: أوامر الشراء، أذون الاستلام، التحويلات، التشغيل، البنوك والقيود، الفوترة، الدفعات المقدمة للعملاء، والتجميعات) وتصفير الرصيد والافتتاحي للخامات والأصناف وإعادة أرصدة الخزائن والبنوك إلى رصيدها الافتتاحي، مع الحفاظ التام (100%) على حسابات البنوك وإعداداتها، قوائم الأسعار، عقود العملاء، المستخدمين والصلاحيات، ودليل الحسابات.`
+                          : `Wipes all ${OPERATIONAL_COLLECTIONS_REGISTRY.length} operational/transactional collections server-side (POs, GRNs/RTNs, Transfers, Work Orders, Liquid Tanks, Journal Entries, Bank/Cash Vouchers, Client Advances, Invoices, Aggregates, etc.), zeros item/raw material stock & opening balances, and resets Safe & Bank live balances to their configured openingBalance — while 100% preserving Bank Accounts, Banks Config, Price Lists, Client Contracts, Users & Permissions, and Chart of Accounts.`)
                       : selectedPurgeTargetKey === 'all'
                       ? (isAr ? 'تحذير شديد: سيتم مسح وتفريغ كافة الجداول التشغيلية والأساسية بالكامل وتصفير أرصدة الخامات والخزائن والبنوك إلى الصفر (0).' : 'CRITICAL WARNING: Purges all transactional and master collections and resets all balances to 0.')
                       : selectedCatalogItem

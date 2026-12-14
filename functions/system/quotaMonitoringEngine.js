@@ -75,6 +75,11 @@ const ERP_FUNCTION_CATALOG = {
     labelEn: "Firebase Quota Monitor Sync",
     labelAr: "تحديث مراقب حصة Firebase",
   },
+  systemExecuteFactoryReset: {
+    category: "system",
+    labelEn: "Server-Side Factory Reset",
+    labelAr: "إعادة ضبط المصنع من الخادم",
+  },
 
   // Sales, Dispatch & ETA E-Invoicing
   salesConfirmTruckDispatch: {
