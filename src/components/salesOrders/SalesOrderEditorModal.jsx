@@ -1814,7 +1814,7 @@ export function SalesOrderEditorModal({
         const hasActualDiffs = isSyncingPartialRejection || metaDiffs.length > 0 || lineChanges.length > 0;
         auditEvent = hasActualDiffs
           ? {
-              id: `AUD-${Date.now()}-${(old.auditTrail || []).length + 1}`,
+              id: `AUD-${Date.now()}-${(editingOrder?.auditTrail || []).length + 1}`,
               action: isSyncingPartialRejection ? 'partial_rejection_sync' : 'edit',
               performedBy: currentUserName,
               performedById: currentUserId,
@@ -1898,7 +1898,7 @@ export function SalesOrderEditorModal({
         ['delivered', 'paid'].includes(payload.fulfillmentStatus) ||
         ['delivered', 'paid'].includes(editingOrder?.fulfillmentStatus)
       ) {
-        void syncOrdersDeliveryGlNonBlocking([orderRef.id], currentUser);
+        void syncOrdersDeliveryGlNonBlocking([orderRef.id], { id: currentUserId, name: currentUserName });
       }
       if (onSaved) await onSaved(payload);
       onClose();

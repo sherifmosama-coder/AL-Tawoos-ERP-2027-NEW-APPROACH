@@ -550,7 +550,7 @@ export default function RetailSettlementModal({
       })();
 
       if (onSuccess) onSuccess({ mode: isForceSyncEdit ? 'force_synced' : 'settled', payload: { ...order, ...payload } });
-      void syncOrdersDeliveryGlNonBlocking([order.id], currentUser);
+      void syncOrdersDeliveryGlNonBlocking([order.id], { id: currentUserId, name: currentUserName });
       onClose();
     } catch (err) {
       console.error('Error saving retail settlement:', err);
@@ -594,7 +594,7 @@ export default function RetailSettlementModal({
       };
 
       await updateDoc(doc(db, 'sales_orders', order.id), deferredPayload);
-      void syncOrdersDeliveryGlNonBlocking([order.id], currentUser);
+      void syncOrdersDeliveryGlNonBlocking([order.id], { id: currentUserId, name: currentUserName });
       if (onSuccess) onSuccess({ mode: 'deferred', payload: deferredPayload });
       onClose();
     } catch (err) {

@@ -17,7 +17,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { db, functions, fileToDataUrl } from '../firebase.js';
-import { doc, onSnapshot, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import SearchableSelect from './SearchableSelect.jsx';
 import { sortBankAccountsGlobal } from '../utils/bankEngine.js';
