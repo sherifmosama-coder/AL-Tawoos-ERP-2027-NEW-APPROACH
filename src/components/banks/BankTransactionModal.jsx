@@ -38,7 +38,8 @@ import {
   getAccountDisplayName,
   getAccountBookBalance,
   isFutureDoneValueDate,
-  resolveDefaultDoneValueDate
+  resolveDefaultDoneValueDate,
+  resolveAutoUseNotesTransit
 } from '../../utils/bankEngine';
 import { getCairoTodayDateKey } from '../../utils/cairoTime';
 import { buildInitialDraft } from './BankJournalInlineRow';
@@ -376,21 +377,35 @@ export default function BankTransactionModal({
     });
 
     const transitRef = form.chequeSerial || form.refNumber || (isAr ? 'شيك' : 'Chq');
-    const usingTransit = isCheque && form.useNotesTransit && purposeMode !== 'own_transfer';
+    const usingTransit = resolveAutoUseNotesTransit({
+      tranxType: resolvedTranxType,
+      status: form.status,
+      toOwnAccountId: purposeMode === 'own_transfer' ? form.toOwnAccountId : '',
+      linkedSafeId: purposeMode === 'cash_safe' ? form.linkedSafeId : '',
+      prevStatus: mode === 'edit' ? initialSeed?.status || '' : '',
+      prevUseNotesTransit: mode === 'edit' ? Boolean(initialSeed?.useNotesTransit) : false,
+    });
     const notesGl = isIn ? '1020302' : '2020103';
+    const isZeroGlStatus = ['draft', 'expected', 'cancelled', 'rejected'].includes(form.status);
 
     const stages = [];
-    if (usingTransit) {
+    if (isZeroGlStatus) {
+      // Zero GL impact in Draft, Expected (non-binding forecast), Cancelled, Rejected
+    } else if (usingTransit) {
       stages.push({
         key: 'transit',
-        title: isAr ? 'مرحلة ١ — قيد الوسيط (TRANSIT عند تسجيل الشيك)' : 'Stage 1 — Transit JE (on Creation)',
+        title: isAr
+          ? 'مرحلة ١ — قيد أوراق القبض/الدفع (تلقائي عند حالة معلق Not Yet)'
+          : 'Stage 1 — Auto Notes Transit JE (on Not Yet)',
         lines: isIn
           ? [counterLeg(notesGl, `#${transitRef}`, amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
           : [counterLeg(counterCode, counterSub, amt, 0), counterLeg(notesGl, `#${transitRef}`, 0, amt)],
       });
       stages.push({
         key: 'cleared',
-        title: isAr ? 'مرحلة ٢ — قيد التحصيل/الصرف الفعلي (DONE)' : 'Stage 2 — Cleared Bank JE (when Done)',
+        title: isAr
+          ? 'مرحلة ٢ — قيد التحصيل/الصرف الفعلي بالبنك (DONE)'
+          : 'Stage 2 — Cleared Bank JE (when Done)',
         lines: isIn
           ? [bankLeg(amt, 0), counterLeg(notesGl, `#${transitRef}`, 0, amt)]
           : [counterLeg(notesGl, `#${transitRef}`, amt, 0), bankLeg(0, amt)],
@@ -398,22 +413,22 @@ export default function BankTransactionModal({
     } else if (purposeMode === 'cash_safe' && form.linkedSafeId) {
       stages.push({
         key: 'safe_voucher',
-        title: isAr ? 'سند الخزينة الموحد (الخزينة ↔ البنك)' : 'Unified Safe–Bank Cash Voucher',
+        title: isAr ? 'سند الخزينة الموحد (الخزينة ↔ البنك عند Done)' : 'Unified Safe–Bank Cash Voucher (on Done)',
         lines: isIn
           ? [bankLeg(amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
           : [counterLeg(counterCode, counterSub, amt, 0), bankLeg(0, amt)],
       });
-    } else {
+    } else if (form.status === 'done') {
       stages.push({
         key: 'cleared',
-        title: isAr ? 'القيد المحاسبي عند التنفيذ (DONE)' : 'Journal Entry on Settlement (DONE)',
+        title: isAr ? 'القيد المحاسبي المباشر (عند Done)' : 'Direct Bank Settlement JE (on Done)',
         lines: isIn
           ? [bankLeg(amt, 0), counterLeg(counterCode, counterSub, 0, amt)]
           : [counterLeg(counterCode, counterSub, amt, 0), bankLeg(0, amt)],
       });
     }
 
-    if (fee > 0 && form.baseType !== 'fees') {
+    if (!isZeroGlStatus && fee > 0 && form.baseType !== 'fees' && form.status === 'done') {
       stages.push({
         key: 'fee',
         title: isAr ? 'عمولة بنكية تلقائية (.2)' : 'Auto Bank Fee Child (.2)',
@@ -424,13 +439,13 @@ export default function BankTransactionModal({
       });
     }
 
-    return { amt, fee, stages };
+    return { amt, fee, stages, status: form.status, usingTransit };
   }, [
     form.amount,
     form.feeAmount,
     form.direction,
     form.baseType,
-    form.useNotesTransit,
+    form.status,
     form.chequeSerial,
     form.refNumber,
     form.counterAccountCode,
@@ -440,17 +455,18 @@ export default function BankTransactionModal({
     form.partnerName,
     form.valueDate,
     form.postingDate,
+    purposeMode,
+    resolvedTranxType,
+    resolvedBankGlCode,
     activeBank,
-    activeSortedBanks,
-    cashSafesList,
+    accountsByCode,
     accountingLinks,
     accountsList,
-    accountsByCode,
+    activeSortedBanks,
+    cashSafesList,
     partnerOptions,
-    purposeMode,
-    resolvedBankGlCode,
-    resolvedTranxType,
-    isCheque,
+    mode,
+    initialSeed,
     isAr,
   ]);
 
@@ -679,12 +695,12 @@ export default function BankTransactionModal({
 
   const cairoToday = getCairoTodayDateKey();
   const hasFutureDoneValueDate = isFutureDoneValueDate(form.status, form.valueDate, cairoToday);
-  const isPromotingFromDraft =
+  const isPromotingToBinding =
     mode === 'edit' &&
-    initialSeed?.status === 'draft' &&
-    ['not_yet', 'expected', 'done'].includes(form.status);
+    (initialSeed?.status === 'draft' || initialSeed?.status === 'expected') &&
+    ['not_yet', 'done'].includes(form.status);
   const needsRefForPromotion =
-    isPromotingFromDraft &&
+    isPromotingToBinding &&
     !String(form.refNumber || '').trim() &&
     !String(form.chequeSerial || '').trim();
 
@@ -1540,25 +1556,6 @@ export default function BankTransactionModal({
                     </div>
                   </div>
                 )}
-
-                {isCheque && purposeMode !== 'own_transfer' && (
-                  <label className="flex items-center gap-2.5 bg-white border border-indigo-200 rounded-xl px-3 py-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.useNotesTransit}
-                      onChange={(e) => setForm((p) => ({ ...p, useNotesTransit: e.target.checked }))}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                    />
-                    <div className="text-[11px] flex-1">
-                      <span className="font-extrabold text-indigo-900 block">
-                        {isAr ? 'توسيط أوراق القبض / الدفع قبل التحصيل' : 'Notes Receivable/Payable Transit'}
-                      </span>
-                      <span className="text-[10px] font-mono font-bold text-indigo-700">
-                        {form.direction === 'in' ? '1020302' : '2020103'} → {resolvedBankGlCode}
-                      </span>
-                    </div>
-                  </label>
-                )}
               </div>
             </section>
 
@@ -1681,7 +1678,27 @@ export default function BankTransactionModal({
                 </button>
                 {showJePreview && (
                   <div className="p-3 space-y-2.5 border-t border-slate-200 bg-white">
-                    {jePreviewData.stages.map((st) => (
+                    {jePreviewData.stages.length === 0 ? (
+                      <div className={`px-3 py-2.5 rounded-xl border text-[11px] font-bold ${
+                        form.status === 'expected'
+                          ? 'bg-sky-50 border-sky-200 text-sky-900'
+                          : form.status === 'draft'
+                          ? 'bg-purple-50 border-purple-200 text-purple-900'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}>
+                        {form.status === 'expected'
+                          ? (isAr
+                              ? 'حالة «متوقع» هي تخطيط تقديري غير ملزم: 0 قيود محاسبية و0 أثر على الرصيد الفعلي (تظهر في توقعات التدفق فقط).'
+                              : 'Expected (Non-Binding Forecast): 0 GL entries and 0 actual balance impact (planning forecast only).')
+                          : form.status === 'draft'
+                          ? (isAr
+                              ? 'حالة «مسودة»: لا يتم إنشاء قيود محاسبية حتى اعتماد الحركة إلى «معلق Not Yet» أو «منفذ Done».'
+                              : 'Draft: No GL entries are posted until promoted to Not Yet (Notes) or Done (Bank Settlement).')
+                          : (isAr
+                              ? 'لا يُنشأ قيد محاسبي لهذه الحالة أو النوع حتى التنفيذ الفعلي (Done).'
+                              : 'No immediate GL entry generated until cleared to Done.')}
+                      </div>
+                    ) : jePreviewData.stages.map((st) => (
                       <div key={st.key} className="space-y-1">
                         <div className="text-[10px] font-extrabold text-slate-500">{st.title}</div>
                         <div className="border border-slate-200 rounded-xl overflow-hidden text-[11px]">

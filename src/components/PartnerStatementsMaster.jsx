@@ -1422,12 +1422,16 @@ export default function PartnerStatementsMaster({ currentUser }) {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
             {pendingItems.map((p) => {
               const isBank = p.channel !== 'cash_voucher';
+              const isForecast = p.status === 'expected' || Boolean(p.isForecast);
               const statusLabel =
                 p.status === 'pending_approval'
                   ? (isAr ? 'قيد الاعتماد' : 'Pending Approval')
-                  : p.status === 'expected'
-                  ? (isAr ? 'متوقع' : 'Expected')
-                  : (isAr ? 'قيد التحصيل/التسوية' : 'Awaiting Clearing');
+                  : isForecast
+                  ? (isAr ? 'متوقع (غير ملزم)' : 'Expected (Non-Binding Forecast)')
+                  : (isAr ? 'معلق — قيد التسوية' : 'Not Yet (Under Clearing)');
+              const badgeClasses = isForecast
+                ? 'bg-sky-50 text-sky-800 border-sky-200'
+                : 'bg-amber-50 text-amber-800 border-amber-200';
               const channelLabel =
                 p.channel === 'cash_voucher'
                   ? (isAr ? 'سند خزينة' : 'Cash Safe')
@@ -1438,11 +1442,13 @@ export default function PartnerStatementsMaster({ currentUser }) {
               return (
                 <div
                   key={p.uid || p.id}
-                  className="bg-white border border-slate-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                  className={`border rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                    isForecast ? 'bg-sky-50/35 border-sky-200' : 'bg-white border-slate-200'
+                  }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${badgeClasses}`}>
                         {statusLabel}
                       </span>
                       <span className="font-mono font-bold text-slate-900">{p.ref || p.id}</span>

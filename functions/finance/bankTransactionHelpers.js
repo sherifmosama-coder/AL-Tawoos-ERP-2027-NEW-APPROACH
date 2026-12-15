@@ -122,9 +122,47 @@ export function normalizeBankTxStatus(status = "draft") {
 }
 
 /**
+ * Automatically determines whether a bank transaction should route through
+ * Notes Receivable (1020302) / Notes Payable (2020103) transit accounting.
+ *
+ * Rules:
+ * - Applies strictly to external cheques (`cheque_in` / `cheque_out`) that are not
+ *   internal own-account transfers and not cash-safe linked.
+ * - `not_yet`: ALWAYS true (records `JE-BNK-{id}-TRANSIT` on Notes Receivable/Payable).
+ * - `done`: true ONLY when clearing a cheque that was previously committed in `not_yet`
+ *   (or already flagged `useNotesTransit` while `done`), so clearing offsets Notes against Bank GL.
+ *   Direct `draft -> done` or `expected -> done` bypasses Notes and settles Bank GL <-> Counter GL.
+ * - `draft` / `expected` / `cancelled` / `rejected`: ALWAYS false (0 GL impact on Draft & Expected).
+ */
+export function resolveAutoUseNotesTransit({
+  tranxType = "",
+  status = "draft",
+  toOwnAccountId = "",
+  linkedSafeId = "",
+  prevStatus = "",
+  prevUseNotesTransit = false,
+} = {}) {
+  const cleanType = String(tranxType || "").trim();
+  const isExternalCheque =
+    (cleanType === "cheque_in" || cleanType === "cheque_out") &&
+    !String(toOwnAccountId || "").trim() &&
+    !String(linkedSafeId || "").trim();
+  if (!isExternalCheque) return false;
+
+  const next = normalizeBankTxStatus(status);
+  if (next === "not_yet") return true;
+  if (next === "done") {
+    const prev = prevStatus ? normalizeBankTxStatus(prevStatus) : "";
+    return prev === "not_yet" || (prev === "done" && Boolean(prevUseNotesTransit));
+  }
+  return false;
+}
+
+/**
  * Validates 'draft' -> finalized ('not_yet' | 'expected' | 'done') review rules & prevents
  * reverting finalized rows back into 'draft'.
- * Requires Reference / Cheque Serial # before leaving Draft.
+ * Requires Reference / Cheque Serial # when committing to 'not_yet' or 'done'
+ * (non-binding 'expected' forecasts are exempt from needing a Ref/Cheque # yet).
  */
 export function assertValidBankTxDraftLifecycleServer({
   prevStatus = "",
@@ -145,7 +183,7 @@ export function assertValidBankTxDraftLifecycleServer({
     );
   }
 
-  if (prev === "draft" && ["not_yet", "expected", "done"].includes(next)) {
+  if ((prev === "draft" || prev === "expected") && ["not_yet", "expected", "done"].includes(next)) {
     if (!String(bankAccountId || "").trim()) {
       throw new HttpsError(
         "invalid-argument",
@@ -158,10 +196,14 @@ export function assertValidBankTxDraftLifecycleServer({
         "Assigned partner is required before promoting a Draft transaction."
       );
     }
-    if (!String(refNumber || "").trim() && !String(chequeSerial || "").trim()) {
+    if (
+      (next === "not_yet" || next === "done") &&
+      !String(refNumber || "").trim() &&
+      !String(chequeSerial || "").trim()
+    ) {
       throw new HttpsError(
         "invalid-argument",
-        "Reference # or Cheque Serial # is required before promoting a Draft out of Draft status."
+        "Reference # or Cheque Serial # is required before committing to 'Not Yet' or 'Done'."
       );
     }
   }
@@ -488,7 +530,7 @@ export function buildBankJournalEntryPayload({
   if (mode === "notes_transit") {
     if (!txDoc.useNotesTransit) return null;
     if (txDoc.tranxType !== "cheque_in" && txDoc.tranxType !== "cheque_out") return null;
-    if (!["not_yet", "expected"].includes(txDoc.status)) return null;
+    if (txDoc.status !== "not_yet") return null;
 
     entryId = `JE-BNK-${txDoc.id}-TRANSIT`;
     entryDate = txDoc.postingDate || nowIso.slice(0, 10);

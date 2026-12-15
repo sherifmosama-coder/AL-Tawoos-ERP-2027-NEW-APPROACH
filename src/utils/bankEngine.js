@@ -319,8 +319,8 @@ export const BANK_TX_STATUSES = [
   },
   {
     id: 'not_yet',
-    labelAr: 'لم يتم التحصيل/الصرف',
-    labelEn: 'Not Yet',
+    labelAr: 'معلق — تحت التحصيل/الصرف (التزام بنكي / أوراق قبض ودفع للشيكات)',
+    labelEn: 'Not Yet (Under Clearing — Binding / GL Notes Active for Cheques)',
     shortAr: 'معلق',
     shortEn: 'Not Yet',
     iconKey: 'Hourglass',
@@ -333,8 +333,8 @@ export const BANK_TX_STATUSES = [
   },
   {
     id: 'expected',
-    labelAr: 'متوقع التنفيذ',
-    labelEn: 'Expected',
+    labelAr: 'متوقع — تخطيط غير ملزم (بدون أثر محاسبي أو رصيد فعلي)',
+    labelEn: 'Expected (Non-Binding Forecast — 0 GL & 0 Actual Balance Impact)',
     shortAr: 'متوقع',
     shortEn: 'Expected',
     iconKey: 'CircleDashedCheck',
@@ -344,6 +344,7 @@ export const BANK_TX_STATUSES = [
     rowGradientClass: 'bg-gradient-to-r from-sky-50/75 via-sky-50/25 to-white hover:from-sky-100/60 hover:via-sky-50/35',
     isPending: true,
     isCleared: false,
+    isForecast: true,
   },
   {
     id: 'done',
@@ -1180,4 +1181,32 @@ export function resolveBankTxDirectionAndShortType(tx = {}, isAr = true) {
   const entry = shortLabels[baseType] || shortLabels[tx.tranxType];
   const label = entry ? (isAr ? entry.ar : entry.en) : (isAr ? tx.tranxTypeLabelAr || tx.tranxType : tx.tranxTypeLabelEn || tx.tranxType);
   return { direction: effDir, baseType, shortLabel: label || '' };
+}
+
+/**
+ * Mirrors server-side `resolveAutoUseNotesTransit` so client UI / Live JE previews
+ * accurately depict automated Notes Receivable (1020302) / Notes Payable (2020103) routing.
+ */
+export function resolveAutoUseNotesTransit({
+  tranxType = '',
+  status = 'draft',
+  toOwnAccountId = '',
+  linkedSafeId = '',
+  prevStatus = '',
+  prevUseNotesTransit = false,
+} = {}) {
+  const cleanType = String(tranxType || '').trim();
+  const isExternalCheque =
+    (cleanType === 'cheque_in' || cleanType === 'cheque_out') &&
+    !String(toOwnAccountId || '').trim() &&
+    !String(linkedSafeId || '').trim();
+  if (!isExternalCheque) return false;
+
+  const next = String(status || 'draft').trim().toLowerCase();
+  if (next === 'not_yet') return true;
+  if (next === 'done') {
+    const prev = String(prevStatus || '').trim().toLowerCase();
+    return prev === 'not_yet' || (prev === 'done' && Boolean(prevUseNotesTransit));
+  }
+  return false;
 }

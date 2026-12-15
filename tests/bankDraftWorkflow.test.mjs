@@ -46,12 +46,42 @@ test('Draft lifecycle validator enforces Ref/Cheque # on promotion and blocks re
     })
   );
 
-  // Promoting draft -> not_yet / expected / done WITHOUT ref or chequeSerial -> blocked
-  for (const target of ['not_yet', 'expected', 'done']) {
+  // Promoting draft -> not_yet / done WITHOUT ref or chequeSerial -> blocked
+  for (const target of ['not_yet', 'done']) {
     assert.throws(
       () =>
         assertValidBankTxDraftLifecycleServer({
           prevStatus: 'draft',
+          nextStatus: target,
+          bankAccountId: 'BANK-QNB-1',
+          partnerType: 'supplier',
+          partnerId: 'SUP-1',
+          refNumber: '',
+          chequeSerial: '',
+        }),
+      /Reference # or Cheque Serial # is required/
+    );
+  }
+
+  // Promoting draft -> expected WITHOUT ref or chequeSerial -> allowed (non-binding forecast)
+  assert.doesNotThrow(() =>
+    assertValidBankTxDraftLifecycleServer({
+      prevStatus: 'draft',
+      nextStatus: 'expected',
+      bankAccountId: 'BANK-QNB-1',
+      partnerType: 'supplier',
+      partnerId: 'SUP-1',
+      refNumber: '',
+      chequeSerial: '',
+    })
+  );
+
+  // Committing expected -> not_yet / done WITHOUT ref or chequeSerial -> blocked
+  for (const target of ['not_yet', 'done']) {
+    assert.throws(
+      () =>
+        assertValidBankTxDraftLifecycleServer({
+          prevStatus: 'expected',
           nextStatus: target,
           bankAccountId: 'BANK-QNB-1',
           partnerType: 'supplier',

@@ -85,7 +85,6 @@ export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId =
       partnerId: seedTx.partnerId || '',
       partnerName: seedTx.partnerName || '',
       costCenterId: seedTx.costCenterId || '',
-      useNotesTransit: Boolean(seedTx.useNotesTransit),
       isTaxOfficial: seedTx.isTaxOfficial !== false,
       attachments: Array.isArray(seedTx.attachments) ? seedTx.attachments : [],
     };
@@ -128,7 +127,6 @@ export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId =
     partnerId: '',
     partnerName: '',
     costCenterId: '',
-    useNotesTransit: false,
     isTaxOfficial: true,
     attachments: [],
   };
@@ -271,12 +269,12 @@ export default function BankJournalInlineRow({
   };
 
   const numAmount = Math.max(0, Number(draft.amount) || 0);
-  const isPromotingFromDraft =
+  const isPromotingToBinding =
     mode === 'edit' &&
-    initialSeed?.status === 'draft' &&
-    ['not_yet', 'expected', 'done'].includes(draft.status);
+    (initialSeed?.status === 'draft' || initialSeed?.status === 'expected') &&
+    ['not_yet', 'done'].includes(draft.status);
   const needsRefForPromotion =
-    isPromotingFromDraft &&
+    isPromotingToBinding &&
     !String(draft.refNumber || '').trim() &&
     !String(draft.chequeSerial || '').trim();
   const canSave =

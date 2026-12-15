@@ -127,3 +127,81 @@ test('BanksMaster defaults to journal tab and renders journal tab button first',
   assert.ok(journalIdx > -1 && overviewIdx > -1 && facilitiesIdx > -1);
   assert.ok(journalIdx < overviewIdx && overviewIdx < facilitiesIdx);
 });
+
+import {
+  resolveAutoUseNotesTransit as resolveClientAutoTransit,
+} from '../src/utils/bankEngine.js';
+import {
+  resolveAutoUseNotesTransit as resolveServerAutoTransit,
+  buildBankJournalEntryPayload,
+} from '../functions/finance/bankTransactionHelpers.js';
+import { buildPartnerStatementData } from '../src/utils/partyStatementHelpers.js';
+
+test('resolveAutoUseNotesTransit automates Notes Transit strictly for external Not Yet cheques and clearing Not Yet->Done', () => {
+  for (const fn of [resolveClientAutoTransit, resolveServerAutoTransit]) {
+    // External cheques in not_yet -> true
+    assert.equal(fn({ tranxType: 'cheque_in', status: 'not_yet' }), true);
+    assert.equal(fn({ tranxType: 'cheque_out', status: 'not_yet' }), true);
+
+    // Non-binding Forecast (expected), Draft, Cancelled, Rejected -> false
+    assert.equal(fn({ tranxType: 'cheque_in', status: 'expected' }), false);
+    assert.equal(fn({ tranxType: 'cheque_out', status: 'draft' }), false);
+    assert.equal(fn({ tranxType: 'cheque_out', status: 'cancelled' }), false);
+
+    // Immediate draft/expected -> done bypasses Notes Transit
+    assert.equal(fn({ tranxType: 'cheque_in', status: 'done', prevStatus: 'draft' }), false);
+    assert.equal(fn({ tranxType: 'cheque_out', status: 'done', prevStatus: 'expected' }), false);
+
+    // Clearing previously committed not_yet cheque -> keeps useNotesTransit=true
+    assert.equal(fn({ tranxType: 'cheque_in', status: 'done', prevStatus: 'not_yet' }), true);
+    assert.equal(fn({ tranxType: 'cheque_out', status: 'done', prevStatus: 'done', prevUseNotesTransit: true }), true);
+
+    // Internal own transfer, cash-safe linked, or non-cheque types -> false
+    assert.equal(fn({ tranxType: 'cheque_out', status: 'not_yet', toOwnAccountId: 'BANK-2' }), false);
+    assert.equal(fn({ tranxType: 'cheque_in', status: 'not_yet', linkedSafeId: 'SAFE-1' }), false);
+    assert.equal(fn({ tranxType: 'transfer_out', status: 'not_yet' }), false);
+  }
+});
+
+test('Expected status enforces 0 GL entries while remaining flagged Non-Binding Forecast in Partner Statements', () => {
+  const bankDoc = { id: 'BANK-QNB-1', bankNameAr: 'QNB', currentBalance: 50000 };
+  const expectedCheque = {
+    id: 'BNK-EXP-1',
+    bankAccountId: 'BANK-QNB-1',
+    tranxType: 'cheque_out',
+    status: 'expected',
+    useNotesTransit: true, // even if legacy true flag exists
+    postingDate: '2026-12-15',
+    expectedValueDate: '2026-12-30',
+    debit: 0,
+    credit: 12000,
+    partnerType: 'supplier',
+    partnerId: 'SUP-1',
+    partnerName: 'Supplier One',
+    counterAccountCode: '2020101',
+  };
+
+  assert.equal(
+    buildBankJournalEntryPayload({ txDoc: expectedCheque, accountDoc: bankDoc, mode: 'notes_transit' }),
+    null
+  );
+  assert.equal(
+    buildBankJournalEntryPayload({ txDoc: expectedCheque, accountDoc: bankDoc, mode: 'cleared' }),
+    null
+  );
+
+  const stmt = buildPartnerStatementData({
+    partyType: 'supplier',
+    partyId: 'SUP-1',
+    bankTransactions: [expectedCheque],
+  });
+  assert.equal(stmt.pendingItems.length, 1);
+  assert.equal(stmt.pendingItems[0].status, 'expected');
+  assert.equal(stmt.pendingItems[0].isForecast, true);
+  assert.equal(stmt.pendingItems[0].amount, 12000);
+});
+
+test('BankTransactionModal removes manual useNotesTransit checkbox', () => {
+  const modalSrc = fs.readFileSync(new URL('../src/components/banks/BankTransactionModal.jsx', import.meta.url), 'utf8');
+  assert.equal(/setForm\(\(p\) => \(\{ \.\.\.p, useNotesTransit:/.test(modalSrc), false);
+});

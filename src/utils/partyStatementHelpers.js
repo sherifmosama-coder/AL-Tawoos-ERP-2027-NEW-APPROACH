@@ -303,13 +303,14 @@ export function buildPartnerStatementData({
       });
     });
 
-    // 3. Bank Transactions without Transit JE (not_yet / expected) -> pendingItems
+    // 3. Bank Transactions without active Notes Transit JE (not_yet / expected) -> pendingItems
     (bankTransactions || []).forEach((btx) => {
       if (btx.isDeleted || btx.parentTxId) return;
       if (btx.partnerType !== 'supplier' || btx.partnerId !== partyId) return;
       const st = String(btx.status || '').toLowerCase();
       if (st !== 'not_yet' && st !== 'expected') return;
-      if (btx.useNotesTransit && (btx.tranxType === 'cheque_out' || btx.tranxType === 'cheque_in')) {
+      // Only `not_yet` creates JE-BNK-...-TRANSIT; `expected` is strictly non-binding (0 GL)
+      if (st === 'not_yet' && btx.useNotesTransit && (btx.tranxType === 'cheque_out' || btx.tranxType === 'cheque_in')) {
         return; // Already represented in journal_entries via JE-BNK-...-TRANSIT
       }
       const glCode = String(btx.counterAccountCode || supApCode).trim();
@@ -327,6 +328,7 @@ export function buildPartnerStatementData({
         glCode,
         isAdvanceGl: glCode === supAdvCode,
         status: st,
+        isForecast: st === 'expected',
         description: btx.description || '',
         raw: btx,
       });
@@ -500,13 +502,14 @@ export function buildPartnerStatementData({
       });
     });
 
-    // 2. Bank Transactions without Transit JE (not_yet / expected) -> pendingItems
+    // 2. Bank Transactions without active Notes Transit JE (not_yet / expected) -> pendingItems
     (bankTransactions || []).forEach((btx) => {
       if (btx.isDeleted || btx.parentTxId) return;
       if (btx.partnerType !== 'client' || (btx.partnerId !== partyId && btx.clientAllocation?.clientId !== partyId)) return;
       const st = String(btx.status || '').toLowerCase();
       if (st !== 'not_yet' && st !== 'expected') return;
-      if (btx.useNotesTransit && (btx.tranxType === 'cheque_in' || btx.tranxType === 'cheque_out')) {
+      // Only `not_yet` creates JE-BNK-...-TRANSIT; `expected` is strictly non-binding (0 GL)
+      if (st === 'not_yet' && btx.useNotesTransit && (btx.tranxType === 'cheque_in' || btx.tranxType === 'cheque_out')) {
         return;
       }
       const glCode = String(btx.counterAccountCode || clientsCode).trim();
@@ -524,6 +527,7 @@ export function buildPartnerStatementData({
         glCode,
         isAdvanceGl: glCode === cliAdvCode,
         status: st,
+        isForecast: st === 'expected',
         description: btx.description || '',
         raw: btx,
       });

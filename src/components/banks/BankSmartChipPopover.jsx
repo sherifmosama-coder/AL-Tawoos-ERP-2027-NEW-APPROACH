@@ -325,74 +325,88 @@ export default function BankSmartChipPopover({
 
               return (
                 <div className="pt-2 border-t border-slate-100 space-y-2.5">
-                  {tx.status === 'draft' && (
+                  {(tx.status === 'draft' || tx.status === 'expected') && (
                     <div className="p-2.5 rounded-xl bg-purple-50/80 border border-purple-200 space-y-2">
                       <span className="text-[10px] font-extrabold text-purple-900 block">
-                        {isAr ? 'اعتماد المسودة وترحيلها للحالة التشغيلية:' : 'Promote Draft to Active Status:'}
+                        {tx.status === 'draft'
+                          ? (isAr ? 'اعتماد المسودة وترحيلها:' : 'Promote Draft:')
+                          : (isAr ? 'ترقية التوقع إلى التزام بنكي:' : 'Commit Forecast to Not Yet:')}
                       </span>
                       <input
                         type="text"
                         value={quickRefNumber}
                         onChange={(e) => setQuickRefNumber(e.target.value)}
-                        placeholder={isAr ? 'رقم المرجع / الشيك (اختياري)...' : 'Ref / Cheque Serial (optional)...'}
+                        placeholder={
+                          isAr
+                            ? 'رقم المرجع / الشيك (مطلوب لـ معلق / منفذ — اختياري لـ متوقع)...'
+                            : 'Ref / Cheque # (required for Not Yet & Done, optional for Expected)...'
+                        }
                         className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-purple-200 text-[11px] font-mono font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-400"
                       />
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className={`grid gap-1.5 ${tx.status === 'draft' ? 'grid-cols-2' : 'grid-cols-1'}`}>
                         <button
                           type="button"
-                          disabled={isSaving}
+                          disabled={isSaving || !refTrimmed}
+                          title={!refTrimmed ? (isAr ? 'أدخل رقم المرجع أو الشيك أولاً' : 'Enter Ref / Cheque # first') : ''}
                           onClick={() => onQuickTransition(tx, 'not_yet', '', refExtraPatch)}
                           className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-yellow-100 hover:bg-yellow-200 text-yellow-900 border border-yellow-300 text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
                         >
                           <BankStatusIcon status="not_yet" className="h-3.5 w-3.5 shrink-0" />
                           <span>{isAr ? 'معلق (Not Yet)' : 'Not Yet'}</span>
                         </button>
-                        <button
-                          type="button"
-                          disabled={isSaving}
-                          onClick={() => onQuickTransition(tx, 'expected', '', refExtraPatch)}
-                          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
-                        >
-                          <BankStatusIcon status="expected" className="h-3.5 w-3.5 shrink-0" />
-                          <span>{isAr ? 'متوقع (Expected)' : 'Expected'}</span>
-                        </button>
+                        {tx.status === 'draft' && (
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => onQuickTransition(tx, 'expected', '', refExtraPatch)}
+                            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            <BankStatusIcon status="expected" className="h-3.5 w-3.5 shrink-0" />
+                            <span>{isAr ? 'متوقع (Expected)' : 'Expected'}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
 
-                  {tx.status !== 'done' && (
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="date"
-                          max={cairoToday}
-                          value={quickValueDate}
-                          onChange={(e) => setQuickValueDate(e.target.value)}
-                          className={`flex-1 px-2 py-1.5 rounded-xl border text-[11px] font-mono font-bold ${
-                            hasFutureQuickDate
-                              ? 'border-rose-400 bg-rose-50 text-rose-800'
-                              : 'border-slate-200 text-slate-800'
-                          }`}
-                        />
-                        <button
-                          type="button"
-                          disabled={isSaving || !quickValueDate || hasFutureQuickDate}
-                          onClick={() => onQuickTransition(tx, 'done', quickValueDate, refExtraPatch)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>{isAr ? 'تأكيد Done' : 'Confirm Done'}</span>
-                        </button>
+                  {tx.status !== 'done' && (() => {
+                    const needsRefForDone =
+                      (tx.status === 'draft' || tx.status === 'expected') && !refTrimmed;
+                    return (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="date"
+                            max={cairoToday}
+                            value={quickValueDate}
+                            onChange={(e) => setQuickValueDate(e.target.value)}
+                            className={`flex-1 px-2 py-1.5 rounded-xl border text-[11px] font-mono font-bold ${
+                              hasFutureQuickDate
+                                ? 'border-rose-400 bg-rose-50 text-rose-800'
+                                : 'border-slate-200 text-slate-800'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            disabled={isSaving || !quickValueDate || hasFutureQuickDate || needsRefForDone}
+                            title={needsRefForDone ? (isAr ? 'أدخل رقم المرجع / الشيك أعلاه أولاً' : 'Enter Ref / Cheque # above first') : ''}
+                            onClick={() => onQuickTransition(tx, 'done', quickValueDate, refExtraPatch)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>{isAr ? 'تأكيد Done' : 'Confirm Done'}</span>
+                          </button>
+                        </div>
+                        {hasFutureQuickDate && (
+                          <p className="text-[10px] font-bold text-rose-600">
+                            {isAr
+                              ? 'لا يمكن أن يكون تاريخ القيمة الفعلي في المستقبل عند التنفيذ.'
+                              : 'Value Date cannot be in the future for Done.'}
+                          </p>
+                        )}
                       </div>
-                      {hasFutureQuickDate && (
-                        <p className="text-[10px] font-bold text-rose-600">
-                          {isAr
-                            ? 'لا يمكن أن يكون تاريخ القيمة الفعلي في المستقبل عند التنفيذ.'
-                            : 'Value Date cannot be in the future for Done.'}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     {tx.status === 'not_yet' && (
