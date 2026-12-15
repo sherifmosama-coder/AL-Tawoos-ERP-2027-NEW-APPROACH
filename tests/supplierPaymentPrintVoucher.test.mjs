@@ -6,6 +6,7 @@ import {
   ID_CARD_FRAME_ASPECT,
   buildSupplierVoucherQrUrl,
   computeChequeFrameTransform,
+  computeNormalizedImageDimensions,
   resolveSupplierPaymentPrintMeta,
 } from '../src/utils/supplierVoucherPrintHelpers.js';
 
@@ -196,4 +197,28 @@ test('ID_CARD_FRAME_ASPECT, buildSupplierVoucherQrUrl, and optional recipient ID
   assert.equal(chqOnlyId.canPrint, false);
   assert.equal(chqOnlyId.chequeAttachments.length, 0);
   assert.equal(chqOnlyId.resolvedRecipientIdImage, 'data:image/jpeg;base64,IDIMG');
+});
+
+test('computeNormalizedImageDimensions preserves exact phone camera portrait & landscape ratios without distortion', () => {
+  // Portrait 12MP phone shot (3024 x 4032) -> proportionally downscaled to 1350 x 1800 (ratio preserved)
+  const portrait = computeNormalizedImageDimensions(3024, 4032, 1800);
+  assert.equal(portrait.width, 1350);
+  assert.equal(portrait.height, 1800);
+  assert.ok(Math.abs(portrait.width / portrait.height - 3024 / 4032) < 0.001);
+
+  // Landscape phone shot (4032 x 3024) -> 1800 x 1350
+  const landscape = computeNormalizedImageDimensions(4032, 3024, 1800);
+  assert.equal(landscape.width, 1800);
+  assert.equal(landscape.height, 1350);
+
+  // Small image below maxEdge remains untouched
+  const small = computeNormalizedImageDimensions(1280, 720, 1800);
+  assert.equal(small.width, 1280);
+  assert.equal(small.height, 720);
+
+  const captureSrc = fs.readFileSync(new URL('../src/components/banks/ChequeFrameCaptureModal.jsx', import.meta.url), 'utf8');
+  assert.match(captureSrc, /createImageBitmap/);
+  assert.match(captureSrc, /imageOrientation:\s*'from-image'/);
+  assert.match(captureSrc, /ResizeObserver/);
+  assert.match(captureSrc, /object-contain/);
 });

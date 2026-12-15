@@ -6,6 +6,27 @@ export const CHEQUE_FRAME_ASPECT = 2.15;
 export const ID_CARD_FRAME_ASPECT = 1.585;
 
 /**
+ * Proportionally scales image dimensions so the longest edge does not exceed `maxEdge`
+ * while strictly preserving the exact natural aspect ratio (portrait or landscape).
+ */
+export function computeNormalizedImageDimensions(
+  naturalWidth = 1000,
+  naturalHeight = 500,
+  maxEdge = 1800
+) {
+  const safeW = Math.max(1, Number(naturalWidth) || 1);
+  const safeH = Math.max(1, Number(naturalHeight) || 1);
+  const limit = Math.max(64, Number(maxEdge) || 1800);
+  const longest = Math.max(safeW, safeH);
+  const scale = longest > limit ? limit / longest : 1;
+  return {
+    width: Math.max(1, Math.round(safeW * scale)),
+    height: Math.max(1, Math.round(safeH * scale)),
+    scale,
+  };
+}
+
+/**
  * Builds the canonical deep-link URL to open this exact voucher's print preview window directly
  * (used by the desktop/mobile QR code on the voucher header/modal).
  */

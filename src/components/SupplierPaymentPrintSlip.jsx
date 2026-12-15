@@ -492,7 +492,7 @@ export default function SupplierPaymentPrintSlip({
                     <img
                       src={printMeta.resolvedSelectedImage}
                       alt="Framed Cheque Copy"
-                      className="w-full h-full object-contain bg-white"
+                      className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
                     />
                   ) : (
                     <div className="flex flex-col items-center justify-center p-2 text-center text-rose-700">
@@ -543,7 +543,7 @@ export default function SupplierPaymentPrintSlip({
                   <img
                     src={printMeta.resolvedRecipientIdImage}
                     alt="Recipient ID"
-                    className="w-full h-full object-contain bg-white"
+                    className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
                   />
                 </div>
                 <span className="text-[7.5px] font-bold text-slate-500 leading-tight mt-0.5">
@@ -876,7 +876,7 @@ export default function SupplierPaymentPrintSlip({
         <div className="sp-print-scroll-wrap p-4 sm:p-6 overflow-y-auto flex justify-center bg-slate-200/70">
           <div
             id="supplier-payment-a4-print-container"
-            className="bg-white shadow-lg border border-slate-300 w-[210mm] h-[286mm] p-[5mm_7mm] flex flex-col justify-between box-border"
+            className="bg-white shadow-lg border border-slate-300 w-[210mm] min-w-[210mm] shrink-0 h-[286mm] p-[5mm_7mm] flex flex-col justify-between box-border"
           >
             {/* Top Half: Company Copy (Rep Acknowledgment) */}
             {renderHalfVoucher('original')}

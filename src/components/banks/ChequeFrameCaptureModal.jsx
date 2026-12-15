@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Camera,
@@ -17,6 +17,7 @@ import {
   CHEQUE_FRAME_ASPECT,
   ID_CARD_FRAME_ASPECT,
   computeChequeFrameTransform,
+  computeNormalizedImageDimensions,
 } from '../../utils/supplierVoucherPrintHelpers';
 
 export default function ChequeFrameCaptureModal({
@@ -42,6 +43,8 @@ export default function ChequeFrameCaptureModal({
     isRecipientId ? 'recipient-id-card.jpg' : 'cheque-frame.jpg'
   );
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
+  const [frameBoxSize, setFrameBoxSize] = useState({ width: 0, height: 0 });
+  const [videoSize, setVideoSize] = useState({ width: 4, height: 3 });
   const [zoom, setZoom] = useState(1);
   const [rotationDeg, setRotationDeg] = useState(0);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -74,9 +77,45 @@ export default function ChequeFrameCaptureModal({
 
   useEffect(() => {
     if (mode !== 'camera' || !videoRef.current || !streamRef.current) return;
-    videoRef.current.srcObject = streamRef.current;
-    videoRef.current.play().catch(() => {});
+    const vid = videoRef.current;
+    vid.srcObject = streamRef.current;
+    const updateDims = () => {
+      if (vid.videoWidth > 0 && vid.videoHeight > 0) {
+        setVideoSize({ width: vid.videoWidth, height: vid.videoHeight });
+      }
+    };
+    vid.addEventListener('loadedmetadata', updateDims);
+    vid.addEventListener('resize', updateDims);
+    updateDims();
+    vid.play().catch(() => {});
+    return () => {
+      vid.removeEventListener('loadedmetadata', updateDims);
+      vid.removeEventListener('resize', updateDims);
+    };
   }, [mode]);
+
+  useLayoutEffect(() => {
+    if (mode !== 'crop') {
+      setFrameBoxSize({ width: 0, height: 0 });
+      return undefined;
+    }
+    const el = frameBoxRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setFrameBoxSize({ width: rect.width, height: rect.height });
+      }
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [mode, targetAspect, sourceImgUrl]);
 
   if (!isOpen || typeof document === 'undefined') return null;
 
@@ -96,7 +135,6 @@ export default function ChequeFrameCaptureModal({
         video: {
           facingMode: { ideal: 'environment' },
           width: { ideal: 1920 },
-          height: { ideal: 1080 },
         },
         audio: false,
       });
@@ -119,35 +157,70 @@ export default function ChequeFrameCaptureModal({
     const vid = videoRef.current;
     if (!vid || !vid.videoWidth || !vid.videoHeight) return;
 
-    // Capture full sensor frame into a temporary canvas so user can fine-tune pan/zoom/tilt in Crop mode
+    // Capture full sensor frame proportionally without EXIF ambiguity
+    const dims = computeNormalizedImageDimensions(vid.videoWidth, vid.videoHeight, 1800);
     const tmp = document.createElement('canvas');
-    tmp.width = vid.videoWidth;
-    tmp.height = vid.videoHeight;
+    tmp.width = dims.width;
+    tmp.height = dims.height;
     const ctx = tmp.getContext('2d');
-    ctx.drawImage(vid, 0, 0, vid.videoWidth, vid.videoHeight);
+    ctx.drawImage(vid, 0, 0, dims.width, dims.height);
 
     const capturedUrl = tmp.toDataURL('image/jpeg', 0.92);
     stopCamera();
     setSourceImgUrl(capturedUrl);
-    setSourceFileName(`cheque-cam-${Date.now()}.jpg`);
-    setNaturalSize({ width: vid.videoWidth, height: vid.videoHeight });
+    setSourceFileName(`${isRecipientId ? 'id' : 'cheque'}-cam-${Date.now()}.jpg`);
+    setNaturalSize({ width: dims.width, height: dims.height });
     setZoom(1);
     setRotationDeg(0);
     setPan({ x: 0, y: 0 });
     setMode('crop');
   };
 
-  const handleFilePicked = (file) => {
+  const handleFilePicked = async (file) => {
     if (!file) return;
+    // Normalize EXIF orientation & proportionally scale giant phone photos into clean upright bitmap pixels
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        const dims = computeNormalizedImageDimensions(bitmap.width, bitmap.height, 1800);
+        const tmp = document.createElement('canvas');
+        tmp.width = dims.width;
+        tmp.height = dims.height;
+        const ctx = tmp.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0, dims.width, dims.height);
+        bitmap.close?.();
+        const normalizedUrl = tmp.toDataURL('image/jpeg', 0.92);
+        setSourceImgUrl(normalizedUrl);
+        setSourceFileName(file.name || `${isRecipientId ? 'id' : 'cheque'}-${Date.now()}.jpg`);
+        setNaturalSize({ width: dims.width, height: dims.height });
+        setZoom(1);
+        setRotationDeg(0);
+        setPan({ x: 0, y: 0 });
+        setMode('crop');
+        return;
+      } catch {
+        // Fall through to FileReader + Image decoding
+      }
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       const resultUrl = String(reader.result || '');
       if (!resultUrl) return;
       const img = new Image();
       img.onload = () => {
-        setSourceImgUrl(resultUrl);
-        setSourceFileName(file.name || `cheque-${Date.now()}.jpg`);
-        setNaturalSize({ width: img.naturalWidth || 1200, height: img.naturalHeight || 600 });
+        const natW = img.naturalWidth || 1200;
+        const natH = img.naturalHeight || 600;
+        const dims = computeNormalizedImageDimensions(natW, natH, 1800);
+        const tmp = document.createElement('canvas');
+        tmp.width = dims.width;
+        tmp.height = dims.height;
+        const ctx = tmp.getContext('2d');
+        ctx.drawImage(img, 0, 0, dims.width, dims.height);
+        const normalizedUrl = tmp.toDataURL('image/jpeg', 0.92);
+        setSourceImgUrl(normalizedUrl);
+        setSourceFileName(file.name || `${isRecipientId ? 'id' : 'cheque'}-${Date.now()}.jpg`);
+        setNaturalSize({ width: dims.width, height: dims.height });
         setZoom(1);
         setRotationDeg(0);
         setPan({ x: 0, y: 0 });
@@ -235,12 +308,13 @@ export default function ChequeFrameCaptureModal({
   };
 
   const previewBaseScale = (() => {
-    if (!frameBoxRef.current || !naturalSize.width || !naturalSize.height) return 1;
-    const rect = frameBoxRef.current.getBoundingClientRect();
+    const w = frameBoxSize.width || frameBoxRef.current?.getBoundingClientRect().width || 0;
+    const h = frameBoxSize.height || frameBoxRef.current?.getBoundingClientRect().height || 0;
+    if (!w || !h || !naturalSize.width || !naturalSize.height) return 1;
     const rotSwapped = Math.abs(Math.round(rotationDeg) % 180) === 90;
     const effW = rotSwapped ? naturalSize.height : naturalSize.width;
     const effH = rotSwapped ? naturalSize.width : naturalSize.height;
-    return Math.max(rect.width / effW, rect.height / effH);
+    return Math.max(w / effW, h / effH);
   })();
 
   return createPortal(
@@ -248,7 +322,7 @@ export default function ChequeFrameCaptureModal({
       dir={isAr ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[95] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
     >
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full overflow-hidden flex flex-col">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[94vh] overflow-y-auto flex flex-col">
         {/* Header */}
         <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -347,16 +421,19 @@ export default function ChequeFrameCaptureModal({
             </div>
           )}
 
-          {/* Mode: Live Camera Stream with Predefined 2.15:1 Overlay Frame */}
+          {/* Mode: Live Camera Stream preserving exact sensor aspect ratio */}
           {mode === 'camera' && (
             <div className="space-y-3">
-              <div className="relative w-full bg-black rounded-2xl overflow-hidden flex items-center justify-center aspect-video">
+              <div
+                style={{ aspectRatio: `${videoSize.width} / ${videoSize.height}` }}
+                className="relative w-full max-h-[60vh] mx-auto bg-black rounded-2xl overflow-hidden flex items-center justify-center"
+              >
                 <video
                   ref={videoRef}
                   playsInline
                   muted
                   autoPlay
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                 />
                 {/* Dimmed mask with glowing 2.15:1 target frame */}
                 <div className="absolute inset-0 flex items-center justify-center p-5 pointer-events-none">
@@ -466,7 +543,7 @@ export default function ChequeFrameCaptureModal({
                   <ZoomOut className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                   <input
                     type="range"
-                    min="0.8"
+                    min="0.5"
                     max="3"
                     step="0.05"
                     value={zoom}
@@ -540,7 +617,9 @@ export default function ChequeFrameCaptureModal({
                   <span>
                     {isSaving
                       ? (isAr ? 'جاري الحفظ...' : 'Saving...')
-                      : (isAr ? 'اعتماد الإطار وحفظ صورة الشيك' : 'Confirm Frame & Attach Cheque')}
+                      : isRecipientId
+                        ? (isAr ? 'اعتماد الإطار وحفظ صورة البطاقة' : 'Confirm Frame & Attach ID')
+                        : (isAr ? 'اعتماد الإطار وحفظ صورة الشيك' : 'Confirm Frame & Attach Cheque')}
                   </span>
                 </button>
               </div>
