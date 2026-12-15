@@ -21,6 +21,9 @@ import {
   Landmark,
   CheckCircle2,
   Sparkles,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useNotification } from '../context/NotificationContext';
 import AdaptiveSelect from './banks/AdaptiveSelect';
@@ -78,6 +81,8 @@ export default function ClientReceivablesSubTab({
   const [dueStatusFilter, setDueStatusFilter] = useState('all'); // 'all' | 'overdue' | 'due_30d' | 'upcoming' | 'as_sold'
   const [dueDateFrom, setDueDateFrom] = useState('');
   const [dueDateTo, setDueDateTo] = useState('');
+  const [showFiltersDrawer, setShowFiltersDrawer] = useState(false);
+  const [showPreparedDrawer, setShowPreparedDrawer] = useState(false);
 
   // Optional safe picker modal when multiple safes/banks exist
   const [safePickerTarget, setSafePickerTarget] = useState(null);
@@ -498,50 +503,147 @@ export default function ClientReceivablesSubTab({
     }
   };
 
+  const activeClientFiltersCount = [
+    clientFilter && clientFilter !== 'all' ? clientFilter : '',
+    brandFilter && brandFilter !== 'all' ? brandFilter : '',
+    dueStatusFilter && dueStatusFilter !== 'all' ? dueStatusFilter : '',
+    dueDateFrom,
+    dueDateTo,
+  ].filter(Boolean).length;
+
   return (
     <div className="space-y-4">
-      {/* 6-Card Forecast KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold mb-1">
+      {/* Separated Workspace Header & Action Buttons */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+        <div>
+          <h2 className="text-sm font-black text-slate-900">
+            {isAr ? 'لوحة متابعة استحقاقات وتحصيلات العملاء' : 'Clients Receivables & Collections'}
+          </h2>
+          <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
+            {isAr ? 'صافي التحصيل المتوقع بعد الخصومات:' : 'Net Expected Collections after Deductions:'}{' '}
+            <span className="font-mono font-black text-emerald-700">
+              {kpis.netExpectedCollections.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+              {isAr ? 'ج.م' : 'EGP'}
+            </span>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '', 'prepare')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold transition cursor-pointer shadow-2xs"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+            <span>{isAr ? 'إعداد إذن تحصيل (مُجهز)' : 'Prepare Collection Voucher'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '', 'settle')}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold transition cursor-pointer shadow-xs"
+          >
+            <ArrowRightLeft className="w-4 h-4" />
+            <span>{isAr ? 'تسوية وتخصيص التحصيلات (M2M)' : 'Settle & Allocate Receipts (M2M)'}</span>
+            {totalUnallocatedPoolAllClients > 0.01 && (
+              <span className="px-2 py-0.5 rounded-full bg-white/20 font-mono text-[10px]">
+                {totalUnallocatedPoolAllClients.toLocaleString()} EGP
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* 4-Column Interactive Executive KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('invoices');
+            setDueStatusFilter('all');
+          }}
+          className={`bg-slate-50/60 hover:bg-slate-50 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
+            viewMode === 'invoices' && dueStatusFilter === 'all'
+              ? 'border-blue-300 ring-1 ring-blue-200'
+              : 'border-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs text-slate-600 font-bold mb-1">
             <span>{isAr ? 'إجمالي الفواتير المفتوحة' : 'Gross Open Receivables'}</span>
-            <Wallet className="h-4 w-4 text-slate-600" />
+            <Wallet className="h-4 w-4 text-blue-600" />
           </div>
           <div className="text-lg font-black font-mono text-slate-900">
             {kpis.grossOpen.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
             <span className="text-xs font-normal text-slate-400">EGP</span>
           </div>
-        </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] mt-1">
+            <span className="text-violet-700 font-semibold">
+              {isAr ? 'خصومات:' : 'Deductions:'}{' '}
+              <span className="font-mono font-bold">-{kpis.openDeductionsTotal.toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
+            </span>
+            <span className="text-emerald-700 font-bold">
+              {isAr ? 'صافي:' : 'Net:'}{' '}
+              <span className="font-mono">{kpis.netExpectedCollections.toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>
+            </span>
+          </div>
+        </button>
 
-        <div className="bg-white p-4 rounded-2xl border border-violet-200 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-violet-700 font-semibold mb-1">
-            <span>{isAr ? 'خصومات العقود المفتوحة' : 'Open Contract Deductions'}</span>
-            <Coins className="h-4 w-4 text-violet-600" />
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('invoices');
+            setDueStatusFilter((prev) => (prev === 'overdue' ? 'all' : 'overdue'));
+          }}
+          className={`bg-white hover:bg-rose-50/40 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
+            viewMode === 'invoices' && dueStatusFilter === 'overdue'
+              ? 'border-rose-400 ring-2 ring-rose-200 bg-rose-50/30'
+              : 'border-rose-200'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs text-rose-700 font-bold mb-1">
+            <span>{isAr ? 'فواتير متأخرة الاستحقاق' : 'Overdue Receivables'}</span>
+            <AlertTriangle className="h-4 w-4 text-rose-600" />
           </div>
-          <div className="text-lg font-black font-mono text-violet-700">
-            -{kpis.openDeductionsTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-            <span className="text-xs font-normal text-violet-400">EGP</span>
+          <div className="text-lg font-black font-mono text-rose-700">
+            {kpis.overdueTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+            <span className="text-xs font-normal text-rose-400">EGP</span>
           </div>
-        </div>
+          <div className="text-[11px] text-rose-600 mt-1">
+            {isAr ? 'اضغط للتصفية بالمتأخر' : 'Click to filter overdue'}
+          </div>
+        </button>
 
-        <div className="bg-white p-4 rounded-2xl border border-emerald-200 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-emerald-700 font-semibold mb-1">
-            <span>{isAr ? 'صافي التحصيل المتوقع' : 'Net Expected Collections'}</span>
-            <TrendingUp className="h-4 w-4 text-emerald-600" />
+        <button
+          type="button"
+          onClick={() => {
+            setViewMode('invoices');
+            setDueStatusFilter((prev) => (prev === 'due_30d' ? 'all' : 'due_30d'));
+          }}
+          className={`bg-white hover:bg-amber-50/40 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
+            viewMode === 'invoices' && dueStatusFilter === 'due_30d'
+              ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/30'
+              : 'border-amber-200'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs text-amber-800 font-bold mb-1">
+            <span>{isAr ? 'مستحق خلال 30 يوم' : 'Due Within 30 Days'}</span>
+            <Clock className="h-4 w-4 text-amber-600" />
           </div>
-          <div className="text-lg font-black font-mono text-emerald-700">
-            {kpis.netExpectedCollections.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-            <span className="text-xs font-normal text-emerald-500">EGP</span>
+          <div className="text-lg font-black font-mono text-amber-800">
+            {kpis.due30dTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+            <span className="text-xs font-normal text-amber-500">EGP</span>
           </div>
-        </div>
+          <div className="text-[11px] text-amber-700 mt-1">
+            {isAr ? 'اضغط للتصفية بمستحق <=30 يوم' : 'Click to filter <= 30d'}
+          </div>
+        </button>
 
         <button
           type="button"
           onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '')}
-          className="bg-sky-50/70 hover:bg-sky-50 p-4 rounded-2xl border border-sky-200 shadow-xs text-start transition cursor-pointer"
+          className="bg-sky-50/70 hover:bg-sky-50 p-3.5 rounded-2xl border border-sky-200 text-start transition cursor-pointer"
         >
-          <div className="flex items-center justify-between text-xs text-sky-900 font-semibold mb-1">
-            <span>{isAr ? 'تحصيلات غير مخصصة' : 'Unallocated Receipts'}</span>
+          <div className="flex items-center justify-between text-xs text-sky-900 font-bold mb-1">
+            <span>{isAr ? 'تحصيلات غير مخصصة (خزينة/بنوك)' : 'Unallocated Receipts'}</span>
             <ArrowRightLeft className="h-4 w-4 text-sky-600" />
           </div>
           <div className="text-lg font-black font-mono text-sky-800">
@@ -555,243 +657,261 @@ export default function ClientReceivablesSubTab({
             </span>
           </div>
         </button>
-
-        <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-rose-700 font-semibold mb-1">
-            <span>{isAr ? 'فواتير متأخرة الاستحقاق' : 'Overdue Receivables'}</span>
-            <AlertTriangle className="h-4 w-4 text-rose-600" />
-          </div>
-          <div className="text-lg font-black font-mono text-rose-700">
-            {kpis.overdueTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-            <span className="text-xs font-normal text-rose-400">EGP</span>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-xs">
-          <div className="flex items-center justify-between text-xs text-amber-800 font-semibold mb-1">
-            <span>{isAr ? 'مستحق خلال 30 يوم' : 'Due Within 30 Days'}</span>
-            <Clock className="h-4 w-4 text-amber-600" />
-          </div>
-          <div className="text-lg font-black font-mono text-amber-800">
-            {kpis.due30dTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-            <span className="text-xs font-normal text-amber-500">EGP</span>
-          </div>
-        </div>
       </div>
 
-      {/* PREPARED CLIENT COLLECTION VOUCHERS QUEUE */}
+      {/* Collapsible Prepared Client Collection Vouchers Pill-Drawer (collapsed by default) */}
       {preparedClientVouchers.length > 0 && (
-        <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-3.5 space-y-2">
-          <div className="flex items-center justify-between text-xs font-extrabold text-indigo-900">
-            <span className="flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4 text-indigo-600" />
-              {isAr
-                ? `أذون تحصيل عملاء مُجهزة بانتظار الخزينة أو البنك (${preparedClientVouchers.length})`
-                : `Prepared Client Collection Vouchers Awaiting Safe / Bank (${preparedClientVouchers.length})`}
+        <div className="bg-indigo-50/65 border border-indigo-200 rounded-2xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowPreparedDrawer((v) => !v)}
+            className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-indigo-900 hover:bg-indigo-100/50 transition cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-indigo-600 shrink-0" />
+              <span>
+                {isAr
+                  ? `أذون تحصيل عملاء مُجهزة بانتظار الخزينة أو البنك (${preparedClientVouchers.length})`
+                  : `Prepared Client Collection Vouchers Awaiting Safe / Bank (${preparedClientVouchers.length})`}
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-white text-indigo-800 border border-indigo-200 font-mono text-[10px]">
+                {preparedClientVouchers
+                  .reduce((s, b) => s + Number(b.netReleaseAmount || 0), 0)
+                  .toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                EGP
+              </span>
             </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-            {preparedClientVouchers.map((b) => (
-              <div key={b.id} className="bg-white border border-indigo-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
-                <div className="min-w-0">
-                  <div className="font-mono font-black text-indigo-900 truncate">{b.id}</div>
-                  <div className="font-bold text-slate-800 truncate">{b.clientName || b.clientId}</div>
-                  <div className="text-[10px] text-slate-500">
-                    {b.paymentDate} • {(b.allocations || []).length} {isAr ? 'فاتورة' : 'invoice(s)'}
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700">
+              <span>{showPreparedDrawer ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض التفاصيل' : 'Show Queue')}</span>
+              {showPreparedDrawer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </span>
+          </button>
+          {showPreparedDrawer && (
+            <div className="p-3 pt-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 border-t border-indigo-200/70">
+              {preparedClientVouchers.map((b) => (
+                <div key={b.id} className="bg-white border border-indigo-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-mono font-black text-indigo-900 truncate">{b.id}</div>
+                    <div className="font-bold text-slate-800 truncate">{b.clientName || b.clientId}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {b.paymentDate} • {(b.allocations || []).length} {isAr ? 'فاتورة' : 'invoice(s)'}
+                    </div>
+                  </div>
+                  <div className="text-end shrink-0 space-y-1">
+                    <div className="font-mono font-black text-emerald-700">
+                      {Number(b.netReleaseAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP
+                    </div>
+                    <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }))
+                        }
+                        className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        {isAr ? 'البنوك' : 'Banks'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }))
+                        }
+                        className="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        {isAr ? 'الخزائن' : 'Safes'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cancellingClientPrepId === b.id}
+                        onClick={() => handleCancelClientPrepared(b)}
+                        className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {isAr ? 'إلغاء' : 'Cancel'}
+                      </button>
+                    </div>
                   </div>
                 </div>
-                <div className="text-end shrink-0 space-y-1">
-                  <div className="font-mono font-black text-emerald-700">
-                    {Number(b.netReleaseAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP
-                  </div>
-                  <div className="flex items-center justify-end gap-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }))
-                      }
-                      className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
-                    >
-                      {isAr ? 'البنوك' : 'Banks'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }))
-                      }
-                      className="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
-                    >
-                      {isAr ? 'الخزائن' : 'Safes'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={cancellingClientPrepId === b.id}
-                      onClick={() => handleCancelClientPrepared(b)}
-                      className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer disabled:opacity-50"
-                    >
-                      {isAr ? 'إلغاء' : 'Cancel'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
-      {/* View Toggle & Filters */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('invoices')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-                viewMode === 'invoices' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {isAr ? `جدول استحقاق الفواتير (${filteredInvoices.length})` : `Invoices & Due Dates (${filteredInvoices.length})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('clients_forecast')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-                viewMode === 'clients_forecast' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {isAr ? `توقعات التحصيل حسب العميل (${clientForecastRows.length})` : `Client Net Forecast (${clientForecastRows.length})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('all_receipts')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center gap-1.5 ${
-                viewMode === 'all_receipts' ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              <Landmark className="w-3.5 h-3.5" />
-              <span>
-                {isAr
-                  ? `سجل كافة التحصيلات (خزينة / بنوك / مقدم) (${clientReceiptsFeed.length})`
-                  : `All Receipts Ledger (${clientReceiptsFeed.length})`}
-              </span>
-            </button>
-          </div>
+      {/* Unified View Switcher, Search, Collapsible Filters & Content Table */}
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+        <div className="p-3 bg-slate-50/70 border-b border-slate-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-200/70">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('invoices')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                    viewMode === 'invoices' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {isAr ? `استحقاق الفواتير (${filteredInvoices.length})` : `Invoices & Due Dates (${filteredInvoices.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('clients_forecast')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                    viewMode === 'clients_forecast' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {isAr ? `توقعات التحصيل (${clientForecastRows.length})` : `Client Forecast (${clientForecastRows.length})`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('all_receipts')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                    viewMode === 'all_receipts' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Landmark className="w-3.5 h-3.5" />
+                  <span>
+                    {isAr
+                      ? `سجل التحصيلات (${clientReceiptsFeed.length})`
+                      : `Receipts Ledger (${clientReceiptsFeed.length})`}
+                  </span>
+                </button>
+              </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '', 'prepare')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition cursor-pointer shadow-xs"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{isAr ? 'إعداد إذن تحصيل (مُجهز)' : 'Prepare Collection Voucher'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '', 'settle')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition cursor-pointer shadow-xs"
-            >
-              <ArrowRightLeft className="w-4 h-4" />
-              <span>{isAr ? 'تسوية وتخصيص التحصيلات (M2M)' : 'Settle & Allocate Receipts (M2M)'}</span>
-              {totalUnallocatedPoolAllClients > 0.01 && (
-                <span className="px-2 py-0.5 rounded-full bg-white/20 font-mono text-[10px]">
-                  {totalUnallocatedPoolAllClients.toLocaleString()} EGP
-                </span>
+              {viewMode === 'all_receipts' && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyUnlinkedReceipts((v) => !v)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                    onlyUnlinkedReceipts
+                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {isAr
+                    ? onlyUnlinkedReceipts ? '✓ غير المربوطة فقط' : 'تصفية: غير المربوطة'
+                    : onlyUnlinkedReceipts ? '✓ Unlinked Only' : 'Filter: Unlinked'}
+                </button>
               )}
-            </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
+              <div className="relative min-w-[200px] sm:w-64">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder={isAr ? 'بحث بالفاتورة، أمر البيع، العميل...' : 'Search invoice #, order #, client...'}
+                  className="w-full ps-8 pe-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowFiltersDrawer((v) => !v)}
+                aria-expanded={showFiltersDrawer}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
+                  showFiltersDrawer || activeClientFiltersCount > 0
+                    ? 'bg-blue-50 text-blue-800 border-blue-300'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>{isAr ? 'تصفية متقدمة' : 'Filters'}</span>
+                {activeClientFiltersCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white font-mono text-[10px]">
+                    {activeClientFiltersCount}
+                  </span>
+                )}
+                {showFiltersDrawer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
+            </div>
           </div>
+
+          {showFiltersDrawer && (
+            <div className="pt-3 border-t border-slate-200/80 space-y-2.5 animate-in fade-in duration-100">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-[220px] flex-1 max-w-xs">
+                  <AdaptiveSelect
+                    options={[
+                      { value: 'all', label: isAr ? 'كل العملاء' : 'All Clients' },
+                      ...clients.map((c) => ({
+                        value: c.id,
+                        label: isAr ? (c.tradeNameAr || c.nameAr || c.id) : (c.tradeNameEn || c.tradeNameAr || c.id),
+                        sublabel: c.id,
+                      })),
+                    ]}
+                    value={clientFilter}
+                    onChange={(val) => setClientFilter(val || 'all')}
+                    placeholder={isAr ? 'اختر العميل...' : 'Select client...'}
+                    isAr={isAr}
+                    className="px-3 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl"
+                  />
+                </div>
+
+                {viewMode === 'invoices' && (
+                  <>
+                    <select
+                      value={brandFilter}
+                      onChange={(e) => setBrandFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl"
+                    >
+                      <option value="all">{isAr ? 'كل البراندات' : 'All Brands'}</option>
+                      <option value="tawoos">{isAr ? 'الطاووس' : 'Tawoos'}</option>
+                      <option value="private_label">{isAr ? 'برايفت لابل' : 'Private Label'}</option>
+                    </select>
+
+                    <select
+                      value={dueStatusFilter}
+                      onChange={(e) => setDueStatusFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl"
+                    >
+                      <option value="all">{isAr ? 'كل حالات الاستحقاق' : 'All Due Statuses'}</option>
+                      <option value="overdue">{isAr ? 'متأخر السداد' : 'Overdue'}</option>
+                      <option value="due_30d">{isAr ? 'مستحق خلال 30 يوم' : 'Due <= 30 Days'}</option>
+                      <option value="upcoming">{isAr ? 'مستحق لاحقاً (>30 يوم)' : 'Upcoming (>30d)'}</option>
+                      <option value="as_sold">{isAr ? 'حسب البيع (تصريف)' : 'As Sold'}</option>
+                    </select>
+
+                    <input
+                      type="date"
+                      value={dueDateFrom}
+                      onChange={(e) => setDueDateFrom(e.target.value)}
+                      className="px-2.5 py-2 text-xs font-mono bg-white border border-slate-200 rounded-xl"
+                      title={isAr ? 'استحقاق من' : 'Due From'}
+                    />
+                    <input
+                      type="date"
+                      value={dueDateTo}
+                      onChange={(e) => setDueDateTo(e.target.value)}
+                      className="px-2.5 py-2 text-xs font-mono bg-white border border-slate-200 rounded-xl"
+                      title={isAr ? 'استحقاق إلى' : 'Due To'}
+                    />
+                  </>
+                )}
+
+                {(activeClientFiltersCount > 0 || searchTerm) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientFilter('all');
+                      setBrandFilter('all');
+                      setDueStatusFilter('all');
+                      setDueDateFrom('');
+                      setDueDateTo('');
+                      setSearchTerm('');
+                    }}
+                    className="ms-auto px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+                  >
+                    {isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {viewMode === 'all_receipts' && (
-            <button
-              type="button"
-              onClick={() => setOnlyUnlinkedReceipts((v) => !v)}
-              className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
-                onlyUnlinkedReceipts
-                  ? 'bg-amber-100 text-amber-900 border-amber-300'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              {isAr
-                ? onlyUnlinkedReceipts ? '✓ غير المربوطة / المقدمة فقط' : 'تصفية: غير المربوطة فقط'
-                : onlyUnlinkedReceipts ? '✓ Unlinked / In-Advance Only' : 'Filter: Unlinked Only'}
-            </button>
-          )}
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث برقم الفاتورة، أمر البيع، العميل، أو العقد...' : 'Search invoice #, order #, client, or contract...'}
-              className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-emerald-500"
-            />
-          </div>
-
-          <div className="min-w-[220px]">
-            <AdaptiveSelect
-              options={[
-                { value: 'all', label: isAr ? 'كل العملاء' : 'All Clients' },
-                ...clients.map((c) => ({
-                  value: c.id,
-                  label: isAr ? (c.tradeNameAr || c.nameAr || c.id) : (c.tradeNameEn || c.tradeNameAr || c.id),
-                  sublabel: c.id,
-                })),
-              ]}
-              value={clientFilter}
-              onChange={(val) => setClientFilter(val || 'all')}
-              placeholder={isAr ? 'اختر العميل...' : 'Select client...'}
-              isAr={isAr}
-              className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
-            />
-          </div>
-
-          {viewMode === 'invoices' && (
-            <>
-              <select
-                value={brandFilter}
-                onChange={(e) => setBrandFilter(e.target.value)}
-                className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
-              >
-                <option value="all">{isAr ? 'كل البراندات' : 'All Brands'}</option>
-                <option value="tawoos">{isAr ? 'الطاووس' : 'Tawoos'}</option>
-                <option value="private_label">{isAr ? 'برايفت لابل' : 'Private Label'}</option>
-              </select>
-
-              <select
-                value={dueStatusFilter}
-                onChange={(e) => setDueStatusFilter(e.target.value)}
-                className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
-              >
-                <option value="all">{isAr ? 'كل حالات الاستحقاق' : 'All Due Statuses'}</option>
-                <option value="overdue">{isAr ? 'متأخر السداد' : 'Overdue'}</option>
-                <option value="due_30d">{isAr ? 'مستحق خلال 30 يوم' : 'Due <= 30 Days'}</option>
-                <option value="upcoming">{isAr ? 'مستحق لاحقاً (>30 يوم)' : 'Upcoming (>30d)'}</option>
-                <option value="as_sold">{isAr ? 'حسب البيع (تصريف)' : 'As Sold'}</option>
-              </select>
-
-              <input
-                type="date"
-                value={dueDateFrom}
-                onChange={(e) => setDueDateFrom(e.target.value)}
-                className="px-2.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl"
-                title={isAr ? 'استحقاق من' : 'Due From'}
-              />
-              <input
-                type="date"
-                value={dueDateTo}
-                onChange={(e) => setDueDateTo(e.target.value)}
-                className="px-2.5 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl"
-                title={isAr ? 'استحقاق إلى' : 'Due To'}
-              />
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Content Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        {/* Content Table */}
         {loading ? (
           <div className="p-10 text-center text-xs font-bold text-slate-400">
             {isAr ? 'جاري تحميل مستحقات العملاء والعقود...' : 'Loading client receivables & contracts...'}

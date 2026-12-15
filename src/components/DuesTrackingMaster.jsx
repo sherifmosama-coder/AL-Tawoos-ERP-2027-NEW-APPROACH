@@ -39,6 +39,8 @@ import {
   History,
   Info,
   ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
   Lock,
   ArrowRightLeft,
   Vault
@@ -150,6 +152,8 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   const [dueDateFrom, setDueDateFrom] = useState('');
   const [dueDateTo, setDueDateTo] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [showFiltersDrawer, setShowFiltersDrawer] = useState(false);
+  const [showPreparedDrawer, setShowPreparedDrawer] = useState(false);
 
   // Table Row Multi-Select Checkboxes
   const [checkedRowIds, setCheckedRowIds] = useState([]);
@@ -1198,495 +1202,581 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     return <PeacockLoader />;
   }
 
+  const activeSupplierFiltersCount = [
+    selectedSupplierFilter,
+    docTypeFilter !== 'all' ? docTypeFilter : '',
+    statusFilter !== 'all' ? statusFilter : '',
+    taxFilter !== 'all' ? taxFilter : '',
+    dueDateFrom,
+    dueDateTo,
+  ].filter(Boolean).length;
+
+  const openSuppliersCount = allDuesRecords.filter((r) => !r.isAdHocUnpaidPo && r.status !== 'closed').length;
+
   return (
-    <div className="space-y-5">
-      {/* Subtab Switcher: Suppliers Dues vs Clients Dues */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2.5 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('suppliers')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+    <div>
+      {/* Browser/Folder-Style Subtab Strip (active tab merges cleanly into canvas below) */}
+      <div
+        role="tablist"
+        aria-label={isAr ? 'أقسام متابعة المستحقات' : 'Dues Tracking Subtabs'}
+        className="flex items-end gap-1.5 px-2 sm:px-3 pt-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === 'suppliers'}
+          onClick={() => setActiveSubTab('suppliers')}
+          className={`flex items-center gap-2 rounded-t-2xl text-xs font-extrabold transition cursor-pointer relative ${
+            activeSubTab === 'suppliers'
+              ? "bg-white text-blue-700 border border-b-0 border-slate-200 px-5 py-3 -mb-px z-20 shadow-[0_-2px_10px_rgba(15,23,42,0.04)] after:content-[''] after:absolute after:bottom-0 after:inset-x-0 after:h-[2px] after:bg-white"
+              : 'bg-slate-200/75 hover:bg-slate-200 text-slate-500 hover:text-slate-700 border border-b-0 border-slate-300/70 px-4 py-2.5 translate-y-[1px] z-0'
+          }`}
+        >
+          <Building2 className={`h-4 w-4 ${activeSubTab === 'suppliers' ? 'text-blue-600' : 'text-slate-400'}`} />
+          <span>{isAr ? 'استحقاقات ودفعات الموردين' : 'Suppliers Dues & Installments'}</span>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
               activeSubTab === 'suppliers'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                : 'bg-slate-300/60 text-slate-600'
             }`}
           >
-            <Building2 className="h-4 w-4" />
-            <span>{isAr ? 'استحقاقات ودفعات الموردين' : 'Suppliers Dues & Installments'}</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
-                activeSubTab === 'suppliers'
-                  ? 'bg-emerald-700 text-emerald-100'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {allDuesRecords.filter((r) => !r.isAdHocUnpaidPo && r.status !== 'closed').length}
-            </span>
-          </button>
+            {openSuppliersCount}
+          </span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('clients')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-              activeSubTab === 'clients'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Users className="h-4 w-4" />
-            <span>{isAr ? 'استحقاقات وتحصيلات العملاء' : 'Clients Receivables & Dues'}</span>
-          </button>
-        </div>
-
-        {activeSubTab === 'suppliers' && (
-          <div className="flex items-center gap-2">
-            {checkedRowIds.length > 0 && canSettleDues && (
-              <button
-                type="button"
-                onClick={() => {
-                  const selectedObjs = allDuesRecords.filter((r) => checkedRowIds.includes(r.id));
-                  handleOpenPaymentModal(selectedObjs);
-                }}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs animate-in fade-in"
-              >
-                <CheckSquare className="h-4 w-4" />
-                <span>
-                  {isAr
-                    ? `تسوية السجلات المحددة (${checkedRowIds.length})`
-                    : `Settle Selected (${checkedRowIds.length})`}
-                </span>
-              </button>
-            )}
-
-            {canSettleDues ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAllocInitialSupplierId(selectedSupplierFilter || '');
-                    setIsAllocModalOpen(true);
-                  }}
-                  className="flex items-center gap-1.5 px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
-                >
-                  <ArrowRightLeft className="h-4 w-4" />
-                  <span>{isAr ? 'تخصيص دفعات (خزينة / بنوك)' : 'Allocate Cash/Bank Payments'}</span>
-                  {supplierPaymentPools.totals.totalReadyUnallocated > 0.01 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-mono">
-                      {supplierPaymentPools.totals.totalReadyUnallocated.toLocaleString('en-US', {
-                        maximumFractionDigits: 0,
-                      })}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenPaymentModal([])}
-                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
-                >
-                  <PlusCircle className="h-4 w-4" />
-                  <span>{isAr ? 'تسجيل دفعة / تسوية مجمعة' : 'Record Batch Payment'}</span>
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-semibold">
-                <Lock className="h-3.5 w-3.5" />
-                <span>{isAr ? 'وضع العرض فقط' : 'Read-Only Mode'}</span>
-              </div>
-            )}
-          </div>
-        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === 'clients'}
+          onClick={() => setActiveSubTab('clients')}
+          className={`flex items-center gap-2 rounded-t-2xl text-xs font-extrabold transition cursor-pointer relative ${
+            activeSubTab === 'clients'
+              ? "bg-white text-blue-700 border border-b-0 border-slate-200 px-5 py-3 -mb-px z-20 shadow-[0_-2px_10px_rgba(15,23,42,0.04)] after:content-[''] after:absolute after:bottom-0 after:inset-x-0 after:h-[2px] after:bg-white"
+              : 'bg-slate-200/75 hover:bg-slate-200 text-slate-500 hover:text-slate-700 border border-b-0 border-slate-300/70 px-4 py-2.5 translate-y-[1px] z-0'
+          }`}
+        >
+          <Users className={`h-4 w-4 ${activeSubTab === 'clients' ? 'text-blue-600' : 'text-slate-400'}`} />
+          <span>{isAr ? 'استحقاقات وتحصيلات العملاء' : 'Clients Receivables & Dues'}</span>
+        </button>
       </div>
 
-      {/* CLIENTS SUBTAB: CLIENT RECEIVABLES, CONTRACT DUE DATES & DEDUCTIONS FORECAST */}
-      {activeSubTab === 'clients' ? (
-        <ClientReceivablesSubTab
-          cashSafes={cashSafes}
-          bankAccounts={bankAccounts}
-          bankTransactions={bankTransactions}
-          cashTransactions={cashTransactions}
-          paymentBatches={paymentBatches}
-          focusedClientTarget={focusedClientTarget}
-          currentUser={currentUser}
-          onOpenClientCollection={(safeObj, clientId, clientsList) => {
-            setCashVoucherModalContext({
-              initialType: 'collection',
-              initialClientId: clientId,
-              clientsList: clientsList || []
-            });
-            setCashVoucherModalSafe(safeObj);
-          }}
-        />
-      ) : (
-        <>
-          {/* SUPPLIERS SUBTAB: KPI SUMMARY CARDS */}
-          {canViewTotals && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-slate-500 font-semibold mb-1">
-                  <span>{isAr ? 'إجمالي الاستحقاقات المفتوحة' : 'Open GRN Payables'}</span>
-                  <Wallet className="h-4 w-4 text-emerald-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-slate-900">
-                  {kpiStats.totalOpenPayables.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  <span className="text-xs font-normal text-slate-500">{isAr ? 'ج.م' : 'EGP'}</span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  {isAr ? 'صافي بعد المرتجعات:' : 'Net after returns:'}{' '}
-                  <span className="font-mono font-bold text-emerald-700">
-                    {kpiStats.netPayableAfterReturns.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-              </div>
-
-              <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-rose-700 font-semibold mb-1">
-                  <span>{isAr ? 'دفعات مستحقة متأخرة' : 'Overdue Installments'}</span>
-                  <AlertTriangle className="h-4 w-4 text-rose-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-rose-700">
-                  {kpiStats.totalOverdue.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  <span className="text-xs font-normal text-rose-500">{isAr ? 'ج.م' : 'EGP'}</span>
-                </div>
-                <div className="text-[11px] text-rose-600 mt-1">
-                  {isAr ? 'تجاوزت تاريخ الاستحقاق' : 'Past scheduled due date'}
-                </div>
-              </div>
-
-              <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-amber-800 font-semibold mb-1">
-                  <span>{isAr ? 'مرتجعات واجبة الخصم (RTN)' : 'Open Returns to Deduct'}</span>
-                  <ArrowUpRight className="h-4 w-4 text-amber-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-amber-700">
-                  -{kpiStats.totalOpenReturns.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  <span className="text-xs font-normal text-amber-600">{isAr ? 'ج.م' : 'EGP'}</span>
-                </div>
-                <div className="text-[11px] text-amber-700 mt-1">
-                  {isAr ? 'تُخصم مستقلة حسب شروط السداد' : 'Independent return tranches'}
-                </div>
-              </div>
-
-              <div className="bg-white p-4 rounded-2xl border border-indigo-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-indigo-800 font-semibold mb-1">
-                  <span>{isAr ? 'دفعات مقدمة مخصومة تلقائياً' : 'Auto-Applied PO Advances'}</span>
-                  <ShieldCheck className="h-4 w-4 text-indigo-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-indigo-700">
-                  {kpiStats.totalPrePaidAdvances.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  <span className="text-xs font-normal text-indigo-500">{isAr ? 'ج.م' : 'EGP'}</span>
-                </div>
-                <div className="text-[11px] text-indigo-600 mt-1">
-                  {isAr ? `سجلات مغلقة جزئياً: ${kpiStats.partiallyClosedCount}` : `Partially closed: ${kpiStats.partiallyClosedCount}`}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (canSettleDues && supplierPaymentPools.totals.totalReadyUnallocated > 0.01) {
-                    setAllocInitialSupplierId(selectedSupplierFilter || '');
-                    setIsAllocModalOpen(true);
-                  } else {
-                    setSupplierViewMode('all_payments');
-                  }
-                }}
-                className="bg-sky-50/70 hover:bg-sky-50 p-4 rounded-2xl border border-sky-200 shadow-xs text-start transition cursor-pointer"
-              >
-                <div className="flex items-center justify-between text-xs text-sky-900 font-semibold mb-1">
-                  <span>{isAr ? 'مدفوعات غير مخصصة (خزينة/بنوك)' : 'Unallocated Paid (Cash/Bank)'}</span>
-                  <ArrowRightLeft className="h-4 w-4 text-sky-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-sky-800">
-                  {supplierPaymentPools.totals.totalReadyUnallocated.toLocaleString('en-US', {
-                    minimumFractionDigits: 2,
-                  })}{' '}
-                  <span className="text-xs font-normal text-sky-600">{isAr ? 'ج.م' : 'EGP'}</span>
-                </div>
-                <div className="text-[11px] text-sky-700 mt-1">
-                  {isAr ? 'تحت التنفيذ/الاعتماد:' : 'Pending Clearing/Approval:'}{' '}
-                  <span className="font-mono font-bold">
-                    {supplierPaymentPools.totals.totalPendingAll.toLocaleString('en-US', {
-                      minimumFractionDigits: 2,
-                    })}
-                  </span>
-                </div>
-              </button>
-
-              <div className="bg-white p-4 rounded-2xl border border-blue-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-blue-800 font-semibold mb-1">
-                  <span>{isAr ? 'إشعارات الخصم الضريبي (1%)' : '1% WHT Certificates'}</span>
-                  <FileText className="h-4 w-4 text-blue-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-blue-800">
-                  {kpiStats.issuedWhtCount}
-                </div>
-                <div className="text-[11px] text-blue-600 mt-1">
-                  {isAr ? 'شهادات نموذج 41 جاهزة للطباعة A4' : 'Printable dual-half A4 slips'}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* PREPARED OPEN PAYMENT VOUCHERS QUEUE (Awaiting Cash/Bank Execution) */}
-          {preparedSupplierVouchers.length > 0 && (
-            <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-3.5 space-y-2">
-              <div className="flex items-center justify-between text-xs font-extrabold text-indigo-900">
-                <span className="flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-indigo-600" />
+      {/* Merged Workspace Content Canvas */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4 relative z-10">
+        {activeSubTab === 'clients' ? (
+          <ClientReceivablesSubTab
+            cashSafes={cashSafes}
+            bankAccounts={bankAccounts}
+            bankTransactions={bankTransactions}
+            cashTransactions={cashTransactions}
+            paymentBatches={paymentBatches}
+            focusedClientTarget={focusedClientTarget}
+            currentUser={currentUser}
+            onOpenClientCollection={(safeObj, clientId, clientsList) => {
+              setCashVoucherModalContext({
+                initialType: 'collection',
+                initialClientId: clientId,
+                clientsList: clientsList || []
+              });
+              setCashVoucherModalSafe(safeObj);
+            }}
+          />
+        ) : (
+          <>
+            {/* Separated Workspace Header & Action Buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+              <div>
+                <h2 className="text-sm font-black text-slate-900">
+                  {isAr ? 'لوحة متابعة استحقاقات وسداد الموردين' : 'Suppliers Payables & Settlements'}
+                </h2>
+                <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
                   {isAr
-                    ? `أذون سداد مُجهزة بانتظار الصرف من الخزينة أو البنك (${preparedSupplierVouchers.length})`
-                    : `Prepared Payment Vouchers Awaiting Cash / Bank Selection (${preparedSupplierVouchers.length})`}
-                </span>
-                <span className="text-[11px] font-semibold text-indigo-700">
-                  {isAr ? 'اخترها عند تسجيل حركة في الخزينة أو البنوك' : 'Selectable inside Cash Safes or Banks modals'}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
-                {preparedSupplierVouchers.map((b) => (
-                  <div key={b.id} className="bg-white border border-indigo-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-mono font-black text-indigo-900 truncate">{b.id}</div>
-                      <div className="font-bold text-slate-800 truncate">{b.supplierName || b.supplierId}</div>
-                      <div className="text-[10px] text-slate-500">
-                        {b.paymentDate} • {(b.allocatedItems || []).length} {isAr ? 'مستند' : 'doc(s)'}
-                      </div>
-                    </div>
-                    <div className="text-end shrink-0 space-y-1">
-                      <div className="font-mono font-black text-emerald-700">
-                        {Number(b.netReleaseAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                        <span className="text-[10px] font-normal">{isAr ? 'ج.م' : 'EGP'}</span>
-                      </div>
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }))
-                          }
-                          className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
-                        >
-                          {isAr ? 'البنوك' : 'Banks'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }))
-                          }
-                          className="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
-                        >
-                          {isAr ? 'الخزائن' : 'Safes'}
-                        </button>
-                        {canSettleDues && (
-                          <button
-                            type="button"
-                            disabled={cancellingPreparedId === b.id}
-                            onClick={() => handleCancelPreparedVoucher(b)}
-                            className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            {isAr ? 'إلغاء' : 'Cancel'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* SUPPLIERS SUB-VIEW MODE SWITCHER */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-2.5 rounded-2xl border border-slate-200 shadow-xs">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSupplierViewMode('tranches')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                  supplierViewMode === 'tranches'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {isAr
-                  ? `جدول الاستحقاقات والمستخلصات (${filteredRecords.length})`
-                  : `Due Tranches & Returns (${filteredRecords.length})`}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSupplierViewMode('all_payments')}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                  supplierViewMode === 'all_payments'
-                    ? 'bg-sky-600 text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Landmark className="h-3.5 w-3.5" />
-                <span>
-                  {isAr
-                    ? `سجل كافة الدفعات (خزينة / بنوك / شيكات) (${supplierPaymentsFeed.length})`
-                    : `All Payments Ledger (Cash / Banks / Cheques) (${supplierPaymentsFeed.length})`}
-                </span>
-              </button>
-            </div>
-              <div className="flex items-center gap-2">
-                {supplierViewMode === 'all_payments' && (
-                  <button
-                    type="button"
-                    onClick={() => setOnlyUnlinkedFeed((v) => !v)}
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
-                      onlyUnlinkedFeed
-                        ? 'bg-amber-100 text-amber-900 border-amber-300'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {isAr
-                      ? onlyUnlinkedFeed ? '✓ غير المربوطة (دفعات مقدمة) فقط' : 'تصفية: غير المربوطة فقط'
-                      : onlyUnlinkedFeed ? '✓ Unlinked / In-Advance Only' : 'Filter: Unlinked Only'}
-                  </button>
-                )}
-                <div className="text-[11px] text-slate-500 font-semibold">
-              {isAr
-                ? 'صافي التزام الموردين بعد المخصومات والدفعات غير المخصصة:'
-                : 'Net Exposure after Returns & Unallocated Paid:'}{' '}
-              <span className="font-mono font-black text-slate-900">
-                {round2(
-                  kpiStats.netPayableAfterReturns - supplierPaymentPools.totals.totalReadyUnallocated
-                ).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                {isAr ? 'ج.م' : 'EGP'}
-              </span>
-            </div>
-              </div>
-          </div>
-
-          {/* FILTER BAR */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-              {/* Supplier SearchableSelect */}
-              <div className="lg:col-span-2">
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'تصفية حسب المورد' : 'Filter by Supplier'}
-                </label>
-                <SearchableSelect
-                  options={supplierOptions}
-                  value={selectedSupplierFilter}
-                  onChange={(val) => setSelectedSupplierFilter(val)}
-                  placeholder={isAr ? 'كل الموردين...' : 'All Suppliers...'}
-                />
+                    ? 'صافي الالتزام بعد المرتجعات والدفعات غير المخصصة:'
+                    : 'Net Exposure after Returns & Unallocated Paid:'}{' '}
+                  <span className="font-mono font-black text-slate-900">
+                    {round2(
+                      kpiStats.netPayableAfterReturns - supplierPaymentPools.totals.totalReadyUnallocated
+                    ).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                    {isAr ? 'ج.م' : 'EGP'}
+                  </span>
+                </p>
               </div>
 
-              {/* Document Type Filter */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'نوع السجل' : 'Record Type'}
-                </label>
-                <select
-                  value={docTypeFilter}
-                  onChange={(e) => setDocTypeFilter(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs bg-white font-semibold"
-                >
-                  <option value="all">{isAr ? 'الكل (توريد + مرتجع + مقدم)' : 'All Records'}</option>
-                  <option value="receipt">{isAr ? 'إذن استلام (GRN +)' : 'Goods Receipts (GRN +)'}</option>
-                  <option value="return">{isAr ? 'إذن مرتجع (RTN -)' : 'Returns (RTN -)'}</option>
-                  <option value="po_advance">{isAr ? 'دفعات مقدمة لأوامر الشراء (PO)' : 'PO Advance Payments'}</option>
-                </select>
-              </div>
-
-              {/* Status Filter */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'حالة السداد' : 'Settlement Status'}
-                </label>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs bg-white font-semibold"
-                >
-                  <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-                  <option value="open">{isAr ? 'مفتوح (لم يُسدد)' : 'Open (Unpaid)'}</option>
-                  <option value="overdue">{isAr ? 'متأخر السداد (Overdue)' : 'Overdue'}</option>
-                  <option value="partially_closed">{isAr ? 'مغلق جزئياً (Partially Closed)' : 'Partially Closed'}</option>
-                  <option value="closed">{isAr ? 'مغلق بالكامل (Closed)' : 'Fully Closed'}</option>
-                </select>
-              </div>
-
-              {/* Due Date From / To */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'من تاريخ استحقاق' : 'Due Date From'}
-                </label>
-                <input
-                  type="date"
-                  value={dueDateFrom}
-                  onChange={(e) => setDueDateFrom(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs font-mono bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'إلى تاريخ استحقاق' : 'Due Date To'}
-                </label>
-                <input
-                  type="date"
-                  value={dueDateTo}
-                  onChange={(e) => setDueDateTo(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs font-mono bg-white"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-              <div className="relative flex-1 min-w-[240px] max-w-md">
-                <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? 'بحث برقم إذن الاستلام، المرتجع، أمر الشراء، الفاتورة الضريبية، إشعار الخصم...'
-                      : 'Search by GRN, RTN, PO, Tax Invoice, WHT Serial...'
-                  }
-                  className="w-full ps-9 pe-3 py-1.5 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <select
-                  value={taxFilter}
-                  onChange={(e) => setTaxFilter(e.target.value)}
-                  className="p-1.5 border border-slate-300 rounded-xl text-xs bg-white font-semibold"
-                >
-                  <option value="all">{isAr ? 'كل المعاملات الضريبية' : 'All Tax Types'}</option>
-                  <option value="taxable_wht">{isAr ? 'خاضع لإشعار خصم 1% (WHT)' : 'Subject to 1% WHT Note'}</option>
-                  <option value="non_taxable">{isAr ? 'غير ضريبي' : 'Non-Taxable'}</option>
-                </select>
-
-                {(selectedSupplierFilter || docTypeFilter !== 'all' || statusFilter !== 'all' || taxFilter !== 'all' || dueDateFrom || dueDateTo || searchTerm) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {checkedRowIds.length > 0 && canSettleDues && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedSupplierFilter('');
-                      setDocTypeFilter('all');
-                      setStatusFilter('all');
-                      setTaxFilter('all');
-                      setDueDateFrom('');
-                      setDueDateTo('');
-                      setSearchTerm('');
+                      const selectedObjs = allDuesRecords.filter((r) => checkedRowIds.includes(r.id));
+                      handleOpenPaymentModal(selectedObjs);
                     }}
-                    className="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs animate-in fade-in"
                   >
-                    {isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                    <CheckSquare className="h-4 w-4" />
+                    <span>
+                      {isAr
+                        ? `تسوية السجلات المحددة (${checkedRowIds.length})`
+                        : `Settle Selected (${checkedRowIds.length})`}
+                    </span>
                   </button>
+                )}
+
+                {canSettleDues ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAllocInitialSupplierId(selectedSupplierFilter || '');
+                        setIsAllocModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-sky-50 text-sky-800 border border-sky-200 rounded-xl text-xs font-extrabold transition cursor-pointer shadow-2xs"
+                    >
+                      <ArrowRightLeft className="h-4 w-4 text-sky-600" />
+                      <span>{isAr ? 'تخصيص دفعات (خزينة / بنوك)' : 'Allocate Cash/Bank Payments'}</span>
+                      {supplierPaymentPools.totals.totalReadyUnallocated > 0.01 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-mono">
+                          {supplierPaymentPools.totals.totalReadyUnallocated.toLocaleString('en-US', {
+                            maximumFractionDigits: 0,
+                          })}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenPaymentModal([])}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
+                    >
+                      <PlusCircle className="h-4 w-4" />
+                      <span>{isAr ? 'تسجيل دفعة / تسوية مجمعة' : 'Record Batch Payment'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-semibold">
+                    <Lock className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'وضع العرض فقط' : 'Read-Only Mode'}</span>
+                  </div>
                 )}
               </div>
             </div>
-          </div>
 
-          {/* SUPPLIERS DUES & INSTALLMENTS OR ALL PAYMENTS FEED */}
-          {supplierViewMode === 'all_payments' ? (
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-start border-collapse text-xs">
+            {/* 4-Column Interactive Executive KPI Strip */}
+            {canViewTotals && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupplierViewMode('tranches');
+                    setDocTypeFilter('all');
+                    setStatusFilter('all');
+                  }}
+                  className={`bg-slate-50/60 hover:bg-slate-50 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
+                    supplierViewMode === 'tranches' && docTypeFilter === 'all' && statusFilter === 'all'
+                      ? 'border-blue-300 ring-1 ring-blue-200'
+                      : 'border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs text-slate-600 font-bold mb-1">
+                    <span>{isAr ? 'إجمالي الاستحقاقات المفتوحة' : 'Open GRN Payables'}</span>
+                    <Wallet className="h-4 w-4 text-blue-600" />
+                  </div>
+                  <div className="text-lg font-black font-mono text-slate-900">
+                    {kpiStats.totalOpenPayables.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                    <span className="text-xs font-normal text-slate-500">{isAr ? 'ج.م' : 'EGP'}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 mt-1">
+                    <span>
+                      {isAr ? 'الصافي:' : 'Net:'}{' '}
+                      <span className="font-mono font-bold text-slate-800">
+                        {kpiStats.netPayableAfterReturns.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                      </span>
+                    </span>
+                    <span className="text-indigo-700 font-semibold">
+                      {isAr ? 'مقدم PO:' : 'PO Adv:'}{' '}
+                      <span className="font-mono font-bold">
+                        {kpiStats.totalPrePaidAdvances.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                      </span>
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupplierViewMode('tranches');
+                    setStatusFilter((prev) => (prev === 'overdue' ? 'all' : 'overdue'));
+                  }}
+                  className={`bg-white hover:bg-rose-50/40 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
+                    supplierViewMode === 'tranches' && statusFilter === 'overdue'
+                      ? 'border-rose-400 ring-2 ring-rose-200 bg-rose-50/30'
+                      : 'border-rose-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs text-rose-700 font-bold mb-1">
+                    <span>{isAr ? 'دفعات مستحقة متأخرة' : 'Overdue Installments'}</span>
+                    <AlertTriangle className="h-4 w-4 text-rose-600" />
+                  </div>
+                  <div className="text-lg font-black font-mono text-rose-700">
+                    {kpiStats.totalOverdue.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                    <span className="text-xs font-normal text-rose-500">{isAr ? 'ج.م' : 'EGP'}</span>
+                  </div>
+                  <div className="text-[11px] text-rose-600 mt-1 flex items-center justify-between">
+                    <span>{isAr ? 'اضغط للتصفية بالمتأخر' : 'Click to filter overdue'}</span>
+                    {kpiStats.partiallyClosedCount > 0 && (
+                      <span className="font-mono font-bold text-[10px] bg-rose-50 px-1.5 py-0.5 rounded">
+                        {isAr ? `جزئي: ${kpiStats.partiallyClosedCount}` : `Part: ${kpiStats.partiallyClosedCount}`}
+                      </span>
+                    )}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupplierViewMode('tranches');
+                    setDocTypeFilter((prev) => (prev === 'return' ? 'all' : 'return'));
+                  }}
+                  className={`bg-white hover:bg-amber-50/40 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
+                    supplierViewMode === 'tranches' && docTypeFilter === 'return'
+                      ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/30'
+                      : 'border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs text-amber-800 font-bold mb-1">
+                    <span>{isAr ? 'مرتجعات واجبة الخصم (RTN)' : 'Open Returns to Deduct'}</span>
+                    <ArrowUpRight className="h-4 w-4 text-amber-600" />
+                  </div>
+                  <div className="text-lg font-black font-mono text-amber-700">
+                    -{kpiStats.totalOpenReturns.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                    <span className="text-xs font-normal text-amber-600">{isAr ? 'ج.م' : 'EGP'}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
+                    <span>{isAr ? 'اضغط لتصفية المرتجعات' : 'Click to filter returns'}</span>
+                    <span className="text-blue-700 font-bold font-mono text-[10px] bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                      1% WHT: {kpiStats.issuedWhtCount}
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (canSettleDues && supplierPaymentPools.totals.totalReadyUnallocated > 0.01) {
+                      setAllocInitialSupplierId(selectedSupplierFilter || '');
+                      setIsAllocModalOpen(true);
+                    } else {
+                      setSupplierViewMode('all_payments');
+                    }
+                  }}
+                  className="bg-sky-50/70 hover:bg-sky-50 p-3.5 rounded-2xl border border-sky-200 text-start transition cursor-pointer"
+                >
+                  <div className="flex items-center justify-between text-xs text-sky-900 font-bold mb-1">
+                    <span>{isAr ? 'مدفوعات غير مخصصة (خزينة/بنوك)' : 'Unallocated Paid (Cash/Bank)'}</span>
+                    <ArrowRightLeft className="h-4 w-4 text-sky-600" />
+                  </div>
+                  <div className="text-lg font-black font-mono text-sky-800">
+                    {supplierPaymentPools.totals.totalReadyUnallocated.toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                    })}{' '}
+                    <span className="text-xs font-normal text-sky-600">{isAr ? 'ج.م' : 'EGP'}</span>
+                  </div>
+                  <div className="text-[11px] text-sky-700 mt-1">
+                    {isAr ? 'تحت التنفيذ/الاعتماد:' : 'Pending Clearing/Appr:'}{' '}
+                    <span className="font-mono font-bold">
+                      {supplierPaymentPools.totals.totalPendingAll.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            )}
+
+            {/* Collapsible Prepared Vouchers Pill-Drawer (collapsed by default) */}
+            {preparedSupplierVouchers.length > 0 && (
+              <div className="bg-indigo-50/65 border border-indigo-200 rounded-2xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowPreparedDrawer((v) => !v)}
+                  className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-indigo-900 hover:bg-indigo-100/50 transition cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-indigo-600 shrink-0" />
+                    <span>
+                      {isAr
+                        ? `أذون سداد مُجهزة بانتظار الخزينة أو البنك (${preparedSupplierVouchers.length})`
+                        : `Prepared Payment Vouchers Awaiting Safe / Bank (${preparedSupplierVouchers.length})`}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white text-indigo-800 border border-indigo-200 font-mono text-[10px]">
+                      {preparedSupplierVouchers
+                        .reduce((s, b) => s + Number(b.netReleaseAmount || 0), 0)
+                        .toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                      {isAr ? 'ج.م' : 'EGP'}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700">
+                    <span>{showPreparedDrawer ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض التفاصيل' : 'Show Queue')}</span>
+                    {showPreparedDrawer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </span>
+                </button>
+                {showPreparedDrawer && (
+                  <div className="p-3 pt-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 border-t border-indigo-200/70">
+                    {preparedSupplierVouchers.map((b) => (
+                      <div key={b.id} className="bg-white border border-indigo-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-mono font-black text-indigo-900 truncate">{b.id}</div>
+                          <div className="font-bold text-slate-800 truncate">{b.supplierName || b.supplierId}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {b.paymentDate} • {(b.allocatedItems || []).length} {isAr ? 'مستند' : 'doc(s)'}
+                          </div>
+                        </div>
+                        <div className="text-end shrink-0 space-y-1">
+                          <div className="font-mono font-black text-emerald-700">
+                            {Number(b.netReleaseAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                            <span className="text-[10px] font-normal">{isAr ? 'ج.م' : 'EGP'}</span>
+                          </div>
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }))
+                              }
+                              className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              {isAr ? 'البنوك' : 'Banks'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }))
+                              }
+                              className="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              {isAr ? 'الخزائن' : 'Safes'}
+                            </button>
+                            {canSettleDues && (
+                              <button
+                                type="button"
+                                disabled={cancellingPreparedId === b.id}
+                                onClick={() => handleCancelPreparedVoucher(b)}
+                                className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                {isAr ? 'إلغاء' : 'Cancel'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Unified View Switcher, Quick Search, Collapsible Filters & Data Table */}
+            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="p-3 bg-slate-50/70 border-b border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  {/* Segmented View Switcher */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-200/70">
+                      <button
+                        type="button"
+                        onClick={() => setSupplierViewMode('tranches')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                          supplierViewMode === 'tranches'
+                            ? 'bg-blue-600 text-white shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {isAr
+                          ? `جدول الاستحقاقات (${filteredRecords.length})`
+                          : `Due Tranches (${filteredRecords.length})`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSupplierViewMode('all_payments')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                          supplierViewMode === 'all_payments'
+                            ? 'bg-blue-600 text-white shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Landmark className="h-3.5 w-3.5" />
+                        <span>
+                          {isAr
+                            ? `سجل الدفعات (${supplierPaymentsFeed.length})`
+                            : `Payments Ledger (${supplierPaymentsFeed.length})`}
+                        </span>
+                      </button>
+                    </div>
+
+                    {supplierViewMode === 'all_payments' && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyUnlinkedFeed((v) => !v)}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                          onlyUnlinkedFeed
+                            ? 'bg-amber-100 text-amber-900 border-amber-300'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {isAr
+                          ? onlyUnlinkedFeed ? '✓ غير المربوطة فقط' : 'تصفية: غير المربوطة'
+                          : onlyUnlinkedFeed ? '✓ Unlinked Only' : 'Filter: Unlinked'}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Quick Search + Collapsed-by-Default Filters Button */}
+                  <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
+                    <div className="relative min-w-[200px] sm:w-64">
+                      <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-3.5 w-3.5" />
+                      <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder={
+                          isAr
+                            ? 'بحث برقم GRN، المرتجع، PO، الفاتورة...'
+                            : 'Search GRN, RTN, PO, Invoice...'
+                        }
+                        className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowFiltersDrawer((v) => !v)}
+                      aria-expanded={showFiltersDrawer}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
+                        showFiltersDrawer || activeSupplierFiltersCount > 0
+                          ? 'bg-blue-50 text-blue-800 border-blue-300'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'تصفية متقدمة' : 'Filters'}</span>
+                      {activeSupplierFiltersCount > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white font-mono text-[10px]">
+                          {activeSupplierFiltersCount}
+                        </span>
+                      )}
+                      {showFiltersDrawer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Collapsible Filter Drawer */}
+                {showFiltersDrawer && (
+                  <div className="pt-3 border-t border-slate-200/80 space-y-3 animate-in fade-in duration-100">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+                      <div className="lg:col-span-2">
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'تصفية حسب المورد' : 'Filter by Supplier'}
+                        </label>
+                        <SearchableSelect
+                          options={supplierOptions}
+                          value={selectedSupplierFilter}
+                          onChange={(val) => setSelectedSupplierFilter(val)}
+                          placeholder={isAr ? 'كل الموردين...' : 'All Suppliers...'}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'نوع السجل' : 'Record Type'}
+                        </label>
+                        <select
+                          value={docTypeFilter}
+                          onChange={(e) => setDocTypeFilter(e.target.value)}
+                          className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold"
+                        >
+                          <option value="all">{isAr ? 'الكل (توريد + مرتجع + مقدم)' : 'All Records'}</option>
+                          <option value="receipt">{isAr ? 'إذن استلام (GRN +)' : 'Goods Receipts (GRN +)'}</option>
+                          <option value="return">{isAr ? 'إذن مرتجع (RTN -)' : 'Returns (RTN -)'}</option>
+                          <option value="po_advance">{isAr ? 'دفعات مقدمة لأوامر الشراء (PO)' : 'PO Advance Payments'}</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'حالة السداد' : 'Settlement Status'}
+                        </label>
+                        <select
+                          value={statusFilter}
+                          onChange={(e) => setStatusFilter(e.target.value)}
+                          className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold"
+                        >
+                          <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                          <option value="open">{isAr ? 'مفتوح (لم يُسدد)' : 'Open (Unpaid)'}</option>
+                          <option value="overdue">{isAr ? 'متأخر السداد (Overdue)' : 'Overdue'}</option>
+                          <option value="partially_closed">{isAr ? 'مغلق جزئياً (Partially Closed)' : 'Partially Closed'}</option>
+                          <option value="closed">{isAr ? 'مغلق بالكامل (Closed)' : 'Fully Closed'}</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'من تاريخ استحقاق' : 'Due Date From'}
+                        </label>
+                        <input
+                          type="date"
+                          value={dueDateFrom}
+                          onChange={(e) => setDueDateFrom(e.target.value)}
+                          className="w-full p-2 border border-slate-200 rounded-xl text-xs font-mono bg-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'إلى تاريخ استحقاق' : 'Due Date To'}
+                        </label>
+                        <input
+                          type="date"
+                          value={dueDateTo}
+                          onChange={(e) => setDueDateTo(e.target.value)}
+                          className="w-full p-2 border border-slate-200 rounded-xl text-xs font-mono bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60">
+                      <select
+                        value={taxFilter}
+                        onChange={(e) => setTaxFilter(e.target.value)}
+                        className="p-1.5 border border-slate-200 rounded-xl text-xs bg-white font-semibold"
+                      >
+                        <option value="all">{isAr ? 'كل المعاملات الضريبية' : 'All Tax Types'}</option>
+                        <option value="taxable_wht">{isAr ? 'خاضع لإشعار خصم 1% (WHT)' : 'Subject to 1% WHT Note'}</option>
+                        <option value="non_taxable">{isAr ? 'غير ضريبي' : 'Non-Taxable'}</option>
+                      </select>
+
+                      {(activeSupplierFiltersCount > 0 || searchTerm) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSupplierFilter('');
+                            setDocTypeFilter('all');
+                            setStatusFilter('all');
+                            setTaxFilter('all');
+                            setDueDateFrom('');
+                            setDueDateTo('');
+                            setSearchTerm('');
+                          }}
+                          className="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+                        >
+                          {isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* SUPPLIERS DUES & INSTALLMENTS OR ALL PAYMENTS FEED */}
+              {supplierViewMode === 'all_payments' ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-start border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
                       <th className="p-3 text-start">{isAr ? 'المستند / القناة' : 'Source & Channel'}</th>
@@ -1822,9 +1912,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   </tbody>
                 </table>
               </div>
-            </div>
-          ) : (
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-start border-collapse text-xs">
                 <thead>
@@ -2209,10 +2297,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 </tbody>
               </table>
             </div>
-          </div>
-          )}
-        </>
-      )}
+            )}
+            </div>
+          </>
+        )}
+      </div>
 
       {/* MULTI-RECORD BATCH PAYMENT & CHRONOLOGICAL ALLOCATION MODAL */}
       {isPaymentModalOpen && (
