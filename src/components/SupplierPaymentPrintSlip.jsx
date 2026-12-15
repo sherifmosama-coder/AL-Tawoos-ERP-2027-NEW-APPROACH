@@ -249,7 +249,7 @@ export default function SupplierPaymentPrintSlip({
     const isOriginal = halfType === 'original';
 
     return (
-      <div className="flex flex-col justify-between h-[136mm] px-4 py-3 border-2 border-slate-800 rounded-xl bg-white text-slate-900 relative overflow-hidden">
+      <div className="flex flex-col justify-between h-[132mm] px-4 py-2.5 border-2 border-slate-800 rounded-xl bg-white text-slate-900 relative overflow-hidden">
         <div className="space-y-1.5">
           {/* Top Header */}
           <div className="flex items-center justify-between border-b-2 border-slate-800 pb-2 gap-2">
@@ -324,7 +324,6 @@ export default function SupplierPaymentPrintSlip({
 
           {/* Concise Tafqeet Bar */}
           <div className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-[10px] truncate">
-            <span className="text-slate-500 font-semibold">{isAr ? 'فقط: ' : 'Words: '}</span>
             <span className="font-extrabold text-slate-900">{tafqeetText}</span>
           </div>
 
@@ -380,7 +379,7 @@ export default function SupplierPaymentPrintSlip({
             {printMeta.isCheque && (
               <div className="col-span-7 flex flex-col">
                 <div
-                  style={{ aspectRatio: '2.15 / 1', maxHeight: '46mm' }}
+                  style={{ aspectRatio: '2.15 / 1', maxHeight: '54mm' }}
                   className="w-full border border-slate-400 rounded-lg bg-white overflow-hidden flex items-center justify-center mx-auto"
                 >
                   {printMeta.resolvedSelectedImage ? (
@@ -452,35 +451,54 @@ export default function SupplierPaymentPrintSlip({
     >
       <style>{`
         @media print {
-          body * {
-            visibility: hidden !important;
-          }
-          #supplier-payment-a4-print-container,
-          #supplier-payment-a4-print-container * {
-            visibility: visible !important;
-          }
-          #supplier-payment-a4-print-container {
-            position: fixed !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 210mm !important;
-            height: 297mm !important;
-            margin: 0 !important;
-            padding: 6mm 8mm !important;
-            background: white !important;
-            box-shadow: none !important;
-            z-index: 99999 !important;
-          }
           @page {
             size: A4 portrait;
             margin: 0;
           }
+          body > *:not(#supplier-payment-print-portal) {
+            display: none !important;
+          }
+          #supplier-payment-print-portal,
+          #supplier-payment-print-portal .sp-print-modal-shell,
+          #supplier-payment-print-portal .sp-print-scroll-wrap {
+            position: static !important;
+            display: block !important;
+            width: 100% !important;
+            max-width: none !important;
+            height: auto !important;
+            max-height: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            overflow: visible !important;
+            background: white !important;
+            box-shadow: none !important;
+            border: none !important;
+            border-radius: 0 !important;
+          }
+          #supplier-payment-print-portal .no-print-area {
+            display: none !important;
+          }
+          #supplier-payment-a4-print-container {
+            position: static !important;
+            width: 210mm !important;
+            height: 286mm !important;
+            max-height: 286mm !important;
+            margin: 0 auto !important;
+            padding: 5mm 7mm !important;
+            background: white !important;
+            box-shadow: none !important;
+            border: none !important;
+            page-break-inside: avoid !important;
+            page-break-after: avoid !important;
+            break-inside: avoid !important;
+            break-after: avoid !important;
+          }
         }
       `}</style>
 
-      <div className="bg-slate-100 rounded-2xl shadow-2xl border border-slate-300 max-w-5xl w-full max-h-[95vh] flex flex-col overflow-hidden">
+      <div className="sp-print-modal-shell bg-slate-100 rounded-2xl shadow-2xl border border-slate-300 max-w-5xl w-full max-h-[95vh] flex flex-col overflow-hidden">
         {/* Top Action Toolbar (Hidden in Print) */}
-        <div className="bg-slate-900 text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="no-print-area bg-slate-900 text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5">
             {printMeta.isCash ? (
               <Vault className="h-5 w-5 text-blue-400" />
@@ -573,7 +591,7 @@ export default function SupplierPaymentPrintSlip({
 
         {/* Status / Cheque Enforcement Banner (Screen Only) */}
         {(attachStatusMsg.text || (printMeta.isCheque && !printMeta.resolvedSelectedImage)) && (
-          <div className="px-5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="no-print-area px-5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
             {printMeta.isCheque && !printMeta.resolvedSelectedImage ? (
               <div className="flex items-center gap-2 text-rose-700 font-extrabold">
                 <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
@@ -597,10 +615,10 @@ export default function SupplierPaymentPrintSlip({
         )}
 
         {/* Scrollable A4 Sheet Preview */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex justify-center bg-slate-200/70">
+        <div className="sp-print-scroll-wrap p-4 sm:p-6 overflow-y-auto flex justify-center bg-slate-200/70">
           <div
             id="supplier-payment-a4-print-container"
-            className="bg-white shadow-lg border border-slate-300 w-[210mm] min-h-[297mm] p-[6mm_8mm] flex flex-col justify-between box-border"
+            className="bg-white shadow-lg border border-slate-300 w-[210mm] h-[286mm] p-[5mm_7mm] flex flex-col justify-between box-border"
           >
             {/* Top Half: Company Copy (Rep Acknowledgment) */}
             {renderHalfVoucher('original')}

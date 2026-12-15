@@ -83,6 +83,8 @@ test('Supplier Payment Voucher print triggers & 2-up A4 slip include company log
   assert.match(slipSrc, /renderHalfVoucher\('original'\)/);
   assert.match(slipSrc, /renderHalfVoucher\('copy'\)/);
   assert.match(slipSrc, /\/logo\.svg/);
+  assert.match(slipSrc, /body > \*:not\(#supplier-payment-print-portal\) \{\s*display: none !important;/);
+  assert.match(slipSrc, /h-\[132mm\]/);
   assert.equal(/ختم الشركة|ختم المورد|Company Stamp|Rep Sign & Stamp/.test(slipSrc), false);
   assert.match(slipSrc, /financeAttachChequeCopy/);
 
