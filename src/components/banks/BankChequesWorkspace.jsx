@@ -42,6 +42,7 @@ import {
 import AdaptiveSelect from './AdaptiveSelect';
 import BankGroupAvatar from './BankGroupAvatar';
 import AttachmentViewerModal from '../AttachmentViewerModal';
+import SupplierPaymentPrintSlip from '../SupplierPaymentPrintSlip';
 
 const STATUS_BADGE = {
   not_yet: {
@@ -119,6 +120,7 @@ export default function BankChequesWorkspace({
   const canEditBooks = Boolean(canManageChequeBooks || canConfigureBanks);
   const canCalibrate = Boolean(canCalibrateChequeTemplates || canConfigureBanks);
   const [previewAttachment, setPreviewAttachment] = useState(null);
+  const [printVoucherCheque, setPrintVoucherCheque] = useState(null);
   const [uploadingChequeTxId, setUploadingChequeTxId] = useState('');
   const [viewMode, setViewMode] = useState('register'); // 'register' | 'books' | 'studio'
   const [accountFilter, setAccountFilter] = useState('all');
@@ -1214,6 +1216,18 @@ export default function BankChequesWorkspace({
                                 </label>
                               )}
 
+                              {(tx.partnerType === 'supplier' || (Number(tx.credit) || 0) > 0) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPrintVoucherCheque(tx)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer"
+                                  title={isAr ? 'طباعة سند سداد المورد وإقرار الاستلام' : 'Print Supplier Payment Receipt Voucher'}
+                                >
+                                  <Printer className="h-3 w-3" />
+                                  <span>{isAr ? 'سند استلام' : 'Voucher'}</span>
+                                </button>
+                              )}
+
                               <button
                                 type="button"
                                 onClick={() => onOpenTxInJournal(tx.id)}
@@ -2149,6 +2163,40 @@ export default function BankChequesWorkspace({
         isOpen={Boolean(previewAttachment)}
         onClose={() => setPreviewAttachment(null)}
       />
+
+      {/* Supplier Cheque Receipt & Acknowledgment Voucher Printout */}
+      {printVoucherCheque && (() => {
+        const bObj = banksList.find((b) => b.id === printVoucherCheque.bankAccountId) || {};
+        const supObj = suppliersList.find((s) => s.id === printVoucherCheque.partnerId) || null;
+        return (
+          <SupplierPaymentPrintSlip
+            isOpen={Boolean(printVoucherCheque)}
+            onClose={() => setPrintVoucherCheque(null)}
+            voucherTarget={{
+              sourceType: 'bank_tx',
+              sourceId: printVoucherCheque.id,
+              bankTxId: printVoucherCheque.id,
+              duesBatchId: printVoucherCheque.duesBatchId || '',
+              channel: 'bank_cheque',
+              tranxType: printVoucherCheque.tranxType || 'cheque_out',
+              amount: Number(printVoucherCheque.credit) || 0,
+              currency: printVoucherCheque.currency || 'EGP',
+              paymentDate: printVoucherCheque.postingDate || '',
+              dueDate: printVoucherCheque.chequeDueDate || printVoucherCheque.expectedValueDate || '',
+              refNumber: printVoucherCheque.chequeSerial || printVoucherCheque.refNumber || '',
+              accountLabel: bObj.id ? getAccountDisplayName(bObj, isAr) : (printVoucherCheque.bankAccountNameAr || printVoucherCheque.bankAccountId),
+              supplierId: printVoucherCheque.partnerId || '',
+              supplierName: printVoucherCheque.partnerName || printVoucherCheque.payeeDisplayName || '',
+              notes: printVoucherCheque.description || '',
+              attachments: printVoucherCheque.attachments || [],
+              allocatedItems: printVoucherCheque.duesItems || [],
+            }}
+            supplier={supObj}
+            currentUser={currentUser}
+            isAr={isAr}
+          />
+        );
+      })()}
     </div>
   );
 }

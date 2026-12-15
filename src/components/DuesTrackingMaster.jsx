@@ -48,6 +48,7 @@ import {
 import SearchableSelect from './SearchableSelect';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import WhtNotePrintSlip from './WhtNotePrintSlip';
+import SupplierPaymentPrintSlip from './SupplierPaymentPrintSlip';
 import CashVoucherModal from './CashVoucherModal';
 import ClientReceivablesSubTab from './ClientReceivablesSubTab';
 import SupplierPaymentsAllocationModal from './SupplierPaymentsAllocationModal';
@@ -188,6 +189,9 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
   // WHT Certificate Print Modal State
   const [activeWhtSlip, setActiveWhtSlip] = useState(null);
+
+  // Supplier Payment Acknowledgment Printout State
+  const [activePaymentSlip, setActivePaymentSlip] = useState(null);
 
   // Payment History Drawer/Modal for a specific Tranche
   const [historyModalTranche, setHistoryModalTranche] = useState(null);
@@ -1538,6 +1542,35 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                             <button
                               type="button"
                               onClick={() =>
+                                setActivePaymentSlip({
+                                  voucherTarget: {
+                                    sourceType: b.linkedBankTxId ? 'bank_tx' : 'dues_batch',
+                                    sourceId: b.linkedBankTxId || b.id,
+                                    bankTxId: b.linkedBankTxId || '',
+                                    duesBatchId: b.id,
+                                    channel: b.paymentMethod === 'cheque' ? 'bank_cheque' : b.paymentMethod === 'cash' ? 'cash_voucher' : 'bank_transfer',
+                                    amount: Number(b.netReleaseAmount || 0),
+                                    paymentDate: b.paymentDate || '',
+                                    dueDate: b.chequeDueDate || '',
+                                    refNumber: b.chequeNumber || b.transferRefNumber || '',
+                                    accountLabel: b.sourceLabel || '',
+                                    supplierId: b.supplierId || '',
+                                    supplierName: b.supplierName || '',
+                                    notes: b.notes || '',
+                                    allocatedItems: b.allocatedItems || [],
+                                  },
+                                  supplier: suppliersById[b.supplierId] || null,
+                                })
+                              }
+                              title={isAr ? 'طباعة سند سداد المورد لإقرار الاستلام' : 'Print Supplier Payment Voucher'}
+                              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              <Printer className="h-2.5 w-2.5" />
+                              <span>{isAr ? 'طباعة' : 'Print'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
                                 window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }))
                               }
                               className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
@@ -1889,6 +1922,37 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                   {isAr ? 'تخصيص' : 'Allocate'}
                                 </button>
                               )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setActivePaymentSlip({
+                                    voucherTarget: {
+                                      sourceType: p.sourceType,
+                                      sourceId: p.sourceId,
+                                      bankTxId: p.sourceType === 'bank_tx' ? p.sourceId : '',
+                                      duesBatchId: p.duesBatchId || '',
+                                      cashTxId: p.sourceType === 'cash_voucher' ? p.sourceId : '',
+                                      channel: p.channel,
+                                      amount: p.grossAmount,
+                                      paymentDate: p.date || '',
+                                      dueDate: p.raw?.chequeDueDate || p.raw?.expectedValueDate || '',
+                                      refNumber: p.ref || '',
+                                      accountLabel: p.accountLabel || '',
+                                      supplierId: p.supplierId || '',
+                                      supplierName: p.supplierName || '',
+                                      notes: p.description || '',
+                                      attachments: p.raw?.attachments || [],
+                                      tranxType: p.raw?.tranxType || '',
+                                    },
+                                    supplier: suppliersById[p.supplierId] || null,
+                                  })
+                                }
+                                title={isAr ? 'طباعة سند سداد / إيصال استلام للمندوب' : 'Print Supplier Receipt Voucher'}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-bold transition cursor-pointer"
+                              >
+                                <Printer className="h-3 w-3" />
+                                <span>{isAr ? 'طباعة السند' : 'Voucher'}</span>
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -3064,6 +3128,40 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
                         <span>{isAr ? 'التاريخ:' : 'Date:'} {p.paymentDate}</span>
                         <span>• {isAr ? 'بواسطة:' : 'By:'} {p.recordedBy}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActivePaymentSlip({
+                              voucherTarget: {
+                                sourceType: linkedBankTxId ? 'bank_tx' : 'dues_batch',
+                                sourceId: linkedBankTxId || p.batchId,
+                                bankTxId: linkedBankTxId || '',
+                                duesBatchId: p.batchId || '',
+                                cashTxId: linkedCashVoucherId || '',
+                                channel:
+                                  (p.paymentMethod || batchDoc?.paymentMethod) === 'cheque'
+                                    ? 'bank_cheque'
+                                    : (p.paymentMethod || batchDoc?.paymentMethod) === 'cash'
+                                    ? 'cash_voucher'
+                                    : 'bank_transfer',
+                                amount: Number(batchDoc?.netReleaseAmount || p.amount || 0),
+                                paymentDate: p.paymentDate || '',
+                                dueDate: batchDoc?.chequeDueDate || '',
+                                refNumber: batchDoc?.chequeNumber || batchDoc?.transferRefNumber || '',
+                                accountLabel: p.sourceLabel || '',
+                                supplierId: historyModalTranche.supplierId || '',
+                                supplierName: historyModalTranche.supplierName || '',
+                                notes: p.notes || '',
+                                allocatedItems: batchDoc?.allocatedItems || [],
+                              },
+                              supplier: suppliersById[historyModalTranche.supplierId] || null,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold cursor-pointer"
+                        >
+                          <Printer className="h-3 w-3" />
+                          <span>{isAr ? 'طباعة السند' : 'Print Voucher'}</span>
+                        </button>
                         {linkedBankTxId && (
                           <button
                             type="button"
@@ -3148,6 +3246,18 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
           supplier={activeWhtSlip.supplier}
           isAr={isAr}
           onToggleDelivered={handleToggleWhtDelivered}
+        />
+      )}
+
+      {/* A4 DUAL-HALF SUPPLIER PAYMENT VOUCHER & CHEQUE FRAME PRINT SLIP */}
+      {activePaymentSlip && (
+        <SupplierPaymentPrintSlip
+          isOpen={Boolean(activePaymentSlip)}
+          onClose={() => setActivePaymentSlip(null)}
+          voucherTarget={activePaymentSlip.voucherTarget}
+          supplier={activePaymentSlip.supplier}
+          currentUser={currentUser}
+          isAr={isAr}
         />
       )}
     </div>

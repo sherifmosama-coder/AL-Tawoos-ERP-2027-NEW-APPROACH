@@ -19,6 +19,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Receipt,
+  Printer,
   AlertCircle,
   X
 } from 'lucide-react';
@@ -50,6 +51,7 @@ import SearchableSelect from '../SearchableSelect';
 import AdaptiveSelect from './AdaptiveSelect';
 import BankStatusIcon from './BankStatusIcon';
 import BankStatusSelect from './BankStatusSelect';
+import SupplierPaymentPrintSlip from '../SupplierPaymentPrintSlip';
 import { canAccessAction } from '../../config/appArchitecture';
 import { RowCommentButton } from '../comments';
 
@@ -175,6 +177,7 @@ export default function BankTransactionsJournal({
   const [overflowMenu, setOverflowMenu] = useState({ txId: null, rect: null });
   const [reverseModal, setReverseModal] = useState({ tx: null, targetStatus: 'cancelled', reason: '' });
   const [previewAttachment, setPreviewAttachment] = useState(null);
+  const [printVoucherTx, setPrintVoucherTx] = useState(null);
   const [highlightedTxId, setHighlightedTxId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
@@ -1086,6 +1089,25 @@ export default function BankTransactionsJournal({
             </button>
           )}
 
+          {(overflowTx.partnerType === 'supplier' ||
+            (overflowTx.tranxType === 'cheque_out' &&
+              (Number(overflowTx.credit) || 0) > 0 &&
+              overflowTx.linkKind !== 'own_mirror' &&
+              overflowTx.linkKind !== 'fee')) && (
+            <button
+              type="button"
+              onClick={() => {
+                const t = overflowTx;
+                setOverflowMenu({ txId: null, rect: null });
+                setPrintVoucherTx(t);
+              }}
+              className="w-full px-3.5 py-2 hover:bg-blue-50 text-blue-800 flex items-center gap-2 text-start cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5 text-blue-600" />
+              <span>{isAr ? 'طباعة سند سداد / استلام مورد' : 'Print Payment Voucher'}</span>
+            </button>
+          )}
+
           {canReverseOrCancelBankTx && overflowTx.linkKind !== 'own_mirror' && overflowTx.status !== 'cancelled' && overflowTx.status !== 'rejected' && (
             <button
               type="button"
@@ -1240,6 +1262,42 @@ export default function BankTransactionsJournal({
         isOpen={Boolean(previewAttachment)}
         onClose={() => setPreviewAttachment(null)}
       />
+
+      {/* Supplier Payment Receipt Voucher Print Slip */}
+      {printVoucherTx && (() => {
+        const bObj = banksMap.get(printVoucherTx.bankAccountId) || {};
+        const supObj = suppliersList.find((s) => s.id === printVoucherTx.partnerId) || null;
+        return (
+          <SupplierPaymentPrintSlip
+            isOpen={Boolean(printVoucherTx)}
+            onClose={() => setPrintVoucherTx(null)}
+            voucherTarget={{
+              sourceType: 'bank_tx',
+              sourceId: printVoucherTx.id,
+              bankTxId: printVoucherTx.id,
+              duesBatchId: printVoucherTx.duesBatchId || '',
+              channel: String(printVoucherTx.tranxType || '').includes('cheque')
+                ? 'bank_cheque'
+                : 'bank_transfer',
+              tranxType: printVoucherTx.tranxType || '',
+              amount: Math.max(Number(printVoucherTx.credit) || 0, Number(printVoucherTx.debit) || 0),
+              currency: printVoucherTx.currency || 'EGP',
+              paymentDate: printVoucherTx.postingDate || '',
+              dueDate: printVoucherTx.chequeDueDate || printVoucherTx.expectedValueDate || '',
+              refNumber: printVoucherTx.chequeSerial || printVoucherTx.refNumber || '',
+              accountLabel: bObj.id ? getAccountDisplayName(bObj, isAr) : (printVoucherTx.bankAccountNameAr || printVoucherTx.bankAccountId),
+              supplierId: printVoucherTx.partnerId || '',
+              supplierName: printVoucherTx.partnerName || '',
+              notes: printVoucherTx.description || '',
+              attachments: printVoucherTx.attachments || [],
+              allocatedItems: printVoucherTx.duesItems || [],
+            }}
+            supplier={supObj}
+            currentUser={currentUser}
+            isAr={isAr}
+          />
+        );
+      })()}
     </div>
   );
 }
