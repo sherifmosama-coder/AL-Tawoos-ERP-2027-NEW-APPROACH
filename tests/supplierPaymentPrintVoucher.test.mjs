@@ -263,6 +263,9 @@ test('2:1 vs 1:1 split defaults, Front+Back ID separation, company-only media, c
   assert.match(slipSrc, /Hander Signature/);
   assert.match(slipSrc, /Accountant/);
   assert.match(slipSrc, /Approved By/);
+  assert.match(slipSrc, /isOriginal && qrDataUrl/);
+  assert.equal(/setModalLang/.test(slipSrc), false);
+  assert.match(slipSrc, /setModalIsAr/);
 
   // TDZ check: pendingPrintTxId must be declared BEFORE any useEffect referencing it in BankTransactionsJournal
   const journalSrc = fs.readFileSync(new URL('../src/components/banks/BankTransactionsJournal.jsx', import.meta.url), 'utf8');

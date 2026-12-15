@@ -480,11 +480,11 @@ export default function SupplierPaymentPrintSlip({
                 <div className="font-black text-slate-900">{docNumber}</div>
                 <div className="text-slate-600">{paymentDate}</div>
               </div>
-              {qrDataUrl && (
+              {isOriginal && qrDataUrl && (
                 <img
                   src={qrDataUrl}
                   alt="ERP QR"
-                  className={`${isCompactSupplierCopy ? 'w-7 h-7' : 'w-9 h-9'} border border-slate-300 rounded p-0.5 bg-white shrink-0`}
+                  className="w-9 h-9 border border-slate-300 rounded p-0.5 bg-white shrink-0"
                 />
               )}
             </div>
@@ -898,7 +898,7 @@ export default function SupplierPaymentPrintSlip({
               <Languages className="h-3.5 w-3.5 text-slate-400 mx-1.5" />
               <button
                 type="button"
-                onClick={() => setModalLang('ar')}
+                onClick={() => setModalIsAr(true)}
                 className={`px-2 py-1 rounded-lg transition cursor-pointer ${
                   slipIsAr ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
@@ -907,7 +907,7 @@ export default function SupplierPaymentPrintSlip({
               </button>
               <button
                 type="button"
-                onClick={() => setModalLang('en')}
+                onClick={() => setModalIsAr(false)}
                 className={`px-2 py-1 rounded-lg transition cursor-pointer ${
                   !slipIsAr ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
