@@ -253,16 +253,15 @@ export default function SupplierPaymentPrintSlip({
         <div className="space-y-1.5">
           {/* Top Header */}
           <div className="flex items-center justify-between border-b-2 border-slate-800 pb-2 gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center min-w-0 shrink-0">
               <img
                 src="/logo.svg"
                 alt={companyName}
                 onError={(e) => {
                   e.currentTarget.src = '/logo-inverted.svg';
                 }}
-                className="h-8 w-auto max-w-[90px] object-contain shrink-0"
+                className="h-9 w-auto max-w-[115px] object-contain shrink-0"
               />
-              <span className="font-black text-xs text-slate-900 truncate">{companyName}</span>
             </div>
 
             <div className="text-center shrink-0">
@@ -624,12 +623,9 @@ export default function SupplierPaymentPrintSlip({
             {renderHalfVoucher('original')}
 
             {/* Dashed Scissors Cut Line */}
-            <div className="flex items-center gap-2 py-1 my-0.5 text-slate-400">
-              <Scissors className="h-3.5 w-3.5 shrink-0" />
+            <div className="flex items-center gap-2.5 py-1 my-0.5 text-slate-400">
               <div className="flex-1 border-b border-dashed border-slate-400" />
-              <span className="text-[9px] font-bold tracking-wider uppercase px-1">
-                {isAr ? 'خط القطع — نصفين متطابقين' : 'Cut Line — 2 Copies'}
-              </span>
+              <Scissors className="h-4 w-4 shrink-0" />
               <div className="flex-1 border-b border-dashed border-slate-400" />
             </div>
 
