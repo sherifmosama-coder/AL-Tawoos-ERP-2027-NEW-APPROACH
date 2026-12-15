@@ -145,4 +145,13 @@ test('Cash & Bank workflow guards and wiring are intact across backend and front
   assert.match(slipSrc, /MobileDeepLinkQrButton/);
   assert.match(slipSrc, /ChequeFrameCaptureModal/);
   assert.match(slipSrc, /recipient_id_front/);
+
+  // Hook ordering & portal z-index stacking guards
+  const btmSrc = fs.readFileSync(new URL('../src/components/banks/BankTransactionModal.jsx', import.meta.url), 'utf8');
+  const earlyReturnIdx = btmSrc.indexOf('if (!isOpen) return null;');
+  const submitRefIdx = btmSrc.indexOf('submitIntentRef = useRef');
+  assert.ok(earlyReturnIdx > 0 && submitRefIdx > 0 && submitRefIdx < earlyReturnIdx);
+
+  const captureSrc = fs.readFileSync(new URL('../src/components/banks/ChequeFrameCaptureModal.jsx', import.meta.url), 'utf8');
+  assert.match(captureSrc, /z-\[100010\]/);
 });

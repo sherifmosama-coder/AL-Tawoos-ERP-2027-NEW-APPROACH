@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -93,6 +93,7 @@ export default function BankTransactionModal({
   const [showJePreview, setShowJePreview] = useState(false);
   const [preparedVouchers, setPreparedVouchers] = useState([]);
   const [selectedPreparedBatchId, setSelectedPreparedBatchId] = useState('');
+  const submitIntentRef = useRef('save');
 
   useEffect(() => {
     if (isOpen) {
@@ -704,8 +705,6 @@ export default function BankTransactionModal({
     isPromotingToBinding &&
     !String(form.refNumber || '').trim() &&
     !String(form.chequeSerial || '').trim();
-
-  const submitIntentRef = React.useRef('save');
 
   const handleSubmit = (e) => {
     e.preventDefault();

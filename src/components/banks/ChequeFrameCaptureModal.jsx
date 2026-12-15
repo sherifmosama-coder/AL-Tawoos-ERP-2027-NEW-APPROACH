@@ -326,7 +326,7 @@ export default function ChequeFrameCaptureModal({
   return createPortal(
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[95] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[100010] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[94vh] overflow-y-auto flex flex-col">
         {/* Header */}
