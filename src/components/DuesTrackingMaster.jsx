@@ -49,6 +49,7 @@ import SearchableSelect from './SearchableSelect';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import WhtNotePrintSlip from './WhtNotePrintSlip';
 import SupplierPaymentPrintSlip from './SupplierPaymentPrintSlip';
+import FolderTabs from './FolderTabs';
 import CashVoucherModal from './CashVoucherModal';
 import ClientReceivablesSubTab from './ClientReceivablesSubTab';
 import SupplierPaymentsAllocationModal from './SupplierPaymentsAllocationModal';
@@ -99,19 +100,47 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     ? (currentUser?.nameAr || currentUser?.name || 'المسؤول المالي')
     : (currentUser?.name || currentUser?.nameAr || 'Finance Officer');
 
-  // Active Subtab: 'suppliers' | 'clients'
+  // Active Subtab: 'suppliers' | 'clients' & Level-2 View Mode ('subSubTab')
+  const VALID_SUPPLIER_VIEWS = new Set(['tranches', 'all_payments']);
+  const VALID_CLIENT_VIEWS = new Set(['invoices', 'clients_forecast', 'all_receipts']);
+
   const [activeSubTab, setActiveSubTab] = useState(() => {
     const pre = window.__appFocusDuesTracking;
     if (pre?.subTab === 'clients' || pre?.subTab === 'suppliers') return pre.subTab;
-    const hashSub = getScopedHashParams(['dues_tracking', 'dues']).get('subTab');
-    return hashSub === 'clients' ? 'clients' : 'suppliers';
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const hashSub = hp.get('subTab');
+    if (hashSub === 'clients' || hashSub === 'suppliers') return hashSub;
+    const hashSubSub = hp.get('subSubTab') || hp.get('view') || '';
+    return VALID_CLIENT_VIEWS.has(hashSubSub) ? 'clients' : 'suppliers';
+  });
+
+  const [supplierViewMode, setSupplierViewMode] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    const preSubSub = pre?.subSubTab || '';
+    if (VALID_SUPPLIER_VIEWS.has(preSubSub)) return preSubSub;
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const hashSubSub = hp.get('subSubTab') || hp.get('view') || '';
+    return VALID_SUPPLIER_VIEWS.has(hashSubSub) ? hashSubSub : 'tranches';
+  });
+
+  const [clientViewMode, setClientViewMode] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    const preSubSub = pre?.subSubTab || '';
+    if (VALID_CLIENT_VIEWS.has(preSubSub)) return preSubSub;
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const hashSubSub = hp.get('subSubTab') || hp.get('view') || '';
+    return VALID_CLIENT_VIEWS.has(hashSubSub) ? hashSubSub : 'invoices';
   });
 
   useEffect(() => {
+    const activeSubSub = activeSubTab === 'clients' ? clientViewMode : supplierViewMode;
     syncTabHashParams(['dues_tracking', 'dues'], 'finance', (params) => {
       params.set('subTab', activeSubTab);
+      params.set('subSubTab', activeSubSub);
+      params.delete('view');
     });
-  }, [activeSubTab]);
+  }, [activeSubTab, supplierViewMode, clientViewMode]);
+
   const [focusedClientTarget, setFocusedClientTarget] = useState(() => {
     const pre = window.__appFocusDuesTracking;
     return pre?.clientId ? { clientId: pre.clientId, ts: Date.now() } : null;
@@ -130,7 +159,6 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   const [paymentBatches, setPaymentBatches] = useState([]);
   const [whtNotesMap, setWhtNotesMap] = useState({});
   const [loading, setLoading] = useState(true);
-  const [supplierViewMode, setSupplierViewMode] = useState('tranches'); // 'tranches' | 'all_payments'
   const [onlyUnlinkedFeed, setOnlyUnlinkedFeed] = useState(false);
   const [cancellingPreparedId, setCancellingPreparedId] = useState('');
   const [isAllocModalOpen, setIsAllocModalOpen] = useState(() => {
@@ -273,6 +301,15 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       const d = evt?.detail || {};
       if (d.subTab === 'clients' || d.subTab === 'suppliers') {
         setActiveSubTab(d.subTab);
+      }
+      if (d.subSubTab) {
+        if (VALID_CLIENT_VIEWS.has(d.subSubTab)) {
+          setActiveSubTab('clients');
+          setClientViewMode(d.subSubTab);
+        } else if (VALID_SUPPLIER_VIEWS.has(d.subSubTab)) {
+          setActiveSubTab('suppliers');
+          setSupplierViewMode(d.subSubTab);
+        }
       }
       if (d.clientId) {
         setActiveSubTab('clients');
@@ -1376,51 +1413,26 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
   return (
     <div>
-      {/* Browser/Folder-Style Subtab Strip (active tab merges cleanly into canvas below) */}
-      <div
-        role="tablist"
-        aria-label={isAr ? 'أقسام متابعة المستحقات' : 'Dues Tracking Subtabs'}
-        className="flex items-end gap-1.5 px-2 sm:px-3 pt-1"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSubTab === 'suppliers'}
-          onClick={() => setActiveSubTab('suppliers')}
-          className={`flex items-center gap-2 rounded-t-2xl text-xs font-extrabold transition cursor-pointer relative ${
-            activeSubTab === 'suppliers'
-              ? "bg-white text-blue-700 border border-b-0 border-slate-200 px-5 py-3 -mb-px z-20 shadow-[0_-2px_10px_rgba(15,23,42,0.04)] after:content-[''] after:absolute after:bottom-0 after:inset-x-0 after:h-[2px] after:bg-white"
-              : 'bg-slate-200/75 hover:bg-slate-200 text-slate-500 hover:text-slate-700 border border-b-0 border-slate-300/70 px-4 py-2.5 translate-y-[1px] z-0'
-          }`}
-        >
-          <Building2 className={`h-4 w-4 ${activeSubTab === 'suppliers' ? 'text-blue-600' : 'text-slate-400'}`} />
-          <span>{isAr ? 'استحقاقات ودفعات الموردين' : 'Suppliers Dues & Installments'}</span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
-              activeSubTab === 'suppliers'
-                ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                : 'bg-slate-300/60 text-slate-600'
-            }`}
-          >
-            {openSuppliersCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSubTab === 'clients'}
-          onClick={() => setActiveSubTab('clients')}
-          className={`flex items-center gap-2 rounded-t-2xl text-xs font-extrabold transition cursor-pointer relative ${
-            activeSubTab === 'clients'
-              ? "bg-white text-blue-700 border border-b-0 border-slate-200 px-5 py-3 -mb-px z-20 shadow-[0_-2px_10px_rgba(15,23,42,0.04)] after:content-[''] after:absolute after:bottom-0 after:inset-x-0 after:h-[2px] after:bg-white"
-              : 'bg-slate-200/75 hover:bg-slate-200 text-slate-500 hover:text-slate-700 border border-b-0 border-slate-300/70 px-4 py-2.5 translate-y-[1px] z-0'
-          }`}
-        >
-          <Users className={`h-4 w-4 ${activeSubTab === 'clients' ? 'text-blue-600' : 'text-slate-400'}`} />
-          <span>{isAr ? 'استحقاقات وتحصيلات العملاء' : 'Clients Receivables & Dues'}</span>
-        </button>
-      </div>
+      {/* Browser/Folder-Style Level-1 Subtab Strip (active tab merges cleanly into canvas below) */}
+      <FolderTabs
+        size="md"
+        ariaLabel={isAr ? 'أقسام متابعة المستحقات' : 'Dues Tracking Subtabs'}
+        activeId={activeSubTab}
+        onChange={setActiveSubTab}
+        tabs={[
+          {
+            id: 'suppliers',
+            label: isAr ? 'استحقاقات ودفعات الموردين' : 'Suppliers Dues & Installments',
+            icon: Building2,
+            count: openSuppliersCount,
+          },
+          {
+            id: 'clients',
+            label: isAr ? 'استحقاقات وتحصيلات العملاء' : 'Clients Receivables & Dues',
+            icon: Users,
+          },
+        ]}
+      />
 
       {/* Merged Workspace Content Canvas */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4 relative z-10">
@@ -1432,6 +1444,8 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
             cashTransactions={cashTransactions}
             paymentBatches={paymentBatches}
             focusedClientTarget={focusedClientTarget}
+            viewMode={clientViewMode}
+            onViewModeChange={setClientViewMode}
             currentUser={currentUser}
             onOpenClientCollection={(safeObj, clientId, clientsList) => {
               setCashVoucherModalContext({
@@ -1762,63 +1776,52 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               </div>
             )}
 
-            {/* Unified View Switcher, Quick Search, Collapsible Filters & Data Table */}
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-              <div className="p-3 bg-slate-50/70 border-b border-slate-200 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  {/* Segmented View Switcher */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-200/70">
-                      <button
-                        type="button"
-                        onClick={() => setSupplierViewMode('tranches')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
-                          supplierViewMode === 'tranches'
-                            ? 'bg-blue-600 text-white shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        {isAr
-                          ? `جدول الاستحقاقات (${filteredRecords.length})`
-                          : `Due Tranches (${filteredRecords.length})`}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSupplierViewMode('all_payments')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer inline-flex items-center gap-1.5 ${
-                          supplierViewMode === 'all_payments'
-                            ? 'bg-blue-600 text-white shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        <Landmark className="h-3.5 w-3.5" />
-                        <span>
+            {/* Level-2 Folder-Style Sub-Subtab Strip & Merged Content Card */}
+            <div>
+              <FolderTabs
+                size="sm"
+                ariaLabel={isAr ? 'طرق عرض مستحقات الموردين' : 'Suppliers Sub-Views'}
+                activeId={supplierViewMode}
+                onChange={setSupplierViewMode}
+                tabs={[
+                  {
+                    id: 'tranches',
+                    label: isAr ? 'جدول الاستحقاقات' : 'Due Tranches',
+                    icon: Receipt,
+                    count: filteredRecords.length,
+                  },
+                  {
+                    id: 'all_payments',
+                    label: isAr ? 'سجل الدفعات' : 'Payments Ledger',
+                    icon: Landmark,
+                    count: supplierPaymentsFeed.length,
+                  },
+                ]}
+              />
+
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden relative z-10">
+                <div className="p-3 bg-white border-b border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {supplierViewMode === 'all_payments' && (
+                        <button
+                          type="button"
+                          onClick={() => setOnlyUnlinkedFeed((v) => !v)}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                            onlyUnlinkedFeed
+                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
                           {isAr
-                            ? `سجل الدفعات (${supplierPaymentsFeed.length})`
-                            : `Payments Ledger (${supplierPaymentsFeed.length})`}
-                        </span>
-                      </button>
+                            ? onlyUnlinkedFeed ? '✓ غير المربوطة فقط' : 'تصفية: غير المربوطة'
+                            : onlyUnlinkedFeed ? '✓ Unlinked Only' : 'Filter: Unlinked'}
+                        </button>
+                      )}
                     </div>
 
-                    {supplierViewMode === 'all_payments' && (
-                      <button
-                        type="button"
-                        onClick={() => setOnlyUnlinkedFeed((v) => !v)}
-                        className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
-                          onlyUnlinkedFeed
-                            ? 'bg-amber-100 text-amber-900 border-amber-300'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {isAr
-                          ? onlyUnlinkedFeed ? '✓ غير المربوطة فقط' : 'تصفية: غير المربوطة'
-                          : onlyUnlinkedFeed ? '✓ Unlinked Only' : 'Filter: Unlinked'}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Quick Search + Collapsed-by-Default Filters Button */}
-                  <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
+                    {/* Quick Search + Collapsed-by-Default Filters Button */}
+                    <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
                     <div className="relative min-w-[200px] sm:w-64">
                       <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-3.5 w-3.5" />
                       <input
@@ -2519,6 +2522,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               </table>
             </div>
             )}
+            </div>
             </div>
           </>
         )}

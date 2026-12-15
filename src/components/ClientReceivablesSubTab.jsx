@@ -28,6 +28,7 @@ import {
 import { useNotification } from '../context/NotificationContext';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import ClientManyToManySettlementModal from './ClientManyToManySettlementModal';
+import FolderTabs from './FolderTabs';
 import {
   extractInvoiceSubtotalBreakdown,
   formatSerialWithPrefix,
@@ -52,6 +53,8 @@ export default function ClientReceivablesSubTab({
   cashTransactions: propCashTransactions,
   paymentBatches = [],
   focusedClientTarget = null,
+  viewMode: controlledViewMode,
+  onViewModeChange,
   currentUser = null,
   onOpenClientCollection
 }) {
@@ -74,7 +77,9 @@ export default function ClientReceivablesSubTab({
   const [onlyUnlinkedReceipts, setOnlyUnlinkedReceipts] = useState(false);
   const [cancellingClientPrepId, setCancellingClientPrepId] = useState('');
 
-  const [viewMode, setViewMode] = useState('invoices'); // 'invoices' | 'clients_forecast' | 'all_receipts'
+  const [localViewMode, setLocalViewMode] = useState('invoices'); // 'invoices' | 'clients_forecast' | 'all_receipts'
+  const viewMode = controlledViewMode !== undefined ? controlledViewMode : localViewMode;
+  const setViewMode = onViewModeChange || setLocalViewMode;
   const [searchTerm, setSearchTerm] = useState('');
   const [clientFilter, setClientFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
@@ -737,64 +742,57 @@ export default function ClientReceivablesSubTab({
         </div>
       )}
 
-      {/* Unified View Switcher, Search, Collapsible Filters & Content Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-        <div className="p-3 bg-slate-50/70 border-b border-slate-200 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-200/70">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('invoices')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
-                    viewMode === 'invoices' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {isAr ? `استحقاق الفواتير (${filteredInvoices.length})` : `Invoices & Due Dates (${filteredInvoices.length})`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('clients_forecast')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer ${
-                    viewMode === 'clients_forecast' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {isAr ? `توقعات التحصيل (${clientForecastRows.length})` : `Client Forecast (${clientForecastRows.length})`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('all_receipts')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer inline-flex items-center gap-1.5 ${
-                    viewMode === 'all_receipts' ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Landmark className="w-3.5 h-3.5" />
-                  <span>
+      {/* Level-2 Folder-Style Sub-Subtab Strip & Merged Content Card */}
+      <div>
+        <FolderTabs
+          size="sm"
+          ariaLabel={isAr ? 'طرق عرض مستحقات العملاء' : 'Clients Sub-Views'}
+          activeId={viewMode}
+          onChange={setViewMode}
+          tabs={[
+            {
+              id: 'invoices',
+              label: isAr ? 'استحقاق الفواتير' : 'Invoices & Due Dates',
+              icon: Receipt,
+              count: filteredInvoices.length,
+            },
+            {
+              id: 'clients_forecast',
+              label: isAr ? 'توقعات التحصيل' : 'Client Forecast',
+              icon: TrendingUp,
+              count: clientForecastRows.length,
+            },
+            {
+              id: 'all_receipts',
+              label: isAr ? 'سجل التحصيلات' : 'Receipts Ledger',
+              icon: Landmark,
+              count: clientReceiptsFeed.length,
+            },
+          ]}
+        />
+
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden relative z-10">
+          <div className="p-3 bg-white border-b border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {viewMode === 'all_receipts' && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyUnlinkedReceipts((v) => !v)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                      onlyUnlinkedReceipts
+                        ? 'bg-amber-100 text-amber-900 border-amber-300'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
                     {isAr
-                      ? `سجل التحصيلات (${clientReceiptsFeed.length})`
-                      : `Receipts Ledger (${clientReceiptsFeed.length})`}
-                  </span>
-                </button>
+                      ? onlyUnlinkedReceipts ? '✓ غير المربوطة فقط' : 'تصفية: غير المربوطة'
+                      : onlyUnlinkedReceipts ? '✓ Unlinked Only' : 'Filter: Unlinked'}
+                  </button>
+                )}
               </div>
 
-              {viewMode === 'all_receipts' && (
-                <button
-                  type="button"
-                  onClick={() => setOnlyUnlinkedReceipts((v) => !v)}
-                  className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
-                    onlyUnlinkedReceipts
-                      ? 'bg-amber-100 text-amber-900 border-amber-300'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  {isAr
-                    ? onlyUnlinkedReceipts ? '✓ غير المربوطة فقط' : 'تصفية: غير المربوطة'
-                    : onlyUnlinkedReceipts ? '✓ Unlinked Only' : 'Filter: Unlinked'}
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
+              <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
               <div className="relative min-w-[200px] sm:w-64">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -1251,6 +1249,7 @@ export default function ClientReceivablesSubTab({
             </table>
           </div>
         )}
+      </div>
       </div>
 
       {/* Cash Safe Picker Modal when multiple physical cash safes exist */}

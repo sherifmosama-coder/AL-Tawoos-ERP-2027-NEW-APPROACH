@@ -557,13 +557,15 @@ export default function App() {
       } else if (targetTab === 'dues_tracking' || targetTab === 'dues') {
         setActiveModule('finance');
         setActiveTab('dues_tracking');
+        const subSubTab = getParam('subSubTab') || getParam('view');
         const clientId = getParam('clientId');
         const printVoucher = getParam('printVoucher');
         const printSrc = getParam('printSrc');
-        if (subTab || clientId || recordId || printVoucher) {
+        if (subTab || subSubTab || clientId || recordId || printVoucher) {
           if (typeof window !== 'undefined') {
             window.__appFocusDuesTracking = {
               subTab: subTab || (printVoucher ? 'suppliers' : ''),
+              subSubTab,
               clientId,
               recordId,
               printVoucher,
@@ -575,6 +577,7 @@ export default function App() {
               new CustomEvent('app_focus_dues_tracking', {
                 detail: {
                   subTab: subTab || (printVoucher ? 'suppliers' : ''),
+                  subSubTab,
                   clientId,
                   recordId,
                   printVoucher,
