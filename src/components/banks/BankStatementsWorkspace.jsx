@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -1569,9 +1570,10 @@ export default function BankStatementsWorkspace({
         </>
       )}
 
-      {/* SLIDE-OVER SIDEBAR: CALENDAR ON TOP + STATEMENTS COVERING BELOW */}
-      {isCalendarSidebarOpen && (
+      {/* SLIDE-OVER SIDEBAR: CALENDAR ON TOP + STATEMENTS COVERING BELOW (Portaled to escape ancestor stacking contexts) */}
+      {isCalendarSidebarOpen && typeof document !== 'undefined' && createPortal(
         <div
+          dir={isAr ? 'rtl' : 'ltr'}
           className="fixed inset-0 z-[110] flex justify-start bg-slate-950/45 backdrop-blur-2xs"
           onClick={() => setIsCalendarSidebarOpen(false)}
         >
@@ -1926,7 +1928,8 @@ export default function BankStatementsWorkspace({
               </div>
             </div>
           </aside>
-        </div>
+        </div>,
+        document.body
       )}
         </div>
       </div>

@@ -154,4 +154,7 @@ test('Cash & Bank workflow guards and wiring are intact across backend and front
 
   const captureSrc = fs.readFileSync(new URL('../src/components/banks/ChequeFrameCaptureModal.jsx', import.meta.url), 'utf8');
   assert.match(captureSrc, /z-\[100010\]/);
+
+  const stmtsSrc = fs.readFileSync(new URL('../src/components/banks/BankStatementsWorkspace.jsx', import.meta.url), 'utf8');
+  assert.match(stmtsSrc, /isCalendarSidebarOpen.*createPortal/);
 });
