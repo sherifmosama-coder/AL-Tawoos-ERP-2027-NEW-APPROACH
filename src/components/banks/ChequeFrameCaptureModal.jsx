@@ -26,11 +26,17 @@ export default function ChequeFrameCaptureModal({
   onCaptured = () => {},
   isSaving = false,
   isAr = true,
-  captureKind = 'cheque', // 'cheque' | 'recipient_id'
+  captureKind = 'cheque', // 'cheque' | 'recipient_id' | 'recipient_id_front' | 'recipient_id_back'
 }) {
-  const isRecipientId = captureKind === 'recipient_id';
+  const isRecipientId = String(captureKind || '').startsWith('recipient_id');
+  const isRecipientBack = captureKind === 'recipient_id_back';
   const targetAspect = isRecipientId ? ID_CARD_FRAME_ASPECT : CHEQUE_FRAME_ASPECT;
   const aspectLabel = isRecipientId ? '1.585 : 1' : '2.15 : 1';
+  const defaultFilePrefix = isRecipientBack
+    ? 'recipient-id-back.jpg'
+    : isRecipientId
+    ? 'recipient-id-front.jpg'
+    : 'cheque-frame.jpg';
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const frameBoxRef = useRef(null);
@@ -39,9 +45,7 @@ export default function ChequeFrameCaptureModal({
   const [mode, setMode] = useState('choose'); // 'choose' | 'camera' | 'crop'
   const [cameraError, setCameraError] = useState('');
   const [sourceImgUrl, setSourceImgUrl] = useState('');
-  const [sourceFileName, setSourceFileName] = useState(
-    isRecipientId ? 'recipient-id-card.jpg' : 'cheque-frame.jpg'
-  );
+  const [sourceFileName, setSourceFileName] = useState(defaultFilePrefix);
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
   const [frameBoxSize, setFrameBoxSize] = useState({ width: 0, height: 0 });
   const [videoSize, setVideoSize] = useState({ width: 4, height: 3 });
@@ -71,9 +75,11 @@ export default function ChequeFrameCaptureModal({
       setZoom(1);
       setRotationDeg(0);
       setPan({ x: 0, y: 0 });
+    } else {
+      setSourceFileName(defaultFilePrefix);
     }
     return () => stopCamera();
-  }, [isOpen]);
+  }, [isOpen, defaultFilePrefix]);
 
   useEffect(() => {
     if (mode !== 'camera' || !videoRef.current || !streamRef.current) return;
@@ -329,15 +335,21 @@ export default function ChequeFrameCaptureModal({
             <Camera className="h-5 w-5 text-blue-400 shrink-0" />
             <div>
               <h3 className="font-black text-sm">
-                {isRecipientId
-                  ? (isAr ? 'التقاط وتأطير بطاقة المستلم (اختياري)' : 'Capture & Frame Recipient ID Card (Optional)')
+                {isRecipientBack
+                  ? (isAr ? 'التقاط وتأطير ظهر بطاقة المستلم (اختياري)' : 'Capture & Frame Recipient ID — Back Side')
+                  : isRecipientId
+                  ? (isAr ? 'التقاط وتأطير وجه بطاقة المستلم (اختياري)' : 'Capture & Frame Recipient ID — Front Side')
                   : (isAr ? 'التقاط وتأطير صورة الشيك داخل الإطار' : 'Capture & Frame Cheque Image')}
               </h3>
               <p className="text-[11px] text-slate-300">
-                {isRecipientId
+                {isRecipientBack
                   ? (isAr
-                      ? `اضبط بطاقة الرقم القومي للمستلم داخل الإطار القياسي (${aspectLabel}) لإرفاقها بالإذن`
-                      : `Align the recipient ID card inside the standard ${aspectLabel} frame`)
+                      ? `اضبط ظهر بطاقة الرقم القومي للمستلم داخل الإطار القياسي (${aspectLabel})`
+                      : `Align the back side of the recipient ID card inside the standard ${aspectLabel} frame`)
+                  : isRecipientId
+                  ? (isAr
+                      ? `اضبط وجه بطاقة الرقم القومي للمستلم داخل الإطار القياسي (${aspectLabel})`
+                      : `Align the front side of the recipient ID card inside the standard ${aspectLabel} frame`)
                   : (isAr
                       ? `اضبط حدود الشيك داخل الإطار القياسي (${aspectLabel}) لوضعه في إذن الاستلام وحفظه في الأرشيف`
                       : `Align the cheque inside the predefined ${aspectLabel} frame for the receipt printout & archive`)}
@@ -380,8 +392,10 @@ export default function ChequeFrameCaptureModal({
 
                 <div className="space-y-1">
                   <p className="font-extrabold text-sm text-slate-800">
-                    {isRecipientId
-                      ? (isAr ? `منطقة إطار بطاقة الهوية (${aspectLabel})` : `Predefined ID Card Frame (${aspectLabel})`)
+                    {isRecipientBack
+                      ? (isAr ? `إطار ظهر البطاقة القياسي (${aspectLabel})` : `ID Card Back Frame (${aspectLabel})`)
+                      : isRecipientId
+                      ? (isAr ? `إطار وجه البطاقة القياسي (${aspectLabel})` : `ID Card Front Frame (${aspectLabel})`)
                       : (isAr ? `منطقة إطار الشيك القياسي (${aspectLabel})` : `Predefined Cheque Capture Frame (${aspectLabel})`)}
                   </p>
                   <p className="text-xs text-slate-500">
@@ -617,8 +631,10 @@ export default function ChequeFrameCaptureModal({
                   <span>
                     {isSaving
                       ? (isAr ? 'جاري الحفظ...' : 'Saving...')
-                      : isRecipientId
-                        ? (isAr ? 'اعتماد الإطار وحفظ صورة البطاقة' : 'Confirm Frame & Attach ID')
+                      : isRecipientBack
+                        ? (isAr ? 'اعتماد وحفظ ظهر البطاقة' : 'Confirm & Save ID Back')
+                        : isRecipientId
+                        ? (isAr ? 'اعتماد وحفظ وجه البطاقة' : 'Confirm & Save ID Front')
                         : (isAr ? 'اعتماد الإطار وحفظ صورة الشيك' : 'Confirm Frame & Attach Cheque')}
                   </span>
                 </button>

@@ -1709,9 +1709,14 @@ export const financeAttachChequeCopy = onCall(
     const rawCollection = String(data.targetCollection || "bank_transactions").trim();
     const targetCollection = ALLOWED_COLLECTIONS.has(rawCollection) ? rawCollection : "";
     const targetDocId = String(data.targetDocId || data.txId || "").trim();
-    const mediaKind = String(data.mediaKind || "cheque_copy").trim() === "recipient_id"
-      ? "recipient_id"
-      : "cheque_copy";
+    const ALLOWED_MEDIA_KINDS = new Set([
+      "cheque_copy",
+      "recipient_id",
+      "recipient_id_front",
+      "recipient_id_back",
+    ]);
+    const rawMediaKind = String(data.mediaKind || "cheque_copy").trim();
+    const mediaKind = ALLOWED_MEDIA_KINDS.has(rawMediaKind) ? rawMediaKind : "cheque_copy";
     const att = data.attachment || {};
 
     if (!targetCollection) {
@@ -1731,12 +1736,20 @@ export const financeAttachChequeCopy = onCall(
     const db = getFirestore();
     const nowIso = new Date().toISOString();
     const txRef = db.collection(targetCollection).doc(targetDocId);
-    const isRecipientId = mediaKind === "recipient_id";
-    const idPrefix = isRecipientId ? "RECID" : "CHQCPY";
+    const isRecipientId = mediaKind.startsWith("recipient_id");
+    const isRecipientBack = mediaKind === "recipient_id_back";
+    const idPrefix = isRecipientBack ? "RECIDB" : isRecipientId ? "RECIDF" : "CHQCPY";
 
     const newAtt = {
       id: `${idPrefix}-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-      name: String(att.name || (isRecipientId ? "recipient-id" : "cheque-copy")).slice(0, 140),
+      name: String(
+        att.name ||
+          (isRecipientBack
+            ? "recipient-id-back"
+            : isRecipientId
+            ? "recipient-id-front"
+            : "cheque-copy")
+      ).slice(0, 140),
       mimeType: String(att.mimeType || "application/octet-stream"),
       dataUrl,
       size: Number(att.size) || dataUrl.length,
@@ -1756,11 +1769,15 @@ export const financeAttachChequeCopy = onCall(
       const auditEntry = buildAuditEntry({
         action: isRecipientId ? "recipient_id_attached" : "cheque_copy_attached",
         actor,
-        summaryAr: isRecipientId
-          ? `إرفاق صورة بطاقة المستلم (${newAtt.name})`
+        summaryAr: isRecipientBack
+          ? `إرفاق صورة ظهر بطاقة المستلم (${newAtt.name})`
+          : isRecipientId
+          ? `إرفاق صورة وجه بطاقة المستلم (${newAtt.name})`
           : `إرفاق صورة الشيك المطبوع/الموقع (${newAtt.name})`,
-        summaryEn: isRecipientId
-          ? `Attached recipient ID photo (${newAtt.name})`
+        summaryEn: isRecipientBack
+          ? `Attached recipient ID back photo (${newAtt.name})`
+          : isRecipientId
+          ? `Attached recipient ID front photo (${newAtt.name})`
           : `Attached signed cheque copy (${newAtt.name})`,
         nowIso,
       });

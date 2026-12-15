@@ -1988,3 +1988,15 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
 
 
 
+
+---
+
+## 52. Mobile-Phone Deep-Link (`mobile-phone-deep-link`) & Supplier Receipt Printout Configurator (2026-12-15)
+
+- **Mobile-Phone-Deep-Link Architecture (`MobileDeepLinkQrButton.jsx`, `urlRouting.js`, `App.jsx`, `.agent/skills/mobile-phone-deep-link/SKILL.md`)**:
+  - Formalized as an ERP-wide handoff pattern allowing any desktop workspace to render a scannable `<MobileDeepLinkQrButton />` targeting its exact hash-routed modal/record (`/#banks?module=finance&subTab=journal&recordId=<id>&printVoucher=1` or `/#dues_tracking?module=finance&subTab=suppliers&printVoucher=<id>&printSrc=<src>`).
+  - Combines whitelisted `TAB_ALLOWED_PARAMS`, `App.jsx` hash routing (`window.__appFocus*` + delayed `CustomEvent`), mount-time `getScopedHashParams` cold-load recovery (after Firebase Auth initialization), cleanup on modal close via `syncTabHashParams`, and live `onSnapshot` listeners so mobile camera uploads appear immediately on desktop.
+- **Supplier Payment Receipt Printout & Frame Capture (`SupplierPaymentPrintSlip.jsx`, `ChequeFrameCaptureModal.jsx`, `supplierVoucherPrintHelpers.js`, `financeAttachChequeCopy`)**:
+  - Added optional **Recipient National ID Front & Back** capture (`recipient_id_front` / `recipient_id_back`, `1.585:1` frame) across all supplier payment types (Cheques, Bank Transfers, Cash Disbursements, Prepared Vouchers) with a sequential Front -> optional Back capture flow.
+  - Enforced **Company Copy Only** rendering for Cheque & National ID images (Supplier Copy excludes all captured media) and simplified Company Copy signatures to two boxes (**Recipient Signature** prominent + **Hander Signature**) while retaining **Accountant** & **Approved By** on the Supplier Copy.
+  - Added an **In-Modal `عربي | EN` Language Switcher**, a **Page Split Configurator (`2:1` Company/Supplier default for Cheques vs `1:1` equal split default for Cash/Transfers)** fitting strictly on one A4 page, hierarchical configurator toolbar grouping, EXIF orientation normalization (`createImageBitmap(..., { imageOrientation: 'from-image' })`), and fixed the `BankTransactionsJournal.jsx` hook initialization ordering bug.

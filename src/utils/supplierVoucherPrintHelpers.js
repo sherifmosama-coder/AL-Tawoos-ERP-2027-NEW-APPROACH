@@ -102,8 +102,15 @@ export function computeChequeFrameTransform({
 }
 
 /**
+ * Returns default A4 split layout ('2:1' for Cheques needing image room; '1:1' for Cash/Transfers).
+ */
+export function getDefaultVoucherSplitMode({ isCheque = false } = {}) {
+  return isCheque ? '2:1' : '1:1';
+}
+
+/**
  * Resolves payment method classification, image attachments (`cheque_copy` first),
- * print unlock eligibility (`canPrint`), and Arabic/English undertaking clauses.
+ * Front & Back Recipient ID images, print unlock eligibility (`canPrint`), and Arabic/English undertaking clauses.
  */
 export function resolveSupplierPaymentPrintMeta({
   voucherTarget = {},
@@ -112,6 +119,8 @@ export function resolveSupplierPaymentPrintMeta({
   batchDoc = null,
   selectedImageUrl = '',
   selectedRecipientIdUrl = '',
+  selectedRecipientIdFrontUrl = '',
+  selectedRecipientIdBackUrl = '',
   includeRecipientId = true,
 } = {}) {
   const channel = String(voucherTarget.channel || batchDoc?.paymentMethod || '').toLowerCase();
@@ -136,7 +145,8 @@ export function resolveSupplierPaymentPrintMeta({
   ];
   const seenUrls = new Set();
   const chequeAttachments = [];
-  const recipientIdAttachments = [];
+  const recipientIdFrontAttachments = [];
+  const recipientIdBackAttachments = [];
   rawAttachments.forEach((att, idx) => {
     if (!att) return;
     const url = String(att.dataUrl || att.url || '').trim();
@@ -146,14 +156,24 @@ export function resolveSupplierPaymentPrintMeta({
     if (!isImage) return;
     seenUrls.add(url);
     const kind = att.kind || 'attachment';
+    const isBack = kind === 'recipient_id_back';
+    const isFront = kind === 'recipient_id' || kind === 'recipient_id_front';
     const item = {
       id: att.id || `att-${idx}`,
-      name: att.name || (kind === 'recipient_id' ? `Recipient ID ${idx + 1}` : `Cheque Copy ${idx + 1}`),
+      name:
+        att.name ||
+        (isBack
+          ? `Recipient ID Back ${idx + 1}`
+          : isFront
+          ? `Recipient ID Front ${idx + 1}`
+          : `Cheque Copy ${idx + 1}`),
       dataUrl: url,
       kind,
     };
-    if (kind === 'recipient_id') {
-      recipientIdAttachments.push(item);
+    if (isBack) {
+      recipientIdBackAttachments.push(item);
+    } else if (isFront) {
+      recipientIdFrontAttachments.push(item);
     } else {
       chequeAttachments.push(item);
     }
@@ -165,11 +185,19 @@ export function resolveSupplierPaymentPrintMeta({
     return 0;
   });
 
+  const recipientIdAttachments = [
+    ...recipientIdFrontAttachments,
+    ...recipientIdBackAttachments,
+  ];
+
   const resolvedSelectedImage =
     selectedImageUrl || chequeAttachments[0]?.dataUrl || '';
-  const resolvedRecipientIdImage = includeRecipientId === false
+  const resolvedRecipientIdFrontImage = includeRecipientId === false
     ? ''
-    : (selectedRecipientIdUrl || recipientIdAttachments[0]?.dataUrl || '');
+    : (selectedRecipientIdFrontUrl || selectedRecipientIdUrl || recipientIdFrontAttachments[0]?.dataUrl || '');
+  const resolvedRecipientIdBackImage = includeRecipientId === false
+    ? ''
+    : (selectedRecipientIdBackUrl || recipientIdBackAttachments[0]?.dataUrl || '');
 
   const canPrint = !isCheque || Boolean(resolvedSelectedImage);
 
@@ -194,9 +222,13 @@ export function resolveSupplierPaymentPrintMeta({
     isCash,
     imageAttachments: chequeAttachments,
     chequeAttachments,
+    recipientIdFrontAttachments,
+    recipientIdBackAttachments,
     recipientIdAttachments,
     resolvedSelectedImage,
-    resolvedRecipientIdImage,
+    resolvedRecipientIdFrontImage,
+    resolvedRecipientIdBackImage,
+    resolvedRecipientIdImage: resolvedRecipientIdFrontImage,
     canPrint,
     allocatedItems,
     undertakingAr,

@@ -110,6 +110,33 @@ export default function BankTransactionsJournal({
     onClearInitialFilterSeed();
   }, [initialFilterSeed, onClearInitialFilterSeed]);
 
+  // Inline / Modal / Popover / Audit States (declared above all useEffects to avoid TDZ)
+  const [isAddingInline, setIsAddingInline] = useState(false);
+  const [editingInlineId, setEditingInlineId] = useState(null);
+  const [fullModalState, setFullModalState] = useState({ isOpen: false, mode: 'create', seed: null });
+  const [activePopover, setActivePopover] = useState({ anchorRect: null, chipType: null, txId: null });
+  const [auditModalTxId, setAuditModalTxId] = useState(null);
+  const [overflowMenu, setOverflowMenu] = useState({ txId: null, rect: null });
+  const [reverseModal, setReverseModal] = useState({ tx: null, targetStatus: 'cancelled', reason: '' });
+  const [previewAttachment, setPreviewAttachment] = useState(null);
+  const [printVoucherTx, setPrintVoucherTx] = useState(null);
+  const [pendingPrintTxId, setPendingPrintTxId] = useState(() => {
+    if (typeof window !== 'undefined' && window.__appPrintBankTxId) {
+      const id = window.__appPrintBankTxId;
+      delete window.__appPrintBankTxId;
+      return id;
+    }
+    const hp = getScopedHashParams(['banks']);
+    const pv = hp.get('printVoucher');
+    return pv === '1' || pv === 'true' ? (hp.get('recordId') || '') : '';
+  });
+  const [highlightedTxId, setHighlightedTxId] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [feedback, setFeedback] = useState({ type: '', text: '' });
+
+  const rowRefs = useRef({});
+  const menuRef = useRef(null);
+
   useEffect(() => {
     const focusTx = (targetId) => {
       if (!targetId) return;
@@ -179,33 +206,6 @@ export default function BankTransactionsJournal({
     reconciliationContext?.bankAccountId,
     reconciliationContext?.periodEnd,
   ]);
-
-  // Inline / Modal / Popover / Audit States
-  const [isAddingInline, setIsAddingInline] = useState(false);
-  const [editingInlineId, setEditingInlineId] = useState(null);
-  const [fullModalState, setFullModalState] = useState({ isOpen: false, mode: 'create', seed: null });
-  const [activePopover, setActivePopover] = useState({ anchorRect: null, chipType: null, txId: null });
-  const [auditModalTxId, setAuditModalTxId] = useState(null);
-  const [overflowMenu, setOverflowMenu] = useState({ txId: null, rect: null });
-  const [reverseModal, setReverseModal] = useState({ tx: null, targetStatus: 'cancelled', reason: '' });
-  const [previewAttachment, setPreviewAttachment] = useState(null);
-  const [printVoucherTx, setPrintVoucherTx] = useState(null);
-  const [pendingPrintTxId, setPendingPrintTxId] = useState(() => {
-    if (typeof window !== 'undefined' && window.__appPrintBankTxId) {
-      const id = window.__appPrintBankTxId;
-      delete window.__appPrintBankTxId;
-      return id;
-    }
-    const hp = getScopedHashParams(['banks']);
-    const pv = hp.get('printVoucher');
-    return pv === '1' || pv === 'true' ? (hp.get('recordId') || '') : '';
-  });
-  const [highlightedTxId, setHighlightedTxId] = useState(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const [feedback, setFeedback] = useState({ type: '', text: '' });
-
-  const rowRefs = useRef({});
-  const menuRef = useRef(null);
 
   useEffect(() => {
     if (!overflowMenu.txId) return undefined;

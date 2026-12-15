@@ -11,11 +11,11 @@ import {
   Vault,
   FileText,
   Image as ImageIcon,
-  QrCode,
   CreditCard,
-  Copy,
   Eye,
   EyeOff,
+  Languages,
+  Columns2,
 } from 'lucide-react';
 import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -24,9 +24,11 @@ import { tafqeetArabic } from '../utils/tafqeet';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal';
+import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
 import {
   ID_CARD_FRAME_ASPECT,
   buildSupplierVoucherQrUrl,
+  getDefaultVoucherSplitMode,
   resolveSupplierPaymentPrintMeta,
 } from '../utils/supplierVoucherPrintHelpers';
 
@@ -47,16 +49,23 @@ export default function SupplierPaymentPrintSlip({
   const [fetchedSupplier, setFetchedSupplier] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [qrTargetUrl, setQrTargetUrl] = useState('');
-  const [showMobileQrPanel, setShowMobileQrPanel] = useState(false);
-  const [copiedQrUrl, setCopiedQrUrl] = useState(false);
+
+  // In-modal language & A4 split controls
+  const [modalIsAr, setModalIsAr] = useState(Boolean(isAr));
+  const [splitRatio, setSplitRatio] = useState('1:1'); // '2:1' | '1:1'
+  const [hasManualSplitChoice, setHasManualSplitChoice] = useState(false);
 
   const [selectedImageUrl, setSelectedImageUrl] = useState('');
   const [capturedLocalAtt, setCapturedLocalAtt] = useState(null);
-  const [selectedRecipientIdUrl, setSelectedRecipientIdUrl] = useState('');
-  const [capturedLocalIdAtt, setCapturedLocalIdAtt] = useState(null);
-  const [includeRecipientId, setIncludeRecipientId] = useState(true);
 
-  const [captureModalKind, setCaptureModalKind] = useState(''); // '' | 'cheque' | 'recipient_id'
+  const [selectedRecipientIdFrontUrl, setSelectedRecipientIdFrontUrl] = useState('');
+  const [selectedRecipientIdBackUrl, setSelectedRecipientIdBackUrl] = useState('');
+  const [capturedLocalIdFrontAtt, setCapturedLocalIdFrontAtt] = useState(null);
+  const [capturedLocalIdBackAtt, setCapturedLocalIdBackAtt] = useState(null);
+  const [includeRecipientId, setIncludeRecipientId] = useState(true);
+  const [promptBackIdCapture, setPromptBackIdCapture] = useState(false);
+
+  const [captureModalKind, setCaptureModalKind] = useState(''); // '' | 'cheque' | 'recipient_id_front' | 'recipient_id_back'
   const [isAttachingCopy, setIsAttachingCopy] = useState(false);
   const [attachStatusMsg, setAttachStatusMsg] = useState({ type: '', text: '' });
 
@@ -93,6 +102,14 @@ export default function SupplierPaymentPrintSlip({
       ''
   ).trim();
 
+  // Sync modal defaults whenever a voucher opens
+  useEffect(() => {
+    if (!isOpen) return;
+    setModalIsAr(Boolean(isAr));
+    setHasManualSplitChoice(false);
+    setPromptBackIdCapture(false);
+  }, [isOpen, isAr, voucherTarget?.sourceId]);
+
   // Live Firestore subscriptions so photos captured on mobile via QR appear immediately on desktop
   useEffect(() => {
     if (!isOpen || !voucherTarget) {
@@ -102,11 +119,12 @@ export default function SupplierPaymentPrintSlip({
       setFetchedSupplier(null);
       setSelectedImageUrl('');
       setCapturedLocalAtt(null);
-      setSelectedRecipientIdUrl('');
-      setCapturedLocalIdAtt(null);
+      setSelectedRecipientIdFrontUrl('');
+      setSelectedRecipientIdBackUrl('');
+      setCapturedLocalIdFrontAtt(null);
+      setCapturedLocalIdBackAtt(null);
       setIncludeRecipientId(true);
-      setShowMobileQrPanel(false);
-      setCopiedQrUrl(false);
+      setPromptBackIdCapture(false);
       setAttachStatusMsg({ type: '', text: '' });
       return undefined;
     }
@@ -197,7 +215,8 @@ export default function SupplierPaymentPrintSlip({
     if (!voucherTarget) return null;
     const localExtras = [];
     if (capturedLocalAtt) localExtras.push(capturedLocalAtt);
-    if (capturedLocalIdAtt) localExtras.push(capturedLocalIdAtt);
+    if (capturedLocalIdFrontAtt) localExtras.push(capturedLocalIdFrontAtt);
+    if (capturedLocalIdBackAtt) localExtras.push(capturedLocalIdBackAtt);
     if (localExtras.length === 0) return voucherTarget;
     return {
       ...voucherTarget,
@@ -206,7 +225,7 @@ export default function SupplierPaymentPrintSlip({
         ...(Array.isArray(voucherTarget.attachments) ? voucherTarget.attachments : []),
       ],
     };
-  }, [voucherTarget, capturedLocalAtt, capturedLocalIdAtt]);
+  }, [voucherTarget, capturedLocalAtt, capturedLocalIdFrontAtt, capturedLocalIdBackAtt]);
 
   const printMeta = useMemo(
     () =>
@@ -216,14 +235,32 @@ export default function SupplierPaymentPrintSlip({
         cashDoc,
         batchDoc,
         selectedImageUrl,
-        selectedRecipientIdUrl,
+        selectedRecipientIdFrontUrl,
+        selectedRecipientIdBackUrl,
         includeRecipientId,
       }),
-    [effectiveTarget, bankDoc, cashDoc, batchDoc, selectedImageUrl, selectedRecipientIdUrl, includeRecipientId]
+    [
+      effectiveTarget,
+      bankDoc,
+      cashDoc,
+      batchDoc,
+      selectedImageUrl,
+      selectedRecipientIdFrontUrl,
+      selectedRecipientIdBackUrl,
+      includeRecipientId,
+    ]
   );
+
+  // Set default 2:1 (Cheques) or 1:1 (Cash/Transfer) until user switches manually
+  useEffect(() => {
+    if (!isOpen || hasManualSplitChoice) return;
+    setSplitRatio(getDefaultVoucherSplitMode({ isCheque: printMeta.isCheque }));
+  }, [isOpen, printMeta.isCheque, hasManualSplitChoice]);
 
   if (!isOpen || !voucherTarget || typeof document === 'undefined') return null;
 
+  const slipIsAr = modalIsAr;
+  const isTwoToOne = splitRatio === '2:1';
   const activeSupplier = supplier || fetchedSupplier || {};
   const amount = Math.max(
     0,
@@ -278,19 +315,36 @@ export default function SupplierPaymentPrintSlip({
     supplierId ||
     '—';
 
-  const companyName = isAr
+  const companyName = slipIsAr
     ? companyProfile.tradeNameAr || companyProfile.legalName
     : companyProfile.tradeNameEn || companyProfile.legalName;
 
+  const hasAnyIdAttachments = printMeta.recipientIdAttachments.length > 0;
+  const hasVisibleIdFront = Boolean(printMeta.resolvedRecipientIdFrontImage);
+  const hasVisibleIdBack = Boolean(printMeta.resolvedRecipientIdBackImage);
+  const hasAnyVisibleId = hasVisibleIdFront || hasVisibleIdBack;
+
   const handleFrameCaptured = async (capturedAtt) => {
-    const isIdMode = captureModalKind === 'recipient_id';
-    const mediaKind = isIdMode ? 'recipient_id' : 'cheque_copy';
+    const activeKind = captureModalKind || 'cheque';
+    const isIdFront = activeKind === 'recipient_id_front' || activeKind === 'recipient_id';
+    const isIdBack = activeKind === 'recipient_id_back';
+    const mediaKind = isIdBack
+      ? 'recipient_id_back'
+      : isIdFront
+      ? 'recipient_id_front'
+      : 'cheque_copy';
     const localObj = { ...capturedAtt, kind: mediaKind, id: `LOCAL-${Date.now()}` };
 
-    if (isIdMode) {
-      setCapturedLocalIdAtt(localObj);
-      setSelectedRecipientIdUrl(capturedAtt.dataUrl);
+    if (isIdFront) {
+      setCapturedLocalIdFrontAtt(localObj);
+      setSelectedRecipientIdFrontUrl(capturedAtt.dataUrl);
       setIncludeRecipientId(true);
+      setPromptBackIdCapture(true);
+    } else if (isIdBack) {
+      setCapturedLocalIdBackAtt(localObj);
+      setSelectedRecipientIdBackUrl(capturedAtt.dataUrl);
+      setIncludeRecipientId(true);
+      setPromptBackIdCapture(false);
     } else {
       setCapturedLocalAtt(localObj);
       setSelectedImageUrl(capturedAtt.dataUrl);
@@ -322,11 +376,15 @@ export default function SupplierPaymentPrintSlip({
       });
       setAttachStatusMsg({
         type: 'success',
-        text: isIdMode
-          ? (isAr
-              ? `تم حفظ صورة بطاقة المستلم على السجل (${persistDocId}) ✓`
-              : `Recipient ID photo archived on ${persistDocId} ✓`)
-          : (isAr
+        text: isIdBack
+          ? (slipIsAr
+              ? `تم حفظ صورة ظهر البطاقة على السجل (${persistDocId}) ✓`
+              : `Recipient ID back archived on ${persistDocId} ✓`)
+          : isIdFront
+          ? (slipIsAr
+              ? `تم حفظ صورة وجه البطاقة على السجل (${persistDocId}) ✓`
+              : `Recipient ID front archived on ${persistDocId} ✓`)
+          : (slipIsAr
               ? `تم حفظ صورة الشيك المؤطرة على السجل (${persistDocId}) ✓`
               : `Framed cheque copy archived on ${persistDocId} ✓`),
       });
@@ -335,7 +393,7 @@ export default function SupplierPaymentPrintSlip({
         type: 'error',
         text:
           err?.message ||
-          (isAr
+          (slipIsAr
             ? 'تعذر أرشفة الصورة في السجل لكنها جاهزة للطباعة.'
             : 'Could not archive image to record; ready for print.'),
       });
@@ -349,17 +407,42 @@ export default function SupplierPaymentPrintSlip({
     window.print();
   };
 
-  const visibleGrnRows = printMeta.allocatedItems.slice(0, printMeta.isCheque ? 4 : 6);
-  const extraGrnCount = Math.max(0, printMeta.allocatedItems.length - visibleGrnRows.length);
-
   const renderHalfVoucher = (halfType) => {
     const isOriginal = halfType === 'original';
+    const isCompactSupplierCopy = !isOriginal && isTwoToOne;
+    const isExpandedCompanyCopy = isOriginal && isTwoToOne;
+
+    const halfHeightClass = isOriginal
+      ? isTwoToOne
+        ? 'h-[184mm]'
+        : 'h-[132mm]'
+      : isTwoToOne
+      ? 'h-[80mm]'
+      : 'h-[132mm]';
+
+    const maxRows = isOriginal
+      ? isTwoToOne
+        ? 6
+        : 4
+      : isTwoToOne
+      ? 2
+      : 6;
+    const visibleGrnRows = printMeta.allocatedItems.slice(0, maxRows);
+    const extraGrnCount = Math.max(0, printMeta.allocatedItems.length - visibleGrnRows.length);
 
     return (
-      <div className="flex flex-col justify-between h-[132mm] px-4 py-2.5 border-2 border-slate-800 rounded-xl bg-white text-slate-900 relative overflow-hidden">
-        <div className="space-y-1.5">
+      <div
+        className={`flex flex-col justify-between ${halfHeightClass} ${
+          isCompactSupplierCopy ? 'px-3.5 py-2' : 'px-4 py-2.5'
+        } border-2 border-slate-800 rounded-xl bg-white text-slate-900 relative overflow-hidden`}
+      >
+        <div className={isCompactSupplierCopy ? 'space-y-1' : 'space-y-1.5'}>
           {/* Top Header */}
-          <div className="flex items-center justify-between border-b-2 border-slate-800 pb-2 gap-2">
+          <div
+            className={`flex items-center justify-between border-b-2 border-slate-800 ${
+              isCompactSupplierCopy ? 'pb-1' : 'pb-1.5'
+            } gap-2`}
+          >
             <div className="flex items-center min-w-0 shrink-0">
               <img
                 src="/logo.svg"
@@ -367,17 +450,17 @@ export default function SupplierPaymentPrintSlip({
                 onError={(e) => {
                   e.currentTarget.src = '/logo-inverted.svg';
                 }}
-                className="h-9 w-auto max-w-[115px] object-contain shrink-0"
+                className={`${isCompactSupplierCopy ? 'h-7 max-w-[96px]' : 'h-9 max-w-[115px]'} w-auto object-contain shrink-0`}
               />
             </div>
 
             <div className="text-center shrink-0">
               <h2 className="text-xs font-black text-slate-900 tracking-tight">
                 {printMeta.isCheque
-                  ? (isAr ? 'إيصال استلام شيك' : 'CHEQUE RECEIPT')
+                  ? (slipIsAr ? 'إيصال استلام شيك' : 'CHEQUE RECEIPT')
                   : printMeta.isCash
-                  ? (isAr ? 'سند صرف نقدي' : 'CASH PAYMENT')
-                  : (isAr ? 'إشعار سداد بنكي' : 'TRANSFER RECEIPT')}
+                  ? (slipIsAr ? 'سند صرف نقدي' : 'CASH PAYMENT')
+                  : (slipIsAr ? 'إشعار سداد بنكي' : 'TRANSFER RECEIPT')}
               </h2>
               <span
                 className={`mt-0.5 inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold border ${
@@ -387,8 +470,8 @@ export default function SupplierPaymentPrintSlip({
                 }`}
               >
                 {isOriginal
-                  ? (isAr ? 'أصل الشركة' : 'COMPANY COPY')
-                  : (isAr ? 'صورة المورد' : 'SUPPLIER COPY')}
+                  ? (slipIsAr ? 'أصل الشركة' : 'COMPANY COPY')
+                  : (slipIsAr ? 'صورة المورد' : 'SUPPLIER COPY')}
               </span>
             </div>
 
@@ -398,19 +481,27 @@ export default function SupplierPaymentPrintSlip({
                 <div className="text-slate-600">{paymentDate}</div>
               </div>
               {qrDataUrl && (
-                <img src={qrDataUrl} alt="ERP QR" className="w-9 h-9 border border-slate-300 rounded p-0.5 bg-white shrink-0" />
+                <img
+                  src={qrDataUrl}
+                  alt="ERP QR"
+                  className={`${isCompactSupplierCopy ? 'w-7 h-7' : 'w-9 h-9'} border border-slate-300 rounded p-0.5 bg-white shrink-0`}
+                />
               )}
             </div>
           </div>
 
           {/* Concise Supplier, Channel & Amount Row */}
-          <div className="grid grid-cols-12 gap-2 bg-slate-50/90 border border-slate-300 rounded-lg px-2.5 py-1.5 text-[10.5px]">
+          <div
+            className={`grid grid-cols-12 gap-2 bg-slate-50/90 border border-slate-300 rounded-lg px-2.5 ${
+              isCompactSupplierCopy ? 'py-1 text-[10px]' : 'py-1.5 text-[10.5px]'
+            }`}
+          >
             <div className="col-span-5">
-              <span className="text-slate-500 text-[9px] block">{isAr ? 'المورد:' : 'Supplier:'}</span>
+              <span className="text-slate-500 text-[9px] block">{slipIsAr ? 'المورد:' : 'Supplier:'}</span>
               <span className="font-black text-slate-900 truncate block">{supplierDisplayName}</span>
             </div>
             <div className="col-span-4">
-              <span className="text-slate-500 text-[9px] block">{isAr ? 'الحساب / المرجع:' : 'Account / Ref:'}</span>
+              <span className="text-slate-500 text-[9px] block">{slipIsAr ? 'الحساب / المرجع:' : 'Account / Ref:'}</span>
               <span className="font-bold text-slate-900 truncate block">{accountLabel}</span>
               <div className="text-[9.5px] font-mono text-slate-700 flex flex-wrap gap-x-2">
                 {refSerial && <span>#{refSerial}</span>}
@@ -420,7 +511,7 @@ export default function SupplierPaymentPrintSlip({
               </div>
             </div>
             <div className="col-span-3 text-end">
-              <span className="text-slate-500 text-[9px] block">{isAr ? 'المبلغ:' : 'Amount:'}</span>
+              <span className="text-slate-500 text-[9px] block">{slipIsAr ? 'المبلغ:' : 'Amount:'}</span>
               <span className="font-mono font-black text-sm text-slate-900">
                 {amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
@@ -429,20 +520,163 @@ export default function SupplierPaymentPrintSlip({
           </div>
 
           {/* Concise Tafqeet Bar */}
-          <div className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-[10px] truncate">
+          <div className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-0.5 text-[10px] truncate">
             <span className="font-extrabold text-slate-900">{tafqeetText}</span>
           </div>
 
-          {/* Middle Body: GRNs Table + Predefined Cheque Picture Frame */}
-          <div className={`grid gap-2.5 items-stretch ${printMeta.isCheque ? 'grid-cols-12' : 'grid-cols-1'}`}>
-            <div className={printMeta.isCheque ? 'col-span-5' : ''}>
+          {/* Middle Body: GRNs Table + Company-Only Images (Cheque / ID Front & Back) */}
+          {isOriginal ? (
+            <div className="space-y-2">
+              <div
+                className={`grid gap-2.5 items-stretch ${
+                  printMeta.isCheque ? 'grid-cols-12' : 'grid-cols-1'
+                }`}
+              >
+                <div className={printMeta.isCheque ? 'col-span-5' : ''}>
+                  {visibleGrnRows.length > 0 ? (
+                    <table className="w-full border-collapse border border-slate-300 text-[9.5px]">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-800 font-bold">
+                          <th className="border border-slate-300 px-1.5 py-0.5 text-start">
+                            {slipIsAr ? 'المستند' : 'Doc'}
+                          </th>
+                          <th className="border border-slate-300 px-1.5 py-0.5 text-center">
+                            {slipIsAr ? 'النوع' : 'Type'}
+                          </th>
+                          <th className="border border-slate-300 px-1.5 py-0.5 text-end">
+                            {slipIsAr ? 'القيمة' : 'Amt'}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleGrnRows.map((item, i) => {
+                          const amtVal = Number(item.releasedAmount ?? item.allocatedAmount ?? item.amount ?? 0);
+                          const isRet = String(item.docType || '').toLowerCase().includes('return');
+                          return (
+                            <tr key={item.trancheId || item.id || i} className="font-mono">
+                              <td className="border border-slate-300 px-1.5 py-0.5 font-bold truncate max-w-[95px]">
+                                {item.docId || item.trancheId || '—'}
+                              </td>
+                              <td className="border border-slate-300 px-1 py-0.5 text-center font-sans">
+                                {isRet ? (slipIsAr ? 'مرتجع' : 'RTN') : (slipIsAr ? 'استلام' : 'GRN')}
+                              </td>
+                              <td
+                                className={`border border-slate-300 px-1.5 py-0.5 text-end font-bold ${
+                                  isRet ? 'text-rose-700' : 'text-slate-900'
+                                }`}
+                              >
+                                {isRet ? '-' : ''}
+                                {Math.abs(amtVal).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {extraGrnCount > 0 && (
+                          <tr>
+                            <td colSpan={3} className="border border-slate-300 px-1.5 py-0.5 text-center text-[9px] text-slate-500 font-bold">
+                              +{extraGrnCount} {slipIsAr ? 'أخرى' : 'more'}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div
+                      className={`h-full ${
+                        isExpandedCompanyCopy ? 'min-h-[40mm]' : 'min-h-[30mm]'
+                      } border border-dashed border-slate-300 rounded-lg bg-slate-50/70 flex items-center justify-center p-2 text-center`}
+                    >
+                      <span className="text-[10px] font-bold text-slate-600">
+                        {slipIsAr ? 'دفعة تحت الحساب' : 'On-Account Payment'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {printMeta.isCheque && (
+                  <div className="col-span-7 flex flex-col">
+                    <div
+                      style={{
+                        aspectRatio: '2.15 / 1',
+                        maxHeight: isExpandedCompanyCopy ? '66mm' : '46mm',
+                      }}
+                      className="w-full border border-slate-400 rounded-lg bg-white overflow-hidden flex items-center justify-center mx-auto"
+                    >
+                      {printMeta.resolvedSelectedImage ? (
+                        <img
+                          src={printMeta.resolvedSelectedImage}
+                          alt="Framed Cheque Copy"
+                          className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center p-2 text-center text-rose-700">
+                          <Camera className="h-5 w-5 mb-1 opacity-75" />
+                          <span className="text-[9.5px] font-extrabold">
+                            {slipIsAr ? 'صورة الشيك مطلوبة' : 'Cheque picture required'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Dedicated spacious ID Front + Back row in 2:1 Expanded Company Copy */}
+              {isExpandedCompanyCopy && hasAnyVisibleId && (
+                <div className="flex items-center justify-end gap-3 pt-1">
+                  {hasVisibleIdFront && (
+                    <div className="flex flex-col items-center">
+                      <div
+                        style={{ aspectRatio: `${ID_CARD_FRAME_ASPECT} / 1` }}
+                        className="w-[46mm] border border-slate-400 rounded-md overflow-hidden bg-white flex items-center justify-center"
+                      >
+                        <img
+                          src={printMeta.resolvedRecipientIdFrontImage}
+                          alt="Recipient ID Front"
+                          className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
+                        />
+                      </div>
+                      <span className="text-[8px] font-bold text-slate-600 mt-0.5">
+                        {slipIsAr ? 'بطاقة المستلم (الوجه)' : 'Recipient ID (Front)'}
+                      </span>
+                    </div>
+                  )}
+                  {hasVisibleIdBack && (
+                    <div className="flex flex-col items-center">
+                      <div
+                        style={{ aspectRatio: `${ID_CARD_FRAME_ASPECT} / 1` }}
+                        className="w-[46mm] border border-slate-400 rounded-md overflow-hidden bg-white flex items-center justify-center"
+                      >
+                        <img
+                          src={printMeta.resolvedRecipientIdBackImage}
+                          alt="Recipient ID Back"
+                          className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
+                        />
+                      </div>
+                      <span className="text-[8px] font-bold text-slate-600 mt-0.5">
+                        {slipIsAr ? 'بطاقة المستلم (الخلف)' : 'Recipient ID (Back)'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            /* Supplier Copy: NEVER renders Cheque image or ID photos */
+            <div>
               {visibleGrnRows.length > 0 ? (
-                <table className="w-full border-collapse border border-slate-300 text-[9.5px]">
+                <table className="w-full border-collapse border border-slate-300 text-[9px]">
                   <thead>
                     <tr className="bg-slate-100 text-slate-800 font-bold">
-                      <th className="border border-slate-300 px-1.5 py-0.5 text-start">{isAr ? 'المستند' : 'Doc'}</th>
-                      <th className="border border-slate-300 px-1.5 py-0.5 text-center">{isAr ? 'النوع' : 'Type'}</th>
-                      <th className="border border-slate-300 px-1.5 py-0.5 text-end">{isAr ? 'القيمة' : 'Amt'}</th>
+                      <th className="border border-slate-300 px-1.5 py-0.5 text-start">
+                        {slipIsAr ? 'المستند' : 'Doc'}
+                      </th>
+                      <th className="border border-slate-300 px-1.5 py-0.5 text-center">
+                        {slipIsAr ? 'النوع' : 'Type'}
+                      </th>
+                      <th className="border border-slate-300 px-1.5 py-0.5 text-end">
+                        {slipIsAr ? 'القيمة' : 'Amt'}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -451,13 +685,17 @@ export default function SupplierPaymentPrintSlip({
                       const isRet = String(item.docType || '').toLowerCase().includes('return');
                       return (
                         <tr key={item.trancheId || item.id || i} className="font-mono">
-                          <td className="border border-slate-300 px-1.5 py-0.5 font-bold truncate max-w-[90px]">
+                          <td className="border border-slate-300 px-1.5 py-0.5 font-bold truncate max-w-[110px]">
                             {item.docId || item.trancheId || '—'}
                           </td>
                           <td className="border border-slate-300 px-1 py-0.5 text-center font-sans">
-                            {isRet ? (isAr ? 'مرتجع' : 'RTN') : (isAr ? 'استلام' : 'GRN')}
+                            {isRet ? (slipIsAr ? 'مرتجع' : 'RTN') : (slipIsAr ? 'استلام' : 'GRN')}
                           </td>
-                          <td className={`border border-slate-300 px-1.5 py-0.5 text-end font-bold ${isRet ? 'text-rose-700' : 'text-slate-900'}`}>
+                          <td
+                            className={`border border-slate-300 px-1.5 py-0.5 text-end font-bold ${
+                              isRet ? 'text-rose-700' : 'text-slate-900'
+                            }`}
+                          >
                             {isRet ? '-' : ''}
                             {Math.abs(amtVal).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                           </td>
@@ -466,101 +704,109 @@ export default function SupplierPaymentPrintSlip({
                     })}
                     {extraGrnCount > 0 && (
                       <tr>
-                        <td colSpan={3} className="border border-slate-300 px-1.5 py-0.5 text-center text-[9px] text-slate-500 font-bold">
-                          +{extraGrnCount} {isAr ? 'أخرى' : 'more'}
+                        <td colSpan={3} className="border border-slate-300 px-1.5 py-0.5 text-center text-[8.5px] text-slate-500 font-bold">
+                          +{extraGrnCount} {slipIsAr ? 'مستندات أخرى' : 'more documents'}
                         </td>
                       </tr>
                     )}
                   </tbody>
                 </table>
               ) : (
-                <div className="h-full min-h-[36mm] border border-dashed border-slate-300 rounded-lg bg-slate-50/70 flex items-center justify-center p-2 text-center">
+                <div
+                  className={`${
+                    isCompactSupplierCopy ? 'min-h-[10mm] py-1.5' : 'min-h-[26mm] p-2'
+                  } border border-dashed border-slate-300 rounded-lg bg-slate-50/70 flex items-center justify-center text-center`}
+                >
                   <span className="text-[10px] font-bold text-slate-600">
-                    {isAr ? 'دفعة تحت الحساب' : 'On-Account Payment'}
+                    {slipIsAr ? 'دفعة تحت الحساب' : 'On-Account Payment'}
                   </span>
                 </div>
               )}
             </div>
-
-            {printMeta.isCheque && (
-              <div className="col-span-7 flex flex-col">
-                <div
-                  style={{ aspectRatio: '2.15 / 1', maxHeight: '49mm' }}
-                  className="w-full border border-slate-400 rounded-lg bg-white overflow-hidden flex items-center justify-center mx-auto"
-                >
-                  {printMeta.resolvedSelectedImage ? (
-                    <img
-                      src={printMeta.resolvedSelectedImage}
-                      alt="Framed Cheque Copy"
-                      className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center p-2 text-center text-rose-700">
-                      <Camera className="h-5 w-5 mb-1 opacity-75" />
-                      <span className="text-[9.5px] font-extrabold">
-                        {isAr ? 'صورة الشيك مطلوبة' : 'Cheque picture required'}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+          )}
         </div>
 
         {/* Bottom Acknowledgment & Signature Section (Signatures Only — No Stamps) */}
         {isOriginal ? (
-          <div className="pt-1.5 border-t border-slate-300 flex items-end justify-between gap-2.5 text-[9.5px]">
-            <div className="flex-1 min-w-0 space-y-1">
+          <div className="pt-1.5 border-t border-slate-300 flex items-end justify-between gap-3 text-[9.5px]">
+            <div className="flex-1 min-w-0 space-y-1.5">
               <p className="font-bold text-slate-800 truncate">
-                {isAr ? printMeta.undertakingAr : printMeta.undertakingEn}
+                {slipIsAr ? printMeta.undertakingAr : printMeta.undertakingEn}
               </p>
-              <div className="grid grid-cols-12 gap-2 items-end pt-0.5 font-semibold text-slate-700">
-                <div className="col-span-4">
-                  <span>{isAr ? 'اسم المستلم:' : 'Recipient:'}</span>
-                  <div className="border-b border-dashed border-slate-400 mt-3" />
+              {/* Strictly 2 Signatures: Prominent Recipient Signature + Hander Signature */}
+              <div className="grid grid-cols-12 gap-4 items-end pt-0.5">
+                <div className="col-span-7 bg-slate-50/80 border border-slate-300 rounded-lg px-3 py-1.5">
+                  <span className="block font-black text-[10px] text-slate-900">
+                    {slipIsAr ? 'توقيع المستلم (إقرار بالاستلام):' : 'Recipient Signature (Acknowledgment):'}
+                  </span>
+                  <div className={`border-b-2 border-dashed border-slate-500 ${isExpandedCompanyCopy ? 'mt-6' : 'mt-4'}`} />
                 </div>
-                <div className="col-span-3">
-                  <span>{isAr ? 'الرقم القومي:' : 'National ID:'}</span>
-                  <div className="border-b border-dashed border-slate-400 mt-3" />
-                </div>
-                <div className="col-span-3">
-                  <span>{isAr ? 'توقيع المستلم:' : 'Recipient Sign:'}</span>
-                  <div className="border-b border-dashed border-slate-400 mt-3" />
-                </div>
-                <div className="col-span-2 text-center">
-                  <span>{isAr ? 'المُسلِّم:' : 'Delivered By:'}</span>
-                  <div className="border-b border-dashed border-slate-400 mt-3" />
+                <div className="col-span-5 px-2 py-1">
+                  <span className="block font-bold text-[9.5px] text-slate-700 text-center">
+                    {slipIsAr ? 'توقيع المُسلِّم:' : 'Hander Signature:'}
+                  </span>
+                  <div className={`border-b border-dashed border-slate-400 ${isExpandedCompanyCopy ? 'mt-6' : 'mt-4'}`} />
                 </div>
               </div>
             </div>
-            {printMeta.resolvedRecipientIdImage && (
-              <div className="shrink-0 w-[33mm] flex flex-col items-center">
-                <div
-                  style={{ aspectRatio: `${ID_CARD_FRAME_ASPECT} / 1` }}
-                  className="w-[33mm] border border-slate-400 rounded overflow-hidden bg-white"
-                >
-                  <img
-                    src={printMeta.resolvedRecipientIdImage}
-                    alt="Recipient ID"
-                    className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
-                  />
-                </div>
-                <span className="text-[7.5px] font-bold text-slate-500 leading-tight mt-0.5">
-                  {isAr ? 'صورة بطاقة المستلم' : 'Recipient ID'}
-                </span>
+
+            {/* In 1:1 compact Company Copy, show small ID Front / Back cards cleanly beside the signatures */}
+            {!isExpandedCompanyCopy && hasAnyVisibleId && (
+              <div className="shrink-0 flex items-end gap-1.5">
+                {hasVisibleIdFront && (
+                  <div className="flex flex-col items-center">
+                    <div
+                      style={{ aspectRatio: `${ID_CARD_FRAME_ASPECT} / 1` }}
+                      className="w-[29mm] border border-slate-400 rounded overflow-hidden bg-white flex items-center justify-center"
+                    >
+                      <img
+                        src={printMeta.resolvedRecipientIdFrontImage}
+                        alt="Recipient ID Front"
+                        className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
+                      />
+                    </div>
+                    <span className="text-[7px] font-bold text-slate-500 leading-tight mt-0.5">
+                      {slipIsAr ? 'البطاقة (وجه)' : 'ID Front'}
+                    </span>
+                  </div>
+                )}
+                {hasVisibleIdBack && (
+                  <div className="flex flex-col items-center">
+                    <div
+                      style={{ aspectRatio: `${ID_CARD_FRAME_ASPECT} / 1` }}
+                      className="w-[29mm] border border-slate-400 rounded overflow-hidden bg-white flex items-center justify-center"
+                    >
+                      <img
+                        src={printMeta.resolvedRecipientIdBackImage}
+                        alt="Recipient ID Back"
+                        className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
+                      />
+                    </div>
+                    <span className="text-[7px] font-bold text-slate-500 leading-tight mt-0.5">
+                      {slipIsAr ? 'البطاقة (خلف)' : 'ID Back'}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-8 pt-2 border-t border-slate-300 text-[10px] text-center">
+          <div
+            className={`grid grid-cols-2 gap-8 ${
+              isCompactSupplierCopy ? 'pt-1.5 text-[9.5px]' : 'pt-2 text-[10px]'
+            } border-t border-slate-300 text-center`}
+          >
             <div>
-              <p className="font-bold text-slate-700 mb-5">{isAr ? 'المحاسب' : 'Accountant'}</p>
-              <div className="border-b border-dashed border-slate-400 w-40 mx-auto" />
+              <p className={`font-bold text-slate-700 ${isCompactSupplierCopy ? 'mb-3' : 'mb-5'}`}>
+                {slipIsAr ? 'المحاسب' : 'Accountant'}
+              </p>
+              <div className="border-b border-dashed border-slate-400 w-36 mx-auto" />
             </div>
             <div>
-              <p className="font-bold text-slate-700 mb-5">{isAr ? 'الاعتماد' : 'Approved By'}</p>
-              <div className="border-b border-dashed border-slate-400 w-40 mx-auto" />
+              <p className={`font-bold text-slate-700 ${isCompactSupplierCopy ? 'mb-3' : 'mb-5'}`}>
+                {slipIsAr ? 'الاعتماد' : 'Approved By'}
+              </p>
+              <div className="border-b border-dashed border-slate-400 w-36 mx-auto" />
             </div>
           </div>
         )}
@@ -571,7 +817,7 @@ export default function SupplierPaymentPrintSlip({
   return createPortal(
     <div
       id="supplier-payment-print-portal"
-      dir={isAr ? 'rtl' : 'ltr'}
+      dir={slipIsAr ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[85] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
     >
       <style>{`
@@ -622,61 +868,101 @@ export default function SupplierPaymentPrintSlip({
       `}</style>
 
       <div className="sp-print-modal-shell bg-slate-100 rounded-2xl shadow-2xl border border-slate-300 max-w-5xl w-full max-h-[95vh] flex flex-col overflow-hidden">
-        {/* Top Action Toolbar (Hidden in Print) */}
-        <div className="no-print-area bg-slate-900 text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5">
+        {/* Top Modal Header (Title, In-Modal Language Switcher & Close) */}
+        <div className="no-print-area bg-slate-900 text-white px-5 py-3 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             {printMeta.isCash ? (
-              <Vault className="h-5 w-5 text-blue-400" />
+              <Vault className="h-5 w-5 text-blue-400 shrink-0" />
             ) : printMeta.isCheque ? (
-              <FileText className="h-5 w-5 text-amber-400" />
+              <FileText className="h-5 w-5 text-amber-400 shrink-0" />
             ) : (
-              <Landmark className="h-5 w-5 text-blue-400" />
+              <Landmark className="h-5 w-5 text-blue-400 shrink-0" />
             )}
-            <div>
-              <h3 className="font-bold text-sm">
-                {isAr
+            <div className="min-w-0">
+              <h3 className="font-bold text-sm truncate">
+                {slipIsAr
                   ? `معاينة وطباعة سند سداد مورد (${docNumber})`
                   : `Supplier Payment Voucher Printout (${docNumber})`}
               </h3>
-              <p className="text-[11px] text-slate-300">
-                {isAr
-                  ? 'نصفين على ورقة A4: أصل الشركة (لتوقيع المندوب بالاستلام) + صورة للمورد'
-                  : 'Two-up half-page A4: Company Original (for rep receipt signature) + Supplier Copy'}
+              <p className="text-[11px] text-slate-300 truncate">
+                {slipIsAr
+                  ? 'نصفين على ورقة A4: أصل الشركة (لتوقيع المستلم + الصور) + صورة المورد'
+                  : 'Single-sheet A4 two-up: Company Copy (Signature + Media) & Supplier Copy'}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {qrDataUrl && (
+          <div className="flex items-center gap-2 shrink-0">
+            {/* In-Modal Language Toggle */}
+            <div className="inline-flex items-center bg-slate-800 border border-slate-700 rounded-xl p-0.5 text-[11px] font-bold">
+              <Languages className="h-3.5 w-3.5 text-slate-400 mx-1.5" />
               <button
                 type="button"
-                onClick={() => setShowMobileQrPanel((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition border ${
-                  showMobileQrPanel
-                    ? 'bg-blue-600 text-white border-blue-500'
-                    : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+                onClick={() => setModalLang('ar')}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  slipIsAr ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
-                title={isAr ? 'فتح هذه النافذة من الهاتف بكود QR للتصوير المباشر' : 'Open this printout on mobile via QR for live camera capture'}
               >
-                <QrCode className="h-4 w-4 text-blue-300" />
-                <span>{isAr ? 'QR للموبايل' : 'Mobile QR'}</span>
+                عربي
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => setModalLang('en')}
+                className={`px-2 py-1 rounded-lg transition cursor-pointer ${
+                  !slipIsAr ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+            </div>
 
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Dedicated Printout Configurator Bar (Visual Hierarchy by Importance & Use Case) */}
+        <div className="no-print-area bg-white border-b border-slate-200 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          {/* Capture & Companion Tools */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 1. Mandatory Cheque Photo Capture (Cheques Only) */}
             {printMeta.isCheque && (
-              <>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isAttachingCopy}
+                  onClick={() => setCaptureModalKind('cheque')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition ${
+                    printMeta.resolvedSelectedImage
+                      ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300'
+                      : 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm animate-pulse'
+                  }`}
+                >
+                  <Camera className="h-4 w-4" />
+                  <span>
+                    {printMeta.resolvedSelectedImage
+                      ? (slipIsAr ? 'إعادة تصوير الشيك' : 'Retake Cheque')
+                      : (slipIsAr ? 'تصوير الشيك داخل الإطار' : 'Capture Cheque')}
+                  </span>
+                </button>
+
                 {printMeta.imageAttachments.length > 1 && (
-                  <div className="flex items-center gap-1 bg-white/10 px-2 py-1 rounded-xl">
-                    <ImageIcon className="h-3.5 w-3.5 text-slate-300" />
+                  <div className="flex items-center gap-1 bg-slate-100 border border-slate-200 px-1.5 py-1 rounded-lg">
+                    <ImageIcon className="h-3 w-3 text-slate-500" />
                     {printMeta.imageAttachments.map((att, idx) => (
                       <button
                         key={att.id}
                         type="button"
                         onClick={() => setSelectedImageUrl(att.dataUrl)}
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
                           printMeta.resolvedSelectedImage === att.dataUrl
                             ? 'bg-blue-600 text-white'
-                            : 'text-slate-300 hover:bg-white/15'
+                            : 'text-slate-600 hover:bg-slate-200'
                         }`}
                       >
                         #{idx + 1}
@@ -684,88 +970,107 @@ export default function SupplierPaymentPrintSlip({
                     ))}
                   </div>
                 )}
-
-                <button
-                  type="button"
-                  disabled={isAttachingCopy}
-                  onClick={() => setCaptureModalKind('cheque')}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition ${
-                    printMeta.resolvedSelectedImage
-                      ? 'bg-slate-700 hover:bg-slate-600 text-white border border-slate-600'
-                      : 'bg-amber-500 hover:bg-amber-600 text-slate-950 animate-pulse'
-                  }`}
-                >
-                  <Camera className="h-4 w-4" />
-                  <span>
-                    {printMeta.resolvedSelectedImage
-                      ? (isAr ? 'إعادة التقاط / تأطير الشيك' : 'Recapture / Reframe Cheque')
-                      : (isAr ? 'التقاط وتأطير صورة الشيك' : 'Capture / Frame Cheque')}
-                  </span>
-                </button>
-              </>
+              </div>
             )}
 
-            {/* Optional Recipient National ID Capture (Available for ALL payment methods) */}
-            <div className="flex items-center gap-1">
-              {printMeta.recipientIdAttachments.length > 1 && (
-                <div className="flex items-center gap-1 bg-white/10 px-2 py-1 rounded-xl">
-                  <CreditCard className="h-3.5 w-3.5 text-emerald-300" />
-                  {printMeta.recipientIdAttachments.map((att, idx) => (
-                    <button
-                      key={att.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedRecipientIdUrl(att.dataUrl);
-                        setIncludeRecipientId(true);
-                      }}
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${
-                        printMeta.resolvedRecipientIdImage === att.dataUrl
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-slate-300 hover:bg-white/15'
-                      }`}
-                    >
-                      #{idx + 1}
-                    </button>
-                  ))}
-                </div>
-              )}
-
+            {/* 2. Optional ID Front / Back Capture Flow (All Payment Types) */}
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 disabled={isAttachingCopy}
-                onClick={() => setCaptureModalKind('recipient_id')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition border ${
-                  printMeta.recipientIdAttachments.length > 0
-                    ? 'bg-emerald-700/80 hover:bg-emerald-700 text-white border-emerald-500/60'
-                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                onClick={() => setCaptureModalKind('recipient_id_front')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition border ${
+                  hasAnyIdAttachments
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
+                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
                 }`}
               >
-                <CreditCard className="h-4 w-4" />
+                <CreditCard className="h-3.5 w-3.5 text-emerald-600" />
                 <span>
-                  {printMeta.recipientIdAttachments.length > 0
-                    ? (isAr ? 'تحديث صورة البطاقة' : 'Update ID Photo')
-                    : (isAr ? 'صورة البطاقة (اختياري)' : 'ID Photo (Optional)')}
+                  {printMeta.recipientIdFrontAttachments.length > 0
+                    ? (slipIsAr ? 'تحديث وجه البطاقة' : 'Retake ID Front')
+                    : (slipIsAr ? 'صورة البطاقة (اختياري)' : 'ID Photo (Optional)')}
                 </span>
               </button>
 
-              {printMeta.recipientIdAttachments.length > 0 && (
+              {printMeta.recipientIdFrontAttachments.length > 0 && (
+                <button
+                  type="button"
+                  disabled={isAttachingCopy}
+                  onClick={() => setCaptureModalKind('recipient_id_back')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition border ${
+                    printMeta.recipientIdBackAttachments.length > 0
+                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                >
+                  <span>
+                    {printMeta.recipientIdBackAttachments.length > 0
+                      ? (slipIsAr ? 'تحديث الخلف ✓' : 'ID Back ✓')
+                      : (slipIsAr ? '+ الخلف (اختياري)' : '+ ID Back')}
+                  </span>
+                </button>
+              )}
+
+              {hasAnyIdAttachments && (
                 <button
                   type="button"
                   onClick={() => setIncludeRecipientId((prev) => !prev)}
                   title={
                     includeRecipientId
-                      ? (isAr ? 'إخفاء صورة البطاقة من النسخة المطبوعة' : 'Hide ID photo from printout')
-                      : (isAr ? 'إظهار صورة البطاقة في النسخة المطبوعة' : 'Show ID photo on printout')
+                      ? (slipIsAr ? 'إخفاء صور البطاقة من الطباعة' : 'Hide ID photos from printout')
+                      : (slipIsAr ? 'إظهار صور البطاقة في الطباعة' : 'Show ID photos on printout')
                   }
-                  className={`p-2 rounded-xl border text-xs cursor-pointer transition ${
+                  className={`p-1.5 rounded-lg border text-xs cursor-pointer transition ${
                     includeRecipientId
-                      ? 'bg-emerald-600/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-600/35'
-                      : 'bg-slate-800 border-slate-600 text-slate-400 hover:text-white'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                      : 'bg-slate-100 border-slate-300 text-slate-400 hover:text-slate-700'
                   }`}
                 >
-                  {includeRecipientId ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                  {includeRecipientId ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                 </button>
               )}
+            </div>
+
+            {/* 3. Mobile-Phone Deep Link QR Trigger */}
+            <MobileDeepLinkQrButton
+              targetUrl={qrTargetUrl}
+              isAr={slipIsAr}
+              variant="light"
+            />
+          </div>
+
+          {/* Right Group: Page Split Switcher + Primary Print CTA */}
+          <div className="flex items-center gap-2.5">
+            <div
+              className="inline-flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5 text-[11px] font-bold"
+              title={slipIsAr ? 'نسبة تقسيم الورقة (أصل الشركة : صورة المورد)' : 'Page Split Ratio (Company : Supplier)'}
+            >
+              <Columns2 className="h-3.5 w-3.5 text-slate-500 mx-1.5" />
+              <button
+                type="button"
+                onClick={() => {
+                  setSplitRatio('2:1');
+                  setHasManualSplitChoice(true);
+                }}
+                className={`px-2 py-1 rounded-md transition cursor-pointer ${
+                  isTwoToOne ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                2:1
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSplitRatio('1:1');
+                  setHasManualSplitChoice(true);
+                }}
+                className={`px-2 py-1 rounded-md transition cursor-pointer ${
+                  !isTwoToOne ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                1:1
+              </button>
             </div>
 
             <button
@@ -774,87 +1079,59 @@ export default function SupplierPaymentPrintSlip({
               onClick={handlePrint}
               title={
                 !printMeta.canPrint
-                  ? (isAr ? 'يجب التقاط أو إرفاق صورة الشيك أولاً' : 'Capture or attach cheque picture first')
+                  ? (slipIsAr ? 'يجب التقاط أو إرفاق صورة الشيك أولاً' : 'Capture or attach cheque picture first')
                   : ''
               }
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Printer className="h-4 w-4" />
-              <span>{isAr ? 'طباعة السند (A4)' : 'Print Voucher (A4)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 text-slate-400 hover:text-white rounded-lg cursor-pointer"
-            >
-              <X className="h-4 w-4" />
+              <span>{slipIsAr ? 'طباعة السند (A4)' : 'Print Voucher (A4)'}</span>
             </button>
           </div>
         </div>
 
-        {/* Mobile Companion QR Panel (Screen Only) */}
-        {showMobileQrPanel && qrDataUrl && (
-          <div className="no-print-area px-5 py-3 border-b border-blue-200 bg-blue-50/90 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <img
-                src={qrDataUrl}
-                alt="Open Voucher on Mobile QR"
-                className="w-28 h-28 bg-white p-1.5 rounded-xl border border-blue-200 shadow-xs shrink-0"
-              />
-              <div className="space-y-1 text-xs max-w-md">
-                <div className="font-black text-blue-950 flex items-center gap-1.5">
-                  <QrCode className="h-4 w-4 text-blue-600" />
-                  <span>
-                    {isAr
-                      ? 'امسح الكود بهاتفك لفتح هذا السند مباشرة للتصوير'
-                      : 'Scan with your phone camera to open this exact voucher'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-700 leading-relaxed">
-                  {isAr
-                    ? 'بعد التقاط صورة الشيك أو بطاقة المستلم من الموبايل وحفظها، ستظهر تلقائياً في هذه النافذة فوراً دون إعادة تحميل.'
-                    : 'Once captured and archived from your phone, the Cheque or Recipient ID photo syncs live onto this desktop preview automatically.'}
-                </p>
-                {qrTargetUrl && (
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <span className="font-mono text-[10px] text-slate-500 truncate max-w-[260px]" dir="ltr">
-                      {qrTargetUrl}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(qrTargetUrl);
-                        setCopiedQrUrl(true);
-                        setTimeout(() => setCopiedQrUrl(false), 2000);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer shrink-0"
-                    >
-                      <Copy className="h-3 w-3" />
-                      <span>{copiedQrUrl ? (isAr ? 'تم النسخ ✓' : 'Copied ✓') : (isAr ? 'نسخ الرابط' : 'Copy Link')}</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+        {/* Post-Front ID Sequential Choice Prompt */}
+        {promptBackIdCapture && (
+          <div className="no-print-area px-5 py-2.5 border-b border-emerald-200 bg-emerald-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-emerald-900 font-bold">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>
+                {slipIsAr
+                  ? 'تم حفظ وجه البطاقة ✓ — هل ترغب في تصوير ظهر البطاقة أيضاً؟'
+                  : 'Front ID side saved ✓ — Would you like to capture the back side too?'}
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowMobileQrPanel(false)}
-              className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
-            >
-              {isAr ? 'إغلاق QR' : 'Close QR'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPromptBackIdCapture(false);
+                  setCaptureModalKind('recipient_id_back');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold cursor-pointer"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>{slipIsAr ? 'تصوير الخلف أيضاً' : 'Capture Back Too'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPromptBackIdCapture(false)}
+                className="px-3 py-1 rounded-lg bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold cursor-pointer"
+              >
+                {slipIsAr ? 'حفظ الوجه فقط' : 'Keep Front Only'}
+              </button>
+            </div>
           </div>
         )}
 
         {/* Status / Cheque Enforcement Banner (Screen Only) */}
         {(attachStatusMsg.text || (printMeta.isCheque && !printMeta.resolvedSelectedImage)) && (
-          <div className="no-print-area px-5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="no-print-area px-5 py-2 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
             {printMeta.isCheque && !printMeta.resolvedSelectedImage ? (
               <div className="flex items-center gap-2 text-rose-700 font-extrabold">
                 <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
                 <span>
-                  {isAr
+                  {slipIsAr
                     ? 'تنبيه: هذا السند خاص بشيك صادر — زر الطباعة معطل حتى يتم التقاط وتأطير صورة الشيك أولاً.'
                     : 'Cheque Voucher Gate: Capture and frame the cheque picture before printing.'}
                 </span>
@@ -878,17 +1155,17 @@ export default function SupplierPaymentPrintSlip({
             id="supplier-payment-a4-print-container"
             className="bg-white shadow-lg border border-slate-300 w-[210mm] min-w-[210mm] shrink-0 h-[286mm] p-[5mm_7mm] flex flex-col justify-between box-border"
           >
-            {/* Top Half: Company Copy (Rep Acknowledgment) */}
+            {/* Top Portion: Company Copy (Rep Acknowledgment + Media) */}
             {renderHalfVoucher('original')}
 
             {/* Dashed Scissors Cut Line */}
-            <div className="flex items-center gap-2.5 py-1 my-0.5 text-slate-400">
+            <div className="flex items-center gap-2.5 py-0.5 my-0.5 text-slate-400">
               <div className="flex-1 border-b border-dashed border-slate-400" />
-              <Scissors className="h-4 w-4 shrink-0" />
+              <Scissors className="h-3.5 w-3.5 shrink-0" />
               <div className="flex-1 border-b border-dashed border-slate-400" />
             </div>
 
-            {/* Bottom Half: Supplier Copy */}
+            {/* Bottom Portion: Supplier Copy (No Media) */}
             {renderHalfVoucher('copy')}
           </div>
         </div>
@@ -901,7 +1178,7 @@ export default function SupplierPaymentPrintSlip({
         onClose={() => setCaptureModalKind('')}
         onCaptured={handleFrameCaptured}
         isSaving={isAttachingCopy}
-        isAr={isAr}
+        isAr={slipIsAr}
       />
     </div>,
     document.body

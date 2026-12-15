@@ -7,6 +7,7 @@ import {
   buildSupplierVoucherQrUrl,
   computeChequeFrameTransform,
   computeNormalizedImageDimensions,
+  getDefaultVoucherSplitMode,
   resolveSupplierPaymentPrintMeta,
 } from '../src/utils/supplierVoucherPrintHelpers.js';
 
@@ -221,4 +222,55 @@ test('computeNormalizedImageDimensions preserves exact phone camera portrait & l
   assert.match(captureSrc, /imageOrientation:\s*'from-image'/);
   assert.match(captureSrc, /ResizeObserver/);
   assert.match(captureSrc, /object-contain/);
+});
+
+test('2:1 vs 1:1 split defaults, Front+Back ID separation, company-only media, configurator & TDZ safety', () => {
+  assert.equal(getDefaultVoucherSplitMode({ isCheque: true }), '2:1');
+  assert.equal(getDefaultVoucherSplitMode({ isCheque: false }), '1:1');
+
+  const metaFrontBack = resolveSupplierPaymentPrintMeta({
+    voucherTarget: { sourceType: 'cash_voucher', sourceId: 'CSH-200', channel: 'cash_voucher' },
+    cashDoc: {
+      attachments: [
+        { id: 'RECIDF-1', mimeType: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,FRONT', kind: 'recipient_id_front' },
+        { id: 'RECIDB-1', mimeType: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,BACK', kind: 'recipient_id_back' },
+      ],
+    },
+  });
+  assert.equal(metaFrontBack.recipientIdFrontAttachments.length, 1);
+  assert.equal(metaFrontBack.recipientIdBackAttachments.length, 1);
+  assert.equal(metaFrontBack.resolvedRecipientIdFrontImage, 'data:image/jpeg;base64,FRONT');
+  assert.equal(metaFrontBack.resolvedRecipientIdBackImage, 'data:image/jpeg;base64,BACK');
+
+  const metaHidden = resolveSupplierPaymentPrintMeta({
+    voucherTarget: { sourceType: 'cash_voucher', sourceId: 'CSH-200', channel: 'cash_voucher' },
+    cashDoc: {
+      attachments: [
+        { id: 'RECIDF-1', mimeType: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,FRONT', kind: 'recipient_id_front' },
+        { id: 'RECIDB-1', mimeType: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,BACK', kind: 'recipient_id_back' },
+      ],
+    },
+    includeRecipientId: false,
+  });
+  assert.equal(metaHidden.resolvedRecipientIdFrontImage, '');
+  assert.equal(metaHidden.resolvedRecipientIdBackImage, '');
+
+  const slipSrc = fs.readFileSync(new URL('../src/components/SupplierPaymentPrintSlip.jsx', import.meta.url), 'utf8');
+  assert.match(slipSrc, /MobileDeepLinkQrButton/);
+  assert.match(slipSrc, /h-\[184mm\]/);
+  assert.match(slipSrc, /h-\[80mm\]/);
+  assert.match(slipSrc, /Recipient Signature/);
+  assert.match(slipSrc, /Hander Signature/);
+  assert.match(slipSrc, /Accountant/);
+  assert.match(slipSrc, /Approved By/);
+
+  // TDZ check: pendingPrintTxId must be declared BEFORE any useEffect referencing it in BankTransactionsJournal
+  const journalSrc = fs.readFileSync(new URL('../src/components/banks/BankTransactionsJournal.jsx', import.meta.url), 'utf8');
+  const declIdx = journalSrc.indexOf('const [pendingPrintTxId');
+  const effectIdx = journalSrc.indexOf('[pendingPrintTxId, bankTransactions]');
+  assert.ok(declIdx > 0 && effectIdx > declIdx);
+
+  // Skill file & shared QR button existence for mobile-phone-deep-link pattern
+  assert.ok(fs.existsSync(new URL('../.agent/skills/mobile-phone-deep-link/SKILL.md', import.meta.url)));
+  assert.ok(fs.existsSync(new URL('../src/components/MobileDeepLinkQrButton.jsx', import.meta.url)));
 });
