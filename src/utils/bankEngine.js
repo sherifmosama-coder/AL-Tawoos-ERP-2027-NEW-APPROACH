@@ -307,8 +307,12 @@ export const BANK_TX_STATUSES = [
     labelAr: 'مسودة (بانتظار المراجعة)',
     labelEn: 'Draft (Needs Review)',
     shortAr: 'مسودة',
-    badgeClass: 'bg-violet-50 text-violet-800 border-violet-300 border-dashed',
-    dotClass: 'bg-violet-500',
+    shortEn: 'Draft',
+    iconKey: 'CircleDotDashed',
+    iconColorClass: 'text-purple-600',
+    badgeClass: 'bg-purple-50 text-purple-800 border-purple-300',
+    dotClass: 'bg-purple-500',
+    rowGradientClass: 'bg-gradient-to-r from-purple-50/70 via-purple-50/20 to-white hover:from-purple-100/55 hover:via-purple-50/35',
     isPending: false,
     isCleared: false,
     isDraft: true,
@@ -318,8 +322,12 @@ export const BANK_TX_STATUSES = [
     labelAr: 'لم يتم التحصيل/الصرف',
     labelEn: 'Not Yet',
     shortAr: 'معلق',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
-    dotClass: 'bg-slate-400',
+    shortEn: 'Not Yet',
+    iconKey: 'Hourglass',
+    iconColorClass: 'text-yellow-600',
+    badgeClass: 'bg-yellow-50 text-yellow-800 border-yellow-300',
+    dotClass: 'bg-yellow-500',
+    rowGradientClass: 'bg-gradient-to-r from-yellow-50/75 via-yellow-50/25 to-white hover:from-yellow-100/60 hover:via-yellow-50/35',
     isPending: true,
     isCleared: false,
   },
@@ -328,8 +336,12 @@ export const BANK_TX_STATUSES = [
     labelAr: 'متوقع التنفيذ',
     labelEn: 'Expected',
     shortAr: 'متوقع',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-300',
-    dotClass: 'bg-amber-500',
+    shortEn: 'Expected',
+    iconKey: 'CircleDashedCheck',
+    iconColorClass: 'text-sky-600',
+    badgeClass: 'bg-sky-50 text-sky-800 border-sky-300',
+    dotClass: 'bg-sky-500',
+    rowGradientClass: 'bg-gradient-to-r from-sky-50/75 via-sky-50/25 to-white hover:from-sky-100/60 hover:via-sky-50/35',
     isPending: true,
     isCleared: false,
   },
@@ -338,18 +350,26 @@ export const BANK_TX_STATUSES = [
     labelAr: 'تم التنفيذ (Done)',
     labelEn: 'Done (Cleared)',
     shortAr: 'منفذ',
+    shortEn: 'Done',
+    iconKey: 'CircleCheckBig',
+    iconColorClass: 'text-emerald-600',
     badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
     dotClass: 'bg-emerald-500',
+    rowGradientClass: 'bg-gradient-to-r from-emerald-50/70 via-emerald-50/20 to-white hover:from-emerald-100/55 hover:via-emerald-50/35',
     isPending: false,
     isCleared: true,
   },
   {
     id: 'cancelled',
     labelAr: 'ملغي',
-    labelEn: 'Cancelled',
+    labelEn: 'Canceled',
     shortAr: 'ملغي',
-    badgeClass: 'bg-zinc-100 text-zinc-600 border-zinc-300 line-through',
-    dotClass: 'bg-zinc-400',
+    shortEn: 'Canceled',
+    iconKey: 'ArchiveX',
+    iconColorClass: 'text-slate-500',
+    badgeClass: 'bg-slate-100 text-slate-600 border-slate-300 line-through',
+    dotClass: 'bg-slate-400',
+    rowGradientClass: 'bg-gradient-to-r from-slate-100/75 via-slate-50/30 to-white hover:from-slate-200/60 opacity-85',
     isPending: false,
     isCleared: false,
   },
@@ -358,8 +378,12 @@ export const BANK_TX_STATUSES = [
     labelAr: 'مرفوض / مرتد',
     labelEn: 'Rejected / Bounced',
     shortAr: 'مرتد',
-    badgeClass: 'bg-rose-50 text-rose-800 border-rose-300',
-    dotClass: 'bg-rose-500',
+    shortEn: 'Rejected',
+    iconKey: 'FileXCorner',
+    iconColorClass: 'text-rose-500/80',
+    badgeClass: 'bg-rose-50/75 text-rose-700/85 border-rose-200/80',
+    dotClass: 'bg-rose-400/85',
+    rowGradientClass: 'bg-gradient-to-r from-rose-50/55 via-rose-50/15 to-white hover:from-rose-100/40 opacity-90',
     isPending: false,
     isCleared: false,
   },
@@ -1054,4 +1078,106 @@ export function resolveDefaultDoneValueDate(record = {}, todayIso = getCairoToda
     }
   }
   return today;
+}
+
+/**
+ * Resolves the prominent target (Client, Supplier, Own Account, Safe, or Counter GL)
+ * displayed on Line 1 of Column 1 in the Bank Transactions Journal.
+ */
+export function resolveBankTxTargetDisplay(
+  tx = {},
+  { accountsByCode = null, banksMap = null, cashSafesMap = null, isAr = true } = {}
+) {
+  if (!tx) return { targetName: '—', targetKind: 'other', targetCode: '' };
+
+  if (tx.partnerName || tx.partnerId) {
+    return {
+      targetName: tx.partnerName || tx.partnerId,
+      targetKind: tx.partnerType === 'client' ? 'client' : tx.partnerType === 'supplier' ? 'supplier' : 'partner',
+      targetCode: tx.partnerId || '',
+    };
+  }
+
+  if (tx.toOwnAccountId) {
+    const targetBank = banksMap?.get?.(tx.toOwnAccountId);
+    const label = targetBank
+      ? getAccountDisplayName(targetBank, isAr)
+      : (tx.toOwnAccountNameAr || tx.toOwnAccountId);
+    return { targetName: label, targetKind: 'own_account', targetCode: tx.toOwnAccountId };
+  }
+
+  if (tx.linkedSafeId) {
+    const safeObj = cashSafesMap?.get?.(tx.linkedSafeId);
+    const label = safeObj
+      ? (isAr ? (safeObj.nameAr || safeObj.name || safeObj.id) : (safeObj.nameEn || safeObj.nameAr || safeObj.id))
+      : (tx.linkedSafeNameAr || tx.linkedSafeId);
+    return { targetName: label, targetKind: 'cash_safe', targetCode: tx.linkedSafeId };
+  }
+
+  const code = String(tx.counterAccountCode || '').trim();
+  const accObj = code && accountsByCode?.get ? accountsByCode.get(code) : null;
+  const accLabel = accObj
+    ? (isAr ? (accObj.nameAr || accObj.nameEn) : (accObj.nameEn || accObj.nameAr))
+    : (tx.counterAccountNameAr || '');
+  if (accLabel) {
+    return { targetName: accLabel, targetKind: 'gl_account', targetCode: code };
+  }
+  if (code) {
+    return { targetName: code, targetKind: 'gl_account', targetCode: code };
+  }
+  return { targetName: isAr ? 'حركة بنكية عامة' : 'General Bank Entry', targetKind: 'other', targetCode: '' };
+}
+
+/**
+ * Removes duplicate target names (e.g. `— Partner`, `(Partner)`) from the description column
+ * since the target is prominently displayed in Column 1.
+ */
+export function stripTargetFromBankDescription(description = '', targetName = '') {
+  let desc = String(description || '').trim();
+  const tgt = String(targetName || '').trim();
+  if (!desc) return '';
+  if (!tgt || tgt === '—') return desc;
+
+  const esc = tgt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Remove trailing or leading separator + target name, or bracketed target
+  desc = desc
+    .replace(new RegExp(`\\s*[—\\-–•|:]+\\s*${esc}\\s*$`, 'i'), '')
+    .replace(new RegExp(`^\\s*${esc}\\s*[—\\-–•|:]+\\s*`, 'i'), '')
+    .replace(new RegExp(`\\(\\s*${esc}\\s*\\)`, 'gi'), '')
+    .trim();
+
+  if (!desc || desc === tgt) return '';
+  return desc;
+}
+
+/**
+ * Returns flow direction (`in` | `out`) and concise type label without redundant
+ * "Incoming"/"Outgoing" ("وارد"/"صادر") words for Column 2.
+ */
+export function resolveBankTxDirectionAndShortType(tx = {}, isAr = true) {
+  const { baseType, direction } = splitTranxTypeToBaseAndDirection(
+    tx.tranxType || 'cheque_in',
+    tx.debit,
+    tx.credit
+  );
+  const debit = Number(tx.debit) || 0;
+  const credit = Number(tx.credit) || 0;
+  const effDir = debit > 0 ? 'in' : credit > 0 ? 'out' : direction;
+
+  const shortLabels = {
+    cheque: { ar: 'شيك', en: 'Cheque' },
+    transfer: { ar: 'تحويل بنكي', en: 'Bank Transfer' },
+    cash: { ar: 'نقدية', en: 'Cash' },
+    fees: { ar: 'مصاريف وعمولات بنكية', en: 'Bank Fees' },
+    installment: { ar: 'قسط قرض / تمويل', en: 'Loan Installment' },
+    interest: { ar: 'فائدة / عائد بنكي', en: 'Interest / Yield' },
+    hold: { ar: 'حجز / تعليق رصيد', en: 'Hold / Block' },
+    opening_balance: { ar: 'رصيد افتتاحي', en: 'Opening Balance' },
+    fund_subscribe: { ar: 'شراء وثائق استثمار', en: 'Fund Subscription' },
+    fund_redeem: { ar: 'استرداد وثائق استثمار', en: 'Fund Redemption' },
+    nav_revaluation: { ar: 'إعادة تقييم وثيقة', en: 'NAV Revaluation' },
+  };
+  const entry = shortLabels[baseType] || shortLabels[tx.tranxType];
+  const label = entry ? (isAr ? entry.ar : entry.en) : (isAr ? tx.tranxTypeLabelAr || tx.tranxType : tx.tranxTypeLabelEn || tx.tranxType);
+  return { direction: effDir, baseType, shortLabel: label || '' };
 }

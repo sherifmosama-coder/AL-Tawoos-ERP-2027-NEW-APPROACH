@@ -10,29 +10,30 @@ import {
   History,
   Edit2,
   MoreVertical,
-  CheckCircle2,
   Lock,
   Unlock,
   RotateCcw,
   Maximize2,
   Paperclip,
   ArrowLeftRight,
-  Coins,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Receipt,
   AlertCircle,
-  X,
-  ArrowRightLeft
+  X
 } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../../firebase';
 import {
   BANK_JOURNAL_TRANX_TYPES,
-  BANK_TRANX_TYPE_MAP,
-  BANK_TX_STATUSES,
   BANK_TX_STATUS_MAP,
   inferBankGroup,
   resolveBankGroupBrand,
   resolveBankInstitutionLabel,
-  getAccountDisplayName
+  getAccountDisplayName,
+  resolveBankTxTargetDisplay,
+  stripTargetFromBankDescription,
+  resolveBankTxDirectionAndShortType
 } from '../../utils/bankEngine';
 import {
   isSupplierBankPayment,
@@ -47,8 +48,10 @@ import BankTxAuditModal from './BankTxAuditModal';
 import AttachmentViewerModal from '../AttachmentViewerModal';
 import SearchableSelect from '../SearchableSelect';
 import AdaptiveSelect from './AdaptiveSelect';
+import BankStatusIcon from './BankStatusIcon';
+import BankStatusSelect from './BankStatusSelect';
 import { canAccessAction } from '../../config/appArchitecture';
-import { RowCommentButton, RowCommentMenuItem } from '../comments';
+import { RowCommentButton } from '../comments';
 
 export default function BankTransactionsJournal({
   banksList = [],
@@ -208,6 +211,23 @@ export default function BankTransactionsJournal({
     return m;
   }, [banksList]);
 
+  const cashSafesMap = useMemo(() => {
+    const m = new Map();
+    (cashSafesList || []).forEach((s) => {
+      if (s?.id) m.set(s.id, s);
+    });
+    return m;
+  }, [cashSafesList]);
+
+  const accountsByCode = useMemo(() => {
+    const m = new Map();
+    (accountsList || []).forEach((a) => {
+      const code = String(a?.code || a?.id || '').trim();
+      if (code) m.set(code, a);
+    });
+    return m;
+  }, [accountsList]);
+
   const bankGroups = useMemo(() => {
     return Array.from(new Set(banksList.map((b) => inferBankGroup(b)))).sort();
   }, [banksList]);
@@ -233,10 +253,14 @@ export default function BankTransactionsJournal({
         const grp = inferBankGroup(bObj || { bankGroup: tx.bankGroup });
         if (grp !== groupFilter) return false;
       }
-      if (statusFilter === 'draft' && tx.status !== 'draft') return false;
       if (statusFilter === 'pending' && !['not_yet', 'expected'].includes(tx.status)) return false;
-      if (statusFilter === 'done' && tx.status !== 'done') return false;
       if (statusFilter === 'cancelled_rejected' && !['cancelled', 'rejected'].includes(tx.status)) return false;
+      if (
+        ['draft', 'not_yet', 'expected', 'done', 'cancelled', 'rejected'].includes(statusFilter) &&
+        tx.status !== statusFilter
+      ) {
+        return false;
+      }
       if (typeFilter !== 'all' && tx.tranxType !== typeFilter) return false;
       if (revisedFilter === 'revised' && !tx.isRevised) return false;
       if (revisedFilter === 'unrevised' && tx.isRevised) return false;
@@ -248,7 +272,7 @@ export default function BankTransactionsJournal({
       }
 
       if (q) {
-        const hay = `${tx.id || ''} ${tx.description || ''} ${tx.refNumber || ''} ${tx.chequeSerial || ''} ${tx.bankAccountNameAr || ''} ${tx.bankAccountNameEn || ''} ${tx.counterpartyBankCode || ''} ${tx.partnerName || ''} ${tx.counterAccountCode || ''}`.toLowerCase();
+        const hay = `${tx.id || ''} ${tx.description || ''} ${tx.refNumber || ''} ${tx.chequeSerial || ''} ${tx.bankAccountNameAr || ''} ${tx.bankAccountNameEn || ''} ${tx.counterpartyBankCode || ''} ${tx.partnerName || ''} ${tx.counterAccountCode || ''} ${tx.counterAccountNameAr || ''} ${tx.toOwnAccountNameAr || ''} ${tx.linkedSafeNameAr || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
 
@@ -495,17 +519,13 @@ export default function BankTransactionsJournal({
               </>
             )}
 
-            <select
+            <BankStatusSelect
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
-            >
-              <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
-              <option value="draft">{isAr ? 'مسودات بانتظار المراجعة (Draft)' : 'Drafts (Needs Review)'}</option>
-              <option value="pending">{isAr ? 'المعلق والمتوقع (Pending)' : 'Pending (Not Yet / Expected)'}</option>
-              <option value="done">{isAr ? 'المنفذ فقط (Done)' : 'Done (Cleared)'}</option>
-              <option value="cancelled_rejected">{isAr ? 'الملغي والمرتد' : 'Cancelled / Rejected'}</option>
-            </select>
+              onChange={(val) => setStatusFilter(val || 'all')}
+              includeFilterOptions
+              isAr={isAr}
+              compact
+            />
 
             {draftCount > 0 && (
               <button
@@ -606,12 +626,12 @@ export default function BankTransactionsJournal({
           <table className="w-full text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-600">
-                <th className="px-3 py-3 text-start">{isAr ? '# والمراجعة' : '# & Revised'}</th>
-                <th className="px-3 py-3 text-start">{isAr ? 'الحساب والنوع' : 'Account & Type'}</th>
-                <th className="px-3 py-3 text-start">{isAr ? 'الرقائق الذكية (اضغط للتفاصيل)' : 'Smart Chips (Click for Details)'}</th>
+                <th className="px-3 py-3 text-start">{isAr ? 'الطرف المستهدف والحالة' : 'Target & Status'}</th>
+                <th className="px-3 py-3 text-start">{isAr ? 'الحساب البنكي والنوع' : 'Account & Type'}</th>
+                <th className="px-3 py-3 text-end">{isAr ? 'المبلغ' : 'Amount'}</th>
                 <th className="px-3 py-3 text-start">{isAr ? 'البيان والوصف' : 'Description'}</th>
-                <th className="px-3 py-3 text-end">{isAr ? 'مدين / دائن' : 'Debit / Credit'}</th>
-                <th className="px-3 py-3 text-center">{isAr ? 'التدقيق والإجراءات' : 'Audit & Actions'}</th>
+                <th className="px-3 py-3 text-start">{isAr ? 'الرقائق الذكية' : 'Smart Chips'}</th>
+                <th className="px-3 py-3 text-center">{isAr ? 'الإجراءات' : 'Actions'}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -685,13 +705,17 @@ export default function BankTransactionsJournal({
                   const bankGroup = inferBankGroup(bObj.id ? bObj : { bankGroup: tx.bankGroup });
                   const brand = resolveBankGroupBrand(bankGroup, bankConfig);
                   const statusMeta = BANK_TX_STATUS_MAP[tx.status] || BANK_TX_STATUS_MAP.not_yet;
-                  const typeMeta = BANK_TRANX_TYPE_MAP[tx.tranxType] || { labelAr: tx.tranxType, labelEn: tx.tranxType };
+                  const { direction, shortLabel } = resolveBankTxDirectionAndShortType(tx, isAr);
+                  const { targetName } = resolveBankTxTargetDisplay(tx, {
+                    accountsByCode,
+                    banksMap,
+                    cashSafesMap,
+                    isAr,
+                  });
+                  const cleanDesc = stripTargetFromBankDescription(tx.description, targetName);
                   const isMirror = tx.linkKind === 'own_mirror';
                   const isFeeRow = tx.linkKind === 'fee';
-                  const isLocked = Boolean(tx.isRevised) && !isGeneralAdmin;
-                  const canEditRow = canEditBankTx && !isMirror && !isLocked && tx.status !== 'cancelled';
                   const activeDate = tx.status === 'done' ? (tx.valueDate || tx.postingDate) : (tx.expectedValueDate || tx.postingDate);
-                  const auditCount = Array.isArray(tx.auditTrail) ? tx.auditTrail.length : 0;
                   const debitVal = Number(tx.debit) || 0;
                   const creditVal = Number(tx.credit) || 0;
                   const isHighlighted = highlightedTxId === tx.id;
@@ -707,6 +731,28 @@ export default function BankTransactionsJournal({
                         effDate <= reconciliationContext.periodEnd
                     );
 
+                  const isClientReceiptTx =
+                    isClientBankReceipt(tx) &&
+                    (tx.clientAllocation?.clientId || tx.partnerId) &&
+                    debitVal > 0 &&
+                    tx.status === 'done';
+                  const isSupplierPayTx =
+                    isSupplierBankPayment(tx) &&
+                    tx.partnerId &&
+                    creditVal > 0 &&
+                    tx.status === 'done';
+                  const voucherTotal = Math.max(debitVal, creditVal);
+                  const voucherAllocAmt = Number(tx.allocatedAmount) || 0;
+                  const voucherUnallocAmt = resolveTxUnallocatedAmount(tx, voucherTotal);
+                  const hasVoucherChip = Boolean(
+                    tx.duesBatchId ||
+                      (Array.isArray(tx.clientAllocation?.allocations) && tx.clientAllocation.allocations.length > 0) ||
+                      (Array.isArray(tx.duesItems) && tx.duesItems.length > 0) ||
+                      isClientReceiptTx ||
+                      isSupplierPayTx
+                  );
+                  const statusTooltip = isAr ? statusMeta.labelAr : statusMeta.labelEn;
+
                   return (
                     <tr
                       key={tx.id}
@@ -720,37 +766,90 @@ export default function BankTransactionsJournal({
                           ? 'bg-slate-50/40 opacity-50 hover:opacity-100'
                           : hasPeriodCtx && isInTargetPeriod
                           ? 'bg-blue-50/35 hover:bg-blue-50/60 border-s-4 border-s-blue-600'
-                          : tx.status === 'cancelled' || tx.status === 'rejected'
-                          ? 'bg-slate-50/70 opacity-75'
-                          : tx.status === 'draft'
-                          ? 'bg-violet-50/35 hover:bg-violet-50/60 border-s-4 border-s-violet-500'
-                          : isFeeRow
-                          ? 'bg-purple-50/20 hover:bg-purple-50/40'
-                          : 'hover:bg-slate-50/80'
+                          : statusMeta.rowGradientClass || 'hover:bg-slate-50/80'
                       }`}
                     >
-                      {/* Col 1: ID + Revised */}
-                      <td className="px-3 py-2.5 align-middle whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={!canMarkRevised || isSaving}
-                            onClick={() => handleToggleRevised(tx)}
-                            title={
-                              tx.isRevised
-                                ? (isAr ? 'مراجع ومعتمد (اضغط لإلغاء القفل)' : 'Revised & Locked')
-                                : (isAr ? 'اضغط لاعتماد المراجعة' : 'Mark Revised')
-                            }
-                            className={`p-1 rounded-lg border transition cursor-pointer disabled:cursor-not-allowed ${
-                              tx.isRevised
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                                : 'bg-white text-slate-300 border-slate-200 hover:text-slate-600'
-                            }`}
+                      {/* Col 1: Target Party/Account + Status Icon & Record ID Pill */}
+                      <td className="px-3 py-2.5 align-middle">
+                        <div className="min-w-[165px] max-w-[215px] space-y-1">
+                          <span
+                            className="font-extrabold text-xs text-slate-900 block truncate"
+                            title={targetName}
                           >
-                            {tx.isRevised ? <Lock className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                          </button>
-                          <div>
-                            <span className="font-mono font-black text-[11px] text-slate-900 block">{tx.id}</span>
+                            {targetName}
+                          </span>
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <span
+                              title={statusTooltip}
+                              className={`inline-flex items-center gap-1 ps-1 pe-2 py-0.5 rounded-full border text-[10px] font-extrabold ${statusMeta.badgeClass}`}
+                            >
+                              <button
+                                type="button"
+                                onClick={(e) =>
+                                  setActivePopover({
+                                    anchorRect: e.currentTarget.getBoundingClientRect(),
+                                    chipType: 'status',
+                                    txId: tx.id,
+                                  })
+                                }
+                                title={statusTooltip}
+                                className="inline-flex items-center justify-center rounded-full p-0.5 hover:bg-black/10 transition cursor-pointer"
+                              >
+                                <BankStatusIcon status={tx.status} className="h-3.5 w-3.5 shrink-0" />
+                              </button>
+                              <span className="font-mono font-black tracking-tight">{tx.id}</span>
+                              {tx.isRevised && (
+                                <Lock
+                                  className="h-2.5 w-2.5 text-emerald-700 shrink-0 ms-0.5"
+                                  title={isAr ? 'مراجع ومقفل' : 'Revised & Locked'}
+                                />
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Col 2: Account Name & Directional Type */}
+                      <td className="px-3 py-2.5 align-middle">
+                        <div className="flex items-center gap-2 min-w-[145px]">
+                          <BankGroupAvatar bankGroup={bankGroup} brandOverride={brand} size="sm" />
+                          <div className="min-w-0">
+                            <span className="font-extrabold text-[11px] text-slate-900 block truncate max-w-[155px]">
+                              {bObj.id ? getAccountDisplayName(bObj, isAr) : (tx.bankAccountNameAr || tx.bankAccountId)}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-600 mt-0.5">
+                              {direction === 'in' ? (
+                                <ArrowDownLeft className="h-3 w-3 text-emerald-600 shrink-0" />
+                              ) : (
+                                <ArrowUpRight className="h-3 w-3 text-rose-600 shrink-0" />
+                              )}
+                              <span className="truncate">{shortLabel}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Col 3: Amount (Debit / Credit) */}
+                      <td className="px-3 py-2.5 align-middle text-end whitespace-nowrap">
+                        {debitVal > 0 ? (
+                          <span className="font-mono font-black text-xs text-emerald-700">
+                            +{formatMoney(debitVal)}
+                          </span>
+                        ) : (
+                          <span className="font-mono font-black text-xs text-rose-700">
+                            -{formatMoney(creditVal)}
+                          </span>
+                        )}
+                        <span className="text-[9px] font-mono text-slate-400 block">{tx.currency || 'EGP'}</span>
+                      </td>
+
+                      {/* Col 4: Description (excluding target) */}
+                      <td className="px-3 py-2.5 align-middle max-w-[235px]">
+                        <p className="text-[11px] text-slate-700 line-clamp-2" title={tx.description || ''}>
+                          {cleanDesc || <span className="text-slate-300">—</span>}
+                        </p>
+                        {(isFeeRow || isMirror) && (
+                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
                             {isFeeRow && (
                               <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-purple-100 text-purple-800">
                                 {isAr ? 'عمولة .2' : 'Fee .2'}
@@ -762,28 +861,13 @@ export default function BankTransactionsJournal({
                               </span>
                             )}
                           </div>
-                        </div>
+                        )}
                       </td>
 
-                      {/* Col 2: Account & Type */}
-                      <td className="px-3 py-2.5 align-middle">
-                        <div className="flex items-center gap-2 min-w-[150px]">
-                          <BankGroupAvatar bankGroup={bankGroup} brandOverride={brand} size="sm" />
-                          <div className="min-w-0">
-                            <span className="font-extrabold text-[11px] text-slate-900 block truncate max-w-[155px]">
-                              {bObj.id ? getAccountDisplayName(bObj, isAr) : (tx.bankAccountNameAr || tx.bankAccountId)}
-                            </span>
-                            <span className="text-[10px] font-bold text-slate-500 block">
-                              {isAr ? typeMeta.labelAr : typeMeta.labelEn}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Col 3: 3 Clickable Smart Chips */}
+                      {/* Col 5: Clickable Smart Chips (without status chip) */}
                       <td className="px-3 py-2.5 align-middle">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {/* Chip 1: Dates & Clearing Lifecycle */}
+                          {/* Chip 1: Date only */}
                           <button
                             type="button"
                             onClick={(e) =>
@@ -793,16 +877,15 @@ export default function BankTransactionsJournal({
                                 txId: tx.id,
                               })
                             }
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-extrabold border transition cursor-pointer hover:ring-2 hover:ring-blue-300 ${statusMeta.badgeClass}`}
+                            title={isAr ? 'دورة التواريخ الثلاثة' : '3-Date Lifecycle'}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-extrabold border bg-white/85 text-slate-700 border-slate-200 hover:ring-2 hover:ring-blue-300 transition cursor-pointer"
                           >
-                            <Calendar className="h-3 w-3 shrink-0" />
+                            <Calendar className="h-3 w-3 text-slate-500 shrink-0" />
                             <span className="font-mono">{activeDate || '—'}</span>
-                            <span>•</span>
-                            <span>{isAr ? statusMeta.shortAr : statusMeta.labelEn}</span>
                           </button>
 
                           {/* Chip 2: Counterparty / Ref / Mirror */}
-                          {(tx.counterpartyBankCode || tx.refNumber || tx.toOwnAccountId || tx.linkedSafeId) && (
+                          {(tx.counterpartyBankCode || tx.refNumber || tx.chequeSerial || tx.toOwnAccountId || tx.linkedSafeId) && (
                             <button
                               type="button"
                               onClick={(e) =>
@@ -822,11 +905,13 @@ export default function BankTransactionsJournal({
                                   ? (isAr ? 'خزينة' : 'Safe')
                                   : tx.counterpartyBankCode || (isAr ? 'مرجع' : 'Ref')}
                               </span>
-                              {tx.refNumber && <span className="font-mono text-sky-700">#{tx.refNumber}</span>}
+                              {(tx.refNumber || tx.chequeSerial) && (
+                                <span className="font-mono text-sky-700">#{tx.refNumber || tx.chequeSerial}</span>
+                              )}
                             </button>
                           )}
 
-                          {/* Chip 3: GL / Partner / Fee / Docs */}
+                          {/* Chip 3: GL / Fee / Docs */}
                           <button
                             type="button"
                             onClick={(e) =>
@@ -850,172 +935,56 @@ export default function BankTransactionsJournal({
                               </span>
                             )}
                           </button>
-                        </div>
-                      </td>
 
-                      {/* Col 4: Memo */}
-                      <td className="px-3 py-2.5 align-middle max-w-[240px]">
-                        <p className="text-[11px] text-slate-700 line-clamp-2" title={tx.description || ''}>
-                          {tx.description || <span className="text-slate-300">—</span>}
-                        </p>
-                        {tx.partnerName && (
-                          <span className="text-[10px] font-bold text-indigo-700 block truncate">
-                            {tx.partnerName}
-                          </span>
-                        )}
-                        <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                          {tx.duesBatchId && (
+                          {/* Chip 4: Payment / Collection Voucher Breakdown */}
+                          {hasVoucherChip && (
                             <button
                               type="button"
-                              onClick={() => {
-                                window.__appFocusDuesTracking = { subTab: 'suppliers' };
-                                window.dispatchEvent(
-                                  new CustomEvent('app_focus_dues_tracking', { detail: { subTab: 'suppliers' } })
-                                );
-                                window.dispatchEvent(
-                                  new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'dues_tracking' } })
-                                );
-                              }}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[9px] font-mono font-extrabold cursor-pointer"
-                              title={isAr ? 'مرتبط بدفعة مستحقات مورد' : 'Linked Supplier Dues Batch'}
+                              onClick={(e) =>
+                                setActivePopover({
+                                  anchorRect: e.currentTarget.getBoundingClientRect(),
+                                  chipType: 'voucher',
+                                  txId: tx.id,
+                                })
+                              }
+                              title={isAr ? 'عرض تفصيل الحافظة / الانتقال للمستحقات' : 'View GRN/Invoice breakdown or open #dues_tracking'}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-extrabold border hover:ring-2 hover:ring-amber-300 transition cursor-pointer ${
+                                voucherUnallocAmt > 0.01 && (isClientReceiptTx || isSupplierPayTx)
+                                  ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                  : voucherAllocAmt > 0.01 && (isClientReceiptTx || isSupplierPayTx)
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                              }`}
                             >
-                              <span>Batch: {tx.duesBatchId}</span>
+                              <Receipt className="h-3 w-3 shrink-0" />
+                              <span className="font-mono">
+                                {voucherUnallocAmt > 0.01 && (isClientReceiptTx || isSupplierPayTx)
+                                  ? isAr
+                                    ? `غير مخصص: ${voucherUnallocAmt.toLocaleString()}`
+                                    : `Unalloc: ${voucherUnallocAmt.toLocaleString()}`
+                                  : tx.duesBatchId
+                                  ? tx.duesBatchId
+                                  : voucherAllocAmt > 0.01
+                                  ? isAr
+                                    ? 'مخصص ✓'
+                                    : 'Settled ✓'
+                                  : isAr
+                                  ? 'تفصيل المستحقات'
+                                  : 'Voucher'}
+                              </span>
                             </button>
                           )}
-                          {isClientBankReceipt(tx) &&
-                            (tx.clientAllocation?.clientId || tx.partnerId) &&
-                            debitVal > 0 &&
-                            tx.status === 'done' && (() => {
-                              const cid = tx.clientAllocation?.clientId || tx.partnerId;
-                              const alloc = Number(tx.allocatedAmount) || 0;
-                              const unalloc = resolveTxUnallocatedAmount(tx, debitVal);
-                              return unalloc > 0.01 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    window.__appFocusDuesTracking = { subTab: 'clients', clientId: cid };
-                                    window.dispatchEvent(
-                                      new CustomEvent('app_focus_dues_tracking', {
-                                        detail: { subTab: 'clients', clientId: cid },
-                                      })
-                                    );
-                                    window.dispatchEvent(
-                                      new CustomEvent('navigate_to_tab', {
-                                        detail: { module: 'finance', tab: 'dues_tracking' },
-                                      })
-                                    );
-                                  }}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[9px] font-black cursor-pointer"
-                                  title={isAr ? 'تخصيص التحصيل على فواتير العميل في متابعة المستحقات' : 'Allocate in Dues Tracking'}
-                                >
-                                  <ArrowRightLeft className="h-2.5 w-2.5" />
-                                  <span>
-                                    {isAr ? `غير مخصص: ${unalloc.toLocaleString()} ج` : `Unallocated: ${unalloc.toLocaleString()}`}
-                                  </span>
-                                </button>
-                              ) : alloc > 0.01 ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
-                                  {isAr ? 'مُخصص للفواتير ✓' : 'Settled ✓'}
-                                </span>
-                              ) : null;
-                            })()}
-                          {isSupplierBankPayment(tx) &&
-                            tx.partnerId &&
-                            (Number(tx.credit) || 0) > 0 &&
-                            tx.status === 'done' && (() => {
-                              const cred = Number(tx.credit) || 0;
-                              const alloc = Number(tx.allocatedAmount) || 0;
-                              const unalloc = resolveTxUnallocatedAmount(tx, cred);
-                              return unalloc > 0.01 ? (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    window.__appFocusDuesTracking = {
-                                      subTab: 'suppliers',
-                                      supplierId: tx.partnerId,
-                                      openAllocModal: true,
-                                    };
-                                    window.dispatchEvent(
-                                      new CustomEvent('app_focus_dues_tracking', {
-                                        detail: {
-                                          subTab: 'suppliers',
-                                          supplierId: tx.partnerId,
-                                          openAllocModal: true,
-                                        },
-                                      })
-                                    );
-                                    window.dispatchEvent(
-                                      new CustomEvent('navigate_to_tab', {
-                                        detail: { module: 'finance', tab: 'dues_tracking' },
-                                      })
-                                    );
-                                  }}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[9px] font-black cursor-pointer"
-                                  title={isAr ? 'تخصيص سداد المورد على المستحقات المفتوحة' : 'Allocate Supplier Payment in Dues Tracking'}
-                                >
-                                  <ArrowRightLeft className="h-2.5 w-2.5" />
-                                  <span>
-                                    {isAr ? `غير مخصص (مورد): ${unalloc.toLocaleString()} ج` : `Unalloc Supplier: ${unalloc.toLocaleString()}`}
-                                  </span>
-                                </button>
-                              ) : alloc > 0.01 ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
-                                  {isAr ? 'مُخصص للمورد ✓' : 'Allocated ✓'}
-                                </span>
-                              ) : null;
-                            })()}
                         </div>
                       </td>
 
-                      {/* Col 5: Debit / Credit */}
-                      <td className="px-3 py-2.5 align-middle text-end whitespace-nowrap">
-                        {debitVal > 0 ? (
-                          <span className="font-mono font-black text-xs text-emerald-700">
-                            +{formatMoney(debitVal)}
-                          </span>
-                        ) : (
-                          <span className="font-mono font-black text-xs text-rose-700">
-                            -{formatMoney(creditVal)}
-                          </span>
-                        )}
-                        <span className="text-[9px] font-mono text-slate-400 block">{tx.currency || 'EGP'}</span>
-                      </td>
-
-                      {/* Col 6: Audit Trail, Inline Edit, Comments & Overflow */}
+                      {/* Col 6: Always-visible Comments Icon + 3-Dots Context Menu */}
                       <td className="px-3 py-2.5 align-middle">
                         <div className="flex items-center justify-center gap-1">
-                          {canViewBankAudit && (
-                            <button
-                              type="button"
-                              onClick={() => setAuditModalTxId(tx.id)}
-                              title={isAr ? 'عرض سجل التعديلات والمراجعة' : 'View Audit Trail'}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[10px] font-extrabold cursor-pointer"
-                            >
-                              <History className="h-3 w-3 text-blue-600" />
-                              <span className="font-mono">{auditCount}</span>
-                            </button>
-                          )}
-
-                          {canEditRow && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsAddingInline(false);
-                                setEditingInlineId(tx.id);
-                              }}
-                              title={isAr ? 'تعديل سريع بالصف' : 'Inline Quick Edit'}
-                              className="p-1.5 rounded-lg bg-white hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 cursor-pointer"
-                            >
-                              <Edit2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-
                           <RowCommentButton
                             docId={tx.id}
                             docNumber={tx.id}
                             tab="banks"
                             module="finance"
-                            hideIfEmpty
                           />
 
                           <button
@@ -1024,6 +993,7 @@ export default function BankTransactionsJournal({
                               const rect = e.currentTarget.getBoundingClientRect();
                               setOverflowMenu((prev) => (prev.txId === tx.id ? { txId: null, rect: null } : { txId: tx.id, rect }));
                             }}
+                            title={isAr ? 'المزيد من الإجراءات' : 'More Actions'}
                             className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 cursor-pointer"
                           >
                             <MoreVertical className="h-3.5 w-3.5" />
@@ -1053,17 +1023,32 @@ export default function BankTransactionsJournal({
           className="w-52 bg-white rounded-2xl shadow-2xl border border-slate-200 py-1.5 text-xs font-bold text-slate-800 animate-in fade-in zoom-in-95 duration-100"
         >
           {canEditBankTx && overflowTx.linkKind !== 'own_mirror' && (!overflowTx.isRevised || isGeneralAdmin) && overflowTx.status !== 'cancelled' && (
-            <button
-              type="button"
-              onClick={() => {
-                setOverflowMenu({ txId: null, rect: null });
-                setFullModalState({ isOpen: true, mode: 'edit', seed: overflowTx });
-              }}
-              className="w-full px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2 text-start cursor-pointer"
-            >
-              <Maximize2 className="h-3.5 w-3.5 text-blue-600" />
-              <span>{isAr ? 'فتح في النموذج الكامل' : 'Open Full Editor'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetId = overflowTx.id;
+                  setOverflowMenu({ txId: null, rect: null });
+                  setIsAddingInline(false);
+                  setEditingInlineId(targetId);
+                }}
+                className="w-full px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2 text-start cursor-pointer"
+              >
+                <Edit2 className="h-3.5 w-3.5 text-sky-600" />
+                <span>{isAr ? 'تعديل سريع بالصف' : 'Inline Quick Edit'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOverflowMenu({ txId: null, rect: null });
+                  setFullModalState({ isOpen: true, mode: 'edit', seed: overflowTx });
+                }}
+                className="w-full px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2 text-start cursor-pointer"
+              >
+                <Maximize2 className="h-3.5 w-3.5 text-blue-600" />
+                <span>{isAr ? 'فتح في النموذج الكامل' : 'Open Full Editor'}</span>
+              </button>
+            </>
           )}
 
           {canViewBankAudit && (
@@ -1074,10 +1059,15 @@ export default function BankTransactionsJournal({
                 setOverflowMenu({ txId: null, rect: null });
                 setAuditModalTxId(targetId);
               }}
-              className="w-full px-3.5 py-2 hover:bg-slate-50 flex items-center gap-2 text-start cursor-pointer"
+              className="w-full px-3.5 py-2 hover:bg-slate-50 flex items-center justify-between gap-2 text-start cursor-pointer"
             >
-              <History className="h-3.5 w-3.5 text-indigo-600" />
-              <span>{isAr ? 'سجل التدقيق الكامل' : 'Audit Trail Timeline'}</span>
+              <span className="inline-flex items-center gap-2">
+                <History className="h-3.5 w-3.5 text-indigo-600" />
+                <span>{isAr ? 'سجل التدقيق الكامل' : 'Audit Trail Timeline'}</span>
+              </span>
+              <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-600">
+                {Array.isArray(overflowTx.auditTrail) ? overflowTx.auditTrail.length : 0}
+              </span>
             </button>
           )}
 
@@ -1095,15 +1085,6 @@ export default function BankTransactionsJournal({
               <span>{overflowTx.isRevised ? (isAr ? 'فك قفل المراجعة' : 'Unlock Revised') : (isAr ? 'اعتماد المراجعة' : 'Mark Revised')}</span>
             </button>
           )}
-
-          <RowCommentMenuItem
-            docId={overflowTx.id}
-            docNumber={overflowTx.id}
-            tab="banks"
-            module="finance"
-            onlyIfEmpty
-            onAction={() => setOverflowMenu({ txId: null, rect: null })}
-          />
 
           {canReverseOrCancelBankTx && overflowTx.linkKind !== 'own_mirror' && overflowTx.status !== 'cancelled' && overflowTx.status !== 'rejected' && (
             <button
@@ -1136,8 +1117,8 @@ export default function BankTransactionsJournal({
         isGeneralAdmin={isGeneralAdmin}
         isSaving={isSaving}
         onClose={() => setActivePopover({ anchorRect: null, chipType: null, txId: null })}
-        onQuickTransition={(tx, nextStatus, nextValueDate) =>
-          handleUpdateTx(tx.id, { status: nextStatus, valueDate: nextValueDate })
+        onQuickTransition={(tx, nextStatus, nextValueDate, extraPatch) =>
+          handleUpdateTx(tx.id, { status: nextStatus, valueDate: nextValueDate, ...(extraPatch || {}) })
         }
         onJumpToTx={handleJumpToTx}
         onOpenAttachment={(att) => setPreviewAttachment(att)}

@@ -42,6 +42,7 @@ import {
 } from '../../utils/bankEngine';
 import { getCairoTodayDateKey } from '../../utils/cairoTime';
 import { buildInitialDraft } from './BankJournalInlineRow';
+import BankStatusSelect from './BankStatusSelect';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db, fileToDataUrl } from '../../firebase';
 import BankGroupAvatar from './BankGroupAvatar';
@@ -1081,10 +1082,9 @@ export default function BankTransactionModal({
                   <label className="block text-[11px] font-extrabold text-slate-700 mb-1">
                     {isAr ? 'حالة التنفيذ:' : 'Clearing Status:'}
                   </label>
-                  <select
+                  <BankStatusSelect
                     value={form.status}
-                    onChange={(e) => {
-                      const nextStatus = e.target.value;
+                    onChange={(nextStatus) => {
                       setForm((p) => ({
                         ...p,
                         status: nextStatus,
@@ -1094,18 +1094,13 @@ export default function BankTransactionModal({
                             : '',
                       }));
                     }}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
-                  >
-                    {BANK_TX_STATUSES.map((st) => (
-                      <option
-                        key={st.id}
-                        value={st.id}
-                        disabled={st.id === 'draft' && mode === 'edit' && Boolean(initialSeed?.status) && initialSeed.status !== 'draft'}
-                      >
-                        {isAr ? st.labelAr : st.labelEn}
-                      </option>
-                    ))}
-                  </select>
+                    disabledStatusIds={
+                      mode === 'edit' && Boolean(initialSeed?.status) && initialSeed.status !== 'draft'
+                        ? ['draft']
+                        : []
+                    }
+                    isAr={isAr}
+                  />
                 </div>
               </div>
 

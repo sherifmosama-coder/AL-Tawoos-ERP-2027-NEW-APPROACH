@@ -70,23 +70,23 @@ export default function BanksMaster({
   const canOpenMasterData = isGeneralAdmin || permissions?.modules?.bank_accounts !== false;
 
   const firstAllowedSubTab = useMemo(() => {
+    if (canViewJournal) return 'journal';
     if (canViewOverview) return 'overview';
     if (canViewFacilities) return 'facilities';
-    if (canViewJournal) return 'journal';
     if (canViewStatements) return 'statements';
     if (canViewCheques) return 'cheques';
     if (canAccessConfigSubtab) return 'configuration';
-    return 'overview';
-  }, [canViewOverview, canViewFacilities, canViewJournal, canViewStatements, canViewCheques, canAccessConfigSubtab]);
+    return 'journal';
+  }, [canViewJournal, canViewOverview, canViewFacilities, canViewStatements, canViewCheques, canAccessConfigSubtab]);
 
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
       if (window.__appFocusBankTxId) return 'journal';
       const sub = getScopedHashParams(['banks']).get('subTab');
-      if (['overview', 'facilities', 'journal', 'statements', 'cheques', 'configuration'].includes(sub)) return sub;
+      if (['journal', 'overview', 'facilities', 'statements', 'cheques', 'configuration'].includes(sub)) return sub;
     }
-    return 'overview';
-  }); // 'overview' | 'facilities' | 'journal' | 'statements' | 'cheques' | 'configuration'
+    return 'journal';
+  }); // 'journal' | 'overview' | 'facilities' | 'statements' | 'cheques' | 'configuration'
   const [facilitiesFocusAccountId, setFacilitiesFocusAccountId] = useState('');
   const [journalAccountSeed, setJournalAccountSeed] = useState('all');
   const [journalFilterSeed, setJournalFilterSeed] = useState(null);
@@ -458,6 +458,32 @@ export default function BanksMaster({
       {/* Primary Subtabs Navigation Bar */}
       <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-2 w-full">
+          {canViewJournal && (
+            <button
+              type="button"
+              onClick={() => handleSelectSubTab('journal')}
+              aria-current={activeSubTab === 'journal' ? 'page' : undefined}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
+                activeSubTab === 'journal'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <FileSpreadsheet className="h-4 w-4 shrink-0" />
+              <span>{isAr ? 'سجل الحركات البنكية' : 'Transactions Journal'}</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                activeSubTab === 'journal' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {bankTransactions.length}
+              </span>
+              {pendingBankTxCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-100 text-amber-800 border border-amber-200">
+                  {pendingBankTxCount} {isAr ? 'معلق' : 'pend'}
+                </span>
+              )}
+            </button>
+          )}
+
           {canViewOverview && (
             <button
               type="button"
@@ -492,32 +518,6 @@ export default function BanksMaster({
             >
               <TrendingUp className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'القروض والتسهيلات وصناديق الاستثمار' : 'Loans, Overdrafts & Funds'}</span>
-            </button>
-          )}
-
-          {canViewJournal && (
-            <button
-              type="button"
-              onClick={() => handleSelectSubTab('journal')}
-              aria-current={activeSubTab === 'journal' ? 'page' : undefined}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-                activeSubTab === 'journal'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <FileSpreadsheet className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'سجل الحركات البنكية' : 'Transactions Journal'}</span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                activeSubTab === 'journal' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-              }`}>
-                {bankTransactions.length}
-              </span>
-              {pendingBankTxCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-100 text-amber-800 border border-amber-200">
-                  {pendingBankTxCount} {isAr ? 'معلق' : 'pend'}
-                </span>
-              )}
             </button>
           )}
 

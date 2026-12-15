@@ -26,6 +26,7 @@ import {
 import { getCairoTodayDateKey } from '../../utils/cairoTime';
 import SearchableSelect from '../SearchableSelect';
 import AdaptiveSelect from './AdaptiveSelect';
+import BankStatusSelect from './BankStatusSelect';
 
 export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId = '') {
   const today = new Date().toISOString().slice(0, 10);
@@ -442,21 +443,17 @@ export default function BankJournalInlineRow({
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
-            <select
+            <BankStatusSelect
               value={draft.status}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              className="px-1.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-800"
-            >
-              {BANK_TX_STATUSES.map((st) => (
-                <option
-                  key={st.id}
-                  value={st.id}
-                  disabled={st.id === 'draft' && mode === 'edit' && Boolean(initialSeed?.status) && initialSeed.status !== 'draft'}
-                >
-                  {isAr ? st.shortAr : st.labelEn}
-                </option>
-              ))}
-            </select>
+              onChange={handleStatusChange}
+              disabledStatusIds={
+                mode === 'edit' && Boolean(initialSeed?.status) && initialSeed.status !== 'draft'
+                  ? ['draft']
+                  : []
+              }
+              isAr={isAr}
+              compact
+            />
 
             {draft.status === 'done' ? (
               <div className="space-y-0.5">
