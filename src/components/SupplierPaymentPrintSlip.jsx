@@ -4,7 +4,6 @@ import {
   Printer,
   X,
   Scissors,
-  Building2,
   Camera,
   CheckCircle2,
   AlertTriangle,
@@ -19,7 +18,6 @@ import { db, functions } from '../firebase';
 import { tafqeetArabic } from '../utils/tafqeet';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
-import VatNumberDisplay from './VatNumberDisplay';
 import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal';
 import { resolveSupplierPaymentPrintMeta } from '../utils/supplierVoucherPrintHelpers';
 
@@ -254,90 +252,64 @@ export default function SupplierPaymentPrintSlip({
       <div className="flex flex-col justify-between h-[136mm] px-4 py-3 border-2 border-slate-800 rounded-xl bg-white text-slate-900 relative overflow-hidden">
         <div className="space-y-1.5">
           {/* Top Header */}
-          <div className="flex items-start justify-between border-b-2 border-slate-800 pb-2 gap-2">
-            <div className="space-y-0.5 min-w-0">
-              <div className="flex items-center gap-1.5">
-                <Building2 className="h-4 w-4 text-blue-700 shrink-0" />
-                <span className="font-black text-xs text-slate-900 truncate">{companyName}</span>
-              </div>
-              <p className="text-[9.5px] text-slate-600 font-semibold flex items-center gap-1.5 flex-wrap">
-                <span>
-                  {printMeta.isCheque
-                    ? (isAr ? 'سند صرف وتسليم شيك مورد' : 'Supplier Cheque Payment Voucher')
-                    : printMeta.isCash
-                    ? (isAr ? 'سند صرف نقدي لمورد' : 'Supplier Cash Payment Voucher')
-                    : (isAr ? 'سند إشعار سداد وتحويل لمورد' : 'Supplier Transfer Payment Voucher')}
-                </span>
-                {companyProfile.taxCardNumber && (
-                  <>
-                    <span>•</span>
-                    <span>
-                      {isAr ? 'ب.ض:' : 'VAT:'} <VatNumberDisplay value={companyProfile.taxCardNumber} />
-                    </span>
-                  </>
-                )}
-              </p>
+          <div className="flex items-center justify-between border-b-2 border-slate-800 pb-2 gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <img
+                src="/logo.svg"
+                alt={companyName}
+                onError={(e) => {
+                  e.currentTarget.src = '/logo-inverted.svg';
+                }}
+                className="h-8 w-auto max-w-[90px] object-contain shrink-0"
+              />
+              <span className="font-black text-xs text-slate-900 truncate">{companyName}</span>
             </div>
 
             <div className="text-center shrink-0">
               <h2 className="text-xs font-black text-slate-900 tracking-tight">
                 {printMeta.isCheque
-                  ? (isAr ? 'إيصال استلام شيك ومخالصة سداد' : 'CHEQUE RECEIPT & PAYMENT VOUCHER')
-                  : (isAr ? 'إيصال استلام دفعة سداد مورد' : 'SUPPLIER PAYMENT RECEIPT')}
+                  ? (isAr ? 'إيصال استلام شيك' : 'CHEQUE RECEIPT')
+                  : printMeta.isCash
+                  ? (isAr ? 'سند صرف نقدي' : 'CASH PAYMENT')
+                  : (isAr ? 'إشعار سداد بنكي' : 'TRANSFER RECEIPT')}
               </h2>
               <span
-                className={`mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border ${
+                className={`mt-0.5 inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold border ${
                   isOriginal
                     ? 'bg-blue-50 text-blue-900 border-blue-700'
-                    : 'bg-slate-100 text-slate-800 border-slate-600'
+                    : 'bg-slate-100 text-slate-800 border-slate-500'
                 }`}
               >
                 {isOriginal
-                  ? (isAr ? 'أصل الشركة — إقرار استلام المندوب' : 'COMPANY ORIGINAL — REP ACK')
-                  : (isAr ? 'صورة — للمورد' : 'SUPPLIER COPY')}
+                  ? (isAr ? 'أصل الشركة' : 'COMPANY COPY')
+                  : (isAr ? 'صورة المورد' : 'SUPPLIER COPY')}
               </span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
               <div className="text-end font-mono text-[10px] space-y-0.5 bg-slate-50 px-2 py-1 rounded-lg border border-slate-300">
-                <div>
-                  <span className="text-slate-500 font-sans text-[9px]">{isAr ? 'رقم: ' : 'No: '}</span>
-                  <span className="font-black text-slate-900">{docNumber}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 font-sans text-[9px]">{isAr ? 'تاريخ: ' : 'Date: '}</span>
-                  <span className="font-bold">{paymentDate}</span>
-                </div>
-                {duesBatchId && duesBatchId !== docNumber && (
-                  <div className="text-[8.5px] text-slate-500">{duesBatchId}</div>
-                )}
+                <div className="font-black text-slate-900">{docNumber}</div>
+                <div className="text-slate-600">{paymentDate}</div>
               </div>
               {qrDataUrl && (
-                <img src={qrDataUrl} alt="ERP QR" className="w-10 h-10 border border-slate-300 rounded p-0.5 bg-white shrink-0" />
+                <img src={qrDataUrl} alt="ERP QR" className="w-9 h-9 border border-slate-300 rounded p-0.5 bg-white shrink-0" />
               )}
             </div>
           </div>
 
-          {/* Supplier, Method & Amount Grid */}
+          {/* Concise Supplier, Channel & Amount Row */}
           <div className="grid grid-cols-12 gap-2 bg-slate-50/90 border border-slate-300 rounded-lg px-2.5 py-1.5 text-[10.5px]">
             <div className="col-span-5">
-              <span className="text-slate-500 text-[9px] block">{isAr ? 'يُصرف إلى المورد:' : 'Paid To Supplier:'}</span>
+              <span className="text-slate-500 text-[9px] block">{isAr ? 'المورد:' : 'Supplier:'}</span>
               <span className="font-black text-slate-900 truncate block">{supplierDisplayName}</span>
-              {activeSupplier.taxCardNumber && (
-                <span className="text-[9px] font-mono text-slate-600">
-                  {isAr ? 'ب.ض:' : 'Tax:'} <VatNumberDisplay value={activeSupplier.taxCardNumber} />
-                </span>
-              )}
             </div>
             <div className="col-span-4">
-              <span className="text-slate-500 text-[9px] block">{isAr ? 'القناة والحساب / الشيك:' : 'Source & Ref:'}</span>
+              <span className="text-slate-500 text-[9px] block">{isAr ? 'الحساب / المرجع:' : 'Account / Ref:'}</span>
               <span className="font-bold text-slate-900 truncate block">{accountLabel}</span>
               <div className="text-[9.5px] font-mono text-slate-700 flex flex-wrap gap-x-2">
                 {refSerial && <span>#{refSerial}</span>}
                 {printMeta.isCheque && chequeDueDate && (
-                  <span className="font-bold text-blue-800">
-                    {isAr ? `استحقاق: ${chequeDueDate}` : `Due: ${chequeDueDate}`}
-                  </span>
+                  <span className="font-bold text-blue-800">{chequeDueDate}</span>
                 )}
               </div>
             </div>
@@ -350,15 +322,10 @@ export default function SupplierPaymentPrintSlip({
             </div>
           </div>
 
-          {/* Tafqeet Bar */}
-          <div className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-[10px] flex items-center justify-between gap-2">
-            <div className="truncate">
-              <span className="text-slate-500 font-semibold">{isAr ? 'فقط وقدره: ' : 'Amount in words: '}</span>
-              <span className="font-extrabold text-slate-900">{tafqeetText}</span>
-            </div>
-            <span className="font-mono text-[9px] text-slate-500 shrink-0">
-              {voucherTarget.notes || batchDoc?.notes || ''}
-            </span>
+          {/* Concise Tafqeet Bar */}
+          <div className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-[10px] truncate">
+            <span className="text-slate-500 font-semibold">{isAr ? 'فقط: ' : 'Words: '}</span>
+            <span className="font-extrabold text-slate-900">{tafqeetText}</span>
           </div>
 
           {/* Middle Body: GRNs Table + Predefined Cheque Picture Frame */}
@@ -395,19 +362,16 @@ export default function SupplierPaymentPrintSlip({
                     {extraGrnCount > 0 && (
                       <tr>
                         <td colSpan={3} className="border border-slate-300 px-1.5 py-0.5 text-center text-[9px] text-slate-500 font-bold">
-                          +{extraGrnCount} {isAr ? 'مستندات أخرى' : 'more document(s)'}
+                          +{extraGrnCount} {isAr ? 'أخرى' : 'more'}
                         </td>
                       </tr>
                     )}
                   </tbody>
                 </table>
               ) : (
-                <div className="h-full min-h-[38mm] border border-dashed border-slate-300 rounded-lg bg-slate-50/70 flex flex-col items-center justify-center p-2 text-center">
-                  <span className="text-[10px] font-extrabold text-slate-700">
-                    {isAr ? 'دفعة تحت الحساب / غير مربوطة بأذون استلام بعد' : 'On-Account / Advance Supplier Payment'}
-                  </span>
-                  <span className="text-[9px] text-slate-500 mt-0.5">
-                    {isAr ? 'تُسوى على الفواتير وأذون الاستلام في متابعة المستحقات' : 'Allocated against GRNs in #dues_tracking'}
+                <div className="h-full min-h-[36mm] border border-dashed border-slate-300 rounded-lg bg-slate-50/70 flex items-center justify-center p-2 text-center">
+                  <span className="text-[10px] font-bold text-slate-600">
+                    {isAr ? 'دفعة تحت الحساب' : 'On-Account Payment'}
                   </span>
                 </div>
               )}
@@ -417,24 +381,19 @@ export default function SupplierPaymentPrintSlip({
               <div className="col-span-7 flex flex-col">
                 <div
                   style={{ aspectRatio: '2.15 / 1', maxHeight: '46mm' }}
-                  className="w-full border border-slate-400 rounded-lg bg-slate-50 overflow-hidden flex items-center justify-center relative mx-auto"
+                  className="w-full border border-slate-400 rounded-lg bg-white overflow-hidden flex items-center justify-center mx-auto"
                 >
                   {printMeta.resolvedSelectedImage ? (
-                    <>
-                      <img
-                        src={printMeta.resolvedSelectedImage}
-                        alt="Framed Cheque Copy"
-                        className="w-full h-full object-contain bg-white"
-                      />
-                      <span className="absolute bottom-0.5 end-1 px-1.5 py-0.2 rounded bg-slate-900/75 text-white text-[8px] font-bold">
-                        {isAr ? 'صورة الشيك المسلم' : 'Cheque Copy'}
-                      </span>
-                    </>
+                    <img
+                      src={printMeta.resolvedSelectedImage}
+                      alt="Framed Cheque Copy"
+                      className="w-full h-full object-contain bg-white"
+                    />
                   ) : (
                     <div className="flex flex-col items-center justify-center p-2 text-center text-rose-700">
                       <Camera className="h-5 w-5 mb-1 opacity-75" />
                       <span className="text-[9.5px] font-extrabold">
-                        {isAr ? 'لم يتم التقاط صورة الشيك بعد' : 'Cheque picture not captured yet'}
+                        {isAr ? 'صورة الشيك مطلوبة' : 'Cheque picture required'}
                       </span>
                     </div>
                   )}
@@ -444,44 +403,40 @@ export default function SupplierPaymentPrintSlip({
           </div>
         </div>
 
-        {/* Bottom Acknowledgment & Signature Section */}
+        {/* Bottom Acknowledgment & Signature Section (Signatures Only — No Stamps) */}
         {isOriginal ? (
-          <div className="grid grid-cols-12 gap-2.5 pt-1.5 border-t border-slate-300 text-[9.5px]">
-            <div className="col-span-3 text-center flex flex-col justify-between">
-              <p className="font-bold text-slate-700">{isAr ? 'المُسلِّم (الخزينة/المالية)' : 'Delivered By'}</p>
-              <div className="border-b border-dashed border-slate-400 w-28 mx-auto mt-5" />
-            </div>
-            <div className="col-span-9 bg-amber-50/60 border border-amber-300 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
-              <div className="space-y-1 min-w-0">
-                <p className="font-extrabold text-slate-900 text-[9.5px] leading-snug">
-                  {isAr ? printMeta.undertakingAr : printMeta.undertakingEn}
-                </p>
-                <div className="flex items-center flex-wrap gap-x-3 gap-y-0.5 text-[9.5px] text-slate-700 font-semibold">
-                  <span>{isAr ? 'الاسم: ......................' : 'Name: ....................'}</span>
-                  <span>{isAr ? 'الرقم القومي: .................' : 'National ID: ...............'}</span>
-                  <span>{isAr ? 'التاريخ: .... / .... / 202' : 'Date: .... / .... / 202'}</span>
-                </div>
+          <div className="pt-2 border-t border-slate-300 space-y-1.5 text-[9.5px]">
+            <p className="font-bold text-slate-800">
+              {isAr ? printMeta.undertakingAr : printMeta.undertakingEn}
+            </p>
+            <div className="grid grid-cols-12 gap-2 items-end pt-1 font-semibold text-slate-700">
+              <div className="col-span-4">
+                <span>{isAr ? 'اسم المستلم:' : 'Recipient:'}</span>
+                <div className="border-b border-dashed border-slate-400 mt-3.5" />
               </div>
-              <div className="h-11 w-24 border border-dashed border-amber-500 rounded bg-white flex items-center justify-center text-[8.5px] text-amber-900 font-bold text-center px-1 shrink-0">
-                {isAr ? 'توقيع / ختم المورد' : 'Rep Sign & Stamp'}
+              <div className="col-span-3">
+                <span>{isAr ? 'الرقم القومي:' : 'National ID:'}</span>
+                <div className="border-b border-dashed border-slate-400 mt-3.5" />
+              </div>
+              <div className="col-span-3">
+                <span>{isAr ? 'توقيع المستلم:' : 'Recipient Sign:'}</span>
+                <div className="border-b border-dashed border-slate-400 mt-3.5" />
+              </div>
+              <div className="col-span-2 text-center">
+                <span>{isAr ? 'المُسلِّم:' : 'Delivered By:'}</span>
+                <div className="border-b border-dashed border-slate-400 mt-3.5" />
               </div>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-4 pt-1.5 border-t border-slate-300 text-[10px] text-center">
+          <div className="grid grid-cols-2 gap-8 pt-2 border-t border-slate-300 text-[10px] text-center">
             <div>
-              <p className="font-bold text-slate-700 mb-4">{isAr ? 'المحاسب' : 'Accountant'}</p>
-              <div className="border-b border-dashed border-slate-400 w-32 mx-auto" />
+              <p className="font-bold text-slate-700 mb-5">{isAr ? 'المحاسب' : 'Accountant'}</p>
+              <div className="border-b border-dashed border-slate-400 w-40 mx-auto" />
             </div>
             <div>
-              <p className="font-bold text-slate-700 mb-4">{isAr ? 'الاعتماد المالي' : 'Approved By'}</p>
-              <div className="border-b border-dashed border-slate-400 w-32 mx-auto" />
-            </div>
-            <div>
-              <p className="font-bold text-slate-700 mb-1">{isAr ? 'ختم الشركة' : 'Company Stamp'}</p>
-              <div className="h-9 w-24 mx-auto border border-dashed border-slate-400 rounded flex items-center justify-center text-[8.5px] text-slate-400">
-                {isAr ? 'الختم' : 'Stamp'}
-              </div>
+              <p className="font-bold text-slate-700 mb-5">{isAr ? 'الاعتماد' : 'Approved By'}</p>
+              <div className="border-b border-dashed border-slate-400 w-40 mx-auto" />
             </div>
           </div>
         )}

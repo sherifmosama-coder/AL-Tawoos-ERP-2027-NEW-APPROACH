@@ -106,12 +106,12 @@ export function resolveSupplierPaymentPrintMeta({
         : [];
 
   const undertakingAr = isCheque
-    ? 'أقر أنا المندوب المفوض عن المورد باستلام أصل الشيك الموضح بياناته وصورته أعلاه تحت التحصيل لحساب المورد، ولا تبرأ ذمة الشركة نهائياً إلا بتمام صرف قيمته من البنك.'
-    : 'أقر أنا المندوب المفوض عن المورد باستلام الدفعة الموضحة بياناتها أعلاه بالكامل، ويُعد هذا الإيصال مخالصة رسمية بقيمتها.';
+    ? 'استلمت أصل الشيك أعلاه تحت التحصيل لحساب المورد، ولا تبرأ الذمة إلا بالصرف.'
+    : 'استلمت المبلغ الموضح أعلاه لحساب المورد.';
 
   const undertakingEn = isCheque
-    ? 'I acknowledge receiving the original cheque shown above on behalf of the supplier for collection; liability clears strictly upon bank encashment.'
-    : 'I acknowledge full receipt of the payment detailed above on behalf of the supplier.';
+    ? 'Received cheque above for collection; cleared upon bank payment.'
+    : 'Received the payment above on behalf of the supplier.';
 
   return {
     isCheque,

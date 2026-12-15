@@ -49,7 +49,7 @@ test('resolveSupplierPaymentPrintMeta enforces cheque image requirement while al
   assert.equal(chqMissing.isCheque, true);
   assert.equal(chqMissing.canPrint, false);
   assert.equal(chqMissing.imageAttachments.length, 0);
-  assert.match(chqMissing.undertakingAr, /ولا تبرأ ذمة الشركة نهائياً إلا بتمام صرف قيمته/);
+  assert.match(chqMissing.undertakingAr, /لا تبرأ الذمة إلا بالصرف/);
 
   // 2. Cheque with multiple attachments prioritizes cheque_copy and unlocks print
   const chqReady = resolveSupplierPaymentPrintMeta({
@@ -75,13 +75,15 @@ test('resolveSupplierPaymentPrintMeta enforces cheque image requirement while al
   assert.equal(cashMeta.isCheque, false);
   assert.equal(cashMeta.isCash, true);
   assert.equal(cashMeta.canPrint, true);
-  assert.match(cashMeta.undertakingAr, /مخالصة رسمية بقيمتها/);
+  assert.match(cashMeta.undertakingAr, /استلمت المبلغ الموضح أعلاه/);
 });
 
-test('Supplier Payment Voucher print triggers & 2-up A4 slip are integrated across Dues, Journal, and Cheques', () => {
+test('Supplier Payment Voucher print triggers & 2-up A4 slip include company logo and exclude stamp boxes', () => {
   const slipSrc = fs.readFileSync(new URL('../src/components/SupplierPaymentPrintSlip.jsx', import.meta.url), 'utf8');
   assert.match(slipSrc, /renderHalfVoucher\('original'\)/);
   assert.match(slipSrc, /renderHalfVoucher\('copy'\)/);
+  assert.match(slipSrc, /\/logo\.svg/);
+  assert.equal(/ختم الشركة|ختم المورد|Company Stamp|Rep Sign & Stamp/.test(slipSrc), false);
   assert.match(slipSrc, /financeAttachChequeCopy/);
 
   const duesSrc = fs.readFileSync(new URL('../src/components/DuesTrackingMaster.jsx', import.meta.url), 'utf8');
