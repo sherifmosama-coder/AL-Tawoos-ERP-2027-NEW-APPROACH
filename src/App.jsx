@@ -540,8 +540,12 @@ export default function App() {
       } else if (targetTab === 'banks' && targetModule !== 'master_data') {
         setActiveModule('finance');
         setActiveTab('banks');
+        const subSubTab = getParam('subSubTab') || getParam('view');
         const printVoucher = getParam('printVoucher');
         const isPrintVoucher = printVoucher === '1' || printVoucher === 'true';
+        if (typeof window !== 'undefined' && (subTab || subSubTab)) {
+          window.__appFocusBanks = { subTab, subSubTab };
+        }
         if (recordId) {
           if (isPrintVoucher && typeof window !== 'undefined') {
             window.__appPrintBankTxId = recordId;

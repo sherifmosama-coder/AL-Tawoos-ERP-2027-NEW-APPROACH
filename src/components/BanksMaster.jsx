@@ -38,6 +38,7 @@ import BanksConfigTab from './banks/BanksConfigTab';
 import BankGroupAvatar from './banks/BankGroupAvatar';
 import BankTransactionsJournal from './banks/BankTransactionsJournal';
 import BankStatementsWorkspace from './banks/BankStatementsWorkspace';
+import FolderTabs from './FolderTabs';
 import BankAccountStatementsModal from './banks/BankAccountStatementsModal';
 import BankFacilitiesWorkspace from './banks/BankFacilitiesWorkspace';
 import BankChequesWorkspace from './banks/BankChequesWorkspace';
@@ -82,11 +83,35 @@ export default function BanksMaster({
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
       if (window.__appFocusBankTxId) return 'journal';
+      if (window.__appFocusBanks?.subTab && ['journal', 'overview', 'facilities', 'statements', 'cheques', 'configuration'].includes(window.__appFocusBanks.subTab)) {
+        return window.__appFocusBanks.subTab;
+      }
       const sub = getScopedHashParams(['banks']).get('subTab');
       if (['journal', 'overview', 'facilities', 'statements', 'cheques', 'configuration'].includes(sub)) return sub;
     }
     return 'journal';
   }); // 'journal' | 'overview' | 'facilities' | 'statements' | 'cheques' | 'configuration'
+
+  const VALID_STATEMENTS_VIEWS = new Set(['DONE', 'UPCOMING', 'ALL', 'FORECAST']);
+  const VALID_CHEQUES_VIEWS = new Set(['register', 'books', 'studio']);
+  const VALID_CONFIG_VIEWS = new Set(['accounts', 'rules', 'cheque_books', 'facilities', 'counterparties']);
+
+  const [statementsView, setStatementsView] = useState(() => {
+    if (typeof window === 'undefined') return 'DONE';
+    const v = window.__appFocusBanks?.subSubTab || getScopedHashParams(['banks']).get('subSubTab') || getScopedHashParams(['banks']).get('view') || '';
+    return VALID_STATEMENTS_VIEWS.has(v) ? v : 'DONE';
+  });
+  const [chequesView, setChequesView] = useState(() => {
+    if (typeof window === 'undefined') return 'register';
+    const v = window.__appFocusBanks?.subSubTab || getScopedHashParams(['banks']).get('subSubTab') || getScopedHashParams(['banks']).get('view') || '';
+    return VALID_CHEQUES_VIEWS.has(v) ? v : 'register';
+  });
+  const [configView, setConfigView] = useState(() => {
+    const fallback = canConfigureBanks ? 'accounts' : canManageFacilityPrograms ? 'facilities' : canManageChequeBooks ? 'cheque_books' : 'accounts';
+    if (typeof window === 'undefined') return fallback;
+    const v = window.__appFocusBanks?.subSubTab || getScopedHashParams(['banks']).get('subSubTab') || getScopedHashParams(['banks']).get('view') || '';
+    return VALID_CONFIG_VIEWS.has(v) ? v : fallback;
+  });
   const [facilitiesFocusAccountId, setFacilitiesFocusAccountId] = useState('');
   const [journalAccountSeed, setJournalAccountSeed] = useState('all');
   const [journalFilterSeed, setJournalFilterSeed] = useState(null);
@@ -112,10 +137,15 @@ export default function BanksMaster({
 
   useEffect(() => {
     const syncFromHash = () => {
-      const sub = getScopedHashParams(['banks']).get('subTab');
+      const hp = getScopedHashParams(['banks']);
+      const sub = hp.get('subTab');
+      const subSub = hp.get('subSubTab') || hp.get('view') || '';
       if (['overview', 'facilities', 'journal', 'statements', 'cheques', 'configuration'].includes(sub)) {
         setActiveSubTab(sub);
       }
+      if (sub === 'statements' && VALID_STATEMENTS_VIEWS.has(subSub)) setStatementsView(subSub);
+      if (sub === 'cheques' && VALID_CHEQUES_VIEWS.has(subSub)) setChequesView(subSub);
+      if (sub === 'configuration' && VALID_CONFIG_VIEWS.has(subSub)) setConfigView(subSub);
     };
     const onFocusBankTx = () => {
       setActiveSubTab('journal');
@@ -152,15 +182,39 @@ export default function BanksMaster({
   ]);
 
   useEffect(() => {
+    const activeSubSub =
+      activeSubTab === 'statements'
+        ? statementsView
+        : activeSubTab === 'cheques'
+        ? chequesView
+        : activeSubTab === 'configuration'
+        ? configView
+        : '';
     syncTabHashParams(['banks'], 'finance', (params) => {
       params.set('subTab', activeSubTab);
+      if (activeSubSub) {
+        params.set('subSubTab', activeSubSub);
+      } else {
+        params.delete('subSubTab');
+      }
+      params.delete('view');
     });
-  }, [activeSubTab]);
+  }, [activeSubTab, statementsView, chequesView, configView]);
 
   const handleSelectSubTab = (nextSub) => {
     setActiveSubTab(nextSub);
     syncTabHashParams(['banks'], 'finance', (params) => {
       params.set('subTab', nextSub);
+      const nextSubSub =
+        nextSub === 'statements'
+          ? statementsView
+          : nextSub === 'cheques'
+          ? chequesView
+          : nextSub === 'configuration'
+          ? configView
+          : '';
+      if (nextSubSub) params.set('subSubTab', nextSubSub);
+      else params.delete('subSubTab');
     });
   };
 
@@ -423,7 +477,7 @@ export default function BanksMaster({
   };
 
   return (
-    <div className={`space-y-4 ${isAr ? 'text-right' : 'text-left'}`}>
+    <div className={`space-y-3 ${isAr ? 'text-right' : 'text-left'}`}>
       {/* Dedicated Subtle Utility Strip (Above Primary Subtabs) */}
       <div className="flex flex-wrap items-center justify-end gap-1.5">
         {canOpenMasterData && (
@@ -455,115 +509,57 @@ export default function BanksMaster({
         )}
       </div>
 
-      {/* Primary Subtabs Navigation Bar */}
-      <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-slate-200">
-        <div className="flex flex-wrap items-center gap-2 w-full">
-          {canViewJournal && (
-            <button
-              type="button"
-              onClick={() => handleSelectSubTab('journal')}
-              aria-current={activeSubTab === 'journal' ? 'page' : undefined}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-                activeSubTab === 'journal'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <FileSpreadsheet className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'سجل الحركات البنكية' : 'Transactions Journal'}</span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                activeSubTab === 'journal' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-              }`}>
-                {bankTransactions.length}
-              </span>
-              {pendingBankTxCount > 0 && (
+      {/* Browser/Folder-Style Primary Subtabs + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'أقسام الحسابات البنكية والشيكات' : 'Banks & Cheques Subtabs'}
+          activeId={activeSubTab}
+          onChange={handleSelectSubTab}
+          tabs={[
+            {
+              id: 'journal',
+              hidden: !canViewJournal,
+              icon: FileSpreadsheet,
+              label: isAr ? 'سجل الحركات البنكية' : 'Transactions Journal',
+              count: bankTransactions.length,
+              badge: pendingBankTxCount > 0 ? (
                 <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-100 text-amber-800 border border-amber-200">
                   {pendingBankTxCount} {isAr ? 'معلق' : 'pend'}
                 </span>
-              )}
-            </button>
-          )}
+              ) : null,
+            },
+            {
+              id: 'overview',
+              hidden: !canViewOverview,
+              icon: Landmark,
+              label: isAr ? 'دليل الحسابات والأرصدة' : 'Accounts Directory Overview',
+              count: banksList.length,
+            },
+            {
+              id: 'facilities',
+              hidden: !canViewFacilities,
+              icon: TrendingUp,
+              label: isAr ? 'القروض والتسهيلات وصناديق الاستثمار' : 'Loans, Overdrafts & Funds',
+            },
+            {
+              id: 'statements',
+              hidden: !canViewStatements,
+              icon: CalendarDays,
+              label: isAr ? 'كشوف الحساب البنكية' : 'Bank Statements',
+              count: bankStatements.length,
+            },
+            {
+              id: 'cheques',
+              hidden: !canViewCheques,
+              icon: Printer,
+              label: isAr ? 'الشيكات وطباعتها' : 'Cheques & Printing',
+              count: bankTransactions.filter((tx) => !tx.isDeleted && tx.tranxType === 'cheque_out').length,
+            },
+          ]}
+        />
 
-          {canViewOverview && (
-            <button
-              type="button"
-              onClick={() => handleSelectSubTab('overview')}
-              aria-current={activeSubTab === 'overview' ? 'page' : undefined}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-                activeSubTab === 'overview'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <Landmark className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'دليل الحسابات والأرصدة' : 'Accounts Directory Overview'}</span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                activeSubTab === 'overview' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-              }`}>
-                {banksList.length}
-              </span>
-            </button>
-          )}
-
-          {canViewFacilities && (
-            <button
-              type="button"
-              onClick={() => handleSelectSubTab('facilities')}
-              aria-current={activeSubTab === 'facilities' ? 'page' : undefined}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-                activeSubTab === 'facilities'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <TrendingUp className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'القروض والتسهيلات وصناديق الاستثمار' : 'Loans, Overdrafts & Funds'}</span>
-            </button>
-          )}
-
-          {canViewStatements && (
-            <button
-              type="button"
-              onClick={() => handleSelectSubTab('statements')}
-              aria-current={activeSubTab === 'statements' ? 'page' : undefined}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-                activeSubTab === 'statements'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <CalendarDays className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'كشوف الحساب البنكية' : 'Bank Statements'}</span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                activeSubTab === 'statements' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-              }`}>
-                {bankStatements.length}
-              </span>
-            </button>
-          )}
-
-          {canViewCheques && (
-            <button
-              type="button"
-              onClick={() => handleSelectSubTab('cheques')}
-              aria-current={activeSubTab === 'cheques' ? 'page' : undefined}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer border min-h-[40px] ${
-                activeSubTab === 'cheques'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <Printer className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'الشيكات وطباعتها' : 'Cheques & Printing'}</span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                activeSubTab === 'cheques' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-              }`}>
-                {bankTransactions.filter((tx) => !tx.isDeleted && tx.tranxType === 'cheque_out').length}
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-4 sm:p-5 space-y-5 relative z-10">
 
       {/* VIEW 1: ACCOUNTS DIRECTORY OVERVIEW */}
       {activeSubTab === 'overview' && (
@@ -1063,6 +1059,8 @@ export default function BanksMaster({
           canEditBankTx={canEditBankTx}
           canSignOffBankStatements={canSignOffBankStatements}
           currentUser={currentUser}
+          reviewMode={statementsView}
+          onReviewModeChange={setStatementsView}
           onInspectJournalAsOf={({ accountId, endDate }) => {
             setJournalFilterSeed({
               accountId,
@@ -1096,7 +1094,12 @@ export default function BanksMaster({
           canUploadChequeCopy={canUploadChequeCopy}
           canCalibrateChequeTemplates={canCalibrateChequeTemplates}
           canManageChequeBooks={canManageChequeBooks || canConfigureBanks}
-          onOpenConfigChequeBooks={() => handleSelectSubTab('configuration')}
+          viewMode={chequesView}
+          onViewModeChange={setChequesView}
+          onOpenConfigChequeBooks={() => {
+            setConfigView('cheque_books');
+            handleSelectSubTab('configuration');
+          }}
           onOpenTxInJournal={(txId) => {
             if (typeof window !== 'undefined' && txId) window.__appFocusBankTxId = txId;
             setJournalAccountSeed('all');
@@ -1116,10 +1119,14 @@ export default function BanksMaster({
           canManageFacilityPrograms={canManageFacilityPrograms}
           canManageChequeBooks={canManageChequeBooks}
           canOpenMasterData={canOpenMasterData}
+          subSection={configView}
+          onSubSectionChange={setConfigView}
           onNavigateToBankMaster={onNavigateToBankMaster}
           isAr={isAr}
         />
       )}
+        </div>
+      </div>
 
       {/* PER-ACCOUNT STATEMENTS & CALENDAR MODAL (FROM OVERVIEW CARDS) */}
       <BankAccountStatementsModal

@@ -48,6 +48,7 @@ import {
   openBankStatementPdf,
 } from '../../utils/bankStatementStorage';
 import AdaptiveSelect from './AdaptiveSelect';
+import FolderTabs from '../FolderTabs';
 import BankGroupAvatar from './BankGroupAvatar';
 import BankStatementUploadModal from './BankStatementUploadModal';
 import BankTransactionsJournal from './BankTransactionsJournal';
@@ -116,6 +117,8 @@ export default function BankStatementsWorkspace({
   canEditBankTx = false,
   canSignOffBankStatements = false,
   currentUser = {},
+  reviewMode: controlledReviewMode,
+  onReviewModeChange,
   onInspectJournalAsOf = () => {},
   onOpenTxInJournal = () => {},
   isAr = true,
@@ -194,7 +197,9 @@ export default function BankStatementsWorkspace({
   const [toastMsg, setToastMsg] = useState('');
 
   // 4-Mode Account Review & Forecast Switcher
-  const [reviewMode, setReviewMode] = useState('DONE'); // 'DONE' | 'UPCOMING' | 'ALL' | 'FORECAST'
+  const [localReviewMode, setLocalReviewMode] = useState('DONE'); // 'DONE' | 'UPCOMING' | 'ALL' | 'FORECAST'
+  const reviewMode = controlledReviewMode !== undefined ? controlledReviewMode : localReviewMode;
+  const setReviewMode = onReviewModeChange || setLocalReviewMode;
   const [fromDateFilter, setFromDateFilter] = useState('');
   const [toDateFilter, setToDateFilter] = useState('');
   const [upcomingHorizon, setUpcomingHorizon] = useState('30'); // '7' | '30' | '60' | '90' | 'all'
@@ -488,54 +493,43 @@ export default function BankStatementsWorkspace({
         }
       `}</style>
 
-      {/* Top 4-Mode View Switcher (BANKS 25-26 Review Pattern + Forecast Tab) */}
-      {!lockedAccountId && (
-        <div className="no-print bg-white border border-slate-200 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { id: 'DONE', ar: 'المنفذ وكشوف البنك (DONE)', en: 'DONE & Bank Statements' },
-              { id: 'UPCOMING', ar: 'التدفقات القادمة والعجز (Up Coming)', en: 'Up Coming Waterfall' },
-              { id: 'ALL', ar: 'التدفق التراكمي الكامل (ALL)', en: 'ALL (3-Track Waterfall)' },
-              {
-                id: 'FORECAST',
-                ar: 'توقعات السيولة والتنبيهات (30/60/90)',
-                en: 'Treasury Forecast & Alerts',
-                badge: treasuryForecast.alerts.length,
-              },
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setReviewMode(m.id)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                  reviewMode === m.id
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {m.id === 'FORECAST' && <TrendingUp className="h-3.5 w-3.5 text-amber-400" />}
-                <span>{isAr ? m.ar : m.en}</span>
-                {m.badge > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-rose-500 text-white">
-                    {m.badge}
-                  </span>
-                )}
-              </button>
-            ))}
+      {/* Top 4-Mode Level-2 Folder Tabs (BANKS 25-26 Review Pattern + Forecast Tab) */}
+      <div>
+        {!lockedAccountId && (
+          <div className="no-print">
+            <FolderTabs
+              size="sm"
+              ariaLabel={isAr ? 'أوضاع كشوف الحساب والتدفقات' : 'Statements & Waterfall Modes'}
+              activeId={reviewMode}
+              onChange={setReviewMode}
+              tabs={[
+                { id: 'DONE', label: isAr ? 'المنفذ وكشوف البنك (DONE)' : 'DONE & Bank Statements' },
+                { id: 'UPCOMING', label: isAr ? 'التدفقات القادمة والعجز (Up Coming)' : 'Up Coming Waterfall' },
+                { id: 'ALL', label: isAr ? 'التدفق التراكمي الكامل (ALL)' : 'ALL (3-Track Waterfall)' },
+                {
+                  id: 'FORECAST',
+                  icon: TrendingUp,
+                  label: isAr ? 'توقعات السيولة والتنبيهات (30/60/90)' : 'Treasury Forecast & Alerts',
+                  count: treasuryForecast.alerts.length > 0 ? treasuryForecast.alerts.length : undefined,
+                },
+              ]}
+            />
           </div>
+        )}
 
-          {reviewMode !== 'FORECAST' && (
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-extrabold cursor-pointer"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span>{isAr ? 'طباعة كشف A4' : 'Print A4 Report'}</span>
-            </button>
+        <div className={!lockedAccountId ? 'bg-white border border-slate-200 rounded-2xl p-4 space-y-4 relative z-10' : 'space-y-4'}>
+          {!lockedAccountId && reviewMode !== 'FORECAST' && (
+            <div className="no-print flex items-center justify-end pb-2 border-b border-slate-100">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold cursor-pointer"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>{isAr ? 'طباعة كشف A4' : 'Print A4 Report'}</span>
+              </button>
+            </div>
           )}
-        </div>
-      )}
 
       {toastMsg && (
         <div className="no-print flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800">
@@ -1934,6 +1928,8 @@ export default function BankStatementsWorkspace({
           </aside>
         </div>
       )}
+        </div>
+      </div>
 
       {/* Upload / Edit Modal */}
       <BankStatementUploadModal

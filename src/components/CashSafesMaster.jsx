@@ -35,6 +35,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { useRecordComments } from '../context/CommentContext.jsx';
+import FolderTabs from './FolderTabs';
 import {
   collection,
   onSnapshot,
@@ -791,63 +792,45 @@ export default function CashSafesMaster({
   }, [activeSafe, usersList, isAr]);
 
   return (
-    <div className={`space-y-6 font-sans ${isAr ? 'text-right' : 'text-left'}`}>
-      {/* Top Header & Navigation Tabs */}
-      <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0">
-          {/* Main Safes Tabs with Explicit Visual Coded Color Differentiation */}
-          {safesList.map((safe) => {
-            const isSelected = activeMainTab === 'safes' && selectedSafeId === safe.id;
-            const theme = SAFE_THEMES[safe.color] || SAFE_THEMES.blue;
-            const safeName = isAr ? safe.nameAr : (safe.nameEn || safe.nameAr);
-            const safeBal = (safe.balances?.EGP?.currentBalance || 0).toLocaleString();
-
-            return (
-              <button
-                key={safe.id}
-                type="button"
-                onClick={() => {
-                  setSelectedSafeId(safe.id);
-                  setActiveMainTab('safes');
-                }}
-                className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-xs transition cursor-pointer shrink-0 border ${
-                  isSelected ? theme.tabActive : theme.tabInactive
-                }`}
-                title={safeName}
-              >
-                <div className={`h-2.5 w-2.5 rounded-full ${theme.dot}`} />
-                <span className="truncate max-w-[150px]">{safeName}</span>
-                <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-bold ${
-                  isSelected ? theme.tabBadgeActive : theme.tabBadgeInactive
-                }`}>
-                  {safeBal} {isAr ? 'ج' : 'EGP'}
-                </span>
-              </button>
-            );
-          })}
-
-          <div className="h-6 w-px bg-slate-200 mx-1 shrink-0" />
-
-          {/* Custodies & Advances Hub Tab */}
-          <button
-            type="button"
-            onClick={() => {
+    <div className={`space-y-4 font-sans ${isAr ? 'text-right' : 'text-left'}`}>
+      {/* Folder-Style Safes & Custodies Subtab Strip + Merged Content Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'الخزائن النقدية والعهد' : 'Cash Safes & Custodies Subtabs'}
+          activeId={activeMainTab === 'custodies' ? 'custodies' : selectedSafeId}
+          onChange={(tabId) => {
+            if (tabId === 'custodies') {
               setActiveMainTab('custodies');
-            }}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-extrabold text-xs transition cursor-pointer shrink-0 border ${
-              activeMainTab === 'custodies'
-                ? 'bg-gradient-to-r from-amber-700 via-amber-800 to-amber-950 text-white shadow-md shadow-amber-900/30 border-amber-500 ring-2 ring-amber-400/40'
-                : 'bg-amber-50/60 text-amber-900 hover:bg-amber-100/80 border-amber-200'
-            }`}
-          >
-            <UserCheck className="h-4 w-4" />
-            <span>
-              {isAr ? `سجل العهد والسلف (${custodyRecords.length})` : `Custodies & Advances (${custodyRecords.length})`}
-            </span>
-          </button>
-        </div>
+            } else {
+              setSelectedSafeId(tabId);
+              setActiveMainTab('safes');
+            }
+          }}
+          tabs={[
+            ...safesList.map((safe) => {
+              const theme = SAFE_THEMES[safe.color] || SAFE_THEMES.blue;
+              const safeName = isAr ? safe.nameAr : (safe.nameEn || safe.nameAr);
+              const safeBal = (safe.balances?.EGP?.currentBalance || 0).toLocaleString();
+              return {
+                id: safe.id,
+                dotClass: theme.dot,
+                label: safeName,
+                title: safeName,
+                labelClassName: 'truncate max-w-[160px]',
+                count: `${safeBal} ${isAr ? 'ج' : 'EGP'}`,
+              };
+            }),
+            {
+              id: 'custodies',
+              icon: UserCheck,
+              label: isAr ? 'سجل العهد والسلف' : 'Custodies & Advances',
+              count: custodyRecords.length,
+            },
+          ]}
+        />
 
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-4 sm:p-5 space-y-6 relative z-10">
 
       {/* VIEW 1: Active Safe Dashboard & Ledger */}
       {activeMainTab === 'safes' && activeSafe && (
@@ -1926,6 +1909,8 @@ export default function CashSafesMaster({
           currentUser={currentUser}
         />
       )}
+        </div>
+      </div>
 
       {/* MODALS */}
       {/* 1. Cash Voucher Creator */}

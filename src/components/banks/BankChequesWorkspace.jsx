@@ -43,6 +43,7 @@ import AdaptiveSelect from './AdaptiveSelect';
 import BankGroupAvatar from './BankGroupAvatar';
 import AttachmentViewerModal from '../AttachmentViewerModal';
 import SupplierPaymentPrintSlip from '../SupplierPaymentPrintSlip';
+import FolderTabs from '../FolderTabs';
 
 const STATUS_BADGE = {
   not_yet: {
@@ -113,6 +114,8 @@ export default function BankChequesWorkspace({
   canCalibrateChequeTemplates = false,
   canManageChequeBooks = false,
   canConfigureBanks = false,
+  viewMode: controlledViewMode,
+  onViewModeChange,
   onOpenConfigChequeBooks = () => {},
   onOpenTxInJournal = () => {},
   isAr = true,
@@ -122,7 +125,9 @@ export default function BankChequesWorkspace({
   const [previewAttachment, setPreviewAttachment] = useState(null);
   const [printVoucherCheque, setPrintVoucherCheque] = useState(null);
   const [uploadingChequeTxId, setUploadingChequeTxId] = useState('');
-  const [viewMode, setViewMode] = useState('register'); // 'register' | 'books' | 'studio'
+  const [localViewMode, setLocalViewMode] = useState('register'); // 'register' | 'books' | 'studio'
+  const viewMode = controlledViewMode !== undefined ? controlledViewMode : localViewMode;
+  const setViewMode = onViewModeChange || setLocalViewMode;
   const [accountFilter, setAccountFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [printFilter, setPrintFilter] = useState('all');
@@ -927,68 +932,49 @@ export default function BankChequesWorkspace({
         </div>
       )}
 
-      {/* Top Segmented Bar */}
-      <div className="no-print bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setViewMode('register')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-              viewMode === 'register'
-                ? 'bg-slate-900 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <FileText className="h-3.5 w-3.5" />
-            <span>{isAr ? 'سجل الشيكات الصادرة' : 'Outgoing Cheques Register'}</span>
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-white/20">
-              {outgoingCheques.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewMode('books')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-              viewMode === 'books'
-                ? 'bg-slate-900 text-white'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            <span>{isAr ? 'دفاتر الشيكات والمسلسلات' : 'Cheque Books & Serials'}</span>
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-white/20">
-              {chequeBookRanges.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setViewMode('studio')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-              viewMode === 'studio'
-                ? 'bg-indigo-600 text-white'
-                : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-            }`}
-          >
-            <Printer className="h-3.5 w-3.5" />
-            <span>{isAr ? 'استوديو الطباعة والمعايرة (1:1)' : 'Print & Calibration Studio (1:1)'}</span>
-          </button>
+      {/* Level-2 Folder-Style Cheques Subtabs & Merged Content Card */}
+      <div>
+        <div className="no-print">
+          <FolderTabs
+            size="sm"
+            ariaLabel={isAr ? 'أقسام الشيكات وطباعتها' : 'Cheques Sub-Views'}
+            activeId={viewMode}
+            onChange={setViewMode}
+            tabs={[
+              {
+                id: 'register',
+                icon: FileText,
+                label: isAr ? 'سجل الشيكات الصادرة' : 'Outgoing Cheques Register',
+                count: outgoingCheques.length,
+              },
+              {
+                id: 'books',
+                icon: BookOpen,
+                label: isAr ? 'دفاتر الشيكات والمسلسلات' : 'Cheque Books & Serials',
+                count: chequeBookRanges.length,
+              },
+              {
+                id: 'studio',
+                icon: Printer,
+                label: isAr ? 'استوديو الطباعة والمعايرة (1:1)' : 'Print & Calibration Studio (1:1)',
+              },
+            ]}
+          />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 relative z-10">
           {canCreateBankTx && (
-            <button
-              type="button"
-              onClick={() => openIssueModal()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer shadow-xs"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>{isAr ? 'إصدار وطباعة شيك جديد' : 'Issue & Print Cheque'}</span>
-            </button>
+            <div className="no-print flex items-center justify-end pb-2 border-b border-slate-100">
+              <button
+                type="button"
+                onClick={() => openIssueModal()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer shadow-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{isAr ? 'إصدار وطباعة شيك جديد' : 'Issue & Print Cheque'}</span>
+              </button>
+            </div>
           )}
-        </div>
-      </div>
 
       {/* VIEW 1: OUTGOING CHEQUES REGISTER */}
       {viewMode === 'register' && (
@@ -1927,6 +1913,8 @@ export default function BankChequesWorkspace({
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       {/* ISSUE & PRINT CHEQUE MODAL */}
       {issueModalOpen && (

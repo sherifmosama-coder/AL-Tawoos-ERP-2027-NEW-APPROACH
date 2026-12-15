@@ -47,3 +47,25 @@ test('ClientReceivablesSubTab uses FolderTabs Level-2 sub-subtabs, separated hea
   assert.match(src, /const \[showPreparedDrawer, setShowPreparedDrawer\] = useState\(false\)/);
   assert.match(src, /bg-blue-600/);
 });
+
+test('All Finance module workspaces standardize on FolderTabs & subTab/subSubTab URL routing', () => {
+  const urlRoutingSrc = fs.readFileSync(new URL('../src/utils/urlRouting.js', import.meta.url), 'utf8');
+  for (const key of ['cash_safes', 'banks', 'dues_tracking', 'accounts', 'party_statements', 'financial_statements']) {
+    const line = urlRoutingSrc.split('\n').find((l) => l.includes(`${key}:`)) || '';
+    assert.match(line, /subSubTab/, `${key} must whitelist subSubTab in TAB_ALLOWED_PARAMS`);
+  }
+
+  for (const relPath of [
+    '../src/components/BanksMaster.jsx',
+    '../src/components/banks/BankStatementsWorkspace.jsx',
+    '../src/components/banks/BankChequesWorkspace.jsx',
+    '../src/components/banks/BanksConfigTab.jsx',
+    '../src/components/CashSafesMaster.jsx',
+    '../src/components/ChartOfAccountsMaster.jsx',
+    '../src/components/PartnerStatementsMaster.jsx',
+    '../src/components/FinancialStatementsMaster.jsx',
+  ]) {
+    const compSrc = fs.readFileSync(new URL(relPath, import.meta.url), 'utf8');
+    assert.match(compSrc, /<FolderTabs/, `${relPath} must use shared <FolderTabs />`);
+  }
+});

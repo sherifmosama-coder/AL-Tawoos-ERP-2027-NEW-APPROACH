@@ -2000,3 +2000,18 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
   - Added optional **Recipient National ID Front & Back** capture (`recipient_id_front` / `recipient_id_back`, `1.585:1` frame) across all supplier payment types (Cheques, Bank Transfers, Cash Disbursements, Prepared Vouchers) with a sequential Front -> optional Back capture flow.
   - Enforced **Company Copy Only** rendering for Cheque & National ID images (Supplier Copy excludes all captured media) and simplified Company Copy signatures to two boxes (**Recipient Signature** prominent + **Hander Signature**) while retaining **Accountant** & **Approved By** on the Supplier Copy.
   - Added an **In-Modal `عربي | EN` Language Switcher**, a **Page Split Configurator (`2:1` Company/Supplier default for Cheques vs `1:1` equal split default for Cash/Transfers)** fitting strictly on one A4 page, hierarchical configurator toolbar grouping, EXIF orientation normalization (`createImageBitmap(..., { imageOrientation: 'from-image' })`), and fixed the `BankTransactionsJournal.jsx` hook initialization ordering bug.
+
+---
+
+## 53. Finance Module `FolderTabs` UI & Multi-Level URL Routing Standardization (2026-12-15)
+
+- **Shared Folder-Tab Standard (`src/components/FolderTabs.jsx`)**:
+  - Locked in two unified tiers: `size="md"` (Level-1 workspace subtabs with rounded top folders, `-mb-px z-20` bottom-seam merge, and recessed back layer) and `size="sm"` (Level-2 view switchers / sub-subtabs merged seamlessly into white workspace cards).
+- **Full Financial Module Rollout & Deep URL Routing (`subTab` + `subSubTab`)**:
+  - Updated `TAB_ALLOWED_PARAMS` in `src/utils/urlRouting.js` and hash forwarding in `src/App.jsx` so every Finance tab (`#cash_safes`, `#banks`, `#dues_tracking`, `#accounts`, `#party_statements`, `#financial_statements`) preserves and restores multi-level navigation via `subTab` and `subSubTab`:
+    - `#dues_tracking` (`DuesTrackingMaster.jsx`, `ClientReceivablesSubTab.jsx`): `suppliers|clients` + `tranches|all_payments` / `invoices|clients_forecast|all_receipts`.
+    - `#banks` (`BanksMaster.jsx`, `BankStatementsWorkspace.jsx`, `BankChequesWorkspace.jsx`, `BanksConfigTab.jsx`): `journal|overview|facilities|statements|cheques|configuration` + `DONE|UPCOMING|ALL|FORECAST`, `register|books|studio`, and `accounts|rules|cheque_books|facilities|counterparties`.
+    - `#cash_safes` (`CashSafesMaster.jsx`): Safe vaults (`SAFE-*`) + `custodies` unified into the folder-tab strip.
+    - `#accounts` (`ChartOfAccountsMaster.jsx`): `journal|trial_balance|directory|master_links` + Trial Balance `hierarchy|flat` view mode.
+    - `#party_statements` (`PartnerStatementsMaster.jsx`): `supplier|client` + `combined|control|advances` scope switcher.
+    - `#financial_statements` (`FinancialStatementsMaster.jsx`): `income_statement|balance_sheet|cash_flow|cost_centers`.

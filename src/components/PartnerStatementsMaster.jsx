@@ -43,6 +43,7 @@ import { db, functions } from '../firebase.js';
 import SearchableSelect from './SearchableSelect.jsx';
 import PartnerStatementPrintSlip from './PartnerStatementPrintSlip.jsx';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
+import FolderTabs from './FolderTabs.jsx';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton.jsx';
 import ClientAdvanceSettlementModal from './invoicing/ClientAdvanceSettlementModal.jsx';
 import {
@@ -156,19 +157,59 @@ export default function PartnerStatementsMaster({ currentUser }) {
     return '';
   });
 
-  // Sync partyType & selectedPartyId into URL hash so refresh / deep-links preserve exact view
+  const VALID_SCOPES = new Set(['combined', 'control', 'advances']);
+  const [accountScope, setAccountScope] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const focusObj = window.__appFocusPartyStatement;
+      if (focusObj?.accountScope && VALID_SCOPES.has(focusObj.accountScope)) {
+        return focusObj.accountScope;
+      }
+      const searchParams = new URLSearchParams(window.location.search || '');
+      const hashParams = getScopedHashParams(['party_statements', 'partner_statements', 'statements']);
+      const v =
+        hashParams.get('subSubTab') ||
+        hashParams.get('view') ||
+        searchParams.get('subSubTab') ||
+        searchParams.get('accountScope') ||
+        '';
+      if (VALID_SCOPES.has(v)) return v;
+    }
+    return 'combined';
+  }); // 'combined' | 'control' | 'advances'
+
+  // Sync partyType, accountScope & selectedPartyId into URL hash so refresh / deep-links preserve exact view
   useEffect(() => {
     syncTabHashParams(['party_statements', 'partner_statements', 'statements'], 'finance', (params) => {
       params.set('subTab', partyType);
+      params.set('subSubTab', accountScope);
+      params.delete('view');
       if (selectedPartyId) {
         params.set('partyId', selectedPartyId);
       } else {
         params.delete('partyId');
       }
     });
-  }, [partyType, selectedPartyId]);
+  }, [partyType, accountScope, selectedPartyId]);
 
-  const [accountScope, setAccountScope] = useState('combined'); // 'combined' | 'control' | 'advances'
+  useEffect(() => {
+    const syncFromHash = () => {
+      const hp = getScopedHashParams(['party_statements', 'partner_statements', 'statements']);
+      const hPt = hp.get('partyType') || hp.get('subTab');
+      if (hPt === 'supplier' || hPt === 'client') {
+        setPartyType(hPt);
+      }
+      const hScope = hp.get('subSubTab') || hp.get('view') || '';
+      if (VALID_SCOPES.has(hScope)) {
+        setAccountScope(hScope);
+      }
+      const hParty = hp.get('partyId') || hp.get('id');
+      if (hParty !== null && hParty !== undefined && hParty !== '') {
+        setSelectedPartyId(hParty);
+      }
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
   const [periodPreset, setPeriodPreset] = useState('this_month');
   const [fromDate, setFromDate] = useState(() => getPeriodDates('this_month').from);
   const [toDate, setToDate] = useState(() => getPeriodDates('this_month').to);
@@ -714,56 +755,42 @@ export default function PartnerStatementsMaster({ currentUser }) {
   };
 
   return (
-    <div className={`space-y-5 font-sans ${isAr ? 'text-right' : 'text-left'}`}>
-      {/* Top Partner Selector & Controls Bar */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs space-y-4">
-        {/* Partner Type Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200">
-            <button
-              type="button"
-              onClick={() => {
-                setPartyType('supplier');
-                setSelectedPartyId('');
-                setAccountScope('combined');
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                partyType === 'supplier'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Building2 className="h-3.5 w-3.5" />
-              <span>{isAr ? 'الموردين' : 'Suppliers'}</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${partyType === 'supplier' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
-                {suppliersList.length}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPartyType('client');
-                setSelectedPartyId('');
-                setAccountScope('combined');
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                partyType === 'client'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>{isAr ? 'العملاء' : 'Clients'}</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${partyType === 'client' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
-                {clientsList.length}
-              </span>
-            </button>
-          </div>
+    <div className={`space-y-4 font-sans ${isAr ? 'text-right' : 'text-left'}`}>
+      {/* Level-1 Folder-Style Partner Type Tabs (Suppliers vs Clients) + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'نوع الطرف لكشف الحساب' : 'Partner Statement Party Type'}
+          activeId={partyType}
+          onChange={(nextType) => {
+            setPartyType(nextType);
+            setSelectedPartyId('');
+            setAccountScope('combined');
+          }}
+          tabs={[
+            {
+              id: 'supplier',
+              icon: Building2,
+              label: isAr ? 'الموردين' : 'Suppliers',
+              count: suppliersList.length,
+            },
+            {
+              id: 'client',
+              icon: Users,
+              label: isAr ? 'العملاء' : 'Clients',
+              count: clientsList.length,
+            },
+          ]}
+        />
 
-          <div className="text-xs font-bold text-slate-500">
-            {partyType === 'supplier' ? (isAr ? 'كشوف حسابات الموردين' : 'Suppliers Sub-Ledger') : (isAr ? 'كشوف حسابات العملاء' : 'Clients Sub-Ledger')}
-          </div>
-        </div>
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-5 relative z-10">
+          {/* Selected Party Header & Selector */}
+          <div className="space-y-4 pb-4 border-b border-slate-100">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-extrabold text-slate-600">
+                {partyType === 'supplier' ? (isAr ? 'كشوف حسابات الموردين' : 'Suppliers Sub-Ledger') : (isAr ? 'كشوف حسابات العملاء' : 'Clients Sub-Ledger')}
+              </div>
+            </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
           <div className="md:col-span-2">
@@ -841,51 +868,46 @@ export default function PartnerStatementsMaster({ currentUser }) {
         )}
       </div>
 
-      {/* 3. Comprehensive Filter Bar */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs space-y-4">
-        <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-indigo-600" />
-            <h4 className="font-black text-xs sm:text-sm text-slate-900">
-              {isAr ? 'شريط الفلاتر الشامل وتحديد الفترات' : 'Comprehensive Filter & Period Assignment Bar'}
-            </h4>
-          </div>
+      {/* Level-2 Folder-Style Account Scope Switcher & Comprehensive Filter Bar */}
+      <div>
+        <FolderTabs
+          size="sm"
+          ariaLabel={isAr ? 'نطاق حساب كشف الطرف' : 'Account Scope Views'}
+          activeId={accountScope}
+          onChange={setAccountScope}
+          tabs={[
+            {
+              id: 'combined',
+              icon: Layers,
+              label: isAr ? 'كشف مدمج (صافي الموقف)' : 'Combined (Net Position)',
+            },
+            {
+              id: 'control',
+              label:
+                partyType === 'supplier'
+                  ? (isAr ? 'ذمم الموردين (2020101)' : 'AP Control (2020101)')
+                  : (isAr ? 'عملاء مبيعات (1020301)' : 'AR Control (1020301)'),
+            },
+            {
+              id: 'advances',
+              label:
+                partyType === 'supplier'
+                  ? (isAr ? 'دفعات مقدمة (1020407)' : 'Advances (1020407)')
+                  : (isAr ? 'دفعات عملاء مقدمة (2020205)' : 'Advances (2020205)'),
+            },
+          ]}
+        />
 
-          {/* Account Scope Switcher (Combined vs Control vs In-Advance GL) */}
-          <div className="inline-flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 gap-1">
-            {[
-              {
-                id: 'combined',
-                labelAr: 'كشف مدمج (صافي الموقف)',
-                labelEn: 'Combined (Net Position)',
-              },
-              {
-                id: 'control',
-                labelAr: partyType === 'supplier' ? 'ذمم الموردين (2020101)' : 'عملاء مبيعات (1020301)',
-                labelEn: partyType === 'supplier' ? 'AP Control (2020101)' : 'AR Control (1020301)',
-              },
-              {
-                id: 'advances',
-                labelAr: partyType === 'supplier' ? 'دفعات مقدمة (1020407)' : 'دفعات عملاء مقدمة (2020205)',
-                labelEn: partyType === 'supplier' ? 'Advances (1020407)' : 'Advances (2020205)',
-              },
-            ].map((sc) => (
-              <button
-                key={sc.id}
-                type="button"
-                onClick={() => setAccountScope(sc.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                  accountScope === sc.id
-                    ? 'bg-white text-indigo-700 shadow-2xs border border-indigo-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {isAr ? sc.labelAr : sc.labelEn}
-              </button>
-            ))}
-          </div>
+        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs space-y-4 relative z-10">
+          <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="h-4 w-4 text-indigo-600" />
+              <h4 className="font-black text-xs sm:text-sm text-slate-900">
+                {isAr ? 'شريط الفلاتر الشامل وتحديد الفترات' : 'Comprehensive Filter & Period Assignment Bar'}
+              </h4>
+            </div>
 
-          {/* Reversed / Void Transactions Toggle Switch */}
+            {/* Reversed / Void Transactions Toggle Switch */}
           <button
             type="button"
             onClick={() => setShowReversed(!showReversed)}
@@ -1061,6 +1083,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
               <span>{isAr ? 'طباعة كشف الحساب A4' : 'Print Statement (A4)'}</span>
             </button>
           </div>
+        </div>
         </div>
       </div>
 
@@ -1788,6 +1811,8 @@ export default function PartnerStatementsMaster({ currentUser }) {
             </table>
           </div>
         )}
+      </div>
+        </div>
       </div>
 
       {/* 6. Printable Slip Portal Modal */}

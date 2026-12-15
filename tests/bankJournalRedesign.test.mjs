@@ -120,10 +120,11 @@ test('BanksMaster defaults to journal tab and renders journal tab button first',
   const src = fs.readFileSync(new URL('../src/components/BanksMaster.jsx', import.meta.url), 'utf8');
   assert.match(src, /const firstAllowedSubTab = useMemo\(\(\) => \{\s*if \(canViewJournal\) return 'journal';/);
   assert.match(src, /\}\s*return 'journal';\s*\}\);/);
+  assert.match(src, /<FolderTabs[\s\S]*?onChange=\{handleSelectSubTab\}/);
 
-  const journalIdx = src.indexOf("onClick={() => handleSelectSubTab('journal')}");
-  const overviewIdx = src.indexOf("onClick={() => handleSelectSubTab('overview')}");
-  const facilitiesIdx = src.indexOf("onClick={() => handleSelectSubTab('facilities')}");
+  const journalIdx = src.indexOf("id: 'journal'");
+  const overviewIdx = src.indexOf("id: 'overview'");
+  const facilitiesIdx = src.indexOf("id: 'facilities'");
   assert.ok(journalIdx > -1 && overviewIdx > -1 && facilitiesIdx > -1);
   assert.ok(journalIdx < overviewIdx && overviewIdx < facilitiesIdx);
 });

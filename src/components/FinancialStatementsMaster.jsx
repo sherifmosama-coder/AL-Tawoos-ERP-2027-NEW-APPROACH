@@ -41,6 +41,7 @@ import { computeUnifiedCashFlow } from '../utils/cashFlowHelpers.js';
 import SecretDoorModal from './SecretDoorModal.jsx';
 import SecretLockButton from './SecretLockButton.jsx';
 import FinancialStatementPrintSlip from './FinancialStatementPrintSlip.jsx';
+import FolderTabs from './FolderTabs.jsx';
 import { useCompanyProfile } from '../hooks/useCompanyProfile.js';
 import {
   LEDGER_MODES,
@@ -79,6 +80,17 @@ export default function FinancialStatementsMaster({
       params.set('subTab', activeTab);
     });
   }, [activeTab]);
+
+  useEffect(() => {
+    const syncFromHash = () => {
+      const s = getScopedHashParams(['financial_statements']).get('subTab');
+      if (s && ['income_statement', 'balance_sheet', 'cash_flow', 'cost_centers'].includes(s)) {
+        setActiveTab(s);
+      }
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
 
   // Filters & Hierarchy Display Controls State
   const currentYear = new Date().getFullYear();
@@ -1572,65 +1584,39 @@ export default function FinancialStatementsMaster({
         </div>
       </div>
 
-      {/* 3. Sub-tab Navigation Dock */}
-      <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200 flex items-center gap-1.5 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() => setActiveTab('income_statement')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeTab === 'income_statement'
-              ? 'bg-white text-emerald-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <TrendingUp className={`w-4 h-4 ${activeTab === 'income_statement' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '١. قائمة الدخل (الأرباح والخسائر)' : '1. Income Statement (P&L)'}</span>
-        </button>
+      {/* 3. Browser/Folder-Style Subtab Strip + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'القوائم المالية' : 'Financial Statements Subtabs'}
+          activeId={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            {
+              id: 'income_statement',
+              icon: TrendingUp,
+              label: isAr ? '١. قائمة الدخل (الأرباح والخسائر)' : '1. Income Statement (P&L)',
+            },
+            {
+              id: 'balance_sheet',
+              icon: Scale,
+              label: isAr ? '٢. الميزانية العمومية الرأسية (المركز المالي)' : '2. Vertical Balance Sheet',
+              dotClass: balanceSheetData.isBalanced ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-amber-500 ring-2 ring-amber-200',
+            },
+            {
+              id: 'cash_flow',
+              icon: ArrowDownUp,
+              label: isAr ? '٣. قائمة التدفقات النقدية' : '3. Statement of Cash Flows',
+            },
+            {
+              id: 'cost_centers',
+              icon: PieChart,
+              label: isAr ? '٤. أداء مراكز التكلفة' : '4. Cost Centers & Segments',
+            },
+          ]}
+        />
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('balance_sheet')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeTab === 'balance_sheet'
-              ? 'bg-white text-emerald-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <Scale className={`w-4 h-4 ${activeTab === 'balance_sheet' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٢. الميزانية العمومية الرأسية (المركز المالي)' : '2. Vertical Balance Sheet'}</span>
-          {balanceSheetData.isBalanced ? (
-            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200" title={isAr ? 'الميزانية متزنة' : 'Balanced'} />
-          ) : (
-            <span className="w-2 h-2 rounded-full bg-amber-500 ring-2 ring-amber-200" title={isAr ? 'ملاحظة اتزان' : 'Equation note'} />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('cash_flow')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeTab === 'cash_flow'
-              ? 'bg-white text-emerald-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <ArrowDownUp className={`w-4 h-4 ${activeTab === 'cash_flow' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٣. قائمة التدفقات النقدية' : '3. Statement of Cash Flows'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('cost_centers')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeTab === 'cost_centers'
-              ? 'bg-white text-emerald-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <PieChart className={`w-4 h-4 ${activeTab === 'cost_centers' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٤. أداء مراكز التكلفة' : '4. Cost Centers & Segments'}</span>
-        </button>
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4 relative z-10">
 
       {/* ========================================================================= */}
       {/* 4. CONTENT OF SUBTAB 1: INCOME STATEMENT (قائمة الدخل)                     */}
@@ -2524,6 +2510,8 @@ export default function FinancialStatementsMaster({
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       {/* ========================================================================= */}
       {/* 8. DRILLDOWN MODAL (Underlying Posted Vouchers)                            */}

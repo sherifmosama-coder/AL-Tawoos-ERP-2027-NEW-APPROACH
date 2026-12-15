@@ -54,8 +54,12 @@ export default function FolderTabs({
             role="tab"
             aria-selected={isActive}
             onClick={() => onChange(tab.id)}
+            title={tab.title}
             className={`${baseCls} ${stateCls}`}
           >
+            {tab.dotClass && (
+              <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${tab.dotClass}`} />
+            )}
             {Icon && (
               <Icon
                 className={`${isSmall ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 ${
@@ -63,10 +67,11 @@ export default function FolderTabs({
                 }`}
               />
             )}
-            <span>{tab.label}</span>
+            <span className={tab.labelClassName || ''}>{tab.label}</span>
             {tab.count !== undefined && tab.count !== null && (
               <span className={countCls}>{tab.count}</span>
             )}
+            {tab.badge}
           </button>
         );
       })}

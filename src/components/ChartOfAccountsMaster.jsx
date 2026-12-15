@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import PeacockLoader from './PeacockLoader';
+import FolderTabs from './FolderTabs';
 import {
   BadgeDollarSign,
   BookOpen,
@@ -127,6 +128,8 @@ export default function ChartOfAccountsMaster({
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
+  const VALID_TB_VIEWS = new Set(['hierarchy', 'flat']);
+
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
       const s = getScopedHashParams(['accounts', 'general_ledger']).get('subTab');
@@ -137,12 +140,43 @@ export default function ChartOfAccountsMaster({
     return 'journal';
   });
 
-  // Sync activeSubTab into URL hash query param so database refresh returns to same subtab
+  const [tbViewMode, setTbViewMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const hp = getScopedHashParams(['accounts', 'general_ledger']);
+      const v = hp.get('subSubTab') || hp.get('view') || '';
+      if (VALID_TB_VIEWS.has(v)) return v;
+    }
+    return 'hierarchy';
+  }); // 'hierarchy' | 'flat'
+
+  // Sync activeSubTab & Trial Balance view mode into URL hash query param so refresh/deep links restore exact state
   useEffect(() => {
     syncTabHashParams(['accounts', 'general_ledger'], 'finance', (params) => {
       params.set('subTab', activeSubTab);
+      if (activeSubTab === 'trial_balance') {
+        params.set('subSubTab', tbViewMode);
+      } else {
+        params.delete('subSubTab');
+      }
+      params.delete('view');
     });
-  }, [activeSubTab]);
+  }, [activeSubTab, tbViewMode]);
+
+  useEffect(() => {
+    const syncFromHash = () => {
+      const hp = getScopedHashParams(['accounts', 'general_ledger']);
+      const s = hp.get('subTab');
+      const v = hp.get('subSubTab') || hp.get('view') || '';
+      if (s && ['journal', 'trial_balance', 'directory', 'master_links'].includes(s)) {
+        setActiveSubTab(s);
+      }
+      if (VALID_TB_VIEWS.has(v)) {
+        setTbViewMode(v);
+      }
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
   const [rawAccountsList, setRawAccountsList] = useState([]);
   const [accountsList, setAccountsList] = useState([]);
   const [isFixingHierarchy, setIsFixingHierarchy] = useState(false);
@@ -298,7 +332,6 @@ export default function ChartOfAccountsMaster({
   const [tbStartDate, setTbStartDate] = useState('');
   const [tbEndDate, setTbEndDate] = useState('');
   const [tbCostCenterFilter, setTbCostCenterFilter] = useState('all');
-  const [tbViewMode, setTbViewMode] = useState('hierarchy'); // 'hierarchy' | 'flat'
   const [collapsedTbNodes, setCollapsedTbNodes] = useState(() => new Set());
   const [tbSubledgerPopover, setTbSubledgerPopover] = useState(null); // { accountCode, rect, search }
   const tbPopoverRef = useRef(null);
@@ -2314,74 +2347,40 @@ export default function ChartOfAccountsMaster({
         />
       </div>
 
-      {/* Sub-tab Navigation Dock (Segmented Control Hierarchy) */}
-      <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200 flex items-center gap-1.5 overflow-x-auto">
-        {/* 1. Journal Ledger (Default Subtab 1) */}
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('journal')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeSubTab === 'journal'
-              ? 'bg-white text-indigo-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <FileText className={`h-4 w-4 ${activeSubTab === 'journal' ? 'text-indigo-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '١. قيود وسجل اليومية' : '1. Journal Ledger'}</span>
-          <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded-md ${
-            activeSubTab === 'journal' ? 'bg-indigo-50 text-indigo-700 font-bold' : 'bg-slate-200 text-slate-600'
-          }`}>
-            {unifiedJournalList.length}
-          </span>
-        </button>
+      {/* Folder-Style Subtab Navigation + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'أقسام الحسابات العامة وميزان المراجعة' : 'Accounting & General Ledger Subtabs'}
+          activeId={activeSubTab}
+          onChange={setActiveSubTab}
+          tabs={[
+            {
+              id: 'journal',
+              icon: FileText,
+              label: isAr ? '١. قيود وسجل اليومية' : '1. Journal Ledger',
+              count: unifiedJournalList.length,
+            },
+            {
+              id: 'trial_balance',
+              icon: Scale,
+              label: isAr ? '٢. ميزان المراجعة' : '2. Trial Balance',
+              dotClass: trialBalanceData.isBalanced ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-amber-500 ring-2 ring-amber-200',
+            },
+            {
+              id: 'directory',
+              icon: FolderTree,
+              label: isAr ? '٣. دليل وشجرة الحسابات' : '3. COA Directory & Tree',
+            },
+            {
+              id: 'master_links',
+              icon: Link2,
+              label: isAr ? '٤. ربط الحسابات العامة بالقوائم' : '4. GL & Master Mapping',
+            },
+          ]}
+        />
 
-        {/* 2. Trial Balance (Subtab 2) */}
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('trial_balance')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeSubTab === 'trial_balance'
-              ? 'bg-white text-indigo-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <Scale className={`h-4 w-4 ${activeSubTab === 'trial_balance' ? 'text-indigo-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٢. ميزان المراجعة' : '2. Trial Balance'}</span>
-          {trialBalanceData.isBalanced ? (
-            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200" title={isAr ? 'متزن' : 'Balanced'} />
-          ) : (
-            <span className="w-2 h-2 rounded-full bg-amber-500 ring-2 ring-amber-200" title={isAr ? 'غير متزن' : 'Unbalanced'} />
-          )}
-        </button>
-
-        {/* 3. Chart of Accounts Directory (Subtab 3) */}
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('directory')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeSubTab === 'directory'
-              ? 'bg-white text-indigo-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <FolderTree className={`h-4 w-4 ${activeSubTab === 'directory' ? 'text-indigo-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٣. دليل وشجرة الحسابات' : '3. COA Directory & Tree'}</span>
-        </button>
-
-        {/* 4. Master Links & Mapping (Subtab 4) */}
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('master_links')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeSubTab === 'master_links'
-              ? 'bg-white text-indigo-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <Link2 className={`h-4 w-4 ${activeSubTab === 'master_links' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٤. ربط الحسابات العامة بالقوائم' : '4. GL & Master Mapping'}</span>
-        </button>
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4 relative z-10">
 
       {/* Notifications / Alerts */}
       {successMsg && (
@@ -3812,44 +3811,41 @@ export default function ChartOfAccountsMaster({
             </div>
           </div>
 
-          {/* Comprehensive Filter Toolbar */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3">
-            <div className="flex items-center justify-between flex-wrap gap-2 pb-2 border-b border-slate-100 text-xs">
-              <div className="flex items-center gap-2 text-slate-700 font-extrabold">
-                <Filter className="h-4 w-4 text-indigo-600" />
-                <span>{isAr ? 'فلترة وتخصيص ميزان المراجعة (Comprehensive Filters)' : 'Trial Balance Filter Toolbar'}</span>
-                {hasActiveTbFilters && (
-                  <span className="px-2 py-0.2 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
-                    {isAr ? 'فلاتر مخصصة مفعلة' : 'Filters Active'}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {/* View Mode Toggle: Flat vs Hierarchy */}
-                <div className="inline-flex items-center rounded-xl border border-slate-200 p-0.5 bg-slate-50 text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setTbViewMode('flat')}
-                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 ${
-                      tbViewMode === 'flat' ? 'bg-white text-slate-900 shadow-2xs font-extrabold' : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    <span>{isAr ? 'عرض تحليلي (Flat)' : 'Flat'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTbViewMode('hierarchy')}
-                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 ${
-                      tbViewMode === 'hierarchy' ? 'bg-indigo-600 text-white shadow-2xs font-extrabold' : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    <FolderTree className="h-3 w-3" />
-                    <span>{isAr ? 'عرض شجري تجميعي (Rollup)' : 'Tree Rollup'}</span>
-                  </button>
-                </div>
+          {/* Level-2 Folder-Style View Mode Switcher & Filter Toolbar */}
+          <div>
+            <FolderTabs
+              size="sm"
+              ariaLabel={isAr ? 'طريقة عرض ميزان المراجعة' : 'Trial Balance View Mode'}
+              activeId={tbViewMode}
+              onChange={setTbViewMode}
+              tabs={[
+                {
+                  id: 'hierarchy',
+                  icon: FolderTree,
+                  label: isAr ? 'عرض شجري تجميعي (Rollup)' : 'Tree Rollup',
+                },
+                {
+                  id: 'flat',
+                  icon: FileSpreadsheet,
+                  label: isAr ? 'عرض تحليلي (Flat)' : 'Flat',
+                },
+              ]}
+            />
 
-                {tbViewMode === 'hierarchy' && (
-                  <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3 relative z-10">
+              <div className="flex items-center justify-between flex-wrap gap-2 pb-2 border-b border-slate-100 text-xs">
+                <div className="flex items-center gap-2 text-slate-700 font-extrabold">
+                  <Filter className="h-4 w-4 text-indigo-600" />
+                  <span>{isAr ? 'فلترة وتخصيص ميزان المراجعة (Comprehensive Filters)' : 'Trial Balance Filter Toolbar'}</span>
+                  {hasActiveTbFilters && (
+                    <span className="px-2 py-0.2 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
+                      {isAr ? 'فلاتر مخصصة مفعلة' : 'Filters Active'}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {tbViewMode === 'hierarchy' && (
+                    <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
                     <button
                       type="button"
                       onClick={handleExpandAllTb}
@@ -4046,6 +4042,7 @@ export default function ChartOfAccountsMaster({
                 </div>
               )}
             </div>
+          </div>
           </div>
 
           {/* Trial Balance Structured Table */}
@@ -4805,6 +4802,8 @@ export default function ChartOfAccountsMaster({
           )}
         </div>
       )}
+        </div>
+      </div>
 
       {/* ========================================================================= */}
       {/* DYNAMIC AUXILIARY SUB-LEDGER DRILL-DOWN MODAL                             */}

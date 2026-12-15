@@ -35,6 +35,7 @@ import BankBrandingSection from './BankBrandingSection';
 import FacilitiesAndFundsConfigSection from './FacilitiesAndFundsConfigSection';
 import BankGroupAvatar from './BankGroupAvatar';
 import AdaptiveSelect from './AdaptiveSelect';
+import FolderTabs from '../FolderTabs';
 
 export default function BanksConfigTab({
   banksList = [],
@@ -44,17 +45,21 @@ export default function BanksConfigTab({
   canManageFacilityPrograms = false,
   canManageChequeBooks = false,
   canOpenMasterData = false,
+  subSection: controlledSubSection,
+  onSubSectionChange,
   onNavigateToBankMaster = () => {},
   isAr = true,
 }) {
   const canEditFacilities = Boolean(canEditConfig || canManageFacilityPrograms);
   const canEditBooks = Boolean(canEditConfig || canManageChequeBooks);
-  const [subSection, setSubSection] = useState(() => {
+  const [localSubSection, setLocalSubSection] = useState(() => {
     if (canEditConfig) return 'accounts';
     if (canManageFacilityPrograms) return 'facilities';
     if (canManageChequeBooks) return 'cheque_books';
     return 'accounts';
   }); // 'accounts' | 'rules' | 'cheque_books' | 'counterparties'
+  const subSection = controlledSubSection !== undefined ? controlledSubSection : localSubSection;
+  const setSubSection = onSubSectionChange || setLocalSubSection;
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -399,28 +404,21 @@ export default function BanksConfigTab({
         </div>
       )}
 
-      {/* Sub-section Selector Pills */}
-      <div className="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-2xl border border-slate-200">
-        {SUB_TABS.map((t) => {
-          const Icon = t.icon;
-          const active = subSection === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubSection(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer min-h-[38px] ${
-                active
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-emerald-400' : 'text-slate-500'}`} />
-              <span>{isAr ? t.labelAr : t.labelEn}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Level-2 Folder-Style Config Subtabs & Merged Content Card */}
+      <div>
+        <FolderTabs
+          size="sm"
+          ariaLabel={isAr ? 'أقسام تهيئة البنوك' : 'Bank Configuration Sections'}
+          activeId={subSection}
+          onChange={setSubSection}
+          tabs={SUB_TABS.map((t) => ({
+            id: t.id,
+            icon: t.icon,
+            label: isAr ? t.labelAr : t.labelEn,
+          }))}
+        />
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5 relative z-10">
 
       {/* SECTION 1: Accounts, Opening Balances & BANKS 25-26 Seed */}
       {subSection === 'accounts' && (
@@ -1068,6 +1066,8 @@ export default function BanksConfigTab({
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       {/* Customizable BANKS 25-26 Import Modal */}
       {seedModalOpen && (
