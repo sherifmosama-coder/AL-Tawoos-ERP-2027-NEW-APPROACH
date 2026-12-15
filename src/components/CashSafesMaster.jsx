@@ -52,6 +52,9 @@ import {
   MAIN_GL_ACCOUNTS,
   seedInitialSafesIfEmpty,
   reverseCashVoucher,
+  finalizeCashDraft,
+  calculateBanknoteTotal,
+  checkSufficientBanknotes,
   confirmInterSafeTransfer,
   rejectInterSafeTransfer,
   canAuthorizeCashVoucher
@@ -359,14 +362,36 @@ export default function CashSafesMaster({
   const [filterAccount, setFilterAccount] = useState('all');
   const [filterStatus, setFilterStatus] = useState('all');
 
-  // Reversal dialog state
+  // Reversal dialog state & deep-link print queue & Align Banknotes modal
   const [reversalDialog, setReversalDialog] = useState({ isOpen: false, voucher: null, reason: '' });
   const [isReversing, setIsReversing] = useState(false);
+  const [pendingPrintVoucherId, setPendingPrintVoucherId] = useState(null);
+  const [alignDraftModal, setAlignDraftModal] = useState({
+    isOpen: false,
+    voucher: null,
+    denominations: {},
+    errorMsg: '',
+    isSubmitting: false,
+  });
+
+  const openAlignDraftModal = (tx) => {
+    const emptyDenoms = {};
+    EGP_DENOMINATIONS.forEach((d) => {
+      emptyDenoms[d] = 0;
+    });
+    setAlignDraftModal({
+      isOpen: true,
+      voucher: tx,
+      denominations: emptyDenoms,
+      errorMsg: '',
+      isSubmitting: false,
+    });
+  };
 
   // Handle QR code deep link or navigation to focus on a specific transaction
   useEffect(() => {
     const handleFocusTransaction = (e) => {
-      const { voucherId, recordId, safeId, subTab } = e.detail || {};
+      const { voucherId, recordId, safeId, subTab, printVoucher } = e.detail || {};
       if (safeId) setSelectedSafeId(safeId);
       if (subTab === 'custodies' || subTab === 'custodies_advances' || recordId) {
         setActiveMainTab('custodies');
@@ -379,6 +404,10 @@ export default function CashSafesMaster({
       if (voucherId) {
         setActiveMainTab('safes');
         setSearchQuery(voucherId);
+        if (printVoucher === true || printVoucher === '1' || window.__appPrintCashVoucherId === voucherId) {
+          setPendingPrintVoucherId(voucherId);
+          if (window.__appPrintCashVoucherId === voucherId) window.__appPrintCashVoucherId = '';
+        }
         setTimeout(() => highlightTargetRow(voucherId), 500);
       }
     };
@@ -393,6 +422,7 @@ export default function CashSafesMaster({
       const rId = hp.get('recordId') || hp.get('id') || sp.get('recordId') || sp.get('id');
       const sId = hp.get('safeId') || hp.get('safe') || sp.get('safeId') || sp.get('safe');
       const sTab = hp.get('subTab') || hp.get('subtab') || sp.get('subTab') || sp.get('subtab');
+      const pvFlag = hp.get('printVoucher') || sp.get('printVoucher');
 
       if (sId) {
         setSelectedSafeId(sId);
@@ -408,6 +438,10 @@ export default function CashSafesMaster({
 
       if (vId) {
         setSearchQuery(vId);
+        if (pvFlag === '1' || pvFlag === 'true' || window.__appPrintCashVoucherId === vId) {
+          setPendingPrintVoucherId(vId);
+          if (window.__appPrintCashVoucherId === vId) window.__appPrintCashVoucherId = '';
+        }
         setTimeout(() => highlightTargetRow(vId), 600);
       }
     };
@@ -422,6 +456,19 @@ export default function CashSafesMaster({
       window.removeEventListener('app_focus_transaction', handleFocusTransaction);
     };
   }, []);
+
+  // Auto-open CashVoucherPrintSlip when QR/URL deep-link includes printVoucher=1
+  useEffect(() => {
+    if (!pendingPrintVoucherId || transactionsList.length === 0) return;
+    const target = transactionsList.find((t) => t.id === pendingPrintVoucherId);
+    if (target) {
+      setSelectedVoucherForPrint(target);
+      setPendingPrintVoucherId(null);
+      if (typeof window !== 'undefined' && window.__appPrintCashVoucherId === target.id) {
+        window.__appPrintCashVoucherId = '';
+      }
+    }
+  }, [pendingPrintVoucherId, transactionsList]);
 
   // 1. Initial Seeding and Live Safes Subscription
   useEffect(() => {
@@ -583,7 +630,7 @@ export default function CashSafesMaster({
         return;
       }
 
-      if (tx.status !== 'posted') return;
+      if (tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return;
 
       if (tx.type === 'change_exchange') {
         const outNotes = tx.changeExchangeDetails?.notesGivenOut || {};
@@ -611,14 +658,16 @@ export default function CashSafesMaster({
       const isOut = tx.direction === 'out';
       const isIn = tx.direction === 'in';
       runningBal = Math.max(0, Number((isOut ? runningBal - amt : isIn ? runningBal + amt : runningBal).toFixed(2)));
-      EGP_DENOMINATIONS.forEach((d) => {
-        const c = Number(txDenoms[d]) || 0;
-        if (isOut) {
-          runningDenoms[d] = Math.max(0, (Number(runningDenoms[d]) || 0) - c);
-        } else if (isIn) {
-          runningDenoms[d] = Math.max(0, (Number(runningDenoms[d]) || 0) + c);
-        }
-      });
+      if (tx.status !== 'draft_pending_banknotes' && !tx.banknotesPending) {
+        EGP_DENOMINATIONS.forEach((d) => {
+          const c = Number(txDenoms[d]) || 0;
+          if (isOut) {
+            runningDenoms[d] = Math.max(0, (Number(runningDenoms[d]) || 0) - c);
+          } else if (isIn) {
+            runningDenoms[d] = Math.max(0, (Number(runningDenoms[d]) || 0) + c);
+          }
+        });
+      }
 
       if (Math.abs((Number(tx.balanceAfter) || 0) - runningBal) > 0.005) {
         updateDoc(doc(db, 'cash_transactions', tx.id), { balanceAfter: runningBal }).catch(() => {});
@@ -759,6 +808,52 @@ export default function CashSafesMaster({
     } catch (err) {
       alert(err.message || (isAr ? 'فشل رفض التحويل' : 'Failed to reject transfer'));
       setTransferHandshakeModal((prev) => ({ ...prev, isSubmitting: false }));
+    }
+  };
+
+  // Handle Align Banknotes & Finalize Cash Draft
+  const handleConfirmAlignDraft = async () => {
+    const v = alignDraftModal.voucher;
+    if (!v) return;
+    const cleanDenoms = Object.fromEntries(
+      Object.entries(alignDraftModal.denominations || {}).map(([k, val]) => [k, Number(val) || 0])
+    );
+    const counted = calculateBanknoteTotal(cleanDenoms);
+    const expected = Math.abs(Number(v.amount) || 0);
+    if ((v.currency || 'EGP') === 'EGP' && Math.abs(counted - expected) > 0.005) {
+      setAlignDraftModal((p) => ({
+        ...p,
+        errorMsg: isAr
+          ? `إجمالي الفئات الورقية (${counted.toLocaleString()}) يجب أن يطابق قيمة السند (${expected.toLocaleString()}).`
+          : `Banknote total (${counted.toLocaleString()}) must equal voucher amount (${expected.toLocaleString()}).`,
+      }));
+      return;
+    }
+    const suf = checkSufficientBanknotes(currentSafeDenoms, cleanDenoms, v.direction === 'out');
+    if ((v.currency || 'EGP') === 'EGP' && !suf.isSufficient) {
+      setAlignDraftModal((p) => ({
+        ...p,
+        errorMsg: isAr
+          ? 'بعض الفئات الورقية المختارة غير متوفرة حالياً في رصيد الخزينة.'
+          : 'Selected banknote denominations are insufficient in this safe right now.',
+      }));
+      return;
+    }
+
+    setAlignDraftModal((p) => ({ ...p, isSubmitting: true, errorMsg: '' }));
+    try {
+      await finalizeCashDraft({
+        voucherId: v.id,
+        denominations: cleanDenoms,
+        currentUser,
+      });
+      setAlignDraftModal({ isOpen: false, voucher: null, denominations: {}, errorMsg: '', isSubmitting: false });
+    } catch (err) {
+      setAlignDraftModal((p) => ({
+        ...p,
+        isSubmitting: false,
+        errorMsg: err?.message || (isAr ? 'تعذر مطابقة واعتماد المسودة' : 'Failed to finalize draft'),
+      }));
     }
   };
 
@@ -1206,8 +1301,59 @@ export default function CashSafesMaster({
                     <option key={a.value} value={a.value}>{a.label}</option>
                   ))}
                 </select>
+
+                {/* Filter by Status */}
+                <select
+                  value={filterStatus}
+                  onChange={(e) => setFilterStatus(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-300 rounded-xl text-xs font-bold bg-white text-slate-700 cursor-pointer"
+                >
+                  <option value="all">{isAr ? 'كافة الحالات' : 'All Statuses'}</option>
+                  <option value="posted">{isAr ? 'معتمد (Posted)' : 'Posted'}</option>
+                  <option value="draft_pending_banknotes">{isAr ? 'نهائي — بانتظار الفئات' : 'Final — Notes Pending'}</option>
+                  <option value="draft">{isAr ? 'مسودة مستقبلية (Draft)' : 'Future Draft'}</option>
+                  <option value="pending_approval">{isAr ? 'معلق للاعتماد' : 'Pending Approval'}</option>
+                  <option value="cancelled">{isAr ? 'ملغي (Void)' : 'Void / Cancelled'}</option>
+                </select>
               </div>
             </div>
+
+            {/* Drafts Awaiting Banknote Alignment Callout Banner */}
+            {(() => {
+              const draftVouchers = transactionsList.filter(
+                (tx) => tx.status === 'draft' || tx.status === 'draft_pending_banknotes'
+              );
+              if (draftVouchers.length === 0) return null;
+              return (
+                <div className="mb-3 p-3.5 bg-gradient-to-r from-purple-50 via-indigo-50/70 to-purple-50 border border-purple-200 rounded-2xl flex items-center justify-between flex-wrap gap-2 text-xs font-bold text-purple-950 shadow-2xs">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 bg-purple-600 text-white rounded-xl shadow-xs">
+                      <Coins className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <span className="font-extrabold text-sm text-purple-950 block">
+                        {isAr
+                          ? `يوجد (${draftVouchers.length}) سند بحالة مسودة / بانتظار مطابقة الفئات الورقية`
+                          : `(${draftVouchers.length}) voucher(s) saved as Draft awaiting banknote alignment`}
+                      </span>
+                      <span className="text-[11px] text-purple-800 font-normal">
+                        {isAr
+                          ? 'قم بمطابقة الفئات الورقية عند توفرها لإغلاق السند وخصم الأوراق نهائياً.'
+                          : 'Align exact banknote denominations when ready to finalize into Posted status.'}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openAlignDraftModal(draftVouchers[0])}
+                    className="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-xl font-black text-xs shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Coins className="h-4 w-4" />
+                    <span>{isAr ? 'مطابقة الفئات والترحيل النهائي' : 'Align Notes & Finalize'}</span>
+                  </button>
+                </div>
+              );
+            })()}
 
             {/* Pending Approval Callout Banner */}
             {(() => {
@@ -1343,6 +1489,16 @@ export default function CashSafesMaster({
                             onClick: () => setTransferHandshakeModal({ isOpen: true, transfer: tx, mode: 'reject', rejectReason: '', isSubmitting: false })
                           }
                         ] : []),
+                        ...((tx.status === 'draft' || tx.status === 'draft_pending_banknotes') ? [
+                          {
+                            id: 'align_draft',
+                            label: 'مطابقة الفئات والاعتماد النهائي',
+                            labelAr: 'مطابقة الفئات والاعتماد النهائي',
+                            labelEn: 'Align Banknotes & Finalize',
+                            icon: Coins,
+                            onClick: () => openAlignDraftModal(tx)
+                          }
+                        ] : []),
                         {
                           id: 'print',
                           label: 'طباعة سند A4',
@@ -1367,12 +1523,12 @@ export default function CashSafesMaster({
                           icon: Edit,
                           onClick: () => setSelectedVoucherForEdit(tx)
                         },
-                        ...(tx.status === 'posted' && (currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') ? [
+                        ...((['posted', 'draft', 'draft_pending_banknotes'].includes(tx.status)) && (currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin') ? [
                           {
                             id: 'reverse',
-                            label: 'إلغاء وعكس السند',
-                            labelAr: 'إلغاء وعكس السند',
-                            labelEn: 'Void & Reverse',
+                            label: tx.status === 'draft' ? 'إلغاء المسودة' : 'إلغاء وعكس السند',
+                            labelAr: tx.status === 'draft' ? 'إلغاء المسودة' : 'إلغاء وعكس السند',
+                            labelEn: tx.status === 'draft' ? 'Cancel Draft' : 'Void & Reverse',
                             icon: RotateCcw,
                             variant: 'danger',
                             onClick: () => setReversalDialog({ isOpen: true, voucher: tx, reason: '' })
@@ -1682,6 +1838,16 @@ export default function CashSafesMaster({
                                 <CheckCircle2 className="h-3 w-3" />
                                 <span>{isAr ? 'معتمد' : 'Posted'}</span>
                               </span>
+                            ) : tx.status === 'draft_pending_banknotes' ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                                <Coins className="h-3 w-3" />
+                                <span>{isAr ? 'نهائي (بانتظار الفئات)' : 'Final (Notes Pending)'}</span>
+                              </span>
+                            ) : tx.status === 'draft' ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
+                                <Clock className="h-3 w-3" />
+                                <span>{isAr ? 'مسودة مستقبلية' : 'Future Draft'}</span>
+                              </span>
                             ) : tx.status === 'pending_receiver_approval' ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                                 <Clock className="h-3 w-3" />
@@ -1826,6 +1992,21 @@ export default function CashSafesMaster({
                                     </div>
                                   )}
 
+                                  {/* 0. Align Banknotes & Finalize (Draft / Pending Banknotes) */}
+                                  {(tx.status === 'draft' || tx.status === 'draft_pending_banknotes') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveActionsMenuTxId(null);
+                                        openAlignDraftModal(tx);
+                                      }}
+                                      className="w-full px-3 py-2 text-start flex items-center gap-2 hover:bg-purple-50 transition cursor-pointer font-extrabold text-purple-700 border-b border-slate-100"
+                                    >
+                                      <Coins className="h-4 w-4 text-purple-600" />
+                                      <span>{isAr ? 'مطابقة الفئات والاعتماد' : 'Align Notes & Finalize'}</span>
+                                    </button>
+                                  )}
+
                                   {/* 1. Print Voucher Slip */}
                                   <button
                                     type="button"
@@ -1865,8 +2046,8 @@ export default function CashSafesMaster({
                                     <span>{isAr ? 'تعديل بيانات السند' : 'Edit Voucher'}</span>
                                   </button>
 
-                                  {/* 4. Reversal Trigger (Only if posted & General Admin) */}
-                                  {tx.status === 'posted' && (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
+                                  {/* 4. Reversal Trigger (Posted or Draft, General Admin) */}
+                                  {['posted', 'draft', 'draft_pending_banknotes'].includes(tx.status) && (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
                                     <div className="pt-1 mt-1 border-t border-slate-100">
                                       <button
                                         type="button"
@@ -1877,7 +2058,11 @@ export default function CashSafesMaster({
                                         className="w-full px-3 py-2 text-start flex items-center gap-2 hover:bg-rose-50 transition cursor-pointer font-bold text-rose-600"
                                       >
                                         <RotateCcw className="h-4 w-4 text-rose-500" />
-                                        <span>{isAr ? 'إلغاء وعكس السند' : 'Void & Reverse'}</span>
+                                        <span>
+                                          {tx.status === 'draft'
+                                            ? (isAr ? 'إلغاء المسودة' : 'Cancel Draft')
+                                            : (isAr ? 'إلغاء وعكس السند' : 'Void & Reverse')}
+                                        </span>
                                       </button>
                                     </div>
                                   )}
@@ -1927,7 +2112,11 @@ export default function CashSafesMaster({
           isOpen={voucherModal.isOpen}
           initialType={voucherModal.initialType}
           onClose={() => setVoucherModal({ isOpen: false, initialType: 'disbursement' })}
-          onSuccess={() => {}}
+          onSuccess={(createdVoucher, opts) => {
+            if (opts?.openPrint && createdVoucher) {
+              setSelectedVoucherForPrint(createdVoucher);
+            }
+          }}
         />
       )}
 
@@ -1971,7 +2160,13 @@ export default function CashSafesMaster({
           voucher={selectedVoucherForPrint}
           safe={safesList.find((s) => s.id === (selectedVoucherForPrint.type === 'safe_transfer' && selectedVoucherForPrint.targetSafeId === activeSafe?.id ? activeSafe?.id : selectedVoucherForPrint.safeId)) || activeSafe}
           activeSafeId={activeSafe?.id}
-          onClose={() => setSelectedVoucherForPrint(null)}
+          currentUser={currentUser}
+          onClose={() => {
+            setSelectedVoucherForPrint(null);
+            syncTabHashParams(['cash_safes', 'cash_safes_hub'], 'finance', (params) => {
+              params.delete('printVoucher');
+            });
+          }}
         />
       )}
 
@@ -2177,6 +2372,157 @@ export default function CashSafesMaster({
                   <span>{transferHandshakeModal.isSubmitting ? (isAr ? 'جاري الرفض...' : 'Rejecting...') : (isAr ? 'تأكيد الرفض والإعادة' : 'Confirm Rejection')}</span>
                 </button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 11. Align Banknotes & Finalize Cash Draft Modal */}
+      {alignDraftModal.isOpen && alignDraftModal.voucher && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
+            <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <Coins className="h-5 w-5 text-purple-300" />
+                <div>
+                  <h3 className="text-sm font-extrabold">
+                    {isAr ? 'مطابقة الفئات الورقية والترحيل النهائي' : 'Align Banknotes & Finalize Voucher'}
+                  </h3>
+                  <p className="text-[11px] text-slate-300 font-mono">
+                    {alignDraftModal.voucher.id} • {Number(alignDraftModal.voucher.amount || 0).toLocaleString()} {alignDraftModal.voucher.currency || 'EGP'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAlignDraftModal({ isOpen: false, voucher: null, denominations: {}, errorMsg: '', isSubmitting: false })}
+                className="text-white/80 hover:text-white p-1 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
+              <div className={`p-3 rounded-xl border ${
+                alignDraftModal.voucher.status === 'draft_pending_banknotes'
+                  ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                  : 'bg-purple-50 border-purple-200 text-purple-950'
+              }`}>
+                <p className="font-bold">
+                  {alignDraftModal.voucher.status === 'draft_pending_banknotes'
+                    ? (isAr
+                        ? 'هذا السند مُرحّل محاسبياً ومخصوم من الرصيد الرقمي للخزينة بالفعل — سيتم خصم الفئات الورقية أدناه فقط واعتماد السند (Posted).'
+                        : 'Already GL-posted and deducted from numeric safe balance — confirming below will deduct the physical banknotes only and mark it Posted.')
+                    : (isAr
+                        ? 'هذا السند مسودة مستقبلية — تأكيده سيخصم الرصيد والفئات الورقية ويرحّل القيد المحاسبي فوراً (Posted).'
+                        : 'This is a future draft — confirming below will post GL, deduct safe balance, and deduct the exact banknotes into Posted status.')}
+                </p>
+              </div>
+
+              {alignDraftModal.errorMsg && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-bold flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+                  <span>{alignDraftModal.errorMsg}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-700">
+                  {isAr ? 'أدخل تفقيط الفئات الورقية المنصرفة:' : 'Enter Paid Banknote Denominations:'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    let rem = Number(alignDraftModal.voucher.amount) || 0;
+                    const optimal = {};
+                    EGP_DENOMINATIONS.forEach((d) => { optimal[d] = 0; });
+                    for (const d of EGP_DENOMINATIONS) {
+                      if (rem < d) continue;
+                      const avail = Number(currentSafeDenoms[d]) || 0;
+                      const take = Math.min(Math.floor(rem / d), avail);
+                      if (take > 0) {
+                        optimal[d] = take;
+                        rem = Math.round((rem - take * d) * 100) / 100;
+                      }
+                    }
+                    setAlignDraftModal((p) => ({ ...p, denominations: optimal, errorMsg: '' }));
+                  }}
+                  className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
+                >
+                  {isAr ? 'تعبئة تلقائية من المتاح' : 'Auto-fill from Vault'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {EGP_DENOMINATIONS.map((denom) => {
+                  const avail = Number(currentSafeDenoms[denom]) || 0;
+                  const count = Number(alignDraftModal.denominations?.[denom]) || 0;
+                  const overAvail = count > avail;
+                  return (
+                    <div
+                      key={denom}
+                      className={`p-2 rounded-xl border ${
+                        overAvail ? 'border-rose-400 bg-rose-50/50' : 'border-slate-200 bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] mb-1">
+                        <strong className="text-slate-900">{denom} {isAr ? 'ج' : 'EGP'}</strong>
+                        <span className="text-slate-400 font-mono">({avail})</span>
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        value={count}
+                        onChange={(e) => {
+                          const val = Math.max(0, parseInt(e.target.value, 10) || 0);
+                          setAlignDraftModal((p) => ({
+                            ...p,
+                            denominations: { ...p.denominations, [denom]: val },
+                            errorMsg: '',
+                          }));
+                        }}
+                        className="w-full px-2 py-1 border border-slate-300 rounded-lg font-mono font-bold text-center bg-white"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {(() => {
+                const counted = calculateBanknoteTotal(alignDraftModal.denominations || {});
+                const expected = Math.abs(Number(alignDraftModal.voucher.amount) || 0);
+                const diff = Math.round((expected - counted) * 100) / 100;
+                return (
+                  <div className={`p-3 rounded-xl border flex items-center justify-between font-bold ${
+                    Math.abs(diff) < 0.005 ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}>
+                    <span>{isAr ? 'إجمالي الفئات المختارة:' : 'Selected Notes Total:'}</span>
+                    <span className="font-mono">
+                      {counted.toLocaleString()} / {expected.toLocaleString()} {alignDraftModal.voucher.currency || 'EGP'}
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 p-4 bg-slate-50 border-t border-slate-200 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAlignDraftModal({ isOpen: false, voucher: null, denominations: {}, errorMsg: '', isSubmitting: false })}
+                className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-bold text-xs cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                disabled={alignDraftModal.isSubmitting}
+                onClick={handleConfirmAlignDraft}
+                className="px-5 py-2.5 bg-purple-700 hover:bg-purple-800 text-white rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer disabled:opacity-50"
+              >
+                {alignDraftModal.isSubmitting
+                  ? (isAr ? 'جاري الترحيل...' : 'Finalizing...')
+                  : (isAr ? 'اعتماد الفئات وتحويله إلى نهائي (Posted)' : 'Confirm Banknotes & Finalize')}
+              </button>
             </div>
           </div>
         </div>

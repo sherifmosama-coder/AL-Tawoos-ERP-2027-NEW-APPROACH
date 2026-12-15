@@ -21,7 +21,8 @@ import {
   FileText,
   ChevronDown,
   ChevronUp,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Printer
 } from 'lucide-react';
 import {
   BANK_BASE_TRANX_CATEGORIES,
@@ -704,8 +705,12 @@ export default function BankTransactionModal({
     !String(form.refNumber || '').trim() &&
     !String(form.chequeSerial || '').trim();
 
+  const submitIntentRef = React.useRef('save');
+
   const handleSubmit = (e) => {
     e.preventDefault();
+    const openPrintAfterSave = submitIntentRef.current === 'save_and_print';
+    submitIntentRef.current = 'save';
     const numAmount = Math.max(0, Number(form.amount) || 0);
     if (!form.bankAccountId || numAmount <= 0 || isSaving) return;
     if (needsRefForPromotion) return;
@@ -730,7 +735,7 @@ export default function BankTransactionModal({
       feeAmount: Math.max(0, Number(form.feeAmount) || 0),
       counterAccountNameAr: selectedGl ? (selectedGl.nameAr || selectedGl.nameEn) : form.counterAccountNameAr,
       partnerName: selectedPartner ? selectedPartner.label : form.partnerName,
-    });
+    }, { openPrintAfterSave });
   };
 
   return createPortal(
@@ -1738,7 +1743,7 @@ export default function BankTransactionModal({
             <span className="text-[11px] font-bold text-slate-500 hidden sm:inline">
               {activeBank?.id ? `${inferBankGroup(activeBank)} • ${getAccountDisplayName(activeBank, isAr)}` : ''}
             </span>
-            <div className="flex items-center gap-2 ms-auto">
+            <div className="flex flex-wrap items-center gap-2 ms-auto">
               <button
                 type="button"
                 onClick={onClose}
@@ -1746,8 +1751,31 @@ export default function BankTransactionModal({
               >
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
+              {form.direction === 'out' && !form.isOwnTransfer && (
+                <button
+                  type="submit"
+                  onClick={() => {
+                    submitIntentRef.current = 'save_and_print';
+                  }}
+                  disabled={
+                    isSaving ||
+                    isUploading ||
+                    !form.bankAccountId ||
+                    !(Number(form.amount) > 0) ||
+                    needsRefForPromotion ||
+                    (form.status === 'done' && (!form.valueDate || hasFutureDoneValueDate))
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-900 border-2 border-slate-800 font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  <Printer className="h-4 w-4 text-blue-600" />
+                  <span>{isAr ? 'حفظ وطباعة السند' : 'Save & Print Voucher'}</span>
+                </button>
+              )}
               <button
                 type="submit"
+                onClick={() => {
+                  submitIntentRef.current = 'save';
+                }}
                 disabled={
                   isSaving ||
                   isUploading ||

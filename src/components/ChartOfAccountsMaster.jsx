@@ -1088,7 +1088,16 @@ export default function ChartOfAccountsMaster({
     });
 
     const cashStream = transactionsList
-      .filter((tx) => tx && tx.direction !== 'zero_sum' && tx.type !== 'change_exchange')
+      .filter(
+        (tx) =>
+          tx &&
+          tx.direction !== 'zero_sum' &&
+          tx.type !== 'change_exchange' &&
+          tx.status !== 'draft' &&
+          tx.status !== 'cancelled' &&
+          tx.status !== 'rejected' &&
+          tx.status !== 'pending_approval'
+      )
       .map((tx) => {
       const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
       const isOut = tx.direction
@@ -1594,7 +1603,7 @@ export default function ChartOfAccountsMaster({
 
     // 1. Process cash transactions with Strict Child Adherence (unified Safe/Bank GL resolution)
     transactionsList.forEach((v) => {
-      if (v.status !== 'posted') return;
+      if (v.status !== 'posted' && v.status !== 'draft_pending_banknotes') return;
       if (v.direction === 'zero_sum' || v.type === 'change_exchange') return;
       if (activeLedgerMode === LEDGER_MODES.OFFICIAL && !isTransactionTaxOfficial(v)) return;
       if (tbCostCenterFilter !== 'all' && v.costCenterId && v.costCenterId !== tbCostCenterFilter) return;
@@ -2070,7 +2079,7 @@ export default function ChartOfAccountsMaster({
           let totalPaid = 0;
           let paymentsCount = 0;
           transactionsList.forEach((tx) => {
-            if (tx.status !== 'posted') return;
+            if (tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return;
             if (tx.subAccountId === s.id || tx.subAccountName === s.name || tx.beneficiaryName === s.name) {
               const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
               if (tx.direction === 'out') {
@@ -2109,7 +2118,7 @@ export default function ChartOfAccountsMaster({
           let custodiesIssued = 0;
           let custodiesSettled = 0;
           transactionsList.forEach((tx) => {
-            if (tx.status !== 'posted') return;
+            if (tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return;
             if (tx.subAccountId === w.id || tx.subAccountName === (w.nameAr || w.name) || tx.workerId === w.id) {
               const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
               if (tx.direction === 'out') {
@@ -2144,7 +2153,7 @@ export default function ChartOfAccountsMaster({
           let totalInvoiced = Number(c.totalInvoiced) || 0;
           let totalCollected = 0;
           transactionsList.forEach((tx) => {
-            if (tx.status !== 'posted') return;
+            if (tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return;
             if (tx.subAccountId === c.id || tx.subAccountName === c.name) {
               const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
               if (tx.direction === 'in') totalCollected += amt;

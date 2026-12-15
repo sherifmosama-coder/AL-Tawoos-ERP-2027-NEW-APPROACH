@@ -40,26 +40,30 @@ test('computeChequeFrameTransform calculates cover-fit scale, rotation swap, pan
   assert.equal(tf90.finalScale, 0.48); // max(960/2000, 447/1000) = 0.48
 });
 
-test('resolveSupplierPaymentPrintMeta enforces cheque image requirement while allowing Cash/Transfer', () => {
-  // 1. Cheque without any image -> canPrint = false
+test('resolveSupplierPaymentPrintMeta keeps cheque photo optional and handles supplier vs general outgoing payees', () => {
+  // 1. Cheque without image -> canPrint = true (optional photo), hasChequeImage = false
   const chqMissing = resolveSupplierPaymentPrintMeta({
     voucherTarget: {
       sourceType: 'bank_tx',
       sourceId: 'BNK-1',
       channel: 'bank_cheque',
+      supplierId: 'SUP-1',
       attachments: [{ id: 'pdf-1', mimeType: 'application/pdf', dataUrl: 'data:application/pdf;base64,AAA' }],
     },
   });
   assert.equal(chqMissing.isCheque, true);
-  assert.equal(chqMissing.canPrint, false);
+  assert.equal(chqMissing.hasChequeImage, false);
+  assert.equal(chqMissing.canPrint, true);
+  assert.equal(chqMissing.isSupplierPayee, true);
   assert.equal(chqMissing.imageAttachments.length, 0);
   assert.match(chqMissing.undertakingAr, /لا تبرأ الذمة إلا بالصرف/);
 
-  // 2. Cheque with multiple attachments prioritizes cheque_copy and unlocks print
+  // 2. Cheque with multiple attachments prioritizes cheque_copy and sets hasChequeImage = true
   const chqReady = resolveSupplierPaymentPrintMeta({
-    voucherTarget: { sourceType: 'bank_tx', sourceId: 'BNK-1', channel: 'bank_cheque' },
+    voucherTarget: { sourceType: 'bank_tx', sourceId: 'BNK-1', channel: 'bank_cheque', supplierId: 'SUP-1' },
     bankDoc: {
       tranxType: 'cheque_out',
+      partnerType: 'supplier',
       attachments: [
         { id: 'raw-1', mimeType: 'image/png', dataUrl: 'data:image/png;base64,RAW', kind: 'attachment' },
         { id: 'cpy-1', mimeType: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,CHQ', kind: 'cheque_copy' },
@@ -68,13 +72,29 @@ test('resolveSupplierPaymentPrintMeta enforces cheque image requirement while al
     batchDoc: { allocatedItems: [{ docId: 'GRN-1', releasedAmount: 15000 }] },
   });
   assert.equal(chqReady.canPrint, true);
+  assert.equal(chqReady.hasChequeImage, true);
   assert.equal(chqReady.imageAttachments.length, 2);
   assert.equal(chqReady.resolvedSelectedImage, 'data:image/jpeg;base64,CHQ');
   assert.equal(chqReady.allocatedItems.length, 1);
 
-  // 3. Cash disbursement or Bank transfer without image -> canPrint = true
+  // 3. General (non-supplier) outgoing bank transfer / cheque -> general payee undertaking copy
+  const generalOut = resolveSupplierPaymentPrintMeta({
+    voucherTarget: {
+      sourceType: 'bank_tx',
+      sourceId: 'BNK-9',
+      channel: 'bank_transfer',
+      payeeType: 'general',
+      supplierName: 'مصاريف نقل وشحن',
+    },
+  });
+  assert.equal(generalOut.canPrint, true);
+  assert.equal(generalOut.isSupplierPayee, false);
+  assert.match(generalOut.undertakingAr, /بصفة رسمية/);
+  assert.doesNotMatch(generalOut.undertakingAr, /المورد/);
+
+  // 4. Cash disbursement or Bank transfer without image -> canPrint = true
   const cashMeta = resolveSupplierPaymentPrintMeta({
-    voucherTarget: { sourceType: 'cash_voucher', sourceId: 'VCH-1', channel: 'cash_voucher' },
+    voucherTarget: { sourceType: 'cash_voucher', sourceId: 'VCH-1', channel: 'cash_voucher', supplierId: 'SUP-1' },
   });
   assert.equal(cashMeta.isCheque, false);
   assert.equal(cashMeta.isCash, true);
@@ -184,7 +204,7 @@ test('ID_CARD_FRAME_ASPECT, buildSupplierVoucherQrUrl, and optional recipient ID
   assert.equal(cashIdHidden.recipientIdAttachments.length, 1);
   assert.equal(cashIdHidden.resolvedRecipientIdImage, '');
 
-  // Cheque with ONLY recipient ID (no cheque image yet) must STILL block printing!
+  // Cheque with ONLY recipient ID (no cheque image yet) is now printable (optional cheque photo)
   const chqOnlyId = resolveSupplierPaymentPrintMeta({
     voucherTarget: { sourceType: 'bank_tx', sourceId: 'BNK-2', channel: 'bank_cheque' },
     bankDoc: {
@@ -195,9 +215,18 @@ test('ID_CARD_FRAME_ASPECT, buildSupplierVoucherQrUrl, and optional recipient ID
     },
   });
   assert.equal(chqOnlyId.isCheque, true);
-  assert.equal(chqOnlyId.canPrint, false);
+  assert.equal(chqOnlyId.hasChequeImage, false);
+  assert.equal(chqOnlyId.canPrint, true);
   assert.equal(chqOnlyId.chequeAttachments.length, 0);
   assert.equal(chqOnlyId.resolvedRecipientIdImage, 'data:image/jpeg;base64,IDIMG');
+
+  // Outgoing Bank Transaction Modal & Journal expose Save & Print Voucher and print for general outflows
+  const btmSrc = fs.readFileSync(new URL('../src/components/banks/BankTransactionModal.jsx', import.meta.url), 'utf8');
+  const btmJournalSrc = fs.readFileSync(new URL('../src/components/banks/BankTransactionsJournal.jsx', import.meta.url), 'utf8');
+  const btmPrintIdx = btmSrc.indexOf('save_and_print');
+  assert.ok(btmPrintIdx > 0);
+  assert.match(btmSrc, /Save & Print Voucher/);
+  assert.match(btmJournalSrc, /openPrintAfterSave/);
 });
 
 test('computeNormalizedImageDimensions preserves exact phone camera portrait & landscape ratios without distortion', () => {

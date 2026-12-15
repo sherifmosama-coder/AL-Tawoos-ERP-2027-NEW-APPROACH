@@ -9,6 +9,8 @@
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
 const CANCELLED_STATUSES = new Set(['reversed', 'cancelled', 'rejected']);
+const DRAFT_CASH_STATUSES = new Set(['draft']);
+const FINALIZED_CASH_STATUSES = new Set(['posted', 'draft_pending_banknotes']);
 const PENDING_BANK_STATUSES = new Set(['not_yet', 'expected', 'pending', 'pending_execution']);
 
 /**
@@ -43,7 +45,8 @@ export function isSupplierBankPayment(tx, knownSupplierIds = null) {
 }
 
 export function isSupplierCashPayment(v, knownSupplierIds = null) {
-  if (!v || CANCELLED_STATUSES.has(String(v.status || '').toLowerCase())) {
+  const st = String(v?.status || '').toLowerCase();
+  if (!v || CANCELLED_STATUSES.has(st) || DRAFT_CASH_STATUSES.has(st)) {
     return false;
   }
   if (v.direction !== 'out') return false;
@@ -80,7 +83,8 @@ export function isClientBankReceipt(tx, knownClientIds = null) {
 }
 
 export function isClientCashReceipt(v, knownClientIds = null) {
-  if (!v || CANCELLED_STATUSES.has(String(v.status || '').toLowerCase())) {
+  const st = String(v?.status || '').toLowerCase();
+  if (!v || CANCELLED_STATUSES.has(st) || DRAFT_CASH_STATUSES.has(st)) {
     return false;
   }
   if (v.direction !== 'in') return false;
@@ -180,7 +184,7 @@ export function computeSupplierPaymentPools({
     const gross = round2(Number(v.amountInEGP ?? v.amount) || 0);
     const st = String(v.status || '').toLowerCase();
 
-    if (st === 'posted') {
+    if (FINALIZED_CASH_STATUSES.has(st)) {
       const avail = resolveTxUnallocatedAmount(v, gross);
       if (avail > 0.01) {
         entry.postedCashUnalloc = round2(entry.postedCashUnalloc + avail);
@@ -311,16 +315,20 @@ export function buildSupplierPaymentsFeed({
     const sup = supMap.get(sid);
     const gross = round2(Number(v.amountInEGP ?? v.amount) || 0);
     const status = String(v.status || 'posted').toLowerCase();
-    const unalloc = status === 'posted' ? resolveTxUnallocatedAmount(v, gross) : gross;
-    const allocated = status === 'posted' ? round2(Math.max(0, gross - unalloc)) : 0;
+    const isFinalizedCash = FINALIZED_CASH_STATUSES.has(status);
+    const isFutureDraft = DRAFT_CASH_STATUSES.has(status);
+    const unalloc = isFinalizedCash ? resolveTxUnallocatedAmount(v, gross) : gross;
+    const allocated = isFinalizedCash ? round2(Math.max(0, gross - unalloc)) : 0;
     const allocationState =
-      status !== 'posted'
-        ? 'awaiting_execution'
-        : v.duesBatchId || unalloc <= 0.01
-          ? 'allocated'
-          : allocated > 0.01
-            ? 'partial'
-            : 'unallocated';
+      isFutureDraft
+        ? 'draft'
+        : !isFinalizedCash
+          ? 'awaiting_execution'
+          : v.duesBatchId || unalloc <= 0.01
+            ? 'allocated'
+            : allocated > 0.01
+              ? 'partial'
+              : 'unallocated';
 
     rows.push({
       uid: `cash-${v.id}`,
@@ -335,7 +343,7 @@ export function buildSupplierPaymentsFeed({
       ref: v.referenceNumber || v.id,
       grossAmount: gross,
       allocatedAmount: allocated,
-      unallocatedAmount: status === 'posted' ? unalloc : 0,
+      unallocatedAmount: isFinalizedCash ? unalloc : 0,
       executionStatus: status,
       allocationState,
       duesBatchId: v.duesBatchId || '',
@@ -402,7 +410,7 @@ export function computeClientReceiptPools({
     const gross = round2(Number(v.amountInEGP ?? v.amount) || 0);
     const st = String(v.status || '').toLowerCase();
 
-    if (st === 'posted') {
+    if (FINALIZED_CASH_STATUSES.has(st)) {
       const avail = resolveTxUnallocatedAmount(v, gross);
       if (avail > 0.01) entry.cashUnalloc = round2(entry.cashUnalloc + avail);
     } else if (st === 'pending_approval') {
@@ -500,10 +508,11 @@ export function buildClientReceiptsFeed({
     const cl = clientMap.get(cid);
     const gross = round2(Number(v.amountInEGP ?? v.amount) || 0);
     const status = String(v.status || 'posted').toLowerCase();
-    const unalloc = status === 'posted' ? resolveTxUnallocatedAmount(v, gross) : gross;
-    const allocated = status === 'posted' ? round2(Math.max(0, gross - unalloc)) : 0;
+    const isFinalizedCash = FINALIZED_CASH_STATUSES.has(status);
+    const unalloc = isFinalizedCash ? resolveTxUnallocatedAmount(v, gross) : gross;
+    const allocated = isFinalizedCash ? round2(Math.max(0, gross - unalloc)) : 0;
     const allocationState =
-      status !== 'posted'
+      !isFinalizedCash
         ? 'awaiting_approval'
         : unalloc <= 0.01
           ? 'allocated'
@@ -523,7 +532,7 @@ export function buildClientReceiptsFeed({
       ref: v.referenceNumber || v.id,
       grossAmount: gross,
       allocatedAmount: allocated,
-      unallocatedAmount: status === 'posted' ? unalloc : 0,
+      unallocatedAmount: isFinalizedCash ? unalloc : 0,
       executionStatus: status,
       allocationState,
       glCode: v.mainAccount || '',

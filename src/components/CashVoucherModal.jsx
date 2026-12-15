@@ -21,7 +21,9 @@ import {
   CheckSquare,
   Square,
   Calendar,
-  Layers
+  Layers,
+  Printer,
+  Clock
 } from 'lucide-react';
 import { collection, doc, query, where, getDocs, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase.js';
@@ -104,6 +106,14 @@ export default function CashVoucherModal({
   const [currency, setCurrency] = useState('EGP');
   const [exchangeRate, setExchangeRate] = useState(1);
   const [showCurrencyDetails, setShowCurrencyDetails] = useState(false);
+
+  // Outgoing unaligned/insufficient banknote two-step Draft prompt & Save+Print intent
+  const submitIntentRef = React.useRef('save'); // 'save' | 'save_and_print'
+  const [draftPrompt, setDraftPrompt] = useState({
+    step: 0, // 0 = closed, 1 = confirm save as draft, 2 = choose final vs future draft
+    selectedDraftMode: 'final_je_posted', // 'final_je_posted' | 'future_unposted'
+    pendingIntent: 'save',
+  });
 
   // Banknotes breakdown state
   const [denominations, setDenominations] = useState(() => {
@@ -897,24 +907,12 @@ export default function CashVoucherModal({
     setAttachments((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  // Form Submission
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (numAmount <= 0) {
-      setErrorMsg(isAr ? 'يرجى إدخال مبلغ مالي صحيح أكبر من الصفر' : 'Please enter a valid amount greater than zero');
-      return;
-    }
+  // Execute submission (optionally as draftMode: 'final_je_posted' | 'future_unposted')
+  const executeVoucherSubmit = async ({ draftMode = null, intent = 'save' } = {}) => {
+    const cleanDraftMode =
+      draftMode === 'final_je_posted' || draftMode === 'future_unposted' ? draftMode : null;
 
-    if (currency === 'EGP' && !isBanknoteBalanced) {
-      setErrorMsg(
-        isAr
-          ? `تفقيط الفئات الورقية غير متطابق مع إجمالي السند بفارق ${Math.abs(banknoteDifference).toLocaleString()} ج.م`
-          : `Banknote count does not match total amount by ${Math.abs(banknoteDifference).toLocaleString()} EGP`
-      );
-      return;
-    }
-
-    if (isOutflow && currentSafeBal < numAmount) {
+    if (cleanDraftMode !== 'future_unposted' && isOutflow && currentSafeBal < numAmount) {
       setErrorMsg(
         isAr
           ? `رصيد الخزينة الحالي (${currentSafeBal.toLocaleString()} ج.م) لا يكفي لصرف مبلغ (${numAmount.toLocaleString()} ج.م)`
@@ -923,68 +921,28 @@ export default function CashVoucherModal({
       return;
     }
 
-    if (!sufficiency.isSufficient) {
-      const detailStr = sufficiency.shortages
-        .map((s) => `فئة ${s.denom} ج (${isOutflow ? 'المطلوب صرفها' : 'المطلوب ردها كفكة'}: ${s.requested}، المتوفر بالخزينة: ${s.available})`)
-        .join('، ');
-      setErrorMsg(
-        isAr
-          ? `الفئات الورقية المتوفرة بالخزينة لا تكفي: ${detailStr}`
-          : `The banknotes available in safe are insufficient: ${detailStr}`
-      );
-      return;
-    }
-
-    // Verify child account selection if mainAccount has child accounts registered in COA
-    const isParentAccount = parentCodeSet.has(String(mainAccount).trim());
-    if (isParentAccount && !subAccountId && !['supplier', 'client', 'worker', 'safe'].includes(accountRole)) {
-      setErrorMsg(
-        isAr
-          ? 'يرجى اختيار الحساب التحليلي الفرعي (Child Account) المندرج تحت هذا الحساب الرئيسي لضمان دقة التوجيه المحاسبي'
-          : 'Please select a specific child account under this parent category to ensure posting precision'
-      );
-      return;
-    }
-
-    // Client collection checks
-    const isClientAdvanceMode =
-      voucherType === 'collection' &&
-      accountRole === 'client' &&
-      (clientCollectionMode === 'advance' || String(mainAccount).trim() === defaultClientAdvanceAccount);
-
-    if (voucherType === 'collection' && accountRole === 'client') {
-      if (isClientAdvanceMode && !subAccountId) {
-        setErrorMsg(
-          isAr
-            ? 'يرجى اختيار العميل قبل تسجيل دفعة مقدمة على حسابه.'
-            : 'Please select a client before recording a customer advance payment.'
-        );
-        return;
-      }
-      if (!isClientAdvanceMode && netCollectionCashExpected > receiptEgpEquivalent + 0.01) {
-        setErrorMsg(
-          isAr
-            ? `صافي النقدية المطلوب (${netCollectionCashExpected.toLocaleString()} ج.م) أكبر من قيمة السند (${receiptEgpEquivalent.toLocaleString()} ج.م).`
-            : `Net expected cash (${netCollectionCashExpected.toLocaleString()} EGP) exceeds receipt amount (${receiptEgpEquivalent.toLocaleString()} EGP).`
-        );
-        return;
-      }
-    }
-
     setIsSubmitting(true);
     setErrorMsg('');
 
     try {
       const selectedAccountObj = accountsMaster.find((a) => String(a.code || a.id).trim() === String(mainAccount).trim()) || null;
+      const selectedTypeObj = CASH_TRANSACTION_TYPES.find((t) => t.id === voucherType) || {};
 
-      const cleanDenominations = Object.fromEntries(
-        Object.entries(denominations).map(([k, v]) => [k, Number(v) || 0])
-      );
+      const cleanDenominations = cleanDraftMode
+        ? {}
+        : Object.fromEntries(
+            Object.entries(denominations).map(([k, v]) => [k, Number(v) || 0])
+          );
 
       const selectedBranchObj =
         selectedClientBranchId !== 'all'
           ? clientBranchOptions.find((b) => b.id === selectedClientBranchId) || null
           : null;
+
+      const isClientAdvanceMode =
+        voucherType === 'collection' &&
+        accountRole === 'client' &&
+        (clientCollectionMode === 'advance' || String(mainAccount).trim() === defaultClientAdvanceAccount);
 
       const clientAllocationPayload =
         voucherType === 'collection' && accountRole === 'client' && subAccountId
@@ -1019,19 +977,25 @@ export default function CashVoucherModal({
               : null
           : null;
 
-      await postCashVoucher({
+      const finalDescription = accountRole === 'client' && clientReference
+        ? `${description ? description + ' | ' : ''}Ref: ${clientReference}`
+        : description;
+      const resolvedSubAccountName = accountRole === 'worker' ? `${subAccountName} [${payrollPeriod}]` : subAccountName;
+
+      const postRes = await postCashVoucher({
         safeId: safe.id,
         type: voucherType,
         amount: numAmount,
         currency,
         exchangeRate: Number(exchangeRate) || 1,
         denominations: cleanDenominations,
+        draftMode: cleanDraftMode,
         mainAccount,
         mainAccountName: selectedAccountObj?.nameEn || selectedAccountObj?.nameAr || mainAccount,
         mainAccountNameAr: selectedAccountObj?.nameAr || mainAccount,
         accountsMaster,
         subAccountId,
-        subAccountName: accountRole === 'worker' ? `${subAccountName} [${payrollPeriod}]` : subAccountName,
+        subAccountName: resolvedSubAccountName,
         preparedDuesBatchId: selectedPreparedBatchId || null,
         supplierAllocation: null,
         clientAllocation: clientAllocationPayload,
@@ -1044,9 +1008,7 @@ export default function CashVoucherModal({
           withholdingRate: Number(withholdingRate) || 1,
           withholdingAmount: calculatedWht
         } : null,
-        description: accountRole === 'client' && clientReference
-          ? `${description ? description + ' | ' : ''}Ref: ${clientReference}`
-          : description,
+        description: finalDescription,
         attachments,
         currentUser,
         targetSafeId: voucherType === 'safe_transfer' ? targetSafeId : null,
@@ -1096,13 +1058,141 @@ export default function CashVoucherModal({
         );
       }
 
-      if (onSuccess) onSuccess();
+      const createdVoucher = {
+        id: postRes?.voucherId || '',
+        safeId: safe.id,
+        type: voucherType,
+        typeAr: selectedTypeObj?.labelAr || voucherType,
+        typeEn: selectedTypeObj?.labelEn || voucherType,
+        direction: isOutflow ? 'out' : 'in',
+        amount: numAmount,
+        currency,
+        denominations: cleanDenominations,
+        mainAccount,
+        mainAccountAr: selectedAccountObj?.nameAr || mainAccount,
+        mainAccountEn: selectedAccountObj?.nameEn || selectedAccountObj?.nameAr || mainAccount,
+        subAccountId,
+        subAccountName: resolvedSubAccountName,
+        description: finalDescription,
+        taxDocumentType,
+        taxDetails: taxDocumentType === 'taxable' ? {
+          invoiceNumber: taxInvoiceNumber,
+          vendorTaxId,
+          vatRate: Number(vatRate) || 14,
+          vatAmount: calculatedVat,
+          withholdingRate: Number(withholdingRate) || 1,
+          withholdingAmount: calculatedWht
+        } : null,
+        attachments,
+        status: postRes?.status || (cleanDraftMode === 'future_unposted' ? 'draft' : cleanDraftMode === 'final_je_posted' ? 'draft_pending_banknotes' : 'posted'),
+        draftKind: postRes?.draftKind || cleanDraftMode || null,
+        banknotesPending: Boolean(cleanDraftMode),
+        issuedByName: currentUser?.name || currentUser?.displayName || '',
+        createdAt: new Date().toISOString(),
+      };
+
+      setDraftPrompt({ step: 0, selectedDraftMode: 'final_je_posted', pendingIntent: 'save' });
+      if (onSuccess) onSuccess(createdVoucher, { openPrint: intent === 'save_and_print' });
       onClose();
     } catch (err) {
       setErrorMsg(err.message || (isAr ? 'حدث خطأ أثناء حفظ السند' : 'Error saving voucher'));
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  // Form Submission
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const activeIntent = submitIntentRef.current || 'save';
+    submitIntentRef.current = 'save';
+
+    if (numAmount <= 0) {
+      setErrorMsg(isAr ? 'يرجى إدخال مبلغ مالي صحيح أكبر من الصفر' : 'Please enter a valid amount greater than zero');
+      return;
+    }
+
+    // Verify child account selection before draft/normal flow
+    const isParentAccount = parentCodeSet.has(String(mainAccount).trim());
+    if (isParentAccount && !subAccountId && !['supplier', 'client', 'worker', 'safe'].includes(accountRole)) {
+      setErrorMsg(
+        isAr
+          ? 'يرجى اختيار الحساب التحليلي الفرعي (Child Account) المندرج تحت هذا الحساب الرئيسي لضمان دقة التوجيه المحاسبي'
+          : 'Please select a specific child account under this parent category to ensure posting precision'
+      );
+      return;
+    }
+
+    // Outgoing EGP cash with unaligned or insufficient banknotes -> trigger 2-step Draft prompt
+    const hasUnalignedOrInsufficientNotes =
+      isOutflow && currency === 'EGP' && (!isBanknoteBalanced || !sufficiency.isSufficient);
+
+    if (hasUnalignedOrInsufficientNotes) {
+      setErrorMsg('');
+      setDraftPrompt({
+        step: 1,
+        selectedDraftMode: currentSafeBal >= numAmount ? 'final_je_posted' : 'future_unposted',
+        pendingIntent: activeIntent,
+      });
+      return;
+    }
+
+    if (currency === 'EGP' && !isBanknoteBalanced) {
+      setErrorMsg(
+        isAr
+          ? `تفقيط الفئات الورقية غير متطابق مع إجمالي السند بفارق ${Math.abs(banknoteDifference).toLocaleString()} ج.م`
+          : `Banknote count does not match total amount by ${Math.abs(banknoteDifference).toLocaleString()} EGP`
+      );
+      return;
+    }
+
+    if (isOutflow && currentSafeBal < numAmount) {
+      setErrorMsg(
+        isAr
+          ? `رصيد الخزينة الحالي (${currentSafeBal.toLocaleString()} ج.م) لا يكفي لصرف مبلغ (${numAmount.toLocaleString()} ج.م)`
+          : `Current safe balance (${currentSafeBal.toLocaleString()} EGP) is insufficient to disburse (${numAmount.toLocaleString()} EGP)`
+      );
+      return;
+    }
+
+    if (!sufficiency.isSufficient) {
+      const detailStr = sufficiency.shortages
+        .map((s) => `فئة ${s.denom} ج (${isOutflow ? 'المطلوب صرفها' : 'المطلوب ردها كفكة'}: ${s.requested}، المتوفر بالخزينة: ${s.available})`)
+        .join('، ');
+      setErrorMsg(
+        isAr
+          ? `الفئات الورقية المتوفرة بالخزينة لا تكفي: ${detailStr}`
+          : `The banknotes available in safe are insufficient: ${detailStr}`
+      );
+      return;
+    }
+
+    // Client collection checks
+    const isClientAdvanceMode =
+      voucherType === 'collection' &&
+      accountRole === 'client' &&
+      (clientCollectionMode === 'advance' || String(mainAccount).trim() === defaultClientAdvanceAccount);
+
+    if (voucherType === 'collection' && accountRole === 'client') {
+      if (isClientAdvanceMode && !subAccountId) {
+        setErrorMsg(
+          isAr
+            ? 'يرجى اختيار العميل قبل تسجيل دفعة مقدمة على حسابه.'
+            : 'Please select a client before recording a customer advance payment.'
+        );
+        return;
+      }
+      if (!isClientAdvanceMode && netCollectionCashExpected > receiptEgpEquivalent + 0.01) {
+        setErrorMsg(
+          isAr
+            ? `صافي النقدية المطلوب (${netCollectionCashExpected.toLocaleString()} ج.م) أكبر من قيمة السند (${receiptEgpEquivalent.toLocaleString()} ج.م).`
+            : `Net expected cash (${netCollectionCashExpected.toLocaleString()} EGP) exceeds receipt amount (${receiptEgpEquivalent.toLocaleString()} EGP).`
+        );
+        return;
+      }
+    }
+
+    await executeVoucherSubmit({ draftMode: null, intent: activeIntent });
   };
 
   if (!isOpen || !safe) return null;
@@ -2118,36 +2208,222 @@ export default function CashVoucherModal({
           </div>
 
           {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-3 p-4 bg-slate-50 border-t border-slate-200 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
-            >
-              {isAr ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting || (currency === 'EGP' && !isBanknoteBalanced)}
-              className={`px-6 py-2.5 rounded-xl text-xs font-extrabold text-white transition cursor-pointer flex items-center gap-2 shadow-lg disabled:opacity-50 ${
-                isOutflow ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-600 hover:bg-emerald-500'
-              }`}
-            >
-              {isSubmitting ? (
-                <span>{isAr ? 'جاري التسجيل...' : 'Processing...'}</span>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-50 border-t border-slate-200 shrink-0">
+            <div className="min-w-0">
+              {isOutflow && currency === 'EGP' && (!isBanknoteBalanced || !sufficiency.isSufficient) && numAmount > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 border border-purple-200 text-[11px] font-bold text-purple-800">
+                  <Clock className="h-3.5 w-3.5 text-purple-600 shrink-0" />
                   <span>
-                    {isOutflow
-                      ? (isAr ? 'تأكيد وترحيل سند الصرف' : 'Confirm & Post Disbursement')
-                      : (isAr ? 'تأكيد وترحيل سند التحصيل' : 'Confirm & Post Receipt')}
+                    {isAr
+                      ? 'الفئات الورقية غير مكتملة — يمكنك الحفظ كمسودة ومطابقتها لاحقاً'
+                      : 'Banknotes unaligned — can be saved as Draft & aligned later'}
                   </span>
-                </>
+                </span>
               )}
-            </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+              >
+                {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              {isOutflow && (
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    submitIntentRef.current = 'save_and_print';
+                  }}
+                  className="px-4 py-2.5 rounded-xl text-xs font-extrabold text-slate-900 bg-white border-2 border-slate-800 hover:bg-slate-100 transition cursor-pointer flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                >
+                  <Printer className="h-4 w-4 text-blue-600" />
+                  <span>{isAr ? 'حفظ وطباعة السند' : 'Save & Print Voucher'}</span>
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={isSubmitting || (!isOutflow && currency === 'EGP' && !isBanknoteBalanced)}
+                onClick={() => {
+                  submitIntentRef.current = 'save';
+                }}
+                className={`px-6 py-2.5 rounded-xl text-xs font-extrabold text-white transition cursor-pointer flex items-center gap-2 shadow-lg disabled:opacity-50 ${
+                  isOutflow ? 'bg-rose-600 hover:bg-rose-500' : 'bg-emerald-600 hover:bg-emerald-500'
+                }`}
+              >
+                {isSubmitting ? (
+                  <span>{isAr ? 'جاري التسجيل...' : 'Processing...'}</span>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>
+                      {isOutflow
+                        ? (isAr ? 'تأكيد وترحيل سند الصرف' : 'Confirm & Post Disbursement')
+                        : (isAr ? 'تأكيد وترحيل سند التحصيل' : 'Confirm & Post Receipt')}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </form>
+
+        {/* Two-Step Draft Prompt Modal when Banknotes Unaligned / Insufficient on Outflow */}
+        {draftPrompt.step > 0 && (
+          <div className="fixed inset-0 z-60 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+            <div
+              dir={isAr ? 'rtl' : 'ltr'}
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
+            >
+              <div className="bg-slate-900 px-5 py-3.5 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 text-amber-400" />
+                  <h4 className="text-sm font-extrabold">
+                    {draftPrompt.step === 1
+                      ? (isAr ? 'الفئات الورقية غير مطابقة' : 'Banknotes Not Aligned / Insufficient')
+                      : (isAr ? 'تحديد طبيعة المسودة' : 'Choose Draft Transaction Type')}
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDraftPrompt((p) => ({ ...p, step: 0 }))}
+                  className="text-slate-400 hover:text-white p-1 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {draftPrompt.step === 1 ? (
+                <div className="p-5 space-y-4 text-xs">
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-950 font-semibold leading-relaxed">
+                    {!isBanknoteBalanced
+                      ? (isAr
+                          ? `تفقيط الفئات الورقية غير متطابق مع قيمة السند (${numAmount.toLocaleString()} ج.م) بفارق ${Math.abs(banknoteDifference).toLocaleString()} ج.م.`
+                          : `Banknote count does not match voucher amount (${numAmount.toLocaleString()} EGP) by ${Math.abs(banknoteDifference).toLocaleString()} EGP.`)
+                      : (isAr
+                          ? 'الفئات الورقية المتوفرة بالخزينة لا تكفي لصرف التفقيط المحدد حالياً.'
+                          : 'Available banknotes in this vault are insufficient for the selected denomination breakdown.')}
+                  </div>
+                  <p className="text-slate-700 font-bold leading-relaxed">
+                    {isAr
+                      ? 'هل ترغب في حفظ سند الصرف بحالة «مسودة» لحين مطابقة الفئات الورقية لاحقاً؟'
+                      : 'Would you like to save this disbursement voucher as a "Draft" until banknotes are aligned later?'}
+                  </p>
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setDraftPrompt((p) => ({ ...p, step: 0 }))}
+                      className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                    >
+                      {isAr ? 'رجوع وتعديل الفئات' : 'Back & Adjust Notes'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftPrompt((p) => ({ ...p, step: 2 }))}
+                      className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold cursor-pointer shadow-sm"
+                    >
+                      {isAr ? 'نعم، حفظ كمسودة' : 'Yes, Save as Draft'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-5 space-y-3.5 text-xs">
+                  <p className="text-slate-600 font-semibold">
+                    {isAr
+                      ? 'هل هذا الصرف عملية نهائية يتم ترحيلها للقيود الآن، أم مسودة مستقبلية لا تؤثر على الحسابات؟'
+                      : 'Is this a final transaction recorded on GL now, or a future draft with zero ledger impact?'}
+                  </p>
+
+                  {/* Option 1: Final Transaction (Default) */}
+                  <button
+                    type="button"
+                    disabled={currentSafeBal < numAmount}
+                    onClick={() => setDraftPrompt((p) => ({ ...p, selectedDraftMode: 'final_je_posted' }))}
+                    className={`w-full text-start p-3.5 rounded-xl border-2 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                      draftPrompt.selectedDraftMode === 'final_je_posted'
+                        ? 'border-blue-600 bg-blue-50/70'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="font-black text-slate-900 text-xs">
+                        {isAr ? 'عملية نهائية — ترحيل محاسبي الآن (افتراضي)' : 'Final Transaction — Recorded in JE Now (Default)'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">
+                        {isAr ? 'بانتظار الفئات' : 'JE Posted'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      {isAr
+                        ? 'يُرحّل للقيد المحاسبي ويُخصم من الرصيد الإجمالي للخزينة والذمم فوراً مع إبقاء عدد الأوراق دون خصم لحين المطابقة.'
+                        : 'Posts to GL and deducts numeric Safe balance & dues immediately while keeping vault banknotes untouched until aligned.'}
+                    </p>
+                    {currentSafeBal < numAmount && (
+                      <p className="text-[10px] font-bold text-rose-600 mt-1">
+                        {isAr
+                          ? `الرصيد النقدي (${currentSafeBal.toLocaleString()} ج.م) غير كافٍ للصرف النهائي`
+                          : `Numeric balance (${currentSafeBal.toLocaleString()} EGP) is insufficient for final posting`}
+                      </p>
+                    )}
+                  </button>
+
+                  {/* Option 2: Future Draft */}
+                  <button
+                    type="button"
+                    onClick={() => setDraftPrompt((p) => ({ ...p, selectedDraftMode: 'future_unposted' }))}
+                    className={`w-full text-start p-3.5 rounded-xl border-2 transition cursor-pointer ${
+                      draftPrompt.selectedDraftMode === 'future_unposted'
+                        ? 'border-purple-600 bg-purple-50/70'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="font-black text-slate-900 text-xs">
+                        {isAr ? 'مسودة مستقبلية — معلق دون أثر محاسبي' : 'Future Draft — Deferred (0 GL Impact)'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800">
+                        {isAr ? 'مسودة' : 'Draft'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      {isAr
+                        ? 'يُحفظ السند جانباً بدون أي قيد محاسبي أو خصم من الخزينة أو الفئات حتى يتم اعتماده ومطابقة فئاته.'
+                        : 'Kept aside with zero GL, balance, banknote, or dues impact until finalized with aligned banknotes.'}
+                    </p>
+                  </button>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setDraftPrompt((p) => ({ ...p, step: 1 }))}
+                      className="px-3 py-2 rounded-xl text-slate-600 font-bold hover:bg-slate-100 cursor-pointer"
+                    >
+                      {isAr ? 'السابق' : 'Back'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() =>
+                        executeVoucherSubmit({
+                          draftMode: draftPrompt.selectedDraftMode,
+                          intent: draftPrompt.pendingIntent,
+                        })
+                      }
+                      className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold cursor-pointer shadow-md disabled:opacity-50"
+                    >
+                      {isSubmitting
+                        ? (isAr ? 'جاري الحفظ...' : 'Saving...')
+                        : draftPrompt.pendingIntent === 'save_and_print'
+                          ? (isAr ? 'تأكيد وحفظ وطباعة' : 'Confirm, Save & Print')
+                          : (isAr ? 'تأكيد وحفظ المسودة' : 'Confirm & Save Draft')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Quick Add Account Modal */}
         {quickAccountModal.isOpen && (

@@ -350,8 +350,8 @@ export default function FinancialStatementsMaster({
   // Scope-Filtered & Posted-Only Cash Transactions and Journal Entries (Before Date Split)
   const scopedPostedData = useMemo(() => {
     const validCashTxs = transactionsList.filter((tx) => {
-      if (tx.status === 'reversed' || tx.status === 'pending_approval' || tx.status === 'rejected') return false;
-      if (tx.status && tx.status !== 'posted') return false;
+      if (tx.status === 'reversed' || tx.status === 'pending_approval' || tx.status === 'rejected' || tx.status === 'draft' || tx.status === 'cancelled') return false;
+      if (tx.status && tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return false;
       if (activeLedgerMode === LEDGER_MODES.OFFICIAL && !isTransactionTaxOfficial(tx)) return false;
       if (selectedCostCenter !== 'all' && tx.costCenterId !== selectedCostCenter) return false;
       if (selectedSafe !== 'all' && tx.safeId !== selectedSafe) return false;

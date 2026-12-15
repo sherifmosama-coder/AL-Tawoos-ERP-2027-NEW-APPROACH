@@ -310,6 +310,7 @@ export default function SupplierPaymentPrintSlip({
     activeSupplier.name ||
     voucherTarget.supplierName ||
     bankDoc?.partnerName ||
+    bankDoc?.counterAccountNameAr ||
     cashDoc?.partnerName ||
     batchDoc?.supplierName ||
     supplierId ||
@@ -471,7 +472,9 @@ export default function SupplierPaymentPrintSlip({
               >
                 {isOriginal
                   ? (slipIsAr ? 'أصل الشركة' : 'COMPANY COPY')
-                  : (slipIsAr ? 'صورة المورد' : 'SUPPLIER COPY')}
+                  : printMeta.isSupplierPayee
+                    ? (slipIsAr ? 'صورة المورد' : 'SUPPLIER COPY')
+                    : (slipIsAr ? 'صورة المستلم' : 'RECIPIENT COPY')}
               </span>
             </div>
 
@@ -497,7 +500,11 @@ export default function SupplierPaymentPrintSlip({
             }`}
           >
             <div className="col-span-5">
-              <span className="text-slate-500 text-[9px] block">{slipIsAr ? 'المورد:' : 'Supplier:'}</span>
+              <span className="text-slate-500 text-[9px] block">
+                {printMeta.isSupplierPayee
+                  ? (slipIsAr ? 'المورد:' : 'Supplier:')
+                  : (slipIsAr ? 'المستفيد / الحساب:' : 'Payee / Account:')}
+              </span>
               <span className="font-black text-slate-900 truncate block">{supplierDisplayName}</span>
             </div>
             <div className="col-span-4">
@@ -609,10 +616,10 @@ export default function SupplierPaymentPrintSlip({
                           className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
                         />
                       ) : (
-                        <div className="flex flex-col items-center justify-center p-2 text-center text-rose-700">
-                          <Camera className="h-5 w-5 mb-1 opacity-75" />
-                          <span className="text-[9.5px] font-extrabold">
-                            {slipIsAr ? 'صورة الشيك مطلوبة' : 'Cheque picture required'}
+                        <div className="flex flex-col items-center justify-center p-2 text-center text-slate-400">
+                          <Camera className="h-5 w-5 mb-1 opacity-60" />
+                          <span className="text-[9.5px] font-bold">
+                            {slipIsAr ? 'صورة الشيك اختيارية (غير مرفقة)' : 'Cheque picture optional (not attached)'}
                           </span>
                         </div>
                       )}
@@ -1075,13 +1082,8 @@ export default function SupplierPaymentPrintSlip({
 
             <button
               type="button"
-              disabled={!printMeta.canPrint || isAttachingCopy}
+              disabled={isAttachingCopy}
               onClick={handlePrint}
-              title={
-                !printMeta.canPrint
-                  ? (slipIsAr ? 'يجب التقاط أو إرفاق صورة الشيك أولاً' : 'Capture or attach cheque picture first')
-                  : ''
-              }
               className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Printer className="h-4 w-4" />
@@ -1124,16 +1126,16 @@ export default function SupplierPaymentPrintSlip({
           </div>
         )}
 
-        {/* Status / Cheque Enforcement Banner (Screen Only) */}
-        {(attachStatusMsg.text || (printMeta.isCheque && !printMeta.resolvedSelectedImage)) && (
+        {/* Status / Optional Cheque Reminder Banner (Screen Only) */}
+        {(attachStatusMsg.text || (printMeta.isCheque && !printMeta.hasChequeImage)) && (
           <div className="no-print-area px-5 py-2 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
-            {printMeta.isCheque && !printMeta.resolvedSelectedImage ? (
-              <div className="flex items-center gap-2 text-rose-700 font-extrabold">
-                <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+            {printMeta.isCheque && !printMeta.hasChequeImage ? (
+              <div className="flex items-center gap-2 text-amber-800 font-bold">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
                 <span>
                   {slipIsAr
-                    ? 'تنبيه: هذا السند خاص بشيك صادر — زر الطباعة معطل حتى يتم التقاط وتأطير صورة الشيك أولاً.'
-                    : 'Cheque Voucher Gate: Capture and frame the cheque picture before printing.'}
+                    ? 'اختياري: لم تُرفق صورة الشيك بعد — يمكنك التقاطها من الشريط أعلاه أو عبر QR الموبايل، أو الطباعة مباشرة.'
+                    : 'Optional: No cheque photo attached yet — capture via toolbar / Mobile QR, or print directly.'}
                 </span>
               </div>
             ) : (

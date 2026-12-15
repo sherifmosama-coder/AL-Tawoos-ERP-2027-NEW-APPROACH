@@ -199,7 +199,16 @@ export function resolveSupplierPaymentPrintMeta({
     ? ''
     : (selectedRecipientIdBackUrl || recipientIdBackAttachments[0]?.dataUrl || '');
 
-  const canPrint = !isCheque || Boolean(resolvedSelectedImage);
+  const hasChequeImage = Boolean(resolvedSelectedImage);
+  // Cheque photo is optional; printing is always allowed
+  const canPrint = true;
+
+  const isSupplierPayee = Boolean(
+    voucherTarget.payeeType === 'supplier' ||
+      bankDoc?.partnerType === 'supplier' ||
+      batchDoc?.supplierId ||
+      (voucherTarget.supplierId && !voucherTarget.payeeType)
+  );
 
   const allocatedItems = Array.isArray(batchDoc?.allocatedItems) && batchDoc.allocatedItems.length > 0
     ? batchDoc.allocatedItems
@@ -210,16 +219,25 @@ export function resolveSupplierPaymentPrintMeta({
         : [];
 
   const undertakingAr = isCheque
-    ? 'استلمت أصل الشيك أعلاه تحت التحصيل لحساب المورد، ولا تبرأ الذمة إلا بالصرف.'
-    : 'استلمت المبلغ الموضح أعلاه لحساب المورد.';
+    ? isSupplierPayee
+      ? 'استلمت أصل الشيك أعلاه تحت التحصيل لحساب المورد، ولا تبرأ الذمة إلا بالصرف.'
+      : 'استلمت أصل الشيك أعلاه تحت التحصيل، ولا تبرأ الذمة إلا بالصرف الفعلي من البنك.'
+    : isSupplierPayee
+      ? 'استلمت المبلغ الموضح أعلاه لحساب المورد.'
+      : 'استلمت المبلغ / القيمة الموضحة أعلاه بصفة رسمية.';
 
   const undertakingEn = isCheque
-    ? 'Received cheque above for collection; cleared upon bank payment.'
-    : 'Received the payment above on behalf of the supplier.';
+    ? isSupplierPayee
+      ? 'Received cheque above for collection; cleared upon bank payment.'
+      : 'Received cheque above for collection; obligation clears upon bank encashment.'
+    : isSupplierPayee
+      ? 'Received the payment above on behalf of the supplier.'
+      : 'Received the payment / disbursement documented above.';
 
   return {
     isCheque,
     isCash,
+    isSupplierPayee,
     imageAttachments: chequeAttachments,
     chequeAttachments,
     recipientIdFrontAttachments,
@@ -229,6 +247,7 @@ export function resolveSupplierPaymentPrintMeta({
     resolvedRecipientIdFrontImage,
     resolvedRecipientIdBackImage,
     resolvedRecipientIdImage: resolvedRecipientIdFrontImage,
+    hasChequeImage,
     canPrint,
     allocatedItems,
     undertakingAr,

@@ -16,6 +16,7 @@ import {
 } from "./auth/brandedMailer.js";
 import {
   financePostCashVoucher,
+  financeFinalizeCashDraft,
   financeApproveCashVoucher,
   financeRejectCashVoucher,
   financeReverseCashVoucher,
@@ -147,6 +148,7 @@ export {
   saveSmtpConfig,
   sendTestSmtpEmail,
   financePostCashVoucher,
+  financeFinalizeCashDraft,
   financeApproveCashVoucher,
   financeRejectCashVoucher,
   financeReverseCashVoucher,

@@ -599,10 +599,24 @@ export default function App() {
       ) {
         setActiveModule('finance');
         setActiveTab('cash_safes');
+        const printVoucher = getParam('printVoucher');
+        const isPrintVoucher = printVoucher === '1' || printVoucher === 'true';
+        const effectiveSafeId = safeId || (!['safes', 'custodies', 'custodies_advances', 'safes_hub'].includes(subTab) ? subTab : '');
+        const effectiveVoucherId = isPrintVoucher && !voucherId && typeof printVoucher === 'string' && printVoucher !== '1' && printVoucher !== 'true'
+          ? printVoucher
+          : voucherId;
+        if (isPrintVoucher && effectiveVoucherId && typeof window !== 'undefined') {
+          window.__appPrintCashVoucherId = effectiveVoucherId;
+        }
         setTimeout(() => {
-          const effectiveSafeId = safeId || (!['safes', 'custodies', 'custodies_advances', 'safes_hub'].includes(subTab) ? subTab : '');
           window.dispatchEvent(new CustomEvent('app_focus_transaction', {
-            detail: { voucherId, recordId, safeId: effectiveSafeId, subTab: targetTab === 'custodies_advances' ? 'custodies' : subTab }
+            detail: {
+              voucherId: effectiveVoucherId,
+              recordId,
+              safeId: effectiveSafeId,
+              subTab: targetTab === 'custodies_advances' ? 'custodies' : subTab,
+              printVoucher: isPrintVoucher,
+            }
           }));
         }, 350);
       } else if (targetTab) {

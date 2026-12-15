@@ -1,58 +1,197 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Printer, X, CheckCircle2, ShieldCheck, QrCode, Receipt } from 'lucide-react';
+import {
+  Printer,
+  X,
+  CheckCircle2,
+  ShieldCheck,
+  QrCode,
+  Receipt,
+  Camera,
+  CreditCard,
+  Eye,
+  EyeOff,
+  Languages,
+} from 'lucide-react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebase.js';
 import { tafqeetArabic } from '../utils/tafqeet.js';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator.js';
 import { EGP_DENOMINATIONS } from '../utils/cashLedgerEngine.js';
 import { useCompanyProfile } from '../hooks/useCompanyProfile.js';
 import VatNumberDisplay from './VatNumberDisplay.jsx';
+import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal.jsx';
+import MobileDeepLinkQrButton from './MobileDeepLinkQrButton.jsx';
+import {
+  ID_CARD_FRAME_ASPECT,
+  resolveSupplierPaymentPrintMeta,
+} from '../utils/supplierVoucherPrintHelpers.js';
 
-export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onClose }) {
+export default function CashVoucherPrintSlip({
+  voucher,
+  safe,
+  activeSafeId,
+  currentUser = {},
+  onClose,
+}) {
   const { i18n } = useTranslation();
-  const isAr = i18n.language === 'ar';
+  const appIsAr = i18n.language === 'ar';
   const { companyProfile } = useCompanyProfile();
 
+  const [modalIsAr, setModalIsAr] = useState(appIsAr);
+  const [liveCashDoc, setLiveCashDoc] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [capturedLocalIdFrontAtt, setCapturedLocalIdFrontAtt] = useState(null);
+  const [capturedLocalIdBackAtt, setCapturedLocalIdBackAtt] = useState(null);
+  const [includeRecipientId, setIncludeRecipientId] = useState(true);
+  const [promptBackIdCapture, setPromptBackIdCapture] = useState(false);
+  const [captureModalKind, setCaptureModalKind] = useState(''); // '' | 'recipient_id_front' | 'recipient_id_back'
+  const [isAttachingCopy, setIsAttachingCopy] = useState(false);
+  const [attachStatusMsg, setAttachStatusMsg] = useState({ type: '', text: '' });
 
   useEffect(() => {
-    if (voucher?.id) {
-      const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://al-tawoos-erp.web.app';
-      const safeId = voucher.safeId || safe?.id || 'SAFE-01';
-      // Direct navigation link to the exact transaction record in Tawoos ERP
-      const link = `${currentOrigin}/?tab=cash_safes&safeId=${encodeURIComponent(safeId)}&voucherId=${encodeURIComponent(voucher.id)}`;
-      generateQRCodeDataURL(link, { width: 150, margin: 1, errorCorrectionLevel: 'M' }).then(setQrDataUrl);
-    }
-  }, [voucher, safe]);
+    setModalIsAr(appIsAr);
+  }, [appIsAr, voucher?.id]);
 
-  if (!voucher) return null;
+  // Live Firestore subscription so ID photos captured on mobile via QR appear immediately on desktop
+  useEffect(() => {
+    setLiveCashDoc(null);
+    setCapturedLocalIdFrontAtt(null);
+    setCapturedLocalIdBackAtt(null);
+    setPromptBackIdCapture(false);
+    setAttachStatusMsg({ type: '', text: '' });
+    if (!voucher?.id) return undefined;
+    const unsub = onSnapshot(
+      doc(db, 'cash_transactions', voucher.id),
+      (snap) => {
+        if (snap.exists()) setLiveCashDoc({ id: snap.id, ...snap.data() });
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [voucher?.id]);
 
-  const isTransfer = voucher.type === 'safe_transfer';
   const effectiveSafeId = activeSafeId || safe?.id;
-  const isTargetSafe = isTransfer && Boolean(effectiveSafeId && voucher.targetSafeId === effectiveSafeId);
-  const isOutflow = isTransfer ? !isTargetSafe : (voucher.direction === 'out');
-  const isInflow = isTransfer ? isTargetSafe : (voucher.direction === 'in');
+  const safeIdForUrl = voucher?.safeId || safe?.id || 'SAFE-01';
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://al-tawoos-erp.web.app';
+  const qrTargetUrl = voucher?.id
+    ? `${currentOrigin}/#cash_safes?module=finance&subTab=${encodeURIComponent(safeIdForUrl)}&voucherId=${encodeURIComponent(voucher.id)}&printVoucher=1`
+    : '';
 
-  const tafqeetText = tafqeetArabic(voucher.amount, voucher.currency || 'EGP');
+  useEffect(() => {
+    if (qrTargetUrl) {
+      generateQRCodeDataURL(qrTargetUrl, { width: 150, margin: 1, errorCorrectionLevel: 'M' }).then(setQrDataUrl);
+    } else {
+      setQrDataUrl('');
+    }
+  }, [qrTargetUrl]);
+
+  const liveVoucher = useMemo(() => {
+    if (!voucher) return null;
+    const mergedAttachments = [
+      ...(capturedLocalIdFrontAtt ? [capturedLocalIdFrontAtt] : []),
+      ...(capturedLocalIdBackAtt ? [capturedLocalIdBackAtt] : []),
+      ...(Array.isArray(liveCashDoc?.attachments) ? liveCashDoc.attachments : []),
+      ...(Array.isArray(voucher?.attachments) ? voucher.attachments : []),
+    ];
+    return {
+      ...voucher,
+      ...(liveCashDoc || {}),
+      attachments: mergedAttachments,
+    };
+  }, [voucher, liveCashDoc, capturedLocalIdFrontAtt, capturedLocalIdBackAtt]);
+
+  const idMediaMeta = useMemo(
+    () =>
+      resolveSupplierPaymentPrintMeta({
+        voucherTarget: liveVoucher || {},
+        cashDoc: liveVoucher,
+        includeRecipientId,
+      }),
+    [liveVoucher, includeRecipientId]
+  );
+
+  if (!liveVoucher) return null;
+
+  const isAr = modalIsAr;
+  const isTransfer = liveVoucher.type === 'safe_transfer';
+  const isTargetSafe = isTransfer && Boolean(effectiveSafeId && liveVoucher.targetSafeId === effectiveSafeId);
+  const isOutflow = isTransfer ? !isTargetSafe : (liveVoucher.direction === 'out');
+  const isInflow = isTransfer ? isTargetSafe : (liveVoucher.direction === 'in');
+
+  const tafqeetText = tafqeetArabic(liveVoucher.amount, liveVoucher.currency || 'EGP');
 
   const handlePrint = () => {
     window.print();
   };
 
+  const handleFrameCaptured = async (capturedAtt) => {
+    const kindCaptured = captureModalKind || 'recipient_id_front';
+    const isIdBack = kindCaptured === 'recipient_id_back';
+    setCaptureModalKind('');
+    if (!capturedAtt?.dataUrl) return;
+
+    const taggedAtt = { ...capturedAtt, kind: kindCaptured };
+    if (isIdBack) {
+      setCapturedLocalIdBackAtt(taggedAtt);
+      setIncludeRecipientId(true);
+      setPromptBackIdCapture(false);
+    } else {
+      setCapturedLocalIdFrontAtt(taggedAtt);
+      setIncludeRecipientId(true);
+      setPromptBackIdCapture(true);
+    }
+
+    if (!liveVoucher.id) return;
+    setIsAttachingCopy(true);
+    try {
+      const fn = httpsCallable(functions, 'financeAttachChequeCopy');
+      await fn({
+        txId: liveVoucher.id,
+        targetCollection: 'cash_transactions',
+        targetDocId: liveVoucher.id,
+        mediaKind: kindCaptured,
+        attachment: taggedAtt,
+        currentUser,
+      });
+      setAttachStatusMsg({
+        type: 'success',
+        text: isIdBack
+          ? (isAr ? `تم حفظ ظهر البطاقة على السند (${liveVoucher.id}) ✓` : `ID back archived on ${liveVoucher.id} ✓`)
+          : (isAr ? `تم حفظ وجه البطاقة على السند (${liveVoucher.id}) ✓` : `ID front archived on ${liveVoucher.id} ✓`),
+      });
+    } catch (err) {
+      setAttachStatusMsg({
+        type: 'error',
+        text:
+          err?.message ||
+          (isAr ? 'تعذر أرشفة الصورة في السجل لكنها جاهزة للطباعة.' : 'Could not archive image to record; ready for print.'),
+      });
+    } finally {
+      setIsAttachingCopy(false);
+    }
+  };
+
+  const hasVisibleIdFront = includeRecipientId && Boolean(idMediaMeta.resolvedRecipientIdFrontImage);
+  const hasVisibleIdBack = includeRecipientId && Boolean(idMediaMeta.resolvedRecipientIdBackImage);
+  const hasAnyVisibleId = hasVisibleIdFront || hasVisibleIdBack;
+
   const companyName = isAr
     ? (companyProfile.tradeNameAr || companyProfile.legalName)
     : (companyProfile.tradeNameEn || companyProfile.legalName);
 
-  const safeName = isAr ? (safe?.nameAr || voucher.safeId) : (safe?.nameEn || safe?.nameAr || voucher.safeId);
+  const safeName = isAr ? (safe?.nameAr || liveVoucher.safeId) : (safe?.nameEn || safe?.nameAr || liveVoucher.safeId);
 
-  let typeName = isAr ? (voucher.typeAr || voucher.type) : (voucher.typeEn || voucher.typeAr || voucher.type);
+  let typeName = isAr ? (liveVoucher.typeAr || liveVoucher.type) : (liveVoucher.typeEn || liveVoucher.typeAr || liveVoucher.type);
   if (isTransfer) {
     typeName = isTargetSafe
       ? (isAr ? 'سند تحويل نقدية وارد (استلام)' : 'Inter-Safe Transfer Receipt Slip')
       : (isAr ? 'سند تحويل نقدية صادر (إرسال)' : 'Inter-Safe Transfer Outflow Slip');
   }
 
-  let mainAccName = isAr ? (voucher.mainAccountAr || voucher.mainAccount) : (voucher.mainAccountEn || voucher.mainAccountAr || voucher.mainAccount);
+  let mainAccName = isAr ? (liveVoucher.mainAccountAr || liveVoucher.mainAccount) : (liveVoucher.mainAccountEn || liveVoucher.mainAccountAr || liveVoucher.mainAccount);
   if (isTransfer) {
     mainAccName = isTargetSafe
       ? (isAr ? 'تحويل وارد من خزينة' : 'Transfer from Safe')
@@ -60,24 +199,24 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
   }
 
   let counterpartyLabel = isOutflow ? (isAr ? 'المنصرف إليه:' : 'Paid To:') : (isAr ? 'المستلم منه:' : 'Received From:');
-  let counterpartyName = voucher.subAccountName || voucher.subAccountId || (isAr ? 'غير محدد' : 'Unspecified');
-  let counterpartySub = voucher.subAccountId;
+  let counterpartyName = liveVoucher.subAccountName || liveVoucher.subAccountId || (isAr ? 'غير محدد' : 'Unspecified');
+  let counterpartySub = liveVoucher.subAccountId;
 
   if (isTransfer) {
     if (isTargetSafe) {
       counterpartyLabel = isAr ? 'الخزينة المحولة (المصدر):' : 'Source Vault:';
-      counterpartyName = voucher.sourceSafeNameAr || voucher.sourceSafeNameEn || voucher.sourceSafeId;
-      counterpartySub = voucher.sourceSafeId;
+      counterpartyName = liveVoucher.sourceSafeNameAr || liveVoucher.sourceSafeNameEn || liveVoucher.sourceSafeId;
+      counterpartySub = liveVoucher.sourceSafeId;
     } else {
       counterpartyLabel = isAr ? 'الخزينة المستلمة (الوجهة):' : 'Destination Vault:';
-      counterpartyName = voucher.targetSafeNameAr || voucher.targetSafeNameEn || voucher.targetSafeId;
-      counterpartySub = voucher.targetSafeId;
+      counterpartyName = liveVoucher.targetSafeNameAr || liveVoucher.targetSafeNameEn || liveVoucher.targetSafeId;
+      counterpartySub = liveVoucher.targetSafeId;
     }
   }
 
   // Filter denominations with count !== 0 for non-dense breakdown (including negative change notes)
-  const activeDenominations = voucher.denominations
-    ? EGP_DENOMINATIONS.filter((d) => (Number(voucher.denominations[d]) || 0) !== 0)
+  const activeDenominations = liveVoucher.denominations
+    ? EGP_DENOMINATIONS.filter((d) => (Number(liveVoucher.denominations[d]) || 0) !== 0)
     : [];
 
   if (typeof document === 'undefined') return null;
@@ -165,24 +304,116 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
       {/* Screen Overlay Modal */}
       <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto voucher-print-modal-overlay print:static print:p-0 print:m-0 print:bg-white print:overflow-visible print:w-full print:h-auto">
         {/* Top Floating Control Bar (Hidden during print) */}
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-slate-900/95 text-white px-5 py-2.5 rounded-2xl shadow-2xl border border-slate-700 no-print-area">
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-50 flex flex-wrap items-center justify-center gap-2 bg-slate-900/95 text-white px-4 py-2 rounded-2xl shadow-2xl border border-slate-700 max-w-[96vw] no-print-area">
           <button
             type="button"
             onClick={handlePrint}
-            className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition cursor-pointer shadow-lg active:scale-95"
+            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-xs transition cursor-pointer shadow-lg active:scale-95"
           >
             <Printer className="h-4 w-4" />
             <span>{isAr ? 'طباعة السند (A4 فردي)' : 'Print Voucher (Single A4)'}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setCaptureModalKind('recipient_id_front')}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 rounded-xl font-bold text-xs transition cursor-pointer"
+          >
+            <Camera className="h-3.5 w-3.5 text-emerald-400" />
+            <span>
+              {idMediaMeta.resolvedRecipientIdFrontImage
+                ? (isAr ? 'تحديث صورة البطاقة' : 'Update Recipient ID')
+                : (isAr ? 'إرفاق بطاقة المستلم' : 'Attach Recipient ID')}
+            </span>
+          </button>
+
+          {idMediaMeta.resolvedRecipientIdFrontImage && !idMediaMeta.resolvedRecipientIdBackImage && (
+            <button
+              type="button"
+              onClick={() => setCaptureModalKind('recipient_id_back')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer"
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              <span>{isAr ? '+ خلف البطاقة' : '+ ID Back'}</span>
+            </button>
+          )}
+
+          {idMediaMeta.recipientIdAttachments.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setIncludeRecipientId((prev) => !prev)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                includeRecipientId
+                  ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500/40'
+                  : 'bg-slate-800 text-slate-400 border-slate-700'
+              }`}
+              title={isAr ? 'إظهار/إخفاء البطاقة في الطباعة' : 'Toggle Recipient ID on print'}
+            >
+              {includeRecipientId ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              <span>{isAr ? 'البطاقة' : 'ID'}</span>
+            </button>
+          )}
+
+          <MobileDeepLinkQrButton
+            targetUrl={qrTargetUrl}
+            isAr={isAr}
+            variant="dark"
+            buttonLabelAr="QR للموبايل"
+            buttonLabelEn="Mobile QR"
+          />
+
+          <button
+            type="button"
+            onClick={() => setModalIsAr((prev) => !prev)}
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl font-bold text-xs transition cursor-pointer"
+          >
+            <Languages className="h-3.5 w-3.5 text-blue-400" />
+            <span>{isAr ? 'EN' : 'عربي'}</span>
+          </button>
+
           <button
             type="button"
             onClick={onClose}
-            className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold text-xs transition cursor-pointer"
+            className="flex items-center gap-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold text-xs transition cursor-pointer"
           >
             <X className="h-4 w-4" />
             <span>{isAr ? 'إغلاق' : 'Close'}</span>
           </button>
         </div>
+
+        {/* Sequential Back ID Prompt & Archive Feedback Banner */}
+        {(promptBackIdCapture || attachStatusMsg.text) && (
+          <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex flex-wrap items-center gap-2 px-4 py-2 rounded-xl shadow-xl border text-xs bg-white/95 backdrop-blur-xs border-emerald-300 max-w-[92vw] no-print-area">
+            {promptBackIdCapture ? (
+              <>
+                <span className="font-bold text-emerald-950">
+                  {isAr ? 'تم حفظ وجه البطاقة ✓ — هل تريد تصوير ظهر البطاقة أيضاً؟' : 'Front ID saved ✓ — Capture back side too?'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPromptBackIdCapture(false);
+                    setCaptureModalKind('recipient_id_back');
+                  }}
+                  className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer"
+                >
+                  {isAr ? 'تصوير الخلف أيضاً' : 'Capture Back Too'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPromptBackIdCapture(false)}
+                  className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  {isAr ? 'حفظ الوجه فقط' : 'Save Front Only'}
+                </button>
+              </>
+            ) : (
+              <span className={`font-bold ${attachStatusMsg.type === 'error' ? 'text-amber-700' : 'text-emerald-700'}`}>
+                {attachStatusMsg.text}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* A4 Printable Document Container - Fitted to single portrait A4 */}
         <div
@@ -228,10 +459,10 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
               </span>
               <div className="text-xs font-mono font-black text-slate-900 mt-1">
                 <span className="text-[10px] font-normal text-slate-400 me-1">{isAr ? 'رقم:' : 'No:'}</span>
-                {voucher.id}
+                {liveVoucher.id}
               </div>
               <div className="text-[9.5px] text-slate-500 mt-0.5 font-mono">
-                {voucher.createdAt ? new Date(voucher.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US') : ''} • {voucher.createdAt ? new Date(voucher.createdAt).toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }) : ''}
+                {liveVoucher.createdAt ? new Date(liveVoucher.createdAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-US') : ''} • {liveVoucher.createdAt ? new Date(liveVoucher.createdAt).toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }) : ''}
               </div>
             </div>
           </div>
@@ -253,9 +484,9 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
               </span>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-2xl font-black font-mono text-slate-900">
-                  {Number(voucher.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {Number(liveVoucher.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
-                <span className="text-xs font-bold text-slate-600">{voucher.currency || 'EGP'}</span>
+                <span className="text-xs font-bold text-slate-600">{liveVoucher.currency || 'EGP'}</span>
               </div>
               <span className="text-[10px] text-slate-500 font-medium">
                 {isAr ? 'الخزينة:' : 'Safe:'} <strong className="text-slate-800">{safeName}</strong>
@@ -286,7 +517,7 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
                   {mainAccName || (isAr ? 'خزينة رئيسية' : 'Main Cash Safe')}
                 </span>
                 <span className="text-[9.5px] text-slate-400 font-mono block mt-0.5">
-                  {voucher.sourceSafeId || voucher.safeId || 'SAFE-01'}
+                  {liveVoucher.sourceSafeId || liveVoucher.safeId || 'SAFE-01'}
                 </span>
               </div>
             </div>
@@ -297,7 +528,7 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
                 {isAr ? 'البيان:' : 'Description:'}
               </span>
               <p className="text-slate-800 font-medium leading-relaxed text-xs">
-                {voucher.description || (isAr ? 'صرف نقدية' : 'Cash transaction')}
+                {liveVoucher.description || (isAr ? 'صرف نقدية' : 'Cash transaction')}
               </p>
             </div>
           </div>
@@ -312,7 +543,7 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {activeDenominations.map((denom) => {
-                  const count = Number(voucher.denominations[denom]) || 0;
+                  const count = Number(liveVoucher.denominations[denom]) || 0;
                   const isChange = count < 0;
                   const totalForDenom = count * denom;
                   return (
@@ -340,12 +571,12 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
           )}
 
           {/* Change Exchange Breakdown (if present) */}
-          {voucher.type === 'change_exchange' && voucher.changeExchangeDetails && (
+          {liveVoucher.type === 'change_exchange' && liveVoucher.changeExchangeDetails && (
             <div className="grid grid-cols-2 gap-2 mb-2 p-2 bg-amber-50/50 rounded-xl border border-amber-200 text-xs">
               <div>
                 <span className="font-bold text-rose-700 block mb-0.5 text-[10px]">{isAr ? 'فئات منصرفة:' : 'Outflow Notes:'}</span>
                 <div className="space-y-0.5">
-                  {Object.entries(voucher.changeExchangeDetails.notesGivenOut || {}).map(([d, c]) => (
+                  {Object.entries(liveVoucher.changeExchangeDetails.notesGivenOut || {}).map(([d, c]) => (
                     Number(c) > 0 && <span key={d} className="inline-block bg-white px-1.5 py-0.5 rounded border border-rose-200 text-rose-800 font-mono text-[10px] ml-1">{c}x {d}</span>
                   ))}
                 </div>
@@ -353,7 +584,7 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
               <div>
                 <span className="font-bold text-emerald-700 block mb-0.5 text-[10px]">{isAr ? 'فئات مستلمة:' : 'Inflow Notes:'}</span>
                 <div className="space-y-0.5">
-                  {Object.entries(voucher.changeExchangeDetails.notesTakenIn || {}).map(([d, c]) => (
+                  {Object.entries(liveVoucher.changeExchangeDetails.notesTakenIn || {}).map(([d, c]) => (
                     Number(c) > 0 && <span key={d} className="inline-block bg-white px-1.5 py-0.5 rounded border border-emerald-200 text-emerald-800 font-mono text-[10px] ml-1">{c}x {d}</span>
                   ))}
                 </div>
@@ -362,18 +593,63 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
           )}
 
           {/* Tax Details (if present) */}
-          {voucher.taxDocumentType === 'taxable' && voucher.taxDetails && (
+          {liveVoucher.taxDocumentType === 'taxable' && liveVoucher.taxDetails && (
             <div className="border border-purple-200 bg-purple-50/30 p-2 rounded-xl mb-2 flex items-center justify-between text-[11px] text-purple-950">
               <div className="flex items-center gap-1.5">
                 <Receipt className="h-3.5 w-3.5 text-purple-700 shrink-0" />
                 <span className="font-bold">{isAr ? 'مستند ضريبي' : 'Tax Invoice'}</span>
-                {voucher.taxDetails.invoiceNumber && (
-                  <span className="font-mono text-slate-700 ms-1">(#{voucher.taxDetails.invoiceNumber})</span>
+                {liveVoucher.taxDetails.invoiceNumber && (
+                  <span className="font-mono text-slate-700 ms-1">(#{liveVoucher.taxDetails.invoiceNumber})</span>
                 )}
               </div>
               <div className="flex items-center gap-3 font-mono text-[10px]">
-                {voucher.taxDetails.vatAmount > 0 && <span>{isAr ? 'ض.ق.م:' : 'VAT:'} {voucher.taxDetails.vatAmount}</span>}
-                {voucher.taxDetails.withholdingAmount > 0 && <span>{isAr ? 'خصم:' : 'WHT:'} {voucher.taxDetails.withholdingAmount}</span>}
+                {liveVoucher.taxDetails.vatAmount > 0 && <span>{isAr ? 'ض.ق.م:' : 'VAT:'} {liveVoucher.taxDetails.vatAmount}</span>}
+                {liveVoucher.taxDetails.withholdingAmount > 0 && <span>{isAr ? 'خصم:' : 'WHT:'} {liveVoucher.taxDetails.withholdingAmount}</span>}
+              </div>
+            </div>
+          )}
+
+          {/* Optional Recipient National ID Front & Back Cards (Compact above Signatures) */}
+          {hasAnyVisibleId && (
+            <div className="border border-slate-200 rounded-xl p-2 mb-2 bg-slate-50/40 flex items-center gap-3">
+              <span className="text-[9.5px] font-extrabold text-slate-600 shrink-0">
+                {isAr ? 'بطاقة المستلم:' : 'Recipient ID:'}
+              </span>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {hasVisibleIdFront && (
+                  <div className="flex flex-col items-center">
+                    <div
+                      style={{ aspectRatio: `${ID_CARD_FRAME_ASPECT} / 1` }}
+                      className="w-[34mm] border border-slate-400 rounded overflow-hidden bg-white flex items-center justify-center"
+                    >
+                      <img
+                        src={idMediaMeta.resolvedRecipientIdFrontImage}
+                        alt="Recipient ID Front"
+                        className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
+                      />
+                    </div>
+                    <span className="text-[7.5px] font-bold text-slate-500 mt-0.5">
+                      {isAr ? 'الوجه' : 'Front'}
+                    </span>
+                  </div>
+                )}
+                {hasVisibleIdBack && (
+                  <div className="flex flex-col items-center">
+                    <div
+                      style={{ aspectRatio: `${ID_CARD_FRAME_ASPECT} / 1` }}
+                      className="w-[34mm] border border-slate-400 rounded overflow-hidden bg-white flex items-center justify-center"
+                    >
+                      <img
+                        src={idMediaMeta.resolvedRecipientIdBackImage}
+                        alt="Recipient ID Back"
+                        className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
+                      />
+                    </div>
+                    <span className="text-[7.5px] font-bold text-slate-500 mt-0.5">
+                      {isAr ? 'الخلف' : 'Back'}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -416,7 +692,7 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
                   {isAr ? 'الخزينة' : 'Cashier'}
                 </div>
                 <div className="text-[9.5px] font-bold text-emerald-700 truncate">
-                  {voucher.issuedByName || ''}
+                  {liveVoucher.issuedByName || ''}
                 </div>
                 <div className="border-t border-dashed border-slate-400 pt-1 text-[9px] text-slate-400">
                   {isAr ? 'التوقيع' : 'Signature'}
@@ -429,7 +705,7 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
                   {isAr ? 'الاعتماد' : 'Approval'}
                 </div>
                 <div className="text-[9.5px] font-bold text-blue-700 truncate">
-                  {voucher.approvedByName || ''}
+                  {liveVoucher.approvedByName || ''}
                 </div>
                 <div className="border-t border-dashed border-slate-400 pt-1 text-[9px] text-slate-400">
                   {isAr ? 'التوقيع' : 'Approval'}
@@ -445,6 +721,16 @@ export default function CashVoucherPrintSlip({ voucher, safe, activeSafeId, onCl
         </div>
       </div>
     </div>
+
+      {/* Interactive Recipient ID Frame Capture Modal */}
+      <ChequeFrameCaptureModal
+        isOpen={Boolean(captureModalKind)}
+        captureKind={captureModalKind || 'recipient_id_front'}
+        onClose={() => setCaptureModalKind('')}
+        onCaptured={handleFrameCaptured}
+        isSaving={isAttachingCopy}
+        isAr={isAr}
+      />
     </div>,
     document.body
   );

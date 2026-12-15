@@ -364,14 +364,22 @@ export default function BankTransactionsJournal({
   const formatMoney = (n) =>
     Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  const handleCreateTx = async (payload) => {
+  const handleCreateTx = async (payload, opts = {}) => {
     setIsSaving(true);
     try {
       const fn = httpsCallable(functions, 'financePostBankTransaction');
       const res = await fn({ transaction: payload, currentUser });
+      const newTxId = res.data?.txId;
       setIsAddingInline(false);
       setFullModalState({ isOpen: false, mode: 'create', seed: null });
-      showFeedback('success', isAr ? `تم ترحيل الحركة البنكية (${res.data?.txId}) بنجاح ✓` : `Posted bank transaction (${res.data?.txId}) ✓`);
+      showFeedback('success', isAr ? `تم ترحيل الحركة البنكية (${newTxId}) بنجاح ✓` : `Posted bank transaction (${newTxId}) ✓`);
+      if (opts?.openPrintAfterSave && newTxId) {
+        setPrintVoucherTx({
+          ...payload,
+          id: newTxId,
+          status: res.data?.status || payload.status,
+        });
+      }
     } catch (err) {
       console.error('Create bank tx error:', err);
       showFeedback('error', err.message || 'Failed to post bank transaction');
@@ -380,7 +388,7 @@ export default function BankTransactionsJournal({
     }
   };
 
-  const handleUpdateTx = async (txId, patch, reason = '') => {
+  const handleUpdateTx = async (txId, patch, reason = '', opts = {}) => {
     setIsSaving(true);
     try {
       const fn = httpsCallable(functions, 'financeUpdateBankTransaction');
@@ -389,6 +397,10 @@ export default function BankTransactionsJournal({
       setFullModalState({ isOpen: false, mode: 'create', seed: null });
       setActivePopover({ anchorRect: null, chipType: null, txId: null });
       showFeedback('success', isAr ? `تم تحديث الحركة (${txId}) وتسجيل التعديل ✓` : `Updated ${txId} with audit log ✓`);
+      if (opts?.openPrintAfterSave && txId) {
+        const existing = bankTransactions.find((t) => t.id === txId) || {};
+        setPrintVoucherTx({ ...existing, ...patch, id: txId });
+      }
     } catch (err) {
       console.error('Update bank tx error:', err);
       showFeedback('error', err.message || 'Failed to update bank transaction');
@@ -1111,11 +1123,11 @@ export default function BankTransactionsJournal({
             </button>
           )}
 
-          {(overflowTx.partnerType === 'supplier' ||
-            (overflowTx.tranxType === 'cheque_out' &&
-              (Number(overflowTx.credit) || 0) > 0 &&
-              overflowTx.linkKind !== 'own_mirror' &&
-              overflowTx.linkKind !== 'fee')) && (
+          {(((Number(overflowTx.credit) || 0) > 0 &&
+            overflowTx.linkKind !== 'own_mirror' &&
+            overflowTx.linkKind !== 'fee' &&
+            !['cancelled', 'rejected'].includes(overflowTx.status)) ||
+            overflowTx.partnerType === 'supplier') && (
             <button
               type="button"
               onClick={() => {
@@ -1126,7 +1138,11 @@ export default function BankTransactionsJournal({
               className="w-full px-3.5 py-2 hover:bg-blue-50 text-blue-800 flex items-center gap-2 text-start cursor-pointer"
             >
               <Printer className="h-3.5 w-3.5 text-blue-600" />
-              <span>{isAr ? 'طباعة سند سداد / استلام مورد' : 'Print Payment Voucher'}</span>
+              <span>
+                {overflowTx.partnerType === 'supplier'
+                  ? (isAr ? 'طباعة سند سداد / استلام مورد' : 'Print Supplier Voucher')
+                  : (isAr ? 'طباعة سند الصرف البنكي' : 'Print Payment Voucher')}
+              </span>
             </button>
           )}
 
@@ -1186,11 +1202,11 @@ export default function BankTransactionsJournal({
         costCentersList={costCentersList}
         accountingLinks={accountingLinks}
         isSaving={isSaving}
-        onSave={(payload) => {
+        onSave={(payload, opts) => {
           if (fullModalState.mode === 'edit' && fullModalState.seed?.id) {
-            handleUpdateTx(fullModalState.seed.id, payload);
+            handleUpdateTx(fullModalState.seed.id, payload, '', opts);
           } else {
-            handleCreateTx(payload);
+            handleCreateTx(payload, opts);
           }
         }}
         onClose={() => setFullModalState({ isOpen: false, mode: 'create', seed: null })}
@@ -1315,7 +1331,8 @@ export default function BankTransactionsJournal({
               refNumber: printVoucherTx.chequeSerial || printVoucherTx.refNumber || '',
               accountLabel: bObj.id ? getAccountDisplayName(bObj, isAr) : (printVoucherTx.bankAccountNameAr || printVoucherTx.bankAccountId),
               supplierId: printVoucherTx.partnerId || '',
-              supplierName: printVoucherTx.partnerName || '',
+              payeeType: printVoucherTx.partnerType || (supObj ? 'supplier' : 'general'),
+              supplierName: printVoucherTx.partnerName || printVoucherTx.counterAccountNameAr || '',
               notes: printVoucherTx.description || '',
               attachments: printVoucherTx.attachments || [],
               allocatedItems: printVoucherTx.duesItems || [],

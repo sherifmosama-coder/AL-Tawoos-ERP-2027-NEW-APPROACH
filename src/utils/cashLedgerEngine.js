@@ -1584,6 +1584,11 @@ export function generateAdvanceInstallmentId(parentAdvanceId, installmentNumber 
 /**
  * Posts a Cash Voucher transaction atomically into Firestore
  */
+export function isCashVoucherGlActive(vOrStatus) {
+  const st = typeof vOrStatus === 'string' ? vOrStatus : vOrStatus?.status;
+  return st === 'posted' || st === 'draft_pending_banknotes';
+}
+
 export async function postCashVoucher({
   safeId,
   type, // e.g. 'disbursement', 'collection', 'custody_issue', etc.
@@ -1608,6 +1613,7 @@ export async function postCashVoucher({
   currentUser,
   targetSafeId = null, // for inter-safe transfers
   requiresApproval = false,
+  draftMode = '', // '' | 'final_je_posted' | 'future_unposted'
   customVoucherId = null,
   ssotId = null,
   targetCustodyId = null,
@@ -1619,7 +1625,8 @@ export async function postCashVoucher({
   }
 
   const isBank = Boolean(safeId?.startsWith('BANK-'));
-  if (currency === 'EGP' && !isBank && !validateBanknoteMatch(numAmount, denominations)) {
+  const cleanDraftMode = draftMode === 'final_je_posted' || draftMode === 'future_unposted' ? draftMode : '';
+  if (currency === 'EGP' && !isBank && !cleanDraftMode && !validateBanknoteMatch(numAmount, denominations)) {
     const actualCounted = calculateBanknoteTotal(denominations);
     throw new Error(
       `إجمالي تفقيط الفئات الورقية (${actualCounted.toLocaleString()} ج.م) لا يتطابق مع إجمالي السند (${numAmount.toLocaleString()} ج.م)`
@@ -1682,6 +1689,7 @@ export async function postCashVoucher({
     currentUser: serializeActorUser(currentUser),
     targetSafeId,
     requiresApproval,
+    draftMode: cleanDraftMode,
     customVoucherId,
     ssotId,
     targetCustodyId,
@@ -1704,6 +1712,17 @@ export async function postCashVoucher({
   }
 
   return result;
+}
+
+/**
+ * Aligns banknotes and promotes a Cash Draft (`draft` or `draft_pending_banknotes`) to `posted`.
+ */
+export async function finalizeCashDraft({ voucherId, denominations = {}, currentUser }) {
+  return callFinanceCallable('financeFinalizeCashDraft', {
+    voucherId,
+    denominations,
+    currentUser: serializeActorUser(currentUser),
+  });
 }
 
 /**

@@ -242,6 +242,9 @@ export function buildPartnerStatementData({
       const glCode = String(tx.mainAccount || supApCode).trim();
       const isAdvGl = glCode === supAdvCode;
 
+      if (st === 'draft') {
+        return;
+      }
       if (st === 'pending_approval') {
         if (doesGlMatchScope(glCode)) {
           pendingItems.push({
@@ -441,6 +444,9 @@ export function buildPartnerStatementData({
       const isAdvanceReceipt = tx.clientAllocation?.mode === 'advance' || String(tx.mainAccount || '').trim() === cliAdvCode;
       const glCode = isAdvanceReceipt ? cliAdvCode : String(tx.mainAccount || clientsCode).trim();
 
+      if (st === 'draft') {
+        return;
+      }
       if (st === 'pending_approval') {
         if (doesGlMatchScope(glCode)) {
           pendingItems.push({

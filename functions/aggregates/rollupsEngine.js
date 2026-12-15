@@ -145,7 +145,7 @@ export function accumulateTrialBalanceDocs({
   });
 
   (Array.isArray(cashDocs) ? cashDocs : []).forEach((cv) => {
-    if (!cv || cv.isDeleted || cv.status !== "posted") return;
+    if (!cv || cv.isDeleted || (cv.status !== "posted" && cv.status !== "draft_pending_banknotes")) return;
     // Bank-linked safe vouchers (VCH-BNK-*) already carry a corresponding JE-BNK-* entry in journal_entries
     if (cv.linkedBankTxId || String(cv.id || "").startsWith("VCH-BNK-")) return;
     const txDate = String(cv.date || cv.voucherDate || "");
