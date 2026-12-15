@@ -192,50 +192,6 @@ export default function TruckDispatchModal({
     return opts.sort((a, b) => a.label.localeCompare(b.label, isAr ? 'ar' : 'en'));
   }, [finishedProducts, columns, isAr]);
 
-  if (!isOpen || !trip) return null;
-
-  const handleAddExtraColumn = () => {
-    if (!extraCatalogPick) return;
-    const found = extraColumnOptions.find((o) => o.colKey === extraCatalogPick);
-    if (!found) return;
-    const { meta } = found;
-    setColumns((prev) => [
-      ...prev,
-      {
-        colKey: found.colKey,
-        productId: meta.productId,
-        productCode: meta.productCode,
-        optionSuffix: meta.optionSuffix,
-        optionCode: meta.optionCode,
-        hasMultiplePackingOptions: meta.hasMultiplePackingOptions,
-        packagingRatio: meta.packagingRatio,
-        nameAr: meta.nameAr,
-        nameEn: meta.nameEn,
-        shortNameAr: meta.shortNameAr,
-        shortNameEn: meta.shortNameEn,
-        optionNameAr: meta.optionNameAr,
-        optionNameEn: meta.optionNameEn,
-        imageFile: meta.imageFile,
-        largeUnitName: meta.largeUnitName,
-        lockedQty: 0,
-        extraQty: 0,
-      },
-    ]);
-    setExtrasByCol((prev) => ({ ...prev, [found.colKey]: '' }));
-    setExtraCatalogPick('');
-  };
-
-  const getAvailableOnShelfForCol = (col) => {
-    const sku = stockMatrixSkuMap[col.productCode];
-    if (!sku) return 0;
-    if (col.optionSuffix === 'ANY') return Number(sku.physicalOnHandLarge || 0);
-    const opt = (sku.optionsBreakdown || []).find((o) => o.suffix === col.optionSuffix);
-    const base = opt ? Number(opt.physicalOnHandLarge || 0) : Number(sku.physicalOnHandLarge || 0);
-    // Add back previously saved extra on THIS doc so editing doesn't falsely warn against itself
-    const prevSavedCol = (existing?.columns || []).find((c) => c.colKey === col.colKey);
-    return roundQty(base + Number(prevSavedCol?.extraQty || 0));
-  };
-
   const stockExceptionSummary = useMemo(() => {
     const prodByCode = {};
     finishedProducts.forEach((p) => {
@@ -291,11 +247,6 @@ export default function TruckDispatchModal({
     };
   }, [effectiveColsWithTotals, availableLotsByCol, finishedProducts, stagedPallets, bomRecipes, intermediateRecipes, itemsMaster, goodsReceipts]);
 
-  const effectiveBypass = Boolean(bypassPalletPicking);
-  const effectiveTempSave = Boolean(allowInsufficientStockTempSave && stockExceptionSummary.hasInsufficientStock);
-  const usingAnyException = effectiveBypass || effectiveTempSave;
-  const stockCoversRequired = !stockExceptionSummary.hasInsufficientStock || effectiveTempSave;
-
   const palletAssignCheck = useMemo(() => {
     if (!isNeedsPalletizingMode) return { isReady: false, pendingByCol: {} };
     const pendingMap = existing?.pendingDeductionQtyByCol || {};
@@ -314,6 +265,55 @@ export default function TruckDispatchModal({
     });
     return { isReady: allMatched, colsCheck };
   }, [isNeedsPalletizingMode, existing?.pendingDeductionQtyByCol, effectiveColsWithTotals, palletPicksByCol]);
+
+  if (!isOpen || !trip) return null;
+
+  const handleAddExtraColumn = () => {
+    if (!extraCatalogPick) return;
+    const found = extraColumnOptions.find((o) => o.colKey === extraCatalogPick);
+    if (!found) return;
+    const { meta } = found;
+    setColumns((prev) => [
+      ...prev,
+      {
+        colKey: found.colKey,
+        productId: meta.productId,
+        productCode: meta.productCode,
+        optionSuffix: meta.optionSuffix,
+        optionCode: meta.optionCode,
+        hasMultiplePackingOptions: meta.hasMultiplePackingOptions,
+        packagingRatio: meta.packagingRatio,
+        nameAr: meta.nameAr,
+        nameEn: meta.nameEn,
+        shortNameAr: meta.shortNameAr,
+        shortNameEn: meta.shortNameEn,
+        optionNameAr: meta.optionNameAr,
+        optionNameEn: meta.optionNameEn,
+        imageFile: meta.imageFile,
+        largeUnitName: meta.largeUnitName,
+        lockedQty: 0,
+        extraQty: 0,
+      },
+    ]);
+    setExtrasByCol((prev) => ({ ...prev, [found.colKey]: '' }));
+    setExtraCatalogPick('');
+  };
+
+  const getAvailableOnShelfForCol = (col) => {
+    const sku = stockMatrixSkuMap[col.productCode];
+    if (!sku) return 0;
+    if (col.optionSuffix === 'ANY') return Number(sku.physicalOnHandLarge || 0);
+    const opt = (sku.optionsBreakdown || []).find((o) => o.suffix === col.optionSuffix);
+    const base = opt ? Number(opt.physicalOnHandLarge || 0) : Number(sku.physicalOnHandLarge || 0);
+    // Add back previously saved extra on THIS doc so editing doesn't falsely warn against itself
+    const prevSavedCol = (existing?.columns || []).find((c) => c.colKey === col.colKey);
+    return roundQty(base + Number(prevSavedCol?.extraQty || 0));
+  };
+
+  const effectiveBypass = Boolean(bypassPalletPicking);
+  const effectiveTempSave = Boolean(allowInsufficientStockTempSave && stockExceptionSummary.hasInsufficientStock);
+  const usingAnyException = effectiveBypass || effectiveTempSave;
+  const stockCoversRequired = !stockExceptionSummary.hasInsufficientStock || effectiveTempSave;
 
   const loadingCheck = sumWorkerEffortPct(loadingWorkers);
   const offloadingCheck = sumWorkerEffortPct(offloadingWorkers);

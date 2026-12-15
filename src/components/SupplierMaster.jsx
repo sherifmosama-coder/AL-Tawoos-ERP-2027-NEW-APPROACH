@@ -34,6 +34,7 @@ import {
   AlertTriangle,
   Zap,
   TrendingDown,
+  Lock,
   X
 } from 'lucide-react';
 import VatNumberInput from './VatNumberInput';

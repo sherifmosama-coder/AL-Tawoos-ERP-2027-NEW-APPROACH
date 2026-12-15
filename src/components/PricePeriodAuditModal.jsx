@@ -36,9 +36,7 @@ export default function PricePeriodAuditModal({
   const [searchTerm, setSearchTerm] = useState('');
   const [actionFilter, setActionFilter] = useState('all');
 
-  if (!isOpen || !period) return null;
-
-  const auditTrail = Array.isArray(period.auditTrail) ? period.auditTrail : [];
+  const auditTrail = Array.isArray(period?.auditTrail) ? period.auditTrail : [];
 
   // Filtered timeline entries (newest first)
   const filteredEntries = useMemo(() => {
@@ -103,6 +101,8 @@ export default function PricePeriodAuditModal({
       return true;
     });
   }, [auditTrail, actionFilter, searchTerm]);
+
+  if (!isOpen || !period) return null;
 
   // Strategy lookup
   const strategyObj = strategies.find((s) => s.id === period.strategyId);

@@ -29,13 +29,6 @@ export default function CustodyAcknowledgmentPrintSlip({
     }
   }, [documentData]);
 
-  if (!documentData) return null;
-
-  const isCustody = documentData.type === 'custody_issue';
-  const isAdvance = documentData.type === 'salary_advance';
-
-  const tafqeetText = tafqeetArabic(documentData.amount, documentData.currency || 'EGP');
-
   useEffect(() => {
     const handleAfterPrint = () => {
       setHasTriggeredPrint(true);
@@ -46,6 +39,13 @@ export default function CustodyAcknowledgmentPrintSlip({
     window.addEventListener('afterprint', handleAfterPrint);
     return () => window.removeEventListener('afterprint', handleAfterPrint);
   }, [onPrintCompleted]);
+
+  if (!documentData) return null;
+
+  const isCustody = documentData.type === 'custody_issue';
+  const isAdvance = documentData.type === 'salary_advance';
+
+  const tafqeetText = tafqeetArabic(documentData.amount, documentData.currency || 'EGP');
 
   const handlePrint = () => {
     setHasTriggeredPrint(true);

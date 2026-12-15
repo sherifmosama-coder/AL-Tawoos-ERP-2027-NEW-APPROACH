@@ -453,6 +453,26 @@ export default function BankTransactionModal({
     isAr,
   ]);
 
+  const matchingPreparedVouchers = useMemo(() => {
+    if (mode !== 'create' || !form.partnerId) return [];
+    if (purposeMode === 'supplier' && form.direction === 'out') {
+      return preparedVouchers.filter(
+        (b) => b.voucherKind !== 'client_collection' && b.supplierId === form.partnerId
+      );
+    }
+    if (purposeMode === 'client' && form.direction === 'in') {
+      return preparedVouchers.filter(
+        (b) => b.voucherKind === 'client_collection' && b.clientId === form.partnerId
+      );
+    }
+    return [];
+  }, [mode, preparedVouchers, purposeMode, form.partnerId, form.direction]);
+
+  const activePreparedBatch = useMemo(
+    () => matchingPreparedVouchers.find((b) => b.id === selectedPreparedBatchId) || null,
+    [matchingPreparedVouchers, selectedPreparedBatchId]
+  );
+
   if (!isOpen) return null;
 
   const handleSelectBankGroup = (nextGroup) => {
@@ -623,26 +643,6 @@ export default function BankTransactionModal({
       e.target.value = '';
     }
   };
-
-  const matchingPreparedVouchers = useMemo(() => {
-    if (mode !== 'create' || !form.partnerId) return [];
-    if (purposeMode === 'supplier' && form.direction === 'out') {
-      return preparedVouchers.filter(
-        (b) => b.voucherKind !== 'client_collection' && b.supplierId === form.partnerId
-      );
-    }
-    if (purposeMode === 'client' && form.direction === 'in') {
-      return preparedVouchers.filter(
-        (b) => b.voucherKind === 'client_collection' && b.clientId === form.partnerId
-      );
-    }
-    return [];
-  }, [mode, preparedVouchers, purposeMode, form.partnerId, form.direction]);
-
-  const activePreparedBatch = useMemo(
-    () => matchingPreparedVouchers.find((b) => b.id === selectedPreparedBatchId) || null,
-    [matchingPreparedVouchers, selectedPreparedBatchId]
-  );
 
   const handleSelectPreparedBatch = (batchId) => {
     const defaultSupCode =
