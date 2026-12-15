@@ -678,11 +678,20 @@ export default function BankTransactionModal({
 
   const cairoToday = getCairoTodayDateKey();
   const hasFutureDoneValueDate = isFutureDoneValueDate(form.status, form.valueDate, cairoToday);
+  const isPromotingFromDraft =
+    mode === 'edit' &&
+    initialSeed?.status === 'draft' &&
+    ['not_yet', 'expected', 'done'].includes(form.status);
+  const needsRefForPromotion =
+    isPromotingFromDraft &&
+    !String(form.refNumber || '').trim() &&
+    !String(form.chequeSerial || '').trim();
 
   const handleSubmit = (e) => {
     e.preventDefault();
     const numAmount = Math.max(0, Number(form.amount) || 0);
     if (!form.bankAccountId || numAmount <= 0 || isSaving) return;
+    if (needsRefForPromotion) return;
     if (form.isOwnTransfer && !form.toOwnAccountId) return;
     if (form.status === 'done' && (!form.valueDate || hasFutureDoneValueDate)) return;
 
@@ -1057,8 +1066,15 @@ export default function BankTransactionModal({
                     value={form.refNumber}
                     onChange={(e) => setForm((p) => ({ ...p, refNumber: e.target.value, chequeSerial: e.target.value }))}
                     placeholder={isCheque ? 'e.g., 68096944' : 'Ref #'}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500"
+                    className={`w-full px-3 py-2 border rounded-xl font-mono font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500 ${
+                      needsRefForPromotion ? 'border-rose-400 bg-rose-50/70' : 'bg-slate-50 border-slate-200'
+                    }`}
                   />
+                  {needsRefForPromotion && (
+                    <span className="text-[10px] font-extrabold text-rose-600 mt-1 block">
+                      {isAr ? 'مطلوب إدخال رقم المرجع أو الشيك لتأكيد المسودة' : 'Reference or Cheque Serial # required to finalize Draft'}
+                    </span>
+                  )}
                 </div>
 
                 <div>
@@ -1081,7 +1097,11 @@ export default function BankTransactionModal({
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-900"
                   >
                     {BANK_TX_STATUSES.map((st) => (
-                      <option key={st.id} value={st.id}>
+                      <option
+                        key={st.id}
+                        value={st.id}
+                        disabled={st.id === 'draft' && mode === 'edit' && Boolean(initialSeed?.status) && initialSeed.status !== 'draft'}
+                      >
                         {isAr ? st.labelAr : st.labelEn}
                       </option>
                     ))}
@@ -1721,6 +1741,7 @@ export default function BankTransactionModal({
                   isUploading ||
                   !form.bankAccountId ||
                   !(Number(form.amount) > 0) ||
+                  needsRefForPromotion ||
                   (form.isOwnTransfer && !form.toOwnAccountId) ||
                   (form.status === 'done' && (!form.valueDate || hasFutureDoneValueDate))
                 }

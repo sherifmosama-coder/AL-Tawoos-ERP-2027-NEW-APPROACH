@@ -25,6 +25,7 @@ import {
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import { useNotification } from '../context/NotificationContext';
 import { round2 } from '../utils/clientContractsEngine';
+import { sortBankAccountsCurrentNonCpsFirst, getAccountDisplayName } from '../utils/bankEngine';
 import {
   isClientBankReceipt,
   isClientCashReceipt,
@@ -37,6 +38,7 @@ export default function ClientManyToManySettlementModal({
   initialClientId = '',
   initialTab = 'settle',
   clients = [],
+  bankAccounts = [],
   bankTransactions = [],
   cashTransactions = [],
   clientAdvances = [],
@@ -65,6 +67,18 @@ export default function ClientManyToManySettlementModal({
   const [reverseReasonMap, setReverseReasonMap] = useState({});
   const [confirmReverseId, setConfirmReverseId] = useState('');
 
+  // Optional auto-placed Bank Draft config inside 'prepare' tab
+  const [prepareMode, setPrepareMode] = useState('prepared_for_treasury'); // 'prepared_for_treasury' | 'direct_bank_draft'
+  const [prepBankId, setPrepBankId] = useState('');
+  const [prepMethod, setPrepMethod] = useState('cheque'); // 'cheque' | 'transfer'
+  const [prepRefNumber, setPrepRefNumber] = useState('');
+  const [prepChequeDueDate, setPrepChequeDueDate] = useState('');
+
+  const sortedActiveBanks = useMemo(
+    () => sortBankAccountsCurrentNonCpsFirst((bankAccounts || []).filter((b) => !b.isDeleted && b.isActive !== false)),
+    [bankAccounts]
+  );
+
   useEffect(() => {
     if (!isOpen) return;
     setActiveTab(initialTab || 'settle');
@@ -76,6 +90,11 @@ export default function ClientManyToManySettlementModal({
     setSelectedTargets({});
     setConfirmReverseId('');
     setReverseReasonMap({});
+    setPrepareMode('prepared_for_treasury');
+    setPrepBankId(sortedActiveBanks[0]?.id || '');
+    setPrepMethod('cheque');
+    setPrepRefNumber('');
+    setPrepChequeDueDate('');
   }, [isOpen, initialClientId]);
 
   // Reset selections when switching client inside the modal
@@ -370,6 +389,13 @@ export default function ClientManyToManySettlementModal({
       );
       return;
     }
+    if (prepareMode === 'direct_bank_draft' && !prepBankId) {
+      showAlert(
+        isAr ? 'اختر الحساب البنكي' : 'Bank Account Required',
+        isAr ? 'يرجى اختيار الحساب البنكي لإيداع مسودة التحصيل فيه.' : 'Select a Bank Account for the Draft bank collection.'
+      );
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -380,15 +406,26 @@ export default function ClientManyToManySettlementModal({
         collectionDate: settlementDate,
         notes,
         items: itemsPayload,
+        mode: prepareMode,
+        sourceBankId: prepareMode === 'direct_bank_draft' ? prepBankId : '',
+        paymentMethod: prepareMode === 'direct_bank_draft' ? prepMethod : '',
+        chequeNumber: prepareMode === 'direct_bank_draft' && prepMethod === 'cheque' ? prepRefNumber : '',
+        transferRefNumber: prepareMode === 'direct_bank_draft' && prepMethod === 'transfer' ? prepRefNumber : '',
+        chequeDueDate: prepareMode === 'direct_bank_draft' && prepMethod === 'cheque' ? prepChequeDueDate : '',
         currentUser: currentUser
           ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr }
           : null,
       });
       const batchId = res?.data?.batchId || 'COL-PREP';
+      const linkedBankTxId = res?.data?.linkedBankTxId || '';
       toast.success(
-        isAr
-          ? `تم إعداد إذن التحصيل (${batchId}) بمبلغ ${totals.targetTotal.toLocaleString()} ج.م — متاح الآن للاختيار في الخزينة والبنوك.`
-          : `Prepared Collection Voucher (${batchId}) for ${totals.targetTotal.toLocaleString()} EGP — ready in Cash Safes & Banks.`
+        linkedBankTxId
+          ? isAr
+            ? `تم إعداد التحصيل (${batchId}) وإدراج مسودة بالبنك (${linkedBankTxId}) بحالة Draft للمراجعة ✓`
+            : `Prepared Collection (${batchId}) & placed Draft bank record (${linkedBankTxId}) in Banks ✓`
+          : isAr
+            ? `تم إعداد إذن التحصيل (${batchId}) بمبلغ ${totals.targetTotal.toLocaleString()} ج.م — متاح الآن للاختيار في الخزينة والبنوك.`
+            : `Prepared Collection Voucher (${batchId}) for ${totals.targetTotal.toLocaleString()} EGP — ready in Cash Safes & Banks.`
       );
       onClose();
     } catch (err) {
@@ -567,6 +604,98 @@ export default function ClientManyToManySettlementModal({
                         ? 'اختر فواتير العميل وحدد المبلغ المقرر تحصيله لكل فاتورة لإصدار إذن تحصيل مُجهز (COL-PREP). يمكن لمسؤول الخزينة أو البنك اختيار هذا الإذن عند استلام النقدية أو الشيك/التحويل، أما أي تحصيل يُسجل بدون إذن تحصيل فيُعتبر دفعة مقدمة (2020205) حتى ربطه هنا لاحقاً.'
                         : 'Select client invoices and confirm expected collection amounts per invoice to issue a Prepared Collection Voucher (COL-PREP). Safe & Bank operators can pick it up when receiving cash, transfer, or cheque.'}
                     </p>
+                    <div className="pt-2 border-t border-indigo-200/70 space-y-2">
+                      <label className="block text-[11px] font-black text-indigo-900">
+                        {isAr ? 'وجهة التسجيل:' : 'Placement Mode:'}
+                      </label>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPrepareMode('prepared_for_treasury')}
+                          className={`px-3 py-2 rounded-xl border text-start text-[11px] font-bold transition cursor-pointer ${
+                            prepareMode === 'prepared_for_treasury'
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                              : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-100/50'
+                          }`}
+                        >
+                          {isAr ? '١. إذن مُجهز مفتوح (تُختار الخزينة أو البنك لاحقاً)' : '1. Open Prepared Voucher (Pick Safe/Bank later)'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPrepareMode('direct_bank_draft')}
+                          className={`px-3 py-2 rounded-xl border text-start text-[11px] font-bold transition cursor-pointer ${
+                            prepareMode === 'direct_bank_draft'
+                              ? 'bg-violet-600 text-white border-violet-600 shadow-2xs'
+                              : 'bg-white text-slate-700 border-indigo-200 hover:bg-indigo-100/50'
+                          }`}
+                        >
+                          {isAr ? '٢. إدراج تلقائي بالبنك كمسودة (Draft للمراجعة)' : '2. Auto-place in Bank as Draft (Needs Review)'}
+                        </button>
+                      </div>
+
+                      {prepareMode === 'direct_bank_draft' && (
+                        <div className="bg-white border border-violet-200 rounded-xl p-3 space-y-2.5 text-[11px]">
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">
+                              {isAr ? 'الحساب البنكي:' : 'Target Bank Account:'} *
+                            </label>
+                            <AdaptiveSelect
+                              options={sortedActiveBanks.map((b) => ({
+                                value: b.id,
+                                label: getAccountDisplayName(b, isAr),
+                                sublabel: b.currency || 'EGP',
+                              }))}
+                              value={prepBankId}
+                              onChange={(val) => setPrepBankId(val || '')}
+                              placeholder={isAr ? 'اختر البنك...' : 'Select Bank...'}
+                              isAr={isAr}
+                              className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-900"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">{isAr ? 'النوع:' : 'Method:'}</label>
+                              <select
+                                value={prepMethod}
+                                onChange={(e) => setPrepMethod(e.target.value)}
+                                className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-800"
+                              >
+                                <option value="cheque">{isAr ? 'شيك وارد' : 'Cheque In'}</option>
+                                <option value="transfer">{isAr ? 'تحويل بنكي' : 'Transfer In'}</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                {prepMethod === 'cheque' ? (isAr ? 'رقم الشيك (اختياري الآن):' : 'Cheque # (Opt):') : (isAr ? 'مرجع التحويل:' : 'Transfer Ref:')}
+                              </label>
+                              <input
+                                type="text"
+                                value={prepRefNumber}
+                                onChange={(e) => setPrepRefNumber(e.target.value)}
+                                placeholder={isAr ? 'يُستكمل قبل الاعتماد' : 'Fill before finalizing'}
+                                className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold"
+                              />
+                            </div>
+                          </div>
+
+                          {prepMethod === 'cheque' && (
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">
+                                {isAr ? 'تاريخ استحقاق الشيك:' : 'Cheque Due Date:'}
+                              </label>
+                              <input
+                                type="date"
+                                value={prepChequeDueDate}
+                                onChange={(e) => setPrepChequeDueDate(e.target.value)}
+                                className="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-mono"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
                     <div className="pt-2 border-t border-indigo-200/70 flex items-center justify-between font-bold">
                       <span>{isAr ? 'صافي إذن التحصيل:' : 'Prepared Total:'}</span>
                       <span className="font-mono font-black text-indigo-800 text-sm">
@@ -1152,7 +1281,11 @@ export default function ClientManyToManySettlementModal({
                   className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black disabled:opacity-45 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
                 >
                   {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  <span>{isAr ? 'إصدار إذن التحصيل للخزينة والبنك' : 'Issue Prepared Collection Voucher'}</span>
+                  <span>
+                    {prepareMode === 'direct_bank_draft'
+                      ? (isAr ? 'حفظ وإدراج مسودة بالبنك (Draft)' : 'Save & Place Bank Draft')
+                      : (isAr ? 'إصدار إذن التحصيل للخزينة والبنك' : 'Issue Prepared Collection Voucher')}
+                  </span>
                 </button>
               ) : (
                 <button

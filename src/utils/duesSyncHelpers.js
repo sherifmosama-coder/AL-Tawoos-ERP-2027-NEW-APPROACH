@@ -270,13 +270,15 @@ export function buildSupplierPaymentsFeed({
     const unalloc = status === 'done' ? resolveTxUnallocatedAmount(tx, gross) : gross;
     const allocated = status === 'done' ? round2(Math.max(0, gross - unalloc)) : 0;
     const allocationState =
-      status !== 'done'
-        ? 'awaiting_execution'
-        : tx.duesBatchId || tx.duesSettled || unalloc <= 0.01
-          ? 'allocated'
-          : allocated > 0.01
-            ? 'partial'
-            : 'unallocated';
+      status === 'draft'
+        ? 'draft'
+        : status !== 'done'
+          ? 'awaiting_execution'
+          : tx.duesBatchId || tx.duesSettled || unalloc <= 0.01
+            ? 'allocated'
+            : allocated > 0.01
+              ? 'partial'
+              : 'unallocated';
 
     rows.push({
       uid: `bank-${tx.id}`,
@@ -460,13 +462,15 @@ export function buildClientReceiptsFeed({
     const unalloc = status === 'done' ? resolveTxUnallocatedAmount(tx, gross) : gross;
     const allocated = status === 'done' ? round2(Math.max(0, gross - unalloc)) : 0;
     const allocationState =
-      status !== 'done'
-        ? 'awaiting_clearing'
-        : unalloc <= 0.01
-          ? 'allocated'
-          : allocated > 0.01
-            ? 'partial'
-            : 'unallocated';
+      status === 'draft'
+        ? 'draft'
+        : status !== 'done'
+          ? 'awaiting_clearing'
+          : unalloc <= 0.01
+            ? 'allocated'
+            : allocated > 0.01
+              ? 'partial'
+              : 'unallocated';
 
     rows.push({
       uid: `bank-${tx.id}`,

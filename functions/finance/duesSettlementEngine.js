@@ -456,7 +456,7 @@ export const financeReleaseDuesBatchPayment = onCall(
           chequeDueDate: paymentMethod === "cheque" ? (chequeDueDate || "") : "",
           expectedValueDate: defaults.expectedValueDate || chequeDueDate || paymentDate,
           valueDate: "",
-          status: "not_yet",
+          status: "draft",
           debit: 0,
           credit: netReleaseAmount,
           feeAmount: defaults.feeAmount,
@@ -519,7 +519,7 @@ export const financeReleaseDuesBatchPayment = onCall(
             postingDate: paymentDate,
             expectedValueDate: bnkDoc.expectedValueDate,
             valueDate: "",
-            status: "not_yet",
+            status: "draft",
             debit: 0,
             credit: defaults.feeAmount,
             feeAmount: 0,
@@ -589,7 +589,9 @@ export const financeReleaseDuesBatchPayment = onCall(
             ? "completed"
             : isPreparedVoucher
               ? "prepared_for_treasury"
-              : "pending_execution",
+              : paymentMethod === "cash"
+                ? "pending_execution"
+                : "draft_in_bank",
         totalPositiveRelease,
         totalReturnDeduction,
         netReleaseAmount,
@@ -1345,9 +1347,19 @@ export const financePrepareClientCollectionVoucher = onCall(
     const collectionDate = String(data.collectionDate || new Date().toISOString().slice(0, 10)).trim().slice(0, 10);
     const notes = String(data.notes || "").trim();
     const rawItems = Array.isArray(data.items) ? data.items : [];
+    const mode = String(data.mode || "prepared_for_treasury").trim(); // 'prepared_for_treasury' | 'direct_bank_draft'
+    const isDirectBankDraft = mode === "direct_bank_draft";
+    const sourceBankId = String(data.sourceBankId || "").trim();
+    const paymentMethod = String(data.paymentMethod || "cheque").trim(); // 'cheque' | 'transfer'
+    const chequeNumber = String(data.chequeNumber || "").trim();
+    const chequeDueDate = String(data.chequeDueDate || "").trim();
+    const transferRefNumber = String(data.transferRefNumber || "").trim();
 
     if (!clientId || rawItems.length === 0) {
       throw new HttpsError("invalid-argument", "Client ID and at least 1 open invoice are required.");
+    }
+    if (isDirectBankDraft && !sourceBankId) {
+      throw new HttpsError("invalid-argument", "Bank Account ID is required to auto-place a Draft bank collection.");
     }
 
     const cleanItems = rawItems
@@ -1368,10 +1380,21 @@ export const financePrepareClientCollectionVoucher = onCall(
 
     const result = await db.runTransaction(async (tx) => {
       const counterRef = db.collection("system_counters").doc(counterId);
-      const [counterSnap, invSnaps] = await Promise.all([
+      const bankCounterRef = isDirectBankDraft ? db.collection("system_counters").doc(`bank_tx_${dateCompact}`) : null;
+      const bankRef = isDirectBankDraft ? db.collection("corporate_banks").doc(sourceBankId) : null;
+      const bankCfgRef = isDirectBankDraft ? db.collection("system_config").doc("bank_configuration") : null;
+
+      const [counterSnap, bankCounterSnap, bankSnap, bankCfgSnap, invSnaps] = await Promise.all([
         tx.get(counterRef),
+        bankCounterRef ? tx.get(bankCounterRef) : Promise.resolve(null),
+        bankRef ? tx.get(bankRef) : Promise.resolve(null),
+        bankCfgRef ? tx.get(bankCfgRef) : Promise.resolve(null),
         Promise.all(cleanItems.map((it) => tx.get(db.collection("sales_invoices").doc(it.docId)))),
       ]);
+
+      if (isDirectBankDraft && !bankSnap?.exists) {
+        throw new HttpsError("not-found", `Bank account ${sourceBankId} not found.`);
+      }
 
       const invMap = new Map(
         invSnaps.filter((s) => s.exists).map((s) => [s.id, { id: s.id, ref: s.ref, ...s.data() }])
@@ -1417,17 +1440,152 @@ export const financePrepareClientCollectionVoucher = onCall(
       const batchId = seqPlan.formattedId;
       seqPlan.commitCounter(tx);
 
+      let linkedBankTxId = "";
+      let sourceLabel = "إذن تحصيل عميل مُجهز (بانتظار الخزينة أو البنك)";
+
+      if (isDirectBankDraft && bankSnap?.exists && bankCounterSnap) {
+        const bankSeqPlan = prepareSequentialCounterFromSnap(bankCounterSnap, bankCounterRef, `BNK-${dateCompact}-`, 3);
+        bankSeqPlan.commitCounter(tx);
+        linkedBankTxId = bankSeqPlan.formattedId;
+
+        const bankData = { id: bankSnap.id, ...bankSnap.data() };
+        const bankConfig = bankCfgSnap?.exists ? bankCfgSnap.data() : {};
+        const tranxType = paymentMethod === "cheque" ? "cheque_in" : "transfer_in";
+        const defaults = resolveBankRuleDefaultsServer({
+          account: bankData,
+          bankConfig,
+          tranxType,
+          amount: totalAmount,
+          postingDate: collectionDate,
+          chequeDueDate: chequeDueDate || "",
+        });
+        const bankTitle = bankData.bankNameAr || bankData.accountLabel || sourceBankId;
+        sourceLabel =
+          paymentMethod === "cheque"
+            ? `${bankTitle} — شيك وارد ${chequeNumber || "(مسودة)"}`
+            : `${bankTitle} — تحويل وارد ${transferRefNumber || "(مسودة)"}`;
+
+        const bnkDoc = {
+          id: linkedBankTxId,
+          parentTxId: null,
+          linkKind: "primary",
+          bankAccountId: sourceBankId,
+          bankGroup: bankData.bankGroup || "",
+          bankAccountNameAr: bankData.bankNameAr || bankData.accountLabel || sourceBankId,
+          bankAccountNameEn: bankData.accountLabel || bankData.bankNameEn || sourceBankId,
+          currency: bankData.currency || "EGP",
+          tranxType,
+          tranxTypeLabelAr: paymentMethod === "cheque" ? "شيك وارد (تحصيل)" : "تحويل بنكي وارد",
+          tranxTypeLabelEn: paymentMethod === "cheque" ? "Incoming Cheque Receipt" : "Incoming Bank Transfer",
+          postingDate: collectionDate,
+          documentDate: chequeDueDate || collectionDate,
+          chequeDueDate: paymentMethod === "cheque" ? (chequeDueDate || "") : "",
+          expectedValueDate: defaults.expectedValueDate || chequeDueDate || collectionDate,
+          valueDate: "",
+          status: "draft",
+          debit: totalAmount,
+          credit: 0,
+          feeAmount: defaults.feeAmount,
+          feeRuleSource: defaults.ruleSource,
+          counterpartyBankCode: "",
+          toOwnAccountId: "",
+          linkedSafeId: "",
+          chequeBookId: "",
+          chequeSerial: paymentMethod === "cheque" ? chequeNumber : "",
+          refNumber: paymentMethod === "cheque" ? chequeNumber : transferRefNumber,
+          description: notes || `إذن تحصيل عميل (${batchId}) — ${clientName || clientId}`,
+          counterAccountCode: "1020301",
+          counterAccountNameAr: "عملاء مبيعات",
+          partnerType: "client",
+          partnerId: clientId,
+          partnerName: clientName || clientId,
+          originModule: "dues_tracking",
+          duesBatchId: batchId,
+          allocatedAmount: 0,
+          unallocatedAmount: totalAmount,
+          settlementRefs: [batchId],
+          clientAllocation: {
+            mode: "invoices",
+            clientId,
+            allocations: allocations.map((a) => ({ docId: a.docId, amount: a.amount })),
+          },
+          clientAllocationApplied: false,
+          isTaxOfficial: anyTax,
+          isRevised: false,
+          isDeleted: false,
+          hasFeeChild: defaults.feeAmount > 0,
+          feeChildId: defaults.feeAmount > 0 ? `${linkedBankTxId}.2` : "",
+          attachments: [],
+          createdBy: actor.effectiveUserName,
+          createdByUserId: actor.effectiveUserId,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          auditTrail: [
+            {
+              id: `AUD-${Date.now()}-100`,
+              action: "created",
+              actorId: actor.effectiveUserId,
+              actorName: actor.effectiveUserName,
+              summaryAr: `إنشاء مسودة تحصيل بنكي من متابعة مستحقات العملاء (${batchId})`,
+              summaryEn: `Created Draft bank collection from Client Receivables (${batchId})`,
+              fieldDiffs: [],
+              timestamp: nowIso,
+            },
+          ],
+        };
+        tx.set(db.collection("bank_transactions").doc(linkedBankTxId), bnkDoc);
+
+        if (defaults.feeAmount > 0) {
+          tx.set(db.collection("bank_transactions").doc(`${linkedBankTxId}.2`), {
+            id: `${linkedBankTxId}.2`,
+            parentTxId: linkedBankTxId,
+            linkKind: "fee",
+            bankAccountId: sourceBankId,
+            bankGroup: bankData.bankGroup || "",
+            bankAccountNameAr: bnkDoc.bankAccountNameAr,
+            bankAccountNameEn: bnkDoc.bankAccountNameEn,
+            currency: bnkDoc.currency,
+            tranxType: "fees",
+            tranxTypeLabelAr: "مصاريف وعمولات بنكية",
+            tranxTypeLabelEn: "Bank Charges & Fees",
+            postingDate: collectionDate,
+            expectedValueDate: bnkDoc.expectedValueDate,
+            valueDate: "",
+            status: "draft",
+            debit: 0,
+            credit: defaults.feeAmount,
+            feeAmount: 0,
+            description: `عمولة بنكية (${linkedBankTxId}): ${bnkDoc.description}`,
+            counterAccountCode: "3020301",
+            counterAccountNameAr: "مصروف ورسوم بنكية",
+            isTaxOfficial: anyTax,
+            isRevised: false,
+            isDeleted: false,
+            createdBy: actor.effectiveUserName,
+            createdByUserId: actor.effectiveUserId,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            auditTrail: [],
+          });
+        }
+      }
+
       const batchDoc = {
         id: batchId,
         voucherKind: "client_collection",
-        batchType: "prepared_collection_voucher",
+        batchType: isDirectBankDraft ? "direct_bank_collection_draft" : "prepared_collection_voucher",
         clientId,
         clientName: clientName || clientId,
         paymentDate: collectionDate,
-        paymentMethod: "prepared",
-        sourceLabel: "إذن تحصيل عميل مُجهز (بانتظار الخزينة أو البنك)",
+        paymentMethod: isDirectBankDraft ? paymentMethod : "prepared",
+        sourceBankId: isDirectBankDraft ? sourceBankId : "",
+        linkedBankTxId,
+        transferRefNumber: isDirectBankDraft ? transferRefNumber : "",
+        chequeNumber: isDirectBankDraft ? chequeNumber : "",
+        chequeDueDate: isDirectBankDraft ? chequeDueDate : "",
+        sourceLabel,
         isTaxOfficial: anyTax,
-        executionStatus: "prepared_for_treasury",
+        executionStatus: isDirectBankDraft ? "draft_in_bank" : "prepared_for_treasury",
         totalPositiveRelease: totalAmount,
         totalReturnDeduction: 0,
         netReleaseAmount: totalAmount,
@@ -1447,16 +1605,18 @@ export const financePrepareClientCollectionVoucher = onCall(
       tx.set(db.collection("dues_batches").doc(batchId), batchDoc);
 
       writeAuditLogInTx(tx, db, {
-        action: "dues_client_collection_voucher_prepared",
+        action: isDirectBankDraft ? "dues_client_collection_draft_created" : "dues_client_collection_voucher_prepared",
         module: "finance",
         collectionName: "dues_batches",
         docId: batchId,
         actor,
-        summary: `Prepared Client Collection Voucher ${batchId} for ${clientName || clientId}: ${totalAmount} EGP across ${allocations.length} invoice(s)`,
+        summary: isDirectBankDraft
+          ? `Auto-placed Draft bank collection ${linkedBankTxId} (${batchId}) for ${clientName || clientId}: ${totalAmount} EGP`
+          : `Prepared Client Collection Voucher ${batchId} for ${clientName || clientId}: ${totalAmount} EGP across ${allocations.length} invoice(s)`,
         after: batchDoc,
       });
 
-      return { batchId, netReleaseAmount: totalAmount, allocations };
+      return { batchId, linkedBankTxId, netReleaseAmount: totalAmount, allocations };
     });
 
     return { success: true, ...result };

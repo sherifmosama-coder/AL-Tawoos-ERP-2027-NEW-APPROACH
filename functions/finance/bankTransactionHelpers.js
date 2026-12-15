@@ -75,6 +75,7 @@ export async function assertFinanceOrBankPermission(
 }
 
 export const VALID_BANK_TX_STATUSES = new Set([
+  "draft",
   "not_yet",
   "expected",
   "done",
@@ -113,11 +114,57 @@ export function getCairoTodayIso() {
   }
 }
 
-export function normalizeBankTxStatus(status = "not_yet") {
-  const s = String(status || "not_yet").trim().toLowerCase();
+export function normalizeBankTxStatus(status = "draft") {
+  const s = String(status || "draft").trim().toLowerCase();
   if (VALID_BANK_TX_STATUSES.has(s)) return s;
   if (s === "not yet") return "not_yet";
-  return "not_yet";
+  return "draft";
+}
+
+/**
+ * Validates 'draft' -> finalized ('not_yet' | 'expected' | 'done') review rules & prevents
+ * reverting finalized rows back into 'draft'.
+ * Requires Reference / Cheque Serial # before leaving Draft.
+ */
+export function assertValidBankTxDraftLifecycleServer({
+  prevStatus = "",
+  nextStatus = "draft",
+  bankAccountId = "",
+  partnerType = "",
+  partnerId = "",
+  refNumber = "",
+  chequeSerial = "",
+} = {}) {
+  const prev = prevStatus ? normalizeBankTxStatus(prevStatus) : "";
+  const next = normalizeBankTxStatus(nextStatus);
+
+  if (prev && prev !== "draft" && next === "draft") {
+    throw new HttpsError(
+      "failed-precondition",
+      "Cannot move a finalized bank transaction back into 'Draft'."
+    );
+  }
+
+  if (prev === "draft" && ["not_yet", "expected", "done"].includes(next)) {
+    if (!String(bankAccountId || "").trim()) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Bank account is required before promoting a Draft transaction."
+      );
+    }
+    if ((partnerType === "supplier" || partnerType === "client") && !String(partnerId || "").trim()) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Assigned partner is required before promoting a Draft transaction."
+      );
+    }
+    if (!String(refNumber || "").trim() && !String(chequeSerial || "").trim()) {
+      throw new HttpsError(
+        "invalid-argument",
+        "Reference # or Cheque Serial # is required before promoting a Draft out of Draft status."
+      );
+    }
+  }
 }
 
 /**

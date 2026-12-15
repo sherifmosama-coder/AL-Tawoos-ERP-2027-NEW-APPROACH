@@ -985,7 +985,12 @@ export default function ClientReceivablesSubTab({
                           : '—'}
                       </td>
                       <td className="py-3 px-3 text-center">
-                        {rc.allocationState === 'awaiting_clearing' || rc.allocationState === 'awaiting_approval' ? (
+                        {rc.allocationState === 'draft' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800 border border-violet-300 border-dashed">
+                            <Clock className="w-3 h-3" />
+                            {isAr ? 'مسودة بالبنك (Draft)' : 'Draft in Bank'}
+                          </span>
+                        ) : rc.allocationState === 'awaiting_clearing' || rc.allocationState === 'awaiting_approval' ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
                             <Clock className="w-3 h-3" />
                             {rc.allocationState === 'awaiting_approval'
@@ -1183,6 +1188,7 @@ export default function ClientReceivablesSubTab({
         initialClientId={m2mInitialClientId}
         initialTab={m2mInitialTab}
         clients={clients}
+        bankAccounts={bankAccounts}
         bankTransactions={bankTransactions}
         cashTransactions={cashTransactions}
         clientAdvances={clientAdvances}

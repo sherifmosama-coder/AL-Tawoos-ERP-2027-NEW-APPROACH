@@ -303,6 +303,17 @@ export function sortBankAccountsCurrentNonCpsFirst(accounts = []) {
 
 export const BANK_TX_STATUSES = [
   {
+    id: 'draft',
+    labelAr: 'مسودة (بانتظار المراجعة)',
+    labelEn: 'Draft (Needs Review)',
+    shortAr: 'مسودة',
+    badgeClass: 'bg-violet-50 text-violet-800 border-violet-300 border-dashed',
+    dotClass: 'bg-violet-500',
+    isPending: false,
+    isCleared: false,
+    isDraft: true,
+  },
+  {
     id: 'not_yet',
     labelAr: 'لم يتم التحصيل/الصرف',
     labelEn: 'Not Yet',

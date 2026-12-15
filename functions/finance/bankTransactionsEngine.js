@@ -30,6 +30,7 @@ import {
   round2,
   normalizeBankTxStatus,
   assertValidDoneValueDate,
+  assertValidBankTxDraftLifecycleServer,
   computeBankTxClearedEffect,
   resolveServerBankGlCode,
   computeBankTxFieldDiffs,
@@ -256,7 +257,7 @@ export const financePostBankTransaction = onCall(
 
     const bankAccountId = String(payload.bankAccountId || "").trim();
     const tranxType = String(payload.tranxType || "cheque_in").trim();
-    const status = normalizeBankTxStatus(payload.status || "not_yet");
+    const status = normalizeBankTxStatus(payload.status || "draft");
     const debit = round2(Math.max(0, Number(payload.debit) || 0));
     const credit = round2(Math.max(0, Number(payload.credit) || 0));
     const feeAmount = round2(Math.max(0, Number(payload.feeAmount) || 0));
@@ -565,7 +566,12 @@ export const financePostBankTransaction = onCall(
         tx.set(
           preparedBatchRef,
           {
-            executionStatus: status === "done" ? "completed" : "pending_execution",
+            executionStatus:
+              status === "done"
+                ? "completed"
+                : status === "draft"
+                  ? "draft_in_bank"
+                  : "pending_execution",
             linkedBankTxId: txId,
             sourceBankId: bankAccountId,
             paymentMethod: tranxType.startsWith("cheque") ? "cheque" : "transfer",
@@ -861,7 +867,20 @@ export const financeUpdateBankTransaction = onCall(
           ? String(patch.valueDate || existing.valueDate || nextExpectedDate || nextPostingDate).trim().slice(0, 10)
           : "";
 
+      const nextPartnerId = String(patch.partnerId ?? existing.partnerId ?? "").trim();
+      const nextRefNumber = String(patch.refNumber ?? existing.refNumber ?? "").trim();
+      const nextChequeSerial = String(patch.chequeSerial ?? existing.chequeSerial ?? "").trim();
+
       assertValidDoneValueDate(nextStatus, nextValueDate);
+      assertValidBankTxDraftLifecycleServer({
+        prevStatus: existing.status,
+        nextStatus,
+        bankAccountId: nextBankId,
+        partnerType: nextPartnerType,
+        partnerId: nextPartnerId,
+        refNumber: nextRefNumber,
+        chequeSerial: nextChequeSerial,
+      });
       if ((nextDebit <= 0 && nextCredit <= 0) || (nextDebit > 0 && nextCredit > 0)) {
         throw new HttpsError("invalid-argument", "Exactly one of Debit or Credit must be > 0.");
       }
@@ -875,13 +894,13 @@ export const financeUpdateBankTransaction = onCall(
             `Cannot reduce amount below ${prevAllocated.toFixed(2)} EGP because this transaction is already allocated in Dues Tracking.`
           );
         }
-        if (String(patch.partnerId ?? existing.partnerId ?? "") !== String(existing.partnerId ?? "")) {
+        if (nextPartnerId !== String(existing.partnerId ?? "").trim()) {
           throw new HttpsError(
             "failed-precondition",
             "Cannot change the assigned partner after receipts/payments are allocated in Dues Tracking. Reverse the settlement first."
           );
         }
-        if (nextStatus !== "done") {
+        if (existing.status === "done" && nextStatus !== "done") {
           throw new HttpsError(
             "failed-precondition",
             "Cannot move a settled bank transaction out of 'Done' while it has active Dues Tracking allocations."
@@ -1270,6 +1289,18 @@ export const financeUpdateBankTransaction = onCall(
               { merge: true }
             );
           }
+        } else if (
+          existing.status === "draft" &&
+          (nextStatus === "not_yet" || nextStatus === "expected")
+        ) {
+          tx.set(
+            duesBatchRef,
+            {
+              executionStatus: "pending_execution",
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
         }
       }
 
@@ -1384,12 +1415,13 @@ export const financeReverseBankTransaction = onCall(
         `Transaction ${txId} has ${(Number(mainPreview.allocatedAmount) || 0).toFixed(2)} EGP allocated in Dues Tracking. Reverse its settlement(s) first.`
       );
     }
-    const clientRevPrefetch = mainPreview.clientAllocation
-      ? await prefetchClientReversalContext(db, txId, {
-          clientAllocation: mainPreview.clientAllocation,
-          amountInEGP: mainPreview.debit,
-        })
-      : null;
+    const clientRevPrefetch =
+      mainPreview.clientAllocation && mainPreview.clientAllocationApplied
+        ? await prefetchClientReversalContext(db, txId, {
+            clientAllocation: mainPreview.clientAllocation,
+            amountInEGP: mainPreview.debit,
+          })
+        : null;
 
     await db.runTransaction(async (tx) => {
       // ─── READ PHASE ───

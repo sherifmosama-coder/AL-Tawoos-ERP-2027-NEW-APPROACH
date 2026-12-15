@@ -233,6 +233,7 @@ export default function BankTransactionsJournal({
         const grp = inferBankGroup(bObj || { bankGroup: tx.bankGroup });
         if (grp !== groupFilter) return false;
       }
+      if (statusFilter === 'draft' && tx.status !== 'draft') return false;
       if (statusFilter === 'pending' && !['not_yet', 'expected'].includes(tx.status)) return false;
       if (statusFilter === 'done' && tx.status !== 'done') return false;
       if (statusFilter === 'cancelled_rejected' && !['cancelled', 'rejected'].includes(tx.status)) return false;
@@ -266,6 +267,19 @@ export default function BankTransactionsJournal({
     searchTerm,
     banksMap,
   ]);
+
+  const draftCount = useMemo(() => {
+    return (bankTransactions || []).filter((tx) => {
+      if (!tx || tx.isDeleted) return false;
+      if (tx.status !== 'draft') return false;
+      if (accountFilter !== 'all' && tx.bankAccountId !== accountFilter) return false;
+      if (groupFilter !== 'all') {
+        const bObj = banksMap.get(tx.bankAccountId);
+        if (inferBankGroup(bObj || { bankGroup: tx.bankGroup }) !== groupFilter) return false;
+      }
+      return true;
+    }).length;
+  }, [bankTransactions, accountFilter, groupFilter, banksMap]);
 
   const kpis = useMemo(() => {
     let clearedIn = 0;
@@ -487,10 +501,30 @@ export default function BankTransactionsJournal({
               className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
             >
               <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+              <option value="draft">{isAr ? 'مسودات بانتظار المراجعة (Draft)' : 'Drafts (Needs Review)'}</option>
               <option value="pending">{isAr ? 'المعلق والمتوقع (Pending)' : 'Pending (Not Yet / Expected)'}</option>
               <option value="done">{isAr ? 'المنفذ فقط (Done)' : 'Done (Cleared)'}</option>
               <option value="cancelled_rejected">{isAr ? 'الملغي والمرتد' : 'Cancelled / Rejected'}</option>
             </select>
+
+            {draftCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter((prev) => (prev === 'draft' ? 'all' : 'draft'))}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-black transition cursor-pointer ${
+                  statusFilter === 'draft'
+                    ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
+                    : 'bg-violet-50 hover:bg-violet-100 text-violet-800 border-violet-300 border-dashed'
+                }`}
+              >
+                <span className="w-2 h-2 rounded-full bg-violet-500 animate-pulse" />
+                <span>
+                  {isAr
+                    ? `${draftCount} مسودة بانتظار المراجعة`
+                    : `${draftCount} Draft${draftCount > 1 ? 's' : ''} Needs Review`}
+                </span>
+              </button>
+            )}
 
             <select
               value={typeFilter}
@@ -688,6 +722,8 @@ export default function BankTransactionsJournal({
                           ? 'bg-blue-50/35 hover:bg-blue-50/60 border-s-4 border-s-blue-600'
                           : tx.status === 'cancelled' || tx.status === 'rejected'
                           ? 'bg-slate-50/70 opacity-75'
+                          : tx.status === 'draft'
+                          ? 'bg-violet-50/35 hover:bg-violet-50/60 border-s-4 border-s-violet-500'
                           : isFeeRow
                           ? 'bg-purple-50/20 hover:bg-purple-50/40'
                           : 'hover:bg-slate-50/80'

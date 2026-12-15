@@ -1031,14 +1031,19 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       });
 
       const batchId = res?.data?.batchId || 'PAY-BATCH';
+      const linkedBankTxId = res?.data?.linkedBankTxId || '';
       const netRelease = res?.data?.netReleaseAmount ?? modalBatchSummary.netReleaseAmount;
 
       setCheckedRowIds([]);
       setIsPaymentModalOpen(false);
       toast.success(
-        isAr
-          ? `تم تسجيل الدفعة (${batchId}) بصافي ${Number(netRelease).toLocaleString()} ج.م بنجاح!`
-          : `Batch payment (${batchId}) of ${Number(netRelease).toLocaleString()} EGP saved!`
+        linkedBankTxId
+          ? isAr
+            ? `تم تسجيل الدفعة (${batchId}) وإنشاء مسودة حركة بنكية (${linkedBankTxId}) بحالة Draft للمراجعة في تبويب البنوك ✓`
+            : `Batch payment (${batchId}) saved & placed Draft bank tx (${linkedBankTxId}) in Banks for review ✓`
+          : isAr
+            ? `تم تسجيل الدفعة (${batchId}) بصافي ${Number(netRelease).toLocaleString()} ج.م بنجاح!`
+            : `Batch payment (${batchId}) of ${Number(netRelease).toLocaleString()} EGP saved!`
       );
     } catch (err) {
       console.error('Error saving batch payment:', err);
@@ -1755,7 +1760,12 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               : '—'}
                           </td>
                           <td className="p-3 align-top text-center">
-                            {p.allocationState === 'awaiting_execution' ? (
+                            {p.allocationState === 'draft' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800 border border-violet-300 border-dashed">
+                                <Clock className="h-3 w-3" />
+                                {isAr ? 'مسودة بالبنك (Draft)' : 'Draft in Bank'}
+                              </span>
+                            ) : p.allocationState === 'awaiting_execution' ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
                                 <Clock className="h-3 w-3" />
                                 {p.executionStatus === 'pending_approval'

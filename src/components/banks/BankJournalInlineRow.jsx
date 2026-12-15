@@ -64,7 +64,7 @@ export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId =
       chequeDueDate: seedTx.chequeDueDate || '',
       expectedValueDate: seedTx.expectedValueDate || seedTx.postingDate || today,
       valueDate: seedTx.valueDate || '',
-      status: seedTx.status || 'not_yet',
+      status: seedTx.status || 'draft',
       feeAmount: String(seedTx.feeAmount ?? 0),
       feeRuleSource: seedTx.feeRuleSource || 'manual',
       feeManuallyEdited: Boolean(seedTx.id || seedTx.feeManuallyEdited),
@@ -107,7 +107,7 @@ export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId =
     chequeDueDate: '',
     expectedValueDate: today,
     valueDate: '',
-    status: 'not_yet',
+    status: 'draft',
     feeAmount: '0',
     feeRuleSource: 'bank_default',
     feeManuallyEdited: false,
@@ -270,9 +270,18 @@ export default function BankJournalInlineRow({
   };
 
   const numAmount = Math.max(0, Number(draft.amount) || 0);
+  const isPromotingFromDraft =
+    mode === 'edit' &&
+    initialSeed?.status === 'draft' &&
+    ['not_yet', 'expected', 'done'].includes(draft.status);
+  const needsRefForPromotion =
+    isPromotingFromDraft &&
+    !String(draft.refNumber || '').trim() &&
+    !String(draft.chequeSerial || '').trim();
   const canSave =
     Boolean(draft.bankAccountId) &&
     numAmount > 0 &&
+    !needsRefForPromotion &&
     !(draft.status === 'done' && (!draft.valueDate || hasFutureDoneValueDate)) &&
     !isSaving;
 
@@ -307,8 +316,15 @@ export default function BankJournalInlineRow({
             value={draft.refNumber}
             onChange={(e) => setDraft((p) => ({ ...p, refNumber: e.target.value, chequeSerial: e.target.value }))}
             placeholder={isAr ? 'مرجع / شيك #' : 'Ref / Cheque #'}
-            className="w-full px-2 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-mono font-bold focus:ring-2 focus:ring-blue-500 focus:outline-none"
+            className={`w-full px-2 py-1 bg-white border rounded-lg text-[11px] font-mono font-bold focus:ring-2 focus:ring-blue-500 focus:outline-none ${
+              needsRefForPromotion ? 'border-rose-400 bg-rose-50/60' : 'border-slate-200'
+            }`}
           />
+          {needsRefForPromotion && (
+            <span className="text-[9px] font-extrabold text-rose-600 block">
+              {isAr ? 'المرجع/الشيك مطلوب لإخراج المسودة' : 'Ref/Cheque # required to finalize'}
+            </span>
+          )}
         </div>
       </td>
 
@@ -432,7 +448,11 @@ export default function BankJournalInlineRow({
               className="px-1.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-bold text-slate-800"
             >
               {BANK_TX_STATUSES.map((st) => (
-                <option key={st.id} value={st.id}>
+                <option
+                  key={st.id}
+                  value={st.id}
+                  disabled={st.id === 'draft' && mode === 'edit' && Boolean(initialSeed?.status) && initialSeed.status !== 'draft'}
+                >
                   {isAr ? st.shortAr : st.labelEn}
                 </option>
               ))}
