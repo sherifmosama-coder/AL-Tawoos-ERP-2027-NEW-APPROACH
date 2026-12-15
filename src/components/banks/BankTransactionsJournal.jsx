@@ -119,6 +119,7 @@ export default function BankTransactionsJournal({
   const [overflowMenu, setOverflowMenu] = useState({ txId: null, rect: null });
   const [reverseModal, setReverseModal] = useState({ tx: null, targetStatus: 'cancelled', reason: '' });
   const [previewAttachment, setPreviewAttachment] = useState(null);
+  const [previewRecordAttachments, setPreviewRecordAttachments] = useState([]);
   const [printVoucherTx, setPrintVoucherTx] = useState(null);
   const [pendingPrintTxId, setPendingPrintTxId] = useState(() => {
     if (typeof window !== 'undefined' && window.__appPrintBankTxId) {
@@ -1181,7 +1182,10 @@ export default function BankTransactionsJournal({
           handleUpdateTx(tx.id, { status: nextStatus, valueDate: nextValueDate, ...(extraPatch || {}) })
         }
         onJumpToTx={handleJumpToTx}
-        onOpenAttachment={(att) => setPreviewAttachment(att)}
+        onOpenAttachment={(att, recAtts = []) => {
+          setPreviewRecordAttachments(Array.isArray(recAtts) ? recAtts : []);
+          setPreviewAttachment(att);
+        }}
         onRequestReverse={(tx) => setReverseModal({ tx, targetStatus: 'cancelled', reason: '' })}
         isAr={isAr}
       />
@@ -1297,8 +1301,12 @@ export default function BankTransactionsJournal({
       {/* Attachment Viewer */}
       <AttachmentViewerModal
         attachment={previewAttachment}
+        recordAttachments={previewRecordAttachments}
         isOpen={Boolean(previewAttachment)}
-        onClose={() => setPreviewAttachment(null)}
+        onClose={() => {
+          setPreviewAttachment(null);
+          setPreviewRecordAttachments([]);
+        }}
       />
 
       {/* Supplier Payment Receipt Voucher Print Slip */}

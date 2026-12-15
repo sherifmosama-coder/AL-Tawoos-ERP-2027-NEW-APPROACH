@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Printer,
@@ -25,6 +25,11 @@ import { generateQRCodeDataURL } from '../utils/qrCodeGenerator';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal';
 import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
+import AttachmentViewerModal from './AttachmentViewerModal';
+import {
+  partitionRecordAttachments,
+  tokenizeSlipHtmlForArchive,
+} from '../utils/printedReceiptArchiveHelpers';
 import {
   ID_CARD_FRAME_ASPECT,
   buildSupplierVoucherQrUrl,
@@ -68,6 +73,8 @@ export default function SupplierPaymentPrintSlip({
   const [captureModalKind, setCaptureModalKind] = useState(''); // '' | 'cheque' | 'recipient_id_front' | 'recipient_id_back'
   const [isAttachingCopy, setIsAttachingCopy] = useState(false);
   const [attachStatusMsg, setAttachStatusMsg] = useState({ type: '', text: '' });
+  const [previewPrintedAtt, setPreviewPrintedAtt] = useState(null);
+  const printContainerRef = useRef(null);
 
   const bankTxId = String(
     voucherTarget?.bankTxId ||
@@ -217,15 +224,23 @@ export default function SupplierPaymentPrintSlip({
     if (capturedLocalAtt) localExtras.push(capturedLocalAtt);
     if (capturedLocalIdFrontAtt) localExtras.push(capturedLocalIdFrontAtt);
     if (capturedLocalIdBackAtt) localExtras.push(capturedLocalIdBackAtt);
-    if (localExtras.length === 0) return voucherTarget;
+    const rawList = [
+      ...(Array.isArray(bankDoc?.attachments) ? bankDoc.attachments : []),
+      ...(Array.isArray(cashDoc?.attachments) ? cashDoc.attachments : []),
+      ...(Array.isArray(batchDoc?.attachments) ? batchDoc.attachments : []),
+      ...localExtras,
+      ...(Array.isArray(voucherTarget.attachments) ? voucherTarget.attachments : []),
+    ];
     return {
       ...voucherTarget,
-      attachments: [
-        ...localExtras,
-        ...(Array.isArray(voucherTarget.attachments) ? voucherTarget.attachments : []),
-      ],
+      attachments: rawList,
     };
-  }, [voucherTarget, capturedLocalAtt, capturedLocalIdFrontAtt, capturedLocalIdBackAtt]);
+  }, [voucherTarget, bankDoc, cashDoc, batchDoc, capturedLocalAtt, capturedLocalIdFrontAtt, capturedLocalIdBackAtt]);
+
+  const { printedReceipts: archivedPrintouts } = useMemo(
+    () => partitionRecordAttachments(effectiveTarget?.attachments || []),
+    [effectiveTarget]
+  );
 
   const printMeta = useMemo(
     () =>
@@ -405,7 +420,58 @@ export default function SupplierPaymentPrintSlip({
 
   const handlePrint = () => {
     if (!printMeta.canPrint) return;
+    const rawHtml = printContainerRef.current?.outerHTML || '';
     window.print();
+
+    const persistCollection = bankTxId
+      ? 'bank_transactions'
+      : cashTxId
+        ? 'cash_transactions'
+        : duesBatchId
+          ? 'dues_batches'
+          : '';
+    const persistDocId = bankTxId || cashTxId || duesBatchId;
+    if (!persistCollection || !persistDocId || !rawHtml) return;
+
+    const { htmlTemplate, mediaRefs, fallbackMedia } = tokenizeSlipHtmlForArchive({
+      rawHtml,
+      chequeSrc: printMeta.resolvedSelectedImage,
+      idFrontSrc: printMeta.resolvedRecipientIdFrontImage,
+      idBackSrc: printMeta.resolvedRecipientIdBackImage,
+      recordAttachments: effectiveTarget?.attachments || [],
+    });
+
+    const fn = httpsCallable(functions, 'financeArchivePrintedVoucher');
+    fn({
+      targetCollection: persistCollection,
+      targetDocId: persistDocId,
+      slipType: 'supplier_payment',
+      language: slipIsAr ? 'ar' : 'en',
+      splitRatio,
+      htmlTemplate,
+      mediaRefs,
+      fallbackMedia,
+      currentUser,
+    })
+      .then((res) => {
+        const ver = res?.data?.version;
+        setAttachStatusMsg({
+          type: 'success',
+          text: slipIsAr
+            ? `تم حفظ النسخة المطبوعة رقم v${ver || (archivedPrintouts.length + 1)} على السجل للمعاينة فقط ✓`
+            : `Archived printed copy v${ver || (archivedPrintouts.length + 1)} (Preview Only) on record ✓`,
+        });
+      })
+      .catch((err) => {
+        setAttachStatusMsg({
+          type: 'error',
+          text:
+            err?.message ||
+            (slipIsAr
+              ? 'تعذر حفظ نسخة المعاينة من الطباعة على السجل.'
+              : 'Could not archive printed copy to record.'),
+        });
+      });
   };
 
   const renderHalfVoucher = (halfType) => {
@@ -1045,6 +1111,25 @@ export default function SupplierPaymentPrintSlip({
               isAr={slipIsAr}
               variant="light"
             />
+
+            {archivedPrintouts.length > 0 && (
+              <div className="flex items-center gap-1 flex-wrap bg-violet-50 border border-violet-200 px-2 py-1 rounded-lg">
+                <span className="text-[10px] font-black text-violet-900">
+                  {slipIsAr ? 'نسخ مطبوعة:' : 'Printed:'}
+                </span>
+                {archivedPrintouts.map((prn) => (
+                  <button
+                    key={prn.id || prn.version}
+                    type="button"
+                    onClick={() => setPreviewPrintedAtt(prn)}
+                    title={slipIsAr ? 'معاينة فقط' : 'Preview Only'}
+                    className="px-1.5 py-0.5 rounded bg-white hover:bg-violet-600 hover:text-white border border-violet-300 text-violet-800 font-mono text-[10px] font-bold transition cursor-pointer"
+                  >
+                    v{prn.version}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Right Group: Page Split Switcher + Primary Print CTA */}
@@ -1154,6 +1239,7 @@ export default function SupplierPaymentPrintSlip({
         {/* Scrollable A4 Sheet Preview */}
         <div className="sp-print-scroll-wrap p-4 sm:p-6 overflow-y-auto flex justify-center bg-slate-200/70">
           <div
+            ref={printContainerRef}
             id="supplier-payment-a4-print-container"
             className="bg-white shadow-lg border border-slate-300 w-[210mm] min-w-[210mm] shrink-0 h-[286mm] p-[5mm_7mm] flex flex-col justify-between box-border"
           >
@@ -1181,6 +1267,14 @@ export default function SupplierPaymentPrintSlip({
         onCaptured={handleFrameCaptured}
         isSaving={isAttachingCopy}
         isAr={slipIsAr}
+      />
+
+      {/* Preview-Only Reader for Archived Printed Versions */}
+      <AttachmentViewerModal
+        attachment={previewPrintedAtt}
+        recordAttachments={effectiveTarget?.attachments || []}
+        isOpen={Boolean(previewPrintedAtt)}
+        onClose={() => setPreviewPrintedAtt(null)}
       />
     </div>,
     document.body

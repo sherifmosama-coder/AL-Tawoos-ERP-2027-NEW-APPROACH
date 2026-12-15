@@ -38,6 +38,7 @@ import {
   financeReverseBankTransaction,
   financeRecordChequePrint,
   financeAttachChequeCopy,
+  financeArchivePrintedVoucher,
   financeSignOffBankStatement,
   financeSyncOpeningTreasuryGl,
 } from "./finance/bankTransactionsEngine.js";
@@ -166,6 +167,7 @@ export {
   financeReverseBankTransaction,
   financeRecordChequePrint,
   financeAttachChequeCopy,
+  financeArchivePrintedVoucher,
   financeSignOffBankStatement,
   financeSaveGlobalBankOrdering,
   financePostLoanInstallment,

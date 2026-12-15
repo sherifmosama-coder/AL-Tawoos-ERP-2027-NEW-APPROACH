@@ -1807,6 +1807,167 @@ export const financeAttachChequeCopy = onCall(
   }
 );
 
+function sanitizeArchivedHtmlServer(rawHtml = "") {
+  let html = String(rawHtml || "");
+  html = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
+  html = html.replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, "");
+  html = html.replace(/<(object|embed|meta|link)\b[^>]*>/gi, "");
+  html = html.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  html = html.replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, "$1=$2#$2");
+  return html;
+}
+
+export const financeArchivePrintedVoucher = onCall(
+  { region: "me-central1", cors: ALLOWED_CORS_ORIGINS, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const ALLOWED_COLLECTIONS = new Set(["bank_transactions", "cash_transactions", "dues_batches"]);
+    const rawCollection = String(data.targetCollection || "").trim();
+    const targetCollection = ALLOWED_COLLECTIONS.has(rawCollection) ? rawCollection : "";
+    const targetDocId = String(data.targetDocId || data.txId || "").trim();
+
+    if (!targetCollection) {
+      throw new HttpsError("invalid-argument", "Invalid targetCollection.");
+    }
+    if (!targetDocId) {
+      throw new HttpsError("invalid-argument", "targetDocId is required.");
+    }
+
+    const cleanHtml = sanitizeArchivedHtmlServer(data.htmlTemplate || "");
+    if (!cleanHtml || cleanHtml.length < 30) {
+      throw new HttpsError("invalid-argument", "Valid printed voucher HTML snapshot is required.");
+    }
+    if (cleanHtml.length > 600_000) {
+      throw new HttpsError("invalid-argument", "Printed snapshot exceeds 600 KB safety limit.");
+    }
+
+    const slipType = data.slipType === "cash_voucher" ? "cash_voucher" : "supplier_payment";
+    const language = data.language === "en" ? "en" : "ar";
+    const splitRatio = data.splitRatio === "2:1" ? "2:1" : "1:1";
+    const inputRefs = data.mediaRefs && typeof data.mediaRefs === "object" ? data.mediaRefs : {};
+    const fallbackMedia = data.fallbackMedia && typeof data.fallbackMedia === "object" ? data.fallbackMedia : {};
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const docRef = db.collection(targetCollection).doc(targetDocId);
+
+    const res = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(docRef);
+      if (!snap.exists) {
+        throw new HttpsError("not-found", `Record ${targetCollection}/${targetDocId} not found.`);
+      }
+      const existing = snap.data() || {};
+      const prevAtts = Array.isArray(existing.attachments) ? [...existing.attachments] : [];
+
+      const slotSpecs = [
+        { key: "cheque", kind: "cheque_copy", idPrefix: "CHQCPY", name: "cheque-copy.jpg" },
+        { key: "idFront", kind: "recipient_id_front", idPrefix: "RECIDF", name: "recipient-id-front.jpg" },
+        { key: "idBack", kind: "recipient_id_back", idPrefix: "RECIDB", name: "recipient-id-back.jpg" },
+      ];
+
+      const resolvedMediaRefs = {};
+      const safeFallbacks = {};
+
+      for (const spec of slotSpecs) {
+        const refId = String(inputRefs[spec.key] || "").trim();
+        if (refId && prevAtts.some((a) => a && a.id === refId)) {
+          resolvedMediaRefs[spec.key] = refId;
+          continue;
+        }
+        const fbDataUrl = String(fallbackMedia[spec.key] || "").trim();
+        if (fbDataUrl && fbDataUrl.startsWith("data:image/")) {
+          const existingMatch = prevAtts.find(
+            (a) => a && String(a.dataUrl || a.url || "").trim() === fbDataUrl
+          );
+          if (existingMatch?.id) {
+            resolvedMediaRefs[spec.key] = existingMatch.id;
+          } else if (fbDataUrl.length <= 1_800_000) {
+            const standaloneAtt = {
+              id: `${spec.idPrefix}-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+              name: spec.name,
+              mimeType: fbDataUrl.slice(5, fbDataUrl.indexOf(";")) || "image/jpeg",
+              dataUrl: fbDataUrl,
+              size: fbDataUrl.length,
+              kind: spec.kind,
+              uploadedAt: nowIso,
+              uploadedBy: actor.effectiveUserName,
+            };
+            prevAtts.push(standaloneAtt);
+            resolvedMediaRefs[spec.key] = standaloneAtt.id;
+          } else {
+            safeFallbacks[spec.key] = fbDataUrl;
+          }
+        }
+      }
+
+      const prevPrintedCount = Math.max(
+        Number(existing.printedReceiptCount) || 0,
+        prevAtts.filter((a) => a && a.kind === "printed_receipt").length
+      );
+      const nextVersion = prevPrintedCount + 1;
+
+      const printedEntry = {
+        id: `PRN-V${nextVersion}-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+        name: `${targetDocId}-Printed-v${nextVersion} (${language.toUpperCase()})`,
+        kind: "printed_receipt",
+        mimeType: "application/vnd.tawoos-printed-receipt+html",
+        previewOnly: true,
+        version: nextVersion,
+        slipType,
+        language,
+        splitRatio,
+        htmlTemplate: cleanHtml,
+        mediaRefs: resolvedMediaRefs,
+        ...(Object.keys(safeFallbacks).length > 0 ? { fallbackMedia: safeFallbacks } : {}),
+        hasChequeImage: Boolean(resolvedMediaRefs.cheque || safeFallbacks.cheque),
+        hasIdFrontImage: Boolean(resolvedMediaRefs.idFront || safeFallbacks.idFront),
+        hasIdBackImage: Boolean(resolvedMediaRefs.idBack || safeFallbacks.idBack),
+        size: cleanHtml.length,
+        printedAt: nowIso,
+        printedBy: actor.effectiveUserName,
+        uploadedAt: nowIso,
+        uploadedBy: actor.effectiveUserName,
+      };
+
+      const nextAtts = [...prevAtts, printedEntry];
+      const auditEntry = buildAuditEntry({
+        action: "printed_receipt_archived",
+        actor,
+        summaryAr: `طباعة وحفظ نسخة السند رقم v${nextVersion} (${language.toUpperCase()}) للمعاينة فقط`,
+        summaryEn: `Printed & archived receipt copy v${nextVersion} (${language.toUpperCase()}) for preview only`,
+        nowIso,
+      });
+      const prevAudit = Array.isArray(existing.auditTrail) ? existing.auditTrail : [];
+
+      tx.set(
+        docRef,
+        {
+          attachments: nextAtts,
+          printedReceiptCount: nextVersion,
+          lastPrintedAt: nowIso,
+          lastPrintedBy: actor.effectiveUserName,
+          ...(resolvedMediaRefs.cheque ? { hasSignedChequeCopy: true } : {}),
+          ...(resolvedMediaRefs.idFront || resolvedMediaRefs.idBack ? { hasRecipientIdCopy: true } : {}),
+          updatedAt: nowIso,
+          auditTrail: [...prevAudit, auditEntry],
+        },
+        { merge: true }
+      );
+
+      return { version: nextVersion, attachment: printedEntry, attachmentsCount: nextAtts.length };
+    });
+
+    return {
+      success: true,
+      targetCollection,
+      targetDocId,
+      ...res,
+    };
+  }
+);
+
 export const financeSignOffBankStatement = onCall(
   { region: "me-central1", cors: ALLOWED_CORS_ORIGINS, maxInstances: 10 },
   async (request) => {

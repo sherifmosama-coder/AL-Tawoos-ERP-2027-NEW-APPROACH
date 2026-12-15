@@ -49,6 +49,8 @@ import SearchableSelect from './SearchableSelect';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import WhtNotePrintSlip from './WhtNotePrintSlip';
 import SupplierPaymentPrintSlip from './SupplierPaymentPrintSlip';
+import AttachmentViewerModal from './AttachmentViewerModal';
+import { partitionRecordAttachments } from '../utils/printedReceiptArchiveHelpers';
 import FolderTabs from './FolderTabs';
 import CashVoucherModal from './CashVoucherModal';
 import ClientReceivablesSubTab from './ClientReceivablesSubTab';
@@ -218,8 +220,9 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   // WHT Certificate Print Modal State
   const [activeWhtSlip, setActiveWhtSlip] = useState(null);
 
-  // Supplier Payment Acknowledgment Printout State
+  // Supplier Payment Acknowledgment Printout & Preview State
   const [activePaymentSlip, setActivePaymentSlip] = useState(null);
+  const [previewAttachmentState, setPreviewAttachmentState] = useState({ att: null, recordAttachments: [] });
   const [pendingPrintRequest, setPendingPrintRequest] = useState(() => {
     const pre = typeof window !== 'undefined' ? window.__appFocusDuesTracking : null;
     if (pre?.printVoucher) {
@@ -2128,6 +2131,49 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               >
                                 {isAr ? 'المصدر' : 'Source'}
                               </button>
+                              {Array.isArray(p.raw?.attachments) && p.raw.attachments.length > 0 && (() => {
+                                const { standaloneMedia, printedReceipts } = partitionRecordAttachments(p.raw.attachments);
+                                return (
+                                  <>
+                                    {standaloneMedia.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewAttachmentState({
+                                            att:
+                                              standaloneMedia.find((a) => a.kind === 'cheque_copy') ||
+                                              standaloneMedia.find((a) => String(a.kind || '').startsWith('recipient_id')) ||
+                                              standaloneMedia[0],
+                                            recordAttachments: p.raw.attachments,
+                                          })
+                                        }
+                                        title={isAr ? 'معاينة صور الشيك / البطاقة المستقلة' : 'View standalone ID/Cheque media'}
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                                      >
+                                        <Paperclip className="h-3 w-3" />
+                                        <span>{standaloneMedia.length}</span>
+                                      </button>
+                                    )}
+                                    {printedReceipts.map((prn) => (
+                                      <button
+                                        key={prn.id || prn.version}
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewAttachmentState({
+                                            att: prn,
+                                            recordAttachments: p.raw.attachments,
+                                          })
+                                        }
+                                        title={isAr ? `نسخة مطبوعة v${prn.version} — للمعاينة فقط` : `Printed Voucher v${prn.version} (Preview Only)`}
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-200 text-[10px] font-extrabold font-mono cursor-pointer"
+                                      >
+                                        <Printer className="h-2.5 w-2.5" />
+                                        <span>v{prn.version}</span>
+                                      </button>
+                                    ))}
+                                  </>
+                                );
+                              })()}
                             </div>
                           </td>
                         </tr>
@@ -3428,6 +3474,14 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
           isAr={isAr}
         />
       )}
+
+      {/* Standalone Cheque/ID & Archived Preview-Only Printed Receipt Modal */}
+      <AttachmentViewerModal
+        attachment={previewAttachmentState.att}
+        recordAttachments={previewAttachmentState.recordAttachments}
+        isOpen={Boolean(previewAttachmentState.att)}
+        onClose={() => setPreviewAttachmentState({ att: null, recordAttachments: [] })}
+      />
     </div>
   );
 }

@@ -71,6 +71,7 @@ import VoucherAuditLogModal from './VoucherAuditLogModal.jsx';
 import EditCashVoucherModal from './EditCashVoucherModal.jsx';
 import AttachmentViewerModal from './AttachmentViewerModal.jsx';
 import CashVoucherApprovalModal from './CashVoucherApprovalModal.jsx';
+import { PRINTED_RECEIPT_KIND } from '../utils/printedReceiptArchiveHelpers.js';
 import { highlightTargetRow } from '../utils/notificationEngine.js';
 import {
   isClientCashReceipt,
@@ -284,6 +285,7 @@ export default function CashSafesMaster({
   const [selectedVoucherForAudit, setSelectedVoucherForAudit] = useState(null);
   const [selectedVoucherForEdit, setSelectedVoucherForEdit] = useState(null);
   const [selectedAttachmentForView, setSelectedAttachmentForView] = useState(null);
+  const [selectedAttachmentRecordList, setSelectedAttachmentRecordList] = useState([]);
   const [hoveredAttachmentInfo, setHoveredAttachmentInfo] = useState(null); // { att, rect, isImg, isPdf, url, name }
   const [treasuryConfig, setTreasuryConfig] = useState(null);
   const [approvalModal, setApprovalModal] = useState({ isOpen: false, voucher: null, initialMode: 'approve' });
@@ -1778,35 +1780,45 @@ export default function CashSafesMaster({
                               return (
                                 <div className="flex items-center justify-center gap-1.5 flex-wrap">
                                   {rawAttachments.map((att, attIdx) => {
+                                    const isPrintedVer = typeof att === 'object' && att.kind === PRINTED_RECEIPT_KIND;
                                     const url = typeof att === 'string' ? att : (att.url || att.dataUrl || '');
                                     const name = typeof att === 'string' ? `مستند ${attIdx + 1}` : (att.name || `مستند ${attIdx + 1}`);
-                                    const type = typeof att === 'object' ? (att.type || '') : '';
-                                    const isImg = type.startsWith('image/') || url.startsWith('data:image/') || /\.(png|jpe?g|webp|gif|svg)$/i.test(url) || /\.(png|jpe?g|webp|gif|svg)$/i.test(name);
-                                    const isPdf = type === 'application/pdf' || url.startsWith('data:application/pdf') || /\.pdf$/i.test(url) || /\.pdf$/i.test(name);
+                                    const type = typeof att === 'object' ? (att.type || att.mimeType || '') : '';
+                                    const isImg = !isPrintedVer && (type.startsWith('image/') || url.startsWith('data:image/') || /\.(png|jpe?g|webp|gif|svg)$/i.test(url) || /\.(png|jpe?g|webp|gif|svg)$/i.test(name));
+                                    const isPdf = !isPrintedVer && (type === 'application/pdf' || url.startsWith('data:application/pdf') || /\.pdf$/i.test(url) || /\.pdf$/i.test(name));
 
                                     return (
                                       <button
-                                        key={attIdx}
+                                        key={att.id || attIdx}
                                         type="button"
                                         onClick={() => {
                                           setHoveredAttachmentInfo(null);
+                                          setSelectedAttachmentRecordList(rawAttachments);
                                           setSelectedAttachmentForView(att);
                                         }}
                                         onMouseEnter={(e) => {
+                                          if (isPrintedVer) return;
                                           const rect = e.currentTarget.getBoundingClientRect();
                                           setHoveredAttachmentInfo({ att, rect, isImg, isPdf, url, name });
                                         }}
                                         onMouseLeave={() => setHoveredAttachmentInfo(null)}
-                                        className={`p-1.5 rounded-lg border transition cursor-pointer flex items-center justify-center ${
-                                          isImg
+                                        className={`p-1.5 rounded-lg border transition cursor-pointer flex items-center justify-center gap-0.5 ${
+                                          isPrintedVer
+                                            ? 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100 hover:border-violet-300'
+                                            : isImg
                                             ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 hover:border-blue-300'
                                             : isPdf
                                             ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 hover:border-rose-300'
                                             : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
                                         }`}
-                                        title={name}
+                                        title={isPrintedVer ? (isAr ? `نسخة مطبوعة v${att.version || 1} — للمعاينة فقط` : `Printed Voucher v${att.version || 1} (Preview Only)`) : name}
                                       >
-                                        {isImg ? (
+                                        {isPrintedVer ? (
+                                          <>
+                                            <Printer className="h-3 w-3" />
+                                            <span className="font-mono text-[10px] font-black">v{att.version || 1}</span>
+                                          </>
+                                        ) : isImg ? (
                                           <FileImage className="h-3.5 w-3.5" />
                                         ) : isPdf ? (
                                           <FileText className="h-3.5 w-3.5" />
@@ -2215,8 +2227,12 @@ export default function CashSafesMaster({
       {selectedAttachmentForView && (
         <AttachmentViewerModal
           attachment={selectedAttachmentForView}
+          recordAttachments={selectedAttachmentRecordList}
           isOpen={Boolean(selectedAttachmentForView)}
-          onClose={() => setSelectedAttachmentForView(null)}
+          onClose={() => {
+            setSelectedAttachmentForView(null);
+            setSelectedAttachmentRecordList([]);
+          }}
         />
       )}
 

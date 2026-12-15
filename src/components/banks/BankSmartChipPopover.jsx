@@ -16,7 +16,10 @@ import {
   FileSpreadsheet,
   Loader2,
   ArrowRightLeft,
+  Printer,
+  Lock,
 } from 'lucide-react';
+import { partitionRecordAttachments } from '../../utils/printedReceiptArchiveHelpers';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import {
@@ -238,6 +241,7 @@ export default function BankSmartChipPopover({
   const editableNow = canEdit && !isLocked && !isMirror;
   const bankGl = resolveBankAccountGlCode(account || {}, accountingLinks, accountsList);
   const attachments = Array.isArray(tx.attachments) ? tx.attachments : [];
+  const { standaloneMedia, printedReceipts } = partitionRecordAttachments(attachments);
 
   return createPortal(
     <div
@@ -588,21 +592,52 @@ export default function BankSmartChipPopover({
               </button>
             )}
 
-            {attachments.length > 0 && (
+            {standaloneMedia.length > 0 && (
               <div className="space-y-1">
                 <span className="text-[10px] font-extrabold text-slate-500 block">
-                  {isAr ? `المرفقات (${attachments.length}):` : `Attachments (${attachments.length}):`}
+                  {isAr ? `المرفقات والصور المستقلة (${standaloneMedia.length}):` : `Standalone Media & Docs (${standaloneMedia.length}):`}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {attachments.map((att, idx) => (
+                  {standaloneMedia.map((att, idx) => (
                     <button
-                      key={idx}
+                      key={att.id || idx}
                       type="button"
-                      onClick={() => onOpenAttachment(att)}
+                      onClick={() => onOpenAttachment(att, attachments)}
                       className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer max-w-full truncate"
                     >
                       <Paperclip className="h-3 w-3 shrink-0" />
                       <span className="truncate">{att.name || `Doc ${idx + 1}`}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {printedReceipts.length > 0 && (
+              <div className="space-y-1 pt-1 border-t border-slate-100">
+                <span className="text-[10px] font-extrabold text-violet-800 flex items-center gap-1">
+                  <Lock className="h-3 w-3 shrink-0" />
+                  <span>
+                    {isAr
+                      ? `الإيصالات المطبوعة — للمعاينة فقط (${printedReceipts.length}):`
+                      : `Printed Vouchers — Preview Only (${printedReceipts.length}):`}
+                  </span>
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {printedReceipts.map((prn, idx) => (
+                    <button
+                      key={prn.id || idx}
+                      type="button"
+                      onClick={() => onOpenAttachment(prn, attachments)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-200 text-[10px] font-extrabold cursor-pointer"
+                    >
+                      <Printer className="h-3 w-3 shrink-0 text-violet-700" />
+                      <span className="font-mono">v{prn.version || idx + 1}</span>
+                      {prn.printedAt && (
+                        <span className="text-[9px] font-normal text-violet-700 font-mono">
+                          ({String(prn.printedAt).slice(0, 10)})
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>

@@ -43,6 +43,7 @@ import AdaptiveSelect from './AdaptiveSelect';
 import BankGroupAvatar from './BankGroupAvatar';
 import AttachmentViewerModal from '../AttachmentViewerModal';
 import SupplierPaymentPrintSlip from '../SupplierPaymentPrintSlip';
+import { partitionRecordAttachments } from '../../utils/printedReceiptArchiveHelpers';
 import FolderTabs from '../FolderTabs';
 
 const STATUS_BADGE = {
@@ -123,6 +124,7 @@ export default function BankChequesWorkspace({
   const canEditBooks = Boolean(canManageChequeBooks || canConfigureBanks);
   const canCalibrate = Boolean(canCalibrateChequeTemplates || canConfigureBanks);
   const [previewAttachment, setPreviewAttachment] = useState(null);
+  const [previewRecordAttachments, setPreviewRecordAttachments] = useState([]);
   const [printVoucherCheque, setPrintVoucherCheque] = useState(null);
   const [uploadingChequeTxId, setUploadingChequeTxId] = useState('');
   const [localViewMode, setLocalViewMode] = useState('register'); // 'register' | 'books' | 'studio'
@@ -1165,20 +1167,45 @@ export default function BankChequesWorkspace({
                                 </button>
                               )}
 
-                              {Array.isArray(tx.attachments) && tx.attachments.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const copy = tx.attachments.find((a) => a.kind === 'cheque_copy') || tx.attachments[0];
-                                    setPreviewAttachment(copy);
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold cursor-pointer"
-                                  title={isAr ? 'معاينة صورة الشيك المرفقة' : 'View attached cheque copy'}
-                                >
-                                  <Paperclip className="h-3 w-3" />
-                                  <span>{tx.attachments.length}</span>
-                                </button>
-                              )}
+                              {Array.isArray(tx.attachments) && tx.attachments.length > 0 && (() => {
+                                const { standaloneMedia, printedReceipts } = partitionRecordAttachments(tx.attachments);
+                                return (
+                                  <div className="inline-flex items-center gap-1 flex-wrap">
+                                    {standaloneMedia.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const copy =
+                                            standaloneMedia.find((a) => a.kind === 'cheque_copy') ||
+                                            standaloneMedia[0];
+                                          setPreviewRecordAttachments(tx.attachments);
+                                          setPreviewAttachment(copy);
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                                        title={isAr ? 'معاينة صور الشيك / البطاقة المرفقة' : 'View attached standalone cheque/ID copy'}
+                                      >
+                                        <Paperclip className="h-3 w-3" />
+                                        <span>{standaloneMedia.length}</span>
+                                      </button>
+                                    )}
+                                    {printedReceipts.map((prn) => (
+                                      <button
+                                        key={prn.id || prn.version}
+                                        type="button"
+                                        onClick={() => {
+                                          setPreviewRecordAttachments(tx.attachments);
+                                          setPreviewAttachment(prn);
+                                        }}
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 text-[10px] font-extrabold font-mono cursor-pointer"
+                                        title={isAr ? `إيصال مطبوع v${prn.version} — للمعاينة فقط` : `Printed receipt v${prn.version} (Preview Only)`}
+                                      >
+                                        <Printer className="h-2.5 w-2.5" />
+                                        <span>v{prn.version}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
 
                               {canUploadChequeCopy && (
                                 <label
@@ -2145,11 +2172,15 @@ export default function BankChequesWorkspace({
           </div>
         </div>
       )}
-      {/* Attachment Viewer for Signed Cheque Copy */}
+      {/* Attachment Viewer for Signed Cheque Copy & Archived Printouts */}
       <AttachmentViewerModal
         attachment={previewAttachment}
+        recordAttachments={previewRecordAttachments}
         isOpen={Boolean(previewAttachment)}
-        onClose={() => setPreviewAttachment(null)}
+        onClose={() => {
+          setPreviewAttachment(null);
+          setPreviewRecordAttachments([]);
+        }}
       />
 
       {/* Supplier Cheque Receipt & Acknowledgment Voucher Printout */}

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -24,10 +24,15 @@ import { useCompanyProfile } from '../hooks/useCompanyProfile.js';
 import VatNumberDisplay from './VatNumberDisplay.jsx';
 import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal.jsx';
 import MobileDeepLinkQrButton from './MobileDeepLinkQrButton.jsx';
+import AttachmentViewerModal from './AttachmentViewerModal.jsx';
 import {
   ID_CARD_FRAME_ASPECT,
   resolveSupplierPaymentPrintMeta,
 } from '../utils/supplierVoucherPrintHelpers.js';
+import {
+  partitionRecordAttachments,
+  tokenizeSlipHtmlForArchive,
+} from '../utils/printedReceiptArchiveHelpers.js';
 
 export default function CashVoucherPrintSlip({
   voucher,
@@ -50,6 +55,8 @@ export default function CashVoucherPrintSlip({
   const [captureModalKind, setCaptureModalKind] = useState(''); // '' | 'recipient_id_front' | 'recipient_id_back'
   const [isAttachingCopy, setIsAttachingCopy] = useState(false);
   const [attachStatusMsg, setAttachStatusMsg] = useState({ type: '', text: '' });
+  const [previewPrintedAtt, setPreviewPrintedAtt] = useState(null);
+  const printContainerRef = useRef(null);
 
   useEffect(() => {
     setModalIsAr(appIsAr);
@@ -113,6 +120,11 @@ export default function CashVoucherPrintSlip({
     [liveVoucher, includeRecipientId]
   );
 
+  const { printedReceipts: archivedPrintouts } = useMemo(
+    () => partitionRecordAttachments(liveVoucher?.attachments || []),
+    [liveVoucher]
+  );
+
   if (!liveVoucher) return null;
 
   const isAr = modalIsAr;
@@ -124,7 +136,46 @@ export default function CashVoucherPrintSlip({
   const tafqeetText = tafqeetArabic(liveVoucher.amount, liveVoucher.currency || 'EGP');
 
   const handlePrint = () => {
+    const rawHtml = printContainerRef.current?.outerHTML || '';
     window.print();
+    if (!liveVoucher?.id || !rawHtml) return;
+
+    const { htmlTemplate, mediaRefs, fallbackMedia } = tokenizeSlipHtmlForArchive({
+      rawHtml,
+      idFrontSrc: includeRecipientId ? idMediaMeta.resolvedRecipientIdFrontImage : '',
+      idBackSrc: includeRecipientId ? idMediaMeta.resolvedRecipientIdBackImage : '',
+      recordAttachments: liveVoucher.attachments || [],
+    });
+
+    const fn = httpsCallable(functions, 'financeArchivePrintedVoucher');
+    fn({
+      targetCollection: 'cash_transactions',
+      targetDocId: liveVoucher.id,
+      slipType: 'cash_voucher',
+      language: isAr ? 'ar' : 'en',
+      splitRatio: '1:1',
+      htmlTemplate,
+      mediaRefs,
+      fallbackMedia,
+      currentUser,
+    })
+      .then((res) => {
+        const ver = res?.data?.version;
+        setAttachStatusMsg({
+          type: 'success',
+          text: isAr
+            ? `تم حفظ النسخة المطبوعة رقم v${ver || (archivedPrintouts.length + 1)} على السند للمعاينة فقط ✓`
+            : `Archived printed copy v${ver || (archivedPrintouts.length + 1)} (Preview Only) ✓`,
+        });
+      })
+      .catch((err) => {
+        setAttachStatusMsg({
+          type: 'error',
+          text:
+            err?.message ||
+            (isAr ? 'تعذر حفظ نسخة المعاينة من الطباعة.' : 'Could not archive printed copy.'),
+        });
+      });
   };
 
   const handleFrameCaptured = async (capturedAtt) => {
@@ -362,6 +413,25 @@ export default function CashVoucherPrintSlip({
             buttonLabelEn="Mobile QR"
           />
 
+          {archivedPrintouts.length > 0 && (
+            <div className="flex items-center gap-1 bg-slate-800 border border-violet-500/40 px-2 py-1 rounded-xl">
+              <span className="text-[10px] font-bold text-violet-300">
+                {isAr ? 'نسخ:' : 'Printed:'}
+              </span>
+              {archivedPrintouts.map((prn) => (
+                <button
+                  key={prn.id || prn.version}
+                  type="button"
+                  onClick={() => setPreviewPrintedAtt(prn)}
+                  title={isAr ? 'معاينة فقط' : 'Preview Only'}
+                  className="px-1.5 py-0.5 rounded bg-violet-500/20 hover:bg-violet-600 text-violet-200 font-mono text-[10px] font-bold cursor-pointer"
+                >
+                  v{prn.version}
+                </button>
+              ))}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => setModalIsAr((prev) => !prev)}
@@ -417,6 +487,7 @@ export default function CashVoucherPrintSlip({
 
         {/* A4 Printable Document Container - Fitted to single portrait A4 */}
         <div
+          ref={printContainerRef}
           id="printable-cash-voucher"
           className="bg-white text-slate-900 w-full max-w-[210mm] max-h-[297mm] p-6 sm:p-7 rounded-2xl shadow-2xl border border-slate-200 text-right font-sans my-auto print:my-0 flex flex-col justify-between print:border-none print:shadow-none print:p-0 print:m-0 print:max-w-none print:w-full print:rounded-none"
           dir={isAr ? 'rtl' : 'ltr'}
@@ -730,6 +801,14 @@ export default function CashVoucherPrintSlip({
         onCaptured={handleFrameCaptured}
         isSaving={isAttachingCopy}
         isAr={isAr}
+      />
+
+      {/* Preview-Only Reader for Archived Printed Versions */}
+      <AttachmentViewerModal
+        attachment={previewPrintedAtt}
+        recordAttachments={liveVoucher?.attachments || []}
+        isOpen={Boolean(previewPrintedAtt)}
+        onClose={() => setPreviewPrintedAtt(null)}
       />
     </div>,
     document.body
