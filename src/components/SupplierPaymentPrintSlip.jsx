@@ -11,33 +11,52 @@ import {
   Vault,
   FileText,
   Image as ImageIcon,
+  QrCode,
+  CreditCard,
+  Copy,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase';
 import { tafqeetArabic } from '../utils/tafqeet';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal';
-import { resolveSupplierPaymentPrintMeta } from '../utils/supplierVoucherPrintHelpers';
+import {
+  ID_CARD_FRAME_ASPECT,
+  buildSupplierVoucherQrUrl,
+  resolveSupplierPaymentPrintMeta,
+} from '../utils/supplierVoucherPrintHelpers';
 
 export default function SupplierPaymentPrintSlip({
   isOpen = false,
   onClose = () => {},
   voucherTarget = null,
   supplier = null,
+  originTab = '',
   currentUser = {},
   isAr = true,
 }) {
   const { companyProfile } = useCompanyProfile();
 
   const [bankDoc, setBankDoc] = useState(null);
+  const [cashDoc, setCashDoc] = useState(null);
   const [batchDoc, setBatchDoc] = useState(null);
   const [fetchedSupplier, setFetchedSupplier] = useState(null);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [qrTargetUrl, setQrTargetUrl] = useState('');
+  const [showMobileQrPanel, setShowMobileQrPanel] = useState(false);
+  const [copiedQrUrl, setCopiedQrUrl] = useState(false);
+
   const [selectedImageUrl, setSelectedImageUrl] = useState('');
   const [capturedLocalAtt, setCapturedLocalAtt] = useState(null);
-  const [isCaptureModalOpen, setIsCaptureModalOpen] = useState(false);
+  const [selectedRecipientIdUrl, setSelectedRecipientIdUrl] = useState('');
+  const [capturedLocalIdAtt, setCapturedLocalIdAtt] = useState(null);
+  const [includeRecipientId, setIncludeRecipientId] = useState(true);
+
+  const [captureModalKind, setCaptureModalKind] = useState(''); // '' | 'cheque' | 'recipient_id'
   const [isAttachingCopy, setIsAttachingCopy] = useState(false);
   const [attachStatusMsg, setAttachStatusMsg] = useState({ type: '', text: '' });
 
@@ -48,9 +67,19 @@ export default function SupplierPaymentPrintSlip({
       ''
   ).trim();
 
+  const cashTxId = String(
+    voucherTarget?.cashTxId ||
+      ((voucherTarget?.sourceType === 'cash_voucher' || voucherTarget?.sourceType === 'cash_tx')
+        ? voucherTarget?.sourceId
+        : '') ||
+      batchDoc?.linkedCashTxId ||
+      ''
+  ).trim();
+
   const duesBatchId = String(
     voucherTarget?.duesBatchId ||
       bankDoc?.duesBatchId ||
+      cashDoc?.duesBatchId ||
       (voucherTarget?.sourceType === 'dues_batch' ? voucherTarget?.sourceId : '') ||
       ''
   ).trim();
@@ -59,94 +88,138 @@ export default function SupplierPaymentPrintSlip({
     supplier?.id ||
       voucherTarget?.supplierId ||
       bankDoc?.partnerId ||
+      cashDoc?.partnerId ||
       batchDoc?.supplierId ||
       ''
   ).trim();
 
+  // Live Firestore subscriptions so photos captured on mobile via QR appear immediately on desktop
   useEffect(() => {
     if (!isOpen || !voucherTarget) {
       setBankDoc(null);
+      setCashDoc(null);
       setBatchDoc(null);
       setFetchedSupplier(null);
       setSelectedImageUrl('');
       setCapturedLocalAtt(null);
+      setSelectedRecipientIdUrl('');
+      setCapturedLocalIdAtt(null);
+      setIncludeRecipientId(true);
+      setShowMobileQrPanel(false);
+      setCopiedQrUrl(false);
       setAttachStatusMsg({ type: '', text: '' });
       return undefined;
     }
 
-    let cancelled = false;
-    async function hydrateContext() {
-      const targetBankId = String(
-        voucherTarget.bankTxId ||
-          (voucherTarget.sourceType === 'bank_tx' ? voucherTarget.sourceId : '') ||
-          ''
-      ).trim();
-      const targetBatchId = String(
-        voucherTarget.duesBatchId ||
-          (voucherTarget.sourceType === 'dues_batch' ? voucherTarget.sourceId : '') ||
-          ''
-      ).trim();
-
-      try {
-        const [bSnap, dSnap] = await Promise.all([
-          targetBankId ? getDoc(doc(db, 'bank_transactions', targetBankId)).catch(() => null) : Promise.resolve(null),
-          targetBatchId ? getDoc(doc(db, 'dues_batches', targetBatchId)).catch(() => null) : Promise.resolve(null),
-        ]);
-        if (cancelled) return;
-        const bData = bSnap && bSnap.exists() ? { id: bSnap.id, ...bSnap.data() } : null;
-        const dData = dSnap && dSnap.exists() ? { id: dSnap.id, ...dSnap.data() } : null;
-        setBankDoc(bData);
-        setBatchDoc(dData);
-
-        const resolvedSupId = String(
-          supplier?.id || voucherTarget.supplierId || bData?.partnerId || dData?.supplierId || ''
-        ).trim();
-        if (!supplier && resolvedSupId) {
-          const sSnap = await getDoc(doc(db, 'suppliers', resolvedSupId)).catch(() => null);
-          if (!cancelled && sSnap && sSnap.exists()) {
-            setFetchedSupplier({ id: sSnap.id, ...sSnap.data() });
-          }
-        }
-      } catch {
-        // Ignore enrichment fetch failures; inline props still render
-      }
+    const unsubs = [];
+    if (bankTxId) {
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'bank_transactions', bankTxId),
+          (snap) => setBankDoc(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+          () => {}
+        )
+      );
+    } else {
+      setBankDoc(null);
     }
 
-    hydrateContext();
+    if (cashTxId) {
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'cash_transactions', cashTxId),
+          (snap) => setCashDoc(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+          () => {}
+        )
+      );
+    } else {
+      setCashDoc(null);
+    }
+
+    if (duesBatchId) {
+      unsubs.push(
+        onSnapshot(
+          doc(db, 'dues_batches', duesBatchId),
+          (snap) => setBatchDoc(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+          () => {}
+        )
+      );
+    } else {
+      setBatchDoc(null);
+    }
+
+    return () => {
+      unsubs.forEach((fn) => {
+        try {
+          fn();
+        } catch {
+          // ignore unsubscribe failure
+        }
+      });
+    };
+  }, [isOpen, voucherTarget, bankTxId, cashTxId, duesBatchId]);
+
+  useEffect(() => {
+    if (!isOpen || supplier || !supplierId) return undefined;
+    let cancelled = false;
+    getDoc(doc(db, 'suppliers', supplierId))
+      .then((sSnap) => {
+        if (!cancelled && sSnap && sSnap.exists()) {
+          setFetchedSupplier({ id: sSnap.id, ...sSnap.data() });
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [isOpen, voucherTarget, supplier]);
+  }, [isOpen, supplier, supplierId]);
 
   useEffect(() => {
     if (!isOpen || !voucherTarget) return;
     const origin =
       typeof window !== 'undefined' ? window.location.origin : 'https://al-tawoos-erp.web.app';
-    const docId = voucherTarget.sourceId || bankTxId || duesBatchId || 'PAY';
-    const link = bankTxId
-      ? `${origin}/?tab=banks&subTab=journal&txId=${encodeURIComponent(bankTxId)}`
-      : `${origin}/?tab=dues_tracking&subTab=suppliers&recordId=${encodeURIComponent(docId)}`;
-    generateQRCodeDataURL(link, { width: 128, margin: 1, errorCorrectionLevel: 'M' }).then(setQrDataUrl);
-  }, [isOpen, voucherTarget, bankTxId, duesBatchId]);
+    const link = buildSupplierVoucherQrUrl({
+      origin,
+      originTab,
+      bankTxId,
+      duesBatchId,
+      cashTxId,
+      sourceType: voucherTarget.sourceType,
+      sourceId: voucherTarget.sourceId,
+    });
+    setQrTargetUrl(link);
+    if (link) {
+      generateQRCodeDataURL(link, { width: 192, margin: 1, errorCorrectionLevel: 'M' }).then(setQrDataUrl);
+    }
+  }, [isOpen, voucherTarget, originTab, bankTxId, duesBatchId, cashTxId]);
 
   const effectiveTarget = useMemo(() => {
     if (!voucherTarget) return null;
-    if (!capturedLocalAtt) return voucherTarget;
+    const localExtras = [];
+    if (capturedLocalAtt) localExtras.push(capturedLocalAtt);
+    if (capturedLocalIdAtt) localExtras.push(capturedLocalIdAtt);
+    if (localExtras.length === 0) return voucherTarget;
     return {
       ...voucherTarget,
-      attachments: [capturedLocalAtt, ...(Array.isArray(voucherTarget.attachments) ? voucherTarget.attachments : [])],
+      attachments: [
+        ...localExtras,
+        ...(Array.isArray(voucherTarget.attachments) ? voucherTarget.attachments : []),
+      ],
     };
-  }, [voucherTarget, capturedLocalAtt]);
+  }, [voucherTarget, capturedLocalAtt, capturedLocalIdAtt]);
 
   const printMeta = useMemo(
     () =>
       resolveSupplierPaymentPrintMeta({
         voucherTarget: effectiveTarget || {},
         bankDoc,
+        cashDoc,
         batchDoc,
         selectedImageUrl,
+        selectedRecipientIdUrl,
+        includeRecipientId,
       }),
-    [effectiveTarget, bankDoc, batchDoc, selectedImageUrl]
+    [effectiveTarget, bankDoc, cashDoc, batchDoc, selectedImageUrl, selectedRecipientIdUrl, includeRecipientId]
   );
 
   if (!isOpen || !voucherTarget || typeof document === 'undefined') return null;
@@ -158,18 +231,20 @@ export default function SupplierPaymentPrintSlip({
       voucherTarget.amount ??
         voucherTarget.grossAmount ??
         batchDoc?.netReleaseAmount ??
+        cashDoc?.amount ??
         bankDoc?.credit ??
         bankDoc?.debit ??
         0
     ) || 0
   );
-  const currency = voucherTarget.currency || bankDoc?.currency || 'EGP';
+  const currency = voucherTarget.currency || bankDoc?.currency || cashDoc?.currency || 'EGP';
   const tafqeetText = tafqeetArabic(amount, currency);
-  const docNumber = voucherTarget.sourceId || bankTxId || duesBatchId || '—';
+  const docNumber = voucherTarget.sourceId || bankTxId || cashTxId || duesBatchId || '—';
   const paymentDate =
     voucherTarget.paymentDate ||
     voucherTarget.date ||
     batchDoc?.paymentDate ||
+    cashDoc?.date ||
     bankDoc?.postingDate ||
     new Date().toISOString().slice(0, 10);
   const chequeDueDate =
@@ -189,6 +264,7 @@ export default function SupplierPaymentPrintSlip({
   const accountLabel =
     voucherTarget.accountLabel ||
     bankDoc?.bankAccountNameAr ||
+    cashDoc?.safeName ||
     batchDoc?.sourceLabel ||
     voucherTarget.bankAccountId ||
     '—';
@@ -197,6 +273,7 @@ export default function SupplierPaymentPrintSlip({
     activeSupplier.name ||
     voucherTarget.supplierName ||
     bankDoc?.partnerName ||
+    cashDoc?.partnerName ||
     batchDoc?.supplierName ||
     supplierId ||
     '—';
@@ -205,32 +282,62 @@ export default function SupplierPaymentPrintSlip({
     ? companyProfile.tradeNameAr || companyProfile.legalName
     : companyProfile.tradeNameEn || companyProfile.legalName;
 
-  const handleChequeCaptured = async (capturedAtt) => {
-    setCapturedLocalAtt({ ...capturedAtt, kind: 'cheque_copy', id: `LOCAL-${Date.now()}` });
-    setSelectedImageUrl(capturedAtt.dataUrl);
-    setIsCaptureModalOpen(false);
+  const handleFrameCaptured = async (capturedAtt) => {
+    const isIdMode = captureModalKind === 'recipient_id';
+    const mediaKind = isIdMode ? 'recipient_id' : 'cheque_copy';
+    const localObj = { ...capturedAtt, kind: mediaKind, id: `LOCAL-${Date.now()}` };
+
+    if (isIdMode) {
+      setCapturedLocalIdAtt(localObj);
+      setSelectedRecipientIdUrl(capturedAtt.dataUrl);
+      setIncludeRecipientId(true);
+    } else {
+      setCapturedLocalAtt(localObj);
+      setSelectedImageUrl(capturedAtt.dataUrl);
+    }
+    setCaptureModalKind('');
     setAttachStatusMsg({ type: '', text: '' });
 
-    if (!bankTxId) return;
+    const persistCollection = bankTxId
+      ? 'bank_transactions'
+      : cashTxId
+        ? 'cash_transactions'
+        : duesBatchId
+          ? 'dues_batches'
+          : '';
+    const persistDocId = bankTxId || cashTxId || duesBatchId;
+
+    if (!persistCollection || !persistDocId) return;
 
     setIsAttachingCopy(true);
     try {
       const fn = httpsCallable(functions, 'financeAttachChequeCopy');
       await fn({
-        txId: bankTxId,
+        txId: persistDocId,
+        targetCollection: persistCollection,
+        targetDocId: persistDocId,
+        mediaKind,
         attachment: capturedAtt,
         currentUser,
       });
       setAttachStatusMsg({
         type: 'success',
-        text: isAr
-          ? `تم حفظ صورة الشيك المؤطرة على الحركة (${bankTxId}) ✓`
-          : `Framed cheque copy archived on ${bankTxId} ✓`,
+        text: isIdMode
+          ? (isAr
+              ? `تم حفظ صورة بطاقة المستلم على السجل (${persistDocId}) ✓`
+              : `Recipient ID photo archived on ${persistDocId} ✓`)
+          : (isAr
+              ? `تم حفظ صورة الشيك المؤطرة على السجل (${persistDocId}) ✓`
+              : `Framed cheque copy archived on ${persistDocId} ✓`),
       });
     } catch (err) {
       setAttachStatusMsg({
         type: 'error',
-        text: err?.message || (isAr ? 'تعذر أرشفة الصورة في السجل لكنها جاهزة للطباعة.' : 'Could not archive image to record; ready for print.'),
+        text:
+          err?.message ||
+          (isAr
+            ? 'تعذر أرشفة الصورة في السجل لكنها جاهزة للطباعة.'
+            : 'Could not archive image to record; ready for print.'),
       });
     } finally {
       setIsAttachingCopy(false);
@@ -378,7 +485,7 @@ export default function SupplierPaymentPrintSlip({
             {printMeta.isCheque && (
               <div className="col-span-7 flex flex-col">
                 <div
-                  style={{ aspectRatio: '2.15 / 1', maxHeight: '54mm' }}
+                  style={{ aspectRatio: '2.15 / 1', maxHeight: '49mm' }}
                   className="w-full border border-slate-400 rounded-lg bg-white overflow-hidden flex items-center justify-center mx-auto"
                 >
                   {printMeta.resolvedSelectedImage ? (
@@ -403,28 +510,47 @@ export default function SupplierPaymentPrintSlip({
 
         {/* Bottom Acknowledgment & Signature Section (Signatures Only — No Stamps) */}
         {isOriginal ? (
-          <div className="pt-2 border-t border-slate-300 space-y-1.5 text-[9.5px]">
-            <p className="font-bold text-slate-800">
-              {isAr ? printMeta.undertakingAr : printMeta.undertakingEn}
-            </p>
-            <div className="grid grid-cols-12 gap-2 items-end pt-1 font-semibold text-slate-700">
-              <div className="col-span-4">
-                <span>{isAr ? 'اسم المستلم:' : 'Recipient:'}</span>
-                <div className="border-b border-dashed border-slate-400 mt-3.5" />
-              </div>
-              <div className="col-span-3">
-                <span>{isAr ? 'الرقم القومي:' : 'National ID:'}</span>
-                <div className="border-b border-dashed border-slate-400 mt-3.5" />
-              </div>
-              <div className="col-span-3">
-                <span>{isAr ? 'توقيع المستلم:' : 'Recipient Sign:'}</span>
-                <div className="border-b border-dashed border-slate-400 mt-3.5" />
-              </div>
-              <div className="col-span-2 text-center">
-                <span>{isAr ? 'المُسلِّم:' : 'Delivered By:'}</span>
-                <div className="border-b border-dashed border-slate-400 mt-3.5" />
+          <div className="pt-1.5 border-t border-slate-300 flex items-end justify-between gap-2.5 text-[9.5px]">
+            <div className="flex-1 min-w-0 space-y-1">
+              <p className="font-bold text-slate-800 truncate">
+                {isAr ? printMeta.undertakingAr : printMeta.undertakingEn}
+              </p>
+              <div className="grid grid-cols-12 gap-2 items-end pt-0.5 font-semibold text-slate-700">
+                <div className="col-span-4">
+                  <span>{isAr ? 'اسم المستلم:' : 'Recipient:'}</span>
+                  <div className="border-b border-dashed border-slate-400 mt-3" />
+                </div>
+                <div className="col-span-3">
+                  <span>{isAr ? 'الرقم القومي:' : 'National ID:'}</span>
+                  <div className="border-b border-dashed border-slate-400 mt-3" />
+                </div>
+                <div className="col-span-3">
+                  <span>{isAr ? 'توقيع المستلم:' : 'Recipient Sign:'}</span>
+                  <div className="border-b border-dashed border-slate-400 mt-3" />
+                </div>
+                <div className="col-span-2 text-center">
+                  <span>{isAr ? 'المُسلِّم:' : 'Delivered By:'}</span>
+                  <div className="border-b border-dashed border-slate-400 mt-3" />
+                </div>
               </div>
             </div>
+            {printMeta.resolvedRecipientIdImage && (
+              <div className="shrink-0 w-[33mm] flex flex-col items-center">
+                <div
+                  style={{ aspectRatio: `${ID_CARD_FRAME_ASPECT} / 1` }}
+                  className="w-[33mm] border border-slate-400 rounded overflow-hidden bg-white"
+                >
+                  <img
+                    src={printMeta.resolvedRecipientIdImage}
+                    alt="Recipient ID"
+                    className="w-full h-full object-contain bg-white"
+                  />
+                </div>
+                <span className="text-[7.5px] font-bold text-slate-500 leading-tight mt-0.5">
+                  {isAr ? 'صورة بطاقة المستلم' : 'Recipient ID'}
+                </span>
+              </div>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-8 pt-2 border-t border-slate-300 text-[10px] text-center">
@@ -521,6 +647,22 @@ export default function SupplierPaymentPrintSlip({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {qrDataUrl && (
+              <button
+                type="button"
+                onClick={() => setShowMobileQrPanel((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition border ${
+                  showMobileQrPanel
+                    ? 'bg-blue-600 text-white border-blue-500'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
+                }`}
+                title={isAr ? 'فتح هذه النافذة من الهاتف بكود QR للتصوير المباشر' : 'Open this printout on mobile via QR for live camera capture'}
+              >
+                <QrCode className="h-4 w-4 text-blue-300" />
+                <span>{isAr ? 'QR للموبايل' : 'Mobile QR'}</span>
+              </button>
+            )}
+
             {printMeta.isCheque && (
               <>
                 {printMeta.imageAttachments.length > 1 && (
@@ -546,7 +688,7 @@ export default function SupplierPaymentPrintSlip({
                 <button
                   type="button"
                   disabled={isAttachingCopy}
-                  onClick={() => setIsCaptureModalOpen(true)}
+                  onClick={() => setCaptureModalKind('cheque')}
                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition ${
                     printMeta.resolvedSelectedImage
                       ? 'bg-slate-700 hover:bg-slate-600 text-white border border-slate-600'
@@ -562,6 +704,69 @@ export default function SupplierPaymentPrintSlip({
                 </button>
               </>
             )}
+
+            {/* Optional Recipient National ID Capture (Available for ALL payment methods) */}
+            <div className="flex items-center gap-1">
+              {printMeta.recipientIdAttachments.length > 1 && (
+                <div className="flex items-center gap-1 bg-white/10 px-2 py-1 rounded-xl">
+                  <CreditCard className="h-3.5 w-3.5 text-emerald-300" />
+                  {printMeta.recipientIdAttachments.map((att, idx) => (
+                    <button
+                      key={att.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedRecipientIdUrl(att.dataUrl);
+                        setIncludeRecipientId(true);
+                      }}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer ${
+                        printMeta.resolvedRecipientIdImage === att.dataUrl
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-300 hover:bg-white/15'
+                      }`}
+                    >
+                      #{idx + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={isAttachingCopy}
+                onClick={() => setCaptureModalKind('recipient_id')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition border ${
+                  printMeta.recipientIdAttachments.length > 0
+                    ? 'bg-emerald-700/80 hover:bg-emerald-700 text-white border-emerald-500/60'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                }`}
+              >
+                <CreditCard className="h-4 w-4" />
+                <span>
+                  {printMeta.recipientIdAttachments.length > 0
+                    ? (isAr ? 'تحديث صورة البطاقة' : 'Update ID Photo')
+                    : (isAr ? 'صورة البطاقة (اختياري)' : 'ID Photo (Optional)')}
+                </span>
+              </button>
+
+              {printMeta.recipientIdAttachments.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setIncludeRecipientId((prev) => !prev)}
+                  title={
+                    includeRecipientId
+                      ? (isAr ? 'إخفاء صورة البطاقة من النسخة المطبوعة' : 'Hide ID photo from printout')
+                      : (isAr ? 'إظهار صورة البطاقة في النسخة المطبوعة' : 'Show ID photo on printout')
+                  }
+                  className={`p-2 rounded-xl border text-xs cursor-pointer transition ${
+                    includeRecipientId
+                      ? 'bg-emerald-600/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-600/35'
+                      : 'bg-slate-800 border-slate-600 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {includeRecipientId ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                </button>
+              )}
+            </div>
 
             <button
               type="button"
@@ -587,6 +792,60 @@ export default function SupplierPaymentPrintSlip({
             </button>
           </div>
         </div>
+
+        {/* Mobile Companion QR Panel (Screen Only) */}
+        {showMobileQrPanel && qrDataUrl && (
+          <div className="no-print-area px-5 py-3 border-b border-blue-200 bg-blue-50/90 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <img
+                src={qrDataUrl}
+                alt="Open Voucher on Mobile QR"
+                className="w-28 h-28 bg-white p-1.5 rounded-xl border border-blue-200 shadow-xs shrink-0"
+              />
+              <div className="space-y-1 text-xs max-w-md">
+                <div className="font-black text-blue-950 flex items-center gap-1.5">
+                  <QrCode className="h-4 w-4 text-blue-600" />
+                  <span>
+                    {isAr
+                      ? 'امسح الكود بهاتفك لفتح هذا السند مباشرة للتصوير'
+                      : 'Scan with your phone camera to open this exact voucher'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-700 leading-relaxed">
+                  {isAr
+                    ? 'بعد التقاط صورة الشيك أو بطاقة المستلم من الموبايل وحفظها، ستظهر تلقائياً في هذه النافذة فوراً دون إعادة تحميل.'
+                    : 'Once captured and archived from your phone, the Cheque or Recipient ID photo syncs live onto this desktop preview automatically.'}
+                </p>
+                {qrTargetUrl && (
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <span className="font-mono text-[10px] text-slate-500 truncate max-w-[260px]" dir="ltr">
+                      {qrTargetUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(qrTargetUrl);
+                        setCopiedQrUrl(true);
+                        setTimeout(() => setCopiedQrUrl(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer shrink-0"
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>{copiedQrUrl ? (isAr ? 'تم النسخ ✓' : 'Copied ✓') : (isAr ? 'نسخ الرابط' : 'Copy Link')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMobileQrPanel(false)}
+              className="text-xs font-bold text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              {isAr ? 'إغلاق QR' : 'Close QR'}
+            </button>
+          </div>
+        )}
 
         {/* Status / Cheque Enforcement Banner (Screen Only) */}
         {(attachStatusMsg.text || (printMeta.isCheque && !printMeta.resolvedSelectedImage)) && (
@@ -635,11 +894,12 @@ export default function SupplierPaymentPrintSlip({
         </div>
       </div>
 
-      {/* Interactive Cheque Frame Capture Modal */}
+      {/* Interactive Cheque / Recipient ID Frame Capture Modal */}
       <ChequeFrameCaptureModal
-        isOpen={isCaptureModalOpen}
-        onClose={() => setIsCaptureModalOpen(false)}
-        onCaptured={handleChequeCaptured}
+        isOpen={Boolean(captureModalKind)}
+        captureKind={captureModalKind || 'cheque'}
+        onClose={() => setCaptureModalKind('')}
+        onCaptured={handleFrameCaptured}
         isSaving={isAttachingCopy}
         isAr={isAr}
       />

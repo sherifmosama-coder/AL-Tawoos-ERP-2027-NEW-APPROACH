@@ -540,10 +540,17 @@ export default function App() {
       } else if (targetTab === 'banks' && targetModule !== 'master_data') {
         setActiveModule('finance');
         setActiveTab('banks');
+        const printVoucher = getParam('printVoucher');
+        const isPrintVoucher = printVoucher === '1' || printVoucher === 'true';
         if (recordId) {
+          if (isPrintVoucher && typeof window !== 'undefined') {
+            window.__appPrintBankTxId = recordId;
+          }
           setTimeout(() => {
             window.dispatchEvent(
-              new CustomEvent('app_focus_bank_tx', { detail: { txId: recordId, subTab: subTab || 'journal' } })
+              new CustomEvent('app_focus_bank_tx', {
+                detail: { txId: recordId, subTab: subTab || 'journal', printVoucher: isPrintVoucher },
+              })
             );
           }, 350);
         }
@@ -551,10 +558,29 @@ export default function App() {
         setActiveModule('finance');
         setActiveTab('dues_tracking');
         const clientId = getParam('clientId');
-        if (subTab || clientId || recordId) {
+        const printVoucher = getParam('printVoucher');
+        const printSrc = getParam('printSrc');
+        if (subTab || clientId || recordId || printVoucher) {
+          if (typeof window !== 'undefined') {
+            window.__appFocusDuesTracking = {
+              subTab: subTab || (printVoucher ? 'suppliers' : ''),
+              clientId,
+              recordId,
+              printVoucher,
+              printSrc,
+            };
+          }
           setTimeout(() => {
             window.dispatchEvent(
-              new CustomEvent('app_focus_dues_tracking', { detail: { subTab: subTab || '', clientId, recordId } })
+              new CustomEvent('app_focus_dues_tracking', {
+                detail: {
+                  subTab: subTab || (printVoucher ? 'suppliers' : ''),
+                  clientId,
+                  recordId,
+                  printVoucher,
+                  printSrc,
+                },
+              })
             );
           }, 350);
         }

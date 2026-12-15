@@ -192,6 +192,18 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
   // Supplier Payment Acknowledgment Printout State
   const [activePaymentSlip, setActivePaymentSlip] = useState(null);
+  const [pendingPrintRequest, setPendingPrintRequest] = useState(() => {
+    const pre = typeof window !== 'undefined' ? window.__appFocusDuesTracking : null;
+    if (pre?.printVoucher) {
+      const req = { id: pre.printVoucher, src: pre.printSrc || '' };
+      delete pre.printVoucher;
+      delete pre.printSrc;
+      return req;
+    }
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const pv = hp.get('printVoucher');
+    return pv ? { id: pv, src: hp.get('printSrc') || '' } : null;
+  });
 
   // Payment History Drawer/Modal for a specific Tranche
   const [historyModalTranche, setHistoryModalTranche] = useState(null);
@@ -274,6 +286,10 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
           setIsAllocModalOpen(true);
         }
       }
+      if (d.printVoucher) {
+        setActiveSubTab('suppliers');
+        setPendingPrintRequest({ id: d.printVoucher, src: d.printSrc || '' });
+      }
     };
     window.addEventListener('app_focus_dues_tracking', handleFocusEvent);
 
@@ -300,6 +316,147 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     });
     return map;
   }, [suppliers]);
+
+  // Deep-link auto-open for Supplier Payment Voucher Printout (from Mobile QR Scan)
+  useEffect(() => {
+    if (!pendingPrintRequest?.id) return undefined;
+    const targetId = String(pendingPrintRequest.id).trim();
+    const src = String(pendingPrintRequest.src || '').trim();
+
+    const openWithBankTx = (bTx, linkedBatch = null) => {
+      setActiveSubTab('suppliers');
+      setActivePaymentSlip({
+        voucherTarget: {
+          sourceType: 'bank_tx',
+          sourceId: bTx.id,
+          bankTxId: bTx.id,
+          duesBatchId: bTx.duesBatchId || linkedBatch?.id || '',
+          channel: String(bTx.tranxType || '').includes('cheque')
+            ? 'bank_cheque'
+            : 'bank_transfer',
+          tranxType: bTx.tranxType || '',
+          amount: Math.max(Number(bTx.credit) || 0, Number(bTx.debit) || 0),
+          currency: bTx.currency || 'EGP',
+          paymentDate: bTx.postingDate || '',
+          dueDate: bTx.chequeDueDate || bTx.expectedValueDate || '',
+          refNumber: bTx.chequeSerial || bTx.refNumber || '',
+          accountLabel: bTx.bankAccountNameAr || bTx.bankAccountId || '',
+          supplierId: bTx.partnerId || '',
+          supplierName: bTx.partnerName || '',
+          notes: bTx.description || '',
+          attachments: bTx.attachments || [],
+          allocatedItems: bTx.duesItems || linkedBatch?.allocatedItems || [],
+        },
+        supplier: suppliersById[bTx.partnerId] || null,
+      });
+      setPendingPrintRequest(null);
+    };
+
+    const openWithCashTx = (cTx, linkedBatch = null) => {
+      setActiveSubTab('suppliers');
+      setActivePaymentSlip({
+        voucherTarget: {
+          sourceType: 'cash_voucher',
+          sourceId: cTx.id,
+          bankTxId: '',
+          cashTxId: cTx.id,
+          duesBatchId: cTx.duesBatchId || linkedBatch?.id || '',
+          channel: 'cash_voucher',
+          amount: Number(cTx.amount || 0),
+          currency: cTx.currency || 'EGP',
+          paymentDate: cTx.date || '',
+          dueDate: '',
+          refNumber: cTx.refNumber || cTx.id || '',
+          accountLabel: cTx.safeName || '',
+          supplierId: cTx.partnerId || '',
+          supplierName: cTx.partnerName || '',
+          notes: cTx.notes || cTx.description || '',
+          attachments: cTx.attachments || [],
+          allocatedItems: linkedBatch?.allocatedItems || [],
+        },
+        supplier: suppliersById[cTx.partnerId] || null,
+      });
+      setPendingPrintRequest(null);
+    };
+
+    const openWithBatch = (b) => {
+      setActiveSubTab('suppliers');
+      setActivePaymentSlip({
+        voucherTarget: {
+          sourceType: b.linkedBankTxId ? 'bank_tx' : b.linkedCashTxId ? 'cash_voucher' : 'dues_batch',
+          sourceId: b.linkedBankTxId || b.linkedCashTxId || b.id,
+          bankTxId: b.linkedBankTxId || '',
+          cashTxId: b.linkedCashTxId || '',
+          duesBatchId: b.id,
+          channel:
+            b.paymentMethod === 'cheque'
+              ? 'bank_cheque'
+              : b.paymentMethod === 'cash'
+              ? 'cash_voucher'
+              : 'bank_transfer',
+          amount: Number(b.netReleaseAmount || 0),
+          paymentDate: b.paymentDate || '',
+          dueDate: b.chequeDueDate || '',
+          refNumber: b.chequeNumber || b.transferRefNumber || '',
+          accountLabel: b.sourceLabel || '',
+          supplierId: b.supplierId || '',
+          supplierName: b.supplierName || '',
+          notes: b.notes || '',
+          allocatedItems: b.allocatedItems || [],
+        },
+        supplier: suppliersById[b.supplierId] || null,
+      });
+      setPendingPrintRequest(null);
+    };
+
+    const matchedBank = bankTransactions.find((t) => t.id === targetId);
+    const matchedCash = cashTransactions.find((c) => c.id === targetId);
+    const matchedBatch = paymentBatches.find(
+      (b) => b.id === targetId || b.linkedBankTxId === targetId || b.linkedCashTxId === targetId
+    );
+
+    if (src === 'bank_tx' && matchedBank) {
+      openWithBankTx(matchedBank, matchedBatch || null);
+      return undefined;
+    }
+    if ((src === 'cash_voucher' || src === 'cash_tx') && matchedCash) {
+      openWithCashTx(matchedCash, matchedBatch || null);
+      return undefined;
+    }
+    if (matchedBank) {
+      openWithBankTx(matchedBank, matchedBatch || null);
+      return undefined;
+    }
+    if (matchedCash) {
+      openWithCashTx(matchedCash, matchedBatch || null);
+      return undefined;
+    }
+    if (matchedBatch) {
+      openWithBatch(matchedBatch);
+      return undefined;
+    }
+
+    if (loading) return undefined;
+    const timer = setTimeout(() => {
+      const inferredBankId = src === 'bank_tx' || targetId.startsWith('BNK-') ? targetId : '';
+      const inferredCashId = src === 'cash_voucher' || src === 'cash_tx' || targetId.startsWith('CSH-') || targetId.startsWith('VCH-') ? targetId : '';
+      const inferredBatchId = !inferredBankId && !inferredCashId ? targetId : '';
+      setActiveSubTab('suppliers');
+      setActivePaymentSlip({
+        voucherTarget: {
+          sourceType: src || (inferredBankId ? 'bank_tx' : inferredCashId ? 'cash_voucher' : 'dues_batch'),
+          sourceId: targetId,
+          bankTxId: inferredBankId,
+          cashTxId: inferredCashId,
+          duesBatchId: inferredBatchId,
+          channel: inferredCashId ? 'cash_voucher' : 'bank_transfer',
+        },
+        supplier: null,
+      });
+      setPendingPrintRequest(null);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [pendingPrintRequest, bankTransactions, cashTransactions, paymentBatches, suppliersById, loading]);
 
   // Core Tranche Allocation & Anti-Repayment Engine
   const allDuesRecords = useMemo(() => {
@@ -3253,7 +3410,14 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       {activePaymentSlip && (
         <SupplierPaymentPrintSlip
           isOpen={Boolean(activePaymentSlip)}
-          onClose={() => setActivePaymentSlip(null)}
+          onClose={() => {
+            setActivePaymentSlip(null);
+            syncTabHashParams(['dues_tracking', 'dues'], 'finance', (params) => {
+              params.delete('printVoucher');
+              params.delete('printSrc');
+            });
+          }}
+          originTab="dues_tracking"
           voucherTarget={activePaymentSlip.voucherTarget}
           supplier={activePaymentSlip.supplier}
           currentUser={currentUser}

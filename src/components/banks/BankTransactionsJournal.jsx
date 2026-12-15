@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
 import {
   Plus,
   Sparkles,
@@ -132,11 +133,22 @@ export default function BankTransactionsJournal({
       if (id) {
         if (typeof window !== 'undefined') delete window.__appFocusBankTxId;
         focusTx(id);
+        if (evt?.detail?.printVoucher) {
+          setPendingPrintTxId(id);
+        }
       }
     };
     window.addEventListener('app_focus_bank_tx', handler);
     return () => window.removeEventListener('app_focus_bank_tx', handler);
   }, []);
+
+  useEffect(() => {
+    if (!pendingPrintTxId || !Array.isArray(bankTransactions) || bankTransactions.length === 0) return;
+    const found = bankTransactions.find((t) => t.id === pendingPrintTxId);
+    if (!found) return;
+    setPrintVoucherTx(found);
+    setPendingPrintTxId('');
+  }, [pendingPrintTxId, bankTransactions]);
 
   useEffect(() => {
     if (!reconciliationContext?.bankAccountId) return;
@@ -178,6 +190,16 @@ export default function BankTransactionsJournal({
   const [reverseModal, setReverseModal] = useState({ tx: null, targetStatus: 'cancelled', reason: '' });
   const [previewAttachment, setPreviewAttachment] = useState(null);
   const [printVoucherTx, setPrintVoucherTx] = useState(null);
+  const [pendingPrintTxId, setPendingPrintTxId] = useState(() => {
+    if (typeof window !== 'undefined' && window.__appPrintBankTxId) {
+      const id = window.__appPrintBankTxId;
+      delete window.__appPrintBankTxId;
+      return id;
+    }
+    const hp = getScopedHashParams(['banks']);
+    const pv = hp.get('printVoucher');
+    return pv === '1' || pv === 'true' ? (hp.get('recordId') || '') : '';
+  });
   const [highlightedTxId, setHighlightedTxId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
@@ -1270,7 +1292,13 @@ export default function BankTransactionsJournal({
         return (
           <SupplierPaymentPrintSlip
             isOpen={Boolean(printVoucherTx)}
-            onClose={() => setPrintVoucherTx(null)}
+            onClose={() => {
+              setPrintVoucherTx(null);
+              syncTabHashParams(['banks'], 'finance', (params) => {
+                params.delete('printVoucher');
+              });
+            }}
+            originTab="banks"
             voucherTarget={{
               sourceType: 'bank_tx',
               sourceId: printVoucherTx.id,

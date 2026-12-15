@@ -3,16 +3,56 @@
  */
 
 export const CHEQUE_FRAME_ASPECT = 2.15;
+export const ID_CARD_FRAME_ASPECT = 1.585;
+
+/**
+ * Builds the canonical deep-link URL to open this exact voucher's print preview window directly
+ * (used by the desktop/mobile QR code on the voucher header/modal).
+ */
+export function buildSupplierVoucherQrUrl({
+  origin = '',
+  originTab = '',
+  bankTxId = '',
+  duesBatchId = '',
+  cashTxId = '',
+  sourceType = '',
+  sourceId = '',
+} = {}) {
+  const cleanOrigin = String(origin || '').replace(/\/+$/, '');
+  const cleanBankId = String(bankTxId || '').trim();
+  const cleanBatchId = String(duesBatchId || '').trim();
+  const cleanCashId = String(cashTxId || '').trim();
+  const cleanSrcId = String(sourceId || '').trim();
+  const cleanSrcType = String(sourceType || '').trim();
+
+  if (originTab === 'banks' && cleanBankId) {
+    return `${cleanOrigin}/#banks?module=finance&subTab=journal&recordId=${encodeURIComponent(cleanBankId)}&printVoucher=1`;
+  }
+
+  const targetVoucherId = cleanSrcId || cleanBankId || cleanCashId || cleanBatchId;
+  if (!targetVoucherId) return cleanOrigin || '';
+
+  const resolvedSrc =
+    cleanSrcType ||
+    (cleanBankId && !cleanCashId && !cleanBatchId
+      ? 'bank_tx'
+      : cleanCashId
+        ? 'cash_voucher'
+        : 'dues_batch');
+
+  return `${cleanOrigin}/#dues_tracking?module=finance&subTab=suppliers&printVoucher=${encodeURIComponent(targetVoucherId)}&printSrc=${encodeURIComponent(resolvedSrc)}`;
+}
 
 /**
  * Computes cover-fit scale and canvas translation/rotation metrics for positioning an image
- * inside a fixed 2.15:1 rectangular cheque frame.
+ * inside a fixed rectangular frame (`aspect` defaults to CHEQUE_FRAME_ASPECT 2.15:1 or ID_CARD_FRAME_ASPECT 1.585:1).
  */
 export function computeChequeFrameTransform({
   naturalWidth = 1000,
   naturalHeight = 500,
   frameWidth = 960,
-  frameHeight = Math.round(960 / CHEQUE_FRAME_ASPECT),
+  aspect = CHEQUE_FRAME_ASPECT,
+  frameHeight = Math.round(frameWidth / Math.max(0.1, Number(aspect) || CHEQUE_FRAME_ASPECT)),
   zoom = 1,
   rotationDeg = 0,
   panX = 0,
@@ -47,8 +87,11 @@ export function computeChequeFrameTransform({
 export function resolveSupplierPaymentPrintMeta({
   voucherTarget = {},
   bankDoc = null,
+  cashDoc = null,
   batchDoc = null,
   selectedImageUrl = '',
+  selectedRecipientIdUrl = '',
+  includeRecipientId = true,
 } = {}) {
   const channel = String(voucherTarget.channel || batchDoc?.paymentMethod || '').toLowerCase();
   const tranxType = String(bankDoc?.tranxType || voucherTarget.tranxType || '').toLowerCase();
@@ -65,11 +108,14 @@ export function resolveSupplierPaymentPrintMeta({
 
   const rawAttachments = [
     ...(Array.isArray(bankDoc?.attachments) ? bankDoc.attachments : []),
+    ...(Array.isArray(cashDoc?.attachments) ? cashDoc.attachments : []),
     ...(Array.isArray(voucherTarget.attachments) ? voucherTarget.attachments : []),
+    ...(Array.isArray(batchDoc?.attachments) ? batchDoc.attachments : []),
     ...(batchDoc?.attachment ? [batchDoc.attachment] : []),
   ];
   const seenUrls = new Set();
-  const imageAttachments = [];
+  const chequeAttachments = [];
+  const recipientIdAttachments = [];
   rawAttachments.forEach((att, idx) => {
     if (!att) return;
     const url = String(att.dataUrl || att.url || '').trim();
@@ -78,22 +124,31 @@ export function resolveSupplierPaymentPrintMeta({
     const isImage = mime.startsWith('image/') || url.startsWith('data:image/');
     if (!isImage) return;
     seenUrls.add(url);
-    imageAttachments.push({
+    const kind = att.kind || 'attachment';
+    const item = {
       id: att.id || `att-${idx}`,
-      name: att.name || `Cheque Copy ${idx + 1}`,
+      name: att.name || (kind === 'recipient_id' ? `Recipient ID ${idx + 1}` : `Cheque Copy ${idx + 1}`),
       dataUrl: url,
-      kind: att.kind || 'attachment',
-    });
+      kind,
+    };
+    if (kind === 'recipient_id') {
+      recipientIdAttachments.push(item);
+    } else {
+      chequeAttachments.push(item);
+    }
   });
 
-  imageAttachments.sort((a, b) => {
+  chequeAttachments.sort((a, b) => {
     if (a.kind === 'cheque_copy' && b.kind !== 'cheque_copy') return -1;
     if (b.kind === 'cheque_copy' && a.kind !== 'cheque_copy') return 1;
     return 0;
   });
 
   const resolvedSelectedImage =
-    selectedImageUrl || imageAttachments[0]?.dataUrl || '';
+    selectedImageUrl || chequeAttachments[0]?.dataUrl || '';
+  const resolvedRecipientIdImage = includeRecipientId === false
+    ? ''
+    : (selectedRecipientIdUrl || recipientIdAttachments[0]?.dataUrl || '');
 
   const canPrint = !isCheque || Boolean(resolvedSelectedImage);
 
@@ -116,8 +171,11 @@ export function resolveSupplierPaymentPrintMeta({
   return {
     isCheque,
     isCash,
-    imageAttachments,
+    imageAttachments: chequeAttachments,
+    chequeAttachments,
+    recipientIdAttachments,
     resolvedSelectedImage,
+    resolvedRecipientIdImage,
     canPrint,
     allocatedItems,
     undertakingAr,

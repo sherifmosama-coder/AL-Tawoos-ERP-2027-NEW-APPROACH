@@ -1705,31 +1705,42 @@ export const financeAttachChequeCopy = onCall(
     const caller = assertErpCaller(request);
     const data = request.data || {};
     const actor = resolveActorIdentity(caller, data.currentUser);
-    const txId = String(data.txId || "").trim();
+    const ALLOWED_COLLECTIONS = new Set(["bank_transactions", "cash_transactions", "dues_batches"]);
+    const rawCollection = String(data.targetCollection || "bank_transactions").trim();
+    const targetCollection = ALLOWED_COLLECTIONS.has(rawCollection) ? rawCollection : "";
+    const targetDocId = String(data.targetDocId || data.txId || "").trim();
+    const mediaKind = String(data.mediaKind || "cheque_copy").trim() === "recipient_id"
+      ? "recipient_id"
+      : "cheque_copy";
     const att = data.attachment || {};
 
-    if (!txId) {
-      throw new HttpsError("invalid-argument", "Transaction ID is required.");
+    if (!targetCollection) {
+      throw new HttpsError("invalid-argument", "Invalid targetCollection.");
+    }
+    if (!targetDocId) {
+      throw new HttpsError("invalid-argument", "Transaction/Voucher ID is required.");
     }
     const dataUrl = String(att.dataUrl || "");
     if (!dataUrl || !dataUrl.startsWith("data:")) {
       throw new HttpsError("invalid-argument", "Valid file dataUrl is required.");
     }
     if (dataUrl.length > 2_200_000) {
-      throw new HttpsError("invalid-argument", "Cheque copy file exceeds 2.2 MB encoded limit.");
+      throw new HttpsError("invalid-argument", "Attachment file exceeds 2.2 MB encoded limit.");
     }
 
     const db = getFirestore();
     const nowIso = new Date().toISOString();
-    const txRef = db.collection("bank_transactions").doc(txId);
+    const txRef = db.collection(targetCollection).doc(targetDocId);
+    const isRecipientId = mediaKind === "recipient_id";
+    const idPrefix = isRecipientId ? "RECID" : "CHQCPY";
 
     const newAtt = {
-      id: `CHQCPY-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-      name: String(att.name || "cheque-copy").slice(0, 140),
+      id: `${idPrefix}-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      name: String(att.name || (isRecipientId ? "recipient-id" : "cheque-copy")).slice(0, 140),
       mimeType: String(att.mimeType || "application/octet-stream"),
       dataUrl,
       size: Number(att.size) || dataUrl.length,
-      kind: "cheque_copy",
+      kind: mediaKind,
       uploadedAt: nowIso,
       uploadedBy: actor.effectiveUserName,
     };
@@ -1737,16 +1748,20 @@ export const financeAttachChequeCopy = onCall(
     const res = await db.runTransaction(async (tx) => {
       const snap = await tx.get(txRef);
       if (!snap.exists) {
-        throw new HttpsError("not-found", `Bank transaction ${txId} not found.`);
+        throw new HttpsError("not-found", `Record ${targetCollection}/${targetDocId} not found.`);
       }
       const existing = snap.data() || {};
       const prevAtts = Array.isArray(existing.attachments) ? existing.attachments : [];
       const nextAtts = [...prevAtts, newAtt];
       const auditEntry = buildAuditEntry({
-        action: "cheque_copy_attached",
+        action: isRecipientId ? "recipient_id_attached" : "cheque_copy_attached",
         actor,
-        summaryAr: `إرفاق صورة الشيك المطبوع/الموقع (${newAtt.name})`,
-        summaryEn: `Attached signed cheque copy (${newAtt.name})`,
+        summaryAr: isRecipientId
+          ? `إرفاق صورة بطاقة المستلم (${newAtt.name})`
+          : `إرفاق صورة الشيك المطبوع/الموقع (${newAtt.name})`,
+        summaryEn: isRecipientId
+          ? `Attached recipient ID photo (${newAtt.name})`
+          : `Attached signed cheque copy (${newAtt.name})`,
         nowIso,
       });
       const prevAudit = Array.isArray(existing.auditTrail) ? existing.auditTrail : [];
@@ -1755,7 +1770,7 @@ export const financeAttachChequeCopy = onCall(
         txRef,
         {
           attachments: nextAtts,
-          hasSignedChequeCopy: true,
+          ...(isRecipientId ? { hasRecipientIdCopy: true } : { hasSignedChequeCopy: true }),
           updatedAt: nowIso,
           auditTrail: [...prevAudit, auditEntry],
         },
@@ -1764,7 +1779,14 @@ export const financeAttachChequeCopy = onCall(
       return { attachmentsCount: nextAtts.length, attachmentId: newAtt.id };
     });
 
-    return { success: true, txId, attachment: newAtt, ...res };
+    return {
+      success: true,
+      txId: targetDocId,
+      targetCollection,
+      mediaKind,
+      attachment: newAtt,
+      ...res,
+    };
   }
 );
 

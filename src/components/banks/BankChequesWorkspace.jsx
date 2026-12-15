@@ -2172,6 +2172,7 @@ export default function BankChequesWorkspace({
           <SupplierPaymentPrintSlip
             isOpen={Boolean(printVoucherCheque)}
             onClose={() => setPrintVoucherCheque(null)}
+            originTab="banks"
             voucherTarget={{
               sourceType: 'bank_tx',
               sourceId: printVoucherCheque.id,

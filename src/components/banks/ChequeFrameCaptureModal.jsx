@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   CHEQUE_FRAME_ASPECT,
+  ID_CARD_FRAME_ASPECT,
   computeChequeFrameTransform,
 } from '../../utils/supplierVoucherPrintHelpers';
 
@@ -24,7 +25,11 @@ export default function ChequeFrameCaptureModal({
   onCaptured = () => {},
   isSaving = false,
   isAr = true,
+  captureKind = 'cheque', // 'cheque' | 'recipient_id'
 }) {
+  const isRecipientId = captureKind === 'recipient_id';
+  const targetAspect = isRecipientId ? ID_CARD_FRAME_ASPECT : CHEQUE_FRAME_ASPECT;
+  const aspectLabel = isRecipientId ? '1.585 : 1' : '2.15 : 1';
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const frameBoxRef = useRef(null);
@@ -33,7 +38,9 @@ export default function ChequeFrameCaptureModal({
   const [mode, setMode] = useState('choose'); // 'choose' | 'camera' | 'crop'
   const [cameraError, setCameraError] = useState('');
   const [sourceImgUrl, setSourceImgUrl] = useState('');
-  const [sourceFileName, setSourceFileName] = useState('cheque-frame.jpg');
+  const [sourceFileName, setSourceFileName] = useState(
+    isRecipientId ? 'recipient-id-card.jpg' : 'cheque-frame.jpg'
+  );
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1);
   const [rotationDeg, setRotationDeg] = useState(0);
@@ -180,8 +187,10 @@ export default function ChequeFrameCaptureModal({
   const handleConfirmCrop = () => {
     if (!sourceImgUrl || !frameBoxRef.current) return;
     const boxRect = frameBoxRef.current.getBoundingClientRect();
-    const outW = 960;
-    const outH = Math.round(outW / CHEQUE_FRAME_ASPECT); // 447px
+    const outW = isRecipientId ? 856 : 960;
+    const outH = isRecipientId
+      ? Math.round(outW / ID_CARD_FRAME_ASPECT) // 540px
+      : Math.round(outW / CHEQUE_FRAME_ASPECT); // 447px
     const ratioToOut = outW / Math.max(1, boxRect.width);
 
     const img = new Image();
@@ -192,6 +201,7 @@ export default function ChequeFrameCaptureModal({
         naturalWidth: natW,
         naturalHeight: natH,
         frameWidth: outW,
+        aspect: targetAspect,
         frameHeight: outH,
         zoom,
         rotationDeg,
@@ -245,12 +255,18 @@ export default function ChequeFrameCaptureModal({
             <Camera className="h-5 w-5 text-blue-400 shrink-0" />
             <div>
               <h3 className="font-black text-sm">
-                {isAr ? 'التقاط وتأطير صورة الشيك داخل الإطار' : 'Capture & Frame Cheque Image'}
+                {isRecipientId
+                  ? (isAr ? 'التقاط وتأطير بطاقة المستلم (اختياري)' : 'Capture & Frame Recipient ID Card (Optional)')
+                  : (isAr ? 'التقاط وتأطير صورة الشيك داخل الإطار' : 'Capture & Frame Cheque Image')}
               </h3>
               <p className="text-[11px] text-slate-300">
-                {isAr
-                  ? 'اضبط حدود الشيك داخل الإطار القياسي (2.15 : 1) لوضعه في إذن الاستلام وحفظه في الأرشيف'
-                  : 'Align the cheque inside the predefined 2.15:1 frame for the receipt printout & archive'}
+                {isRecipientId
+                  ? (isAr
+                      ? `اضبط بطاقة الرقم القومي للمستلم داخل الإطار القياسي (${aspectLabel}) لإرفاقها بالإذن`
+                      : `Align the recipient ID card inside the standard ${aspectLabel} frame`)
+                  : (isAr
+                      ? `اضبط حدود الشيك داخل الإطار القياسي (${aspectLabel}) لوضعه في إذن الاستلام وحفظه في الأرشيف`
+                      : `Align the cheque inside the predefined ${aspectLabel} frame for the receipt printout & archive`)}
               </p>
             </div>
           </div>
@@ -279,7 +295,7 @@ export default function ChequeFrameCaptureModal({
           {mode === 'choose' && (
             <div className="space-y-4">
               <div
-                style={{ aspectRatio: `${CHEQUE_FRAME_ASPECT} / 1` }}
+                style={{ aspectRatio: `${targetAspect} / 1` }}
                 className="w-full rounded-2xl border-2 border-dashed border-blue-300 bg-slate-50 flex flex-col items-center justify-center p-6 text-center gap-4 relative"
               >
                 {/* Corner alignment brackets */}
@@ -290,7 +306,9 @@ export default function ChequeFrameCaptureModal({
 
                 <div className="space-y-1">
                   <p className="font-extrabold text-sm text-slate-800">
-                    {isAr ? 'منطقة إطار الشيك القياسي (2.15 : 1)' : 'Predefined Cheque Capture Frame (2.15 : 1)'}
+                    {isRecipientId
+                      ? (isAr ? `منطقة إطار بطاقة الهوية (${aspectLabel})` : `Predefined ID Card Frame (${aspectLabel})`)
+                      : (isAr ? `منطقة إطار الشيك القياسي (${aspectLabel})` : `Predefined Cheque Capture Frame (${aspectLabel})`)}
                   </p>
                   <p className="text-xs text-slate-500">
                     {isAr
@@ -343,11 +361,13 @@ export default function ChequeFrameCaptureModal({
                 {/* Dimmed mask with glowing 2.15:1 target frame */}
                 <div className="absolute inset-0 flex items-center justify-center p-5 pointer-events-none">
                   <div
-                    style={{ aspectRatio: `${CHEQUE_FRAME_ASPECT} / 1` }}
+                    style={{ aspectRatio: `${targetAspect} / 1` }}
                     className="w-full max-w-[92%] border-2 border-blue-400 rounded-xl shadow-[0_0_0_9999px_rgba(2,6,23,0.58)] relative"
                   >
                     <span className="absolute -top-6 start-1/2 -translate-x-1/2 bg-blue-600 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full whitespace-nowrap">
-                      {isAr ? 'ضع الشيك داخل هذا الإطار' : 'Place cheque inside this frame'}
+                      {isRecipientId
+                        ? (isAr ? 'ضع البطاقة داخل هذا الإطار' : 'Place ID card inside this frame')
+                        : (isAr ? 'ضع الشيك داخل هذا الإطار' : 'Place cheque inside this frame')}
                     </span>
                   </div>
                 </div>
@@ -383,9 +403,13 @@ export default function ChequeFrameCaptureModal({
                 <span className="inline-flex items-center gap-1.5">
                   <Move className="h-3.5 w-3.5 text-blue-600" />
                   <span>
-                    {isAr
-                      ? 'اسحب الصورة بالماوس أو الإصبع لضبط الشيك داخل الإطار'
-                      : 'Drag image to center the cheque inside the frame'}
+                    {isRecipientId
+                      ? (isAr
+                          ? 'اسحب الصورة بالماوس أو الإصبع لضبط البطاقة داخل الإطار'
+                          : 'Drag image to center the ID card inside the frame')
+                      : (isAr
+                          ? 'اسحب الصورة بالماوس أو الإصبع لضبط الشيك داخل الإطار'
+                          : 'Drag image to center the cheque inside the frame')}
                   </span>
                 </span>
                 <button
@@ -408,12 +432,12 @@ export default function ChequeFrameCaptureModal({
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
-                style={{ aspectRatio: `${CHEQUE_FRAME_ASPECT} / 1`, touchAction: 'none' }}
+                style={{ aspectRatio: `${targetAspect} / 1`, touchAction: 'none' }}
                 className="relative w-full bg-slate-900 rounded-xl overflow-hidden border-2 border-blue-600 select-none cursor-grab active:cursor-grabbing"
               >
                 <img
                   src={sourceImgUrl}
-                  alt="Cheque frame preview"
+                  alt={isRecipientId ? 'Recipient ID frame preview' : 'Cheque frame preview'}
                   draggable={false}
                   style={{
                     position: 'absolute',

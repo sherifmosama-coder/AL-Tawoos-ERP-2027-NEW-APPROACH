@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   CHEQUE_FRAME_ASPECT,
+  ID_CARD_FRAME_ASPECT,
+  buildSupplierVoucherQrUrl,
   computeChequeFrameTransform,
   resolveSupplierPaymentPrintMeta,
 } from '../src/utils/supplierVoucherPrintHelpers.js';
@@ -91,7 +93,107 @@ test('Supplier Payment Voucher print triggers & 2-up A4 slip include company log
   const duesSrc = fs.readFileSync(new URL('../src/components/DuesTrackingMaster.jsx', import.meta.url), 'utf8');
   const journalSrc = fs.readFileSync(new URL('../src/components/banks/BankTransactionsJournal.jsx', import.meta.url), 'utf8');
   const chequesSrc = fs.readFileSync(new URL('../src/components/banks/BankChequesWorkspace.jsx', import.meta.url), 'utf8');
+  const urlRoutingSrc = fs.readFileSync(new URL('../src/utils/urlRouting.js', import.meta.url), 'utf8');
+  const fnSrc = fs.readFileSync(new URL('../functions/finance/bankTransactionsEngine.js', import.meta.url), 'utf8');
+  const captureSrc = fs.readFileSync(new URL('../src/components/banks/ChequeFrameCaptureModal.jsx', import.meta.url), 'utf8');
   assert.match(duesSrc, /<SupplierPaymentPrintSlip/);
   assert.match(journalSrc, /<SupplierPaymentPrintSlip/);
   assert.match(chequesSrc, /<SupplierPaymentPrintSlip/);
+  assert.match(slipSrc, /onSnapshot/);
+  assert.match(slipSrc, /buildSupplierVoucherQrUrl/);
+  assert.match(slipSrc, /captureKind=\{captureModalKind \|\| 'cheque'\}/);
+  assert.match(captureSrc, /ID_CARD_FRAME_ASPECT/);
+  assert.match(urlRoutingSrc, /printVoucher/);
+  assert.match(urlRoutingSrc, /printSrc/);
+  assert.match(fnSrc, /cash_transactions/);
+  assert.match(fnSrc, /dues_batches/);
+  assert.match(fnSrc, /recipient_id/);
+});
+
+test('ID_CARD_FRAME_ASPECT, buildSupplierVoucherQrUrl, and optional recipient ID support across all payment types', () => {
+  assert.equal(ID_CARD_FRAME_ASPECT, 1.585);
+
+  const tfId = computeChequeFrameTransform({
+    naturalWidth: 1712,
+    naturalHeight: 1080,
+    frameWidth: 856,
+    aspect: ID_CARD_FRAME_ASPECT,
+    zoom: 1,
+    rotationDeg: 0,
+  });
+  assert.equal(tfId.frameHeight, 540);
+  assert.equal(tfId.finalScale, 0.5);
+
+  // Mobile companion QR URL routes directly to exact Print Voucher window
+  assert.equal(
+    buildSupplierVoucherQrUrl({
+      origin: 'https://al-tawoos-erp.web.app/',
+      originTab: 'banks',
+      bankTxId: 'BNK-20261215-001',
+    }),
+    'https://al-tawoos-erp.web.app/#banks?module=finance&subTab=journal&recordId=BNK-20261215-001&printVoucher=1'
+  );
+  assert.equal(
+    buildSupplierVoucherQrUrl({
+      origin: 'https://al-tawoos-erp.web.app',
+      originTab: 'dues_tracking',
+      sourceType: 'cash_voucher',
+      sourceId: 'CSH-101',
+      cashTxId: 'CSH-101',
+    }),
+    'https://al-tawoos-erp.web.app/#dues_tracking?module=finance&subTab=suppliers&printVoucher=CSH-101&printSrc=cash_voucher'
+  );
+  assert.equal(
+    buildSupplierVoucherQrUrl({
+      origin: 'https://al-tawoos-erp.web.app',
+      originTab: 'dues_tracking',
+      sourceType: 'dues_batch',
+      sourceId: 'BATCH-77',
+      duesBatchId: 'BATCH-77',
+    }),
+    'https://al-tawoos-erp.web.app/#dues_tracking?module=finance&subTab=suppliers&printVoucher=BATCH-77&printSrc=dues_batch'
+  );
+
+  // Cash voucher with optional recipient ID -> separated cleanly from chequeAttachments, printable with or without ID
+  const cashWithId = resolveSupplierPaymentPrintMeta({
+    voucherTarget: { sourceType: 'cash_voucher', sourceId: 'CSH-101', channel: 'cash_voucher' },
+    cashDoc: {
+      attachments: [
+        { id: 'RECID-1', mimeType: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,IDIMG', kind: 'recipient_id' },
+      ],
+    },
+  });
+  assert.equal(cashWithId.isCheque, false);
+  assert.equal(cashWithId.canPrint, true);
+  assert.equal(cashWithId.chequeAttachments.length, 0);
+  assert.equal(cashWithId.recipientIdAttachments.length, 1);
+  assert.equal(cashWithId.resolvedRecipientIdImage, 'data:image/jpeg;base64,IDIMG');
+
+  // Toggle includeRecipientId = false hides ID photo from printout while keeping archive list intact
+  const cashIdHidden = resolveSupplierPaymentPrintMeta({
+    voucherTarget: { sourceType: 'cash_voucher', sourceId: 'CSH-101', channel: 'cash_voucher' },
+    cashDoc: {
+      attachments: [
+        { id: 'RECID-1', mimeType: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,IDIMG', kind: 'recipient_id' },
+      ],
+    },
+    includeRecipientId: false,
+  });
+  assert.equal(cashIdHidden.recipientIdAttachments.length, 1);
+  assert.equal(cashIdHidden.resolvedRecipientIdImage, '');
+
+  // Cheque with ONLY recipient ID (no cheque image yet) must STILL block printing!
+  const chqOnlyId = resolveSupplierPaymentPrintMeta({
+    voucherTarget: { sourceType: 'bank_tx', sourceId: 'BNK-2', channel: 'bank_cheque' },
+    bankDoc: {
+      tranxType: 'cheque_out',
+      attachments: [
+        { id: 'RECID-2', mimeType: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,IDIMG', kind: 'recipient_id' },
+      ],
+    },
+  });
+  assert.equal(chqOnlyId.isCheque, true);
+  assert.equal(chqOnlyId.canPrint, false);
+  assert.equal(chqOnlyId.chequeAttachments.length, 0);
+  assert.equal(chqOnlyId.resolvedRecipientIdImage, 'data:image/jpeg;base64,IDIMG');
 });
