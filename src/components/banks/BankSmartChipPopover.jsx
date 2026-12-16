@@ -14,11 +14,11 @@ import {
   AlertTriangle,
   Ban,
   FileSpreadsheet,
-  Loader2,
   ArrowRightLeft,
   Printer,
   Lock,
 } from 'lucide-react';
+import PeacockLoader from '../PeacockLoader';
 import { partitionRecordAttachments } from '../../utils/printedReceiptArchiveHelpers';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -711,8 +711,7 @@ export default function BankSmartChipPopover({
 
               {voucherState.loading && (
                 <div className="flex items-center justify-center gap-2 py-4 text-slate-500 font-bold text-[11px]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" />
-                  <span>{isAr ? 'جاري تحميل تفصيل الفواتير / أذون الاستلام...' : 'Loading GRN / Invoice breakdown...'}</span>
+                  <PeacockLoader size="xxs" inline text={isAr ? 'جاري تحميل تفصيل الفواتير / أذون الاستلام...' : 'Loading GRN / Invoice breakdown...'} />
                 </div>
               )}
 

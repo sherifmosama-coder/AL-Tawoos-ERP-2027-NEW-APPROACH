@@ -22,6 +22,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
+import { useNotification } from '../context/NotificationContext';
 
 export default function ScopedPermissionMatrixModal({
   isOpen,
@@ -35,6 +36,7 @@ export default function ScopedPermissionMatrixModal({
   usersList = [],
   departmentsList = null,
 }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -349,7 +351,7 @@ export default function ScopedPermissionMatrixModal({
       }, 900);
     } catch (err) {
       console.error('Error saving permissions matrix:', err);
-      alert(isAr ? `حدث خطأ أثناء حفظ الصلاحيات: ${err?.message || ''}` : `Error saving permissions matrix: ${err?.message || ''}`);
+      showAlert({ message: isAr ? `حدث خطأ أثناء حفظ الصلاحيات: ${err?.message || ''}` : `Error saving permissions matrix: ${err?.message || ''}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }

@@ -142,11 +142,13 @@ import {
 import { SalesOrderEditorModal } from './salesOrders/SalesOrderEditorModal';
 import TruckNameBadge from './TruckNameBadge';
 import PaymentStatusBadge from './invoicing/PaymentStatusBadge';
+import { useNotification } from '../context/NotificationContext';
 
 export { SalesOrderEditorModal };
 
 
 export default function SalesOrdersMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin' || currentUser?.role === 'admin';
@@ -591,7 +593,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       });
     } catch (err) {
       console.error('Failed completing settlement task:', err);
-      alert(isAr ? 'تعذر إغلاق مهمة التسوية.' : 'Failed closing settlement task.');
+      showAlert({ message: isAr ? 'تعذر إغلاق مهمة التسوية.' : 'Failed closing settlement task.', variant: 'error' });
     } finally {
       setIsCompletingSettlementTask(false);
     }
@@ -923,7 +925,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       );
     } catch (err) {
       console.error('Error toggling PO review status:', err);
-      alert(isAr ? 'حدث خطأ أثناء تحديث حالة مراجعة الطلب' : 'Failed to update review status');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تحديث حالة مراجعة الطلب' : 'Failed to update review status', variant: 'error' });
     }
   };
 
@@ -968,7 +970,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       setCancelReason('');
     } catch (err) {
       console.error('Error canceling order:', err);
-      alert(isAr ? 'حدث خطأ أثناء إلغاء الأمر' : 'Failed to cancel order');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء إلغاء الأمر' : 'Failed to cancel order', variant: 'error' });
     } finally {
       setIsCanceling(false);
     }
@@ -1010,7 +1012,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       );
     } catch (err) {
       console.error('Error restoring order:', err);
-      alert(isAr ? 'حدث خطأ أثناء استعادة الأمر' : 'Failed to restore order');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء استعادة الأمر' : 'Failed to restore order', variant: 'error' });
     }
   };
 
@@ -1320,11 +1322,9 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     if (!order) return;
     if (order.isSplitParent) {
       if (!canSplitOrder) {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? 'عذراً، لا تملك صلاحية تعديل تقسيم أوامر البيع. يرجى مراجعة مدير النظام لتفعيل صلاحية (تقسيم أمر البيع).'
-            : 'You do not have permission to edit split sales orders (canSplitOrder).'
-        );
+            : 'You do not have permission to edit split sales orders (canSplitOrder).', variant: 'error' });
         return;
       }
       setSplitModalOrder(order);
@@ -1334,11 +1334,9 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       const parentOrder = orders.find((o) => o.id === order.splitParentId);
       if (parentOrder) {
         if (!canSplitOrder) {
-          alert(
-            isAr
+          showAlert({ message: isAr
               ? 'عذراً، لا تملك صلاحية تعديل تقسيم أوامر البيع. يرجى مراجعة مدير النظام لتفعيل صلاحية (تقسيم أمر البيع).'
-              : 'You do not have permission to edit split sales orders (canSplitOrder).'
-          );
+              : 'You do not have permission to edit split sales orders (canSplitOrder).', variant: 'error' });
           return;
         }
         setSplitModalOrder(parentOrder);
@@ -1360,11 +1358,9 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       return;
     }
     if (!canSplitOrder) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'عذراً، لا تملك صلاحية تقسيم أوامر البيع. يرجى مراجعة مدير النظام لتفعيل صلاحية (تقسيم أمر البيع).'
-          : 'You do not have permission to split sales orders (canSplitOrder).'
-      );
+          : 'You do not have permission to split sales orders (canSplitOrder).', variant: 'error' });
       return;
     }
     setSplitModalOrder(order);
@@ -1383,7 +1379,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       setActiveActionsMenuOrderId(null);
     } catch (err) {
       console.error('Error soft-deleting sales order:', err);
-      alert(err?.message || (isAr ? 'حدث خطأ أثناء حذف أمر البيع.' : 'Error deleting sales order.'));
+      showAlert({ message: err?.message || (isAr ? 'حدث خطأ أثناء حذف أمر البيع.' : 'Error deleting sales order.'), variant: 'error' });
     }
   };
 

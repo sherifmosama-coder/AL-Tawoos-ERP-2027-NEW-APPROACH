@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { getTabConfig, hexToRgb } from '../utils/tabAppearanceConfig';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 // 14 Initial Processes from proposal spreadsheet
 export const INITIAL_SEEDED_PROCESSES = [
@@ -251,6 +252,7 @@ export const INITIAL_SEEDED_PROCESSES = [
 ];
 
 export default function ProductionProcessesMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -465,12 +467,12 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
     try {
       const code = (formData.processCode || '').trim();
       if (!code) {
-        alert(isAr ? 'يرجى إدخال كود مسار التشغيل (مثال: Proc.115)' : 'Process Code is required (e.g. Proc.115)');
+        showAlert({ message: isAr ? 'يرجى إدخال كود مسار التشغيل (مثال: Proc.115)' : 'Process Code is required (e.g. Proc.115)', variant: 'warning' });
         return;
       }
 
       if (!formData.nameAr?.trim() && !formData.nameEn?.trim()) {
-        alert(isAr ? 'يرجى إدخال اسم مسار التشغيل بالعربية أو الإنجليزية' : 'Process Name is required');
+        showAlert({ message: isAr ? 'يرجى إدخال اسم مسار التشغيل بالعربية أو الإنجليزية' : 'Process Name is required', variant: 'warning' });
         return;
       }
 
@@ -479,11 +481,9 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
         (p) => (p.processCode?.toLowerCase() === code.toLowerCase() || p.id?.toLowerCase() === code.toLowerCase()) && p.id !== formData.id
       );
       if (codeCollision) {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `كود المسار (${code}) مستخدم بالفعل في مسار "${codeCollision.nameAr || codeCollision.nameEn}". يرجى اختيار كود فريد.`
-            : `Process code (${code}) is already in use by "${codeCollision.nameEn || codeCollision.nameAr}". Please choose a unique code.`
-        );
+            : `Process code (${code}) is already in use by "${codeCollision.nameEn || codeCollision.nameAr}". Please choose a unique code.`, variant: 'warning' });
         return;
       }
 
@@ -530,7 +530,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       );
     } catch (err) {
       console.error('Error saving process:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المسار' : 'Failed to save process');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المسار' : 'Failed to save process', variant: 'error' });
     }
   };
 
@@ -539,7 +539,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
     const confirmMsg = isAr
       ? `هل أنت متأكد من حذف مسار التشغيل (${p.processCode} - ${p.nameAr})؟`
       : `Are you sure you want to delete process (${p.processCode} - ${p.nameEn || p.nameAr})?`;
-    if (window.confirm(confirmMsg)) {
+    if (await showConfirm({ message: confirmMsg, variant: 'warning' })) {
       try {
         await deleteDoc(doc(db, 'production_processes', p.id));
         showToast(isAr ? 'تم حذف مسار التشغيل' : 'Process deleted');

@@ -55,6 +55,7 @@ import { tafqeetArabic } from '../utils/tafqeet.js';
 import { triggerDatabaseRefresh } from '../utils/universalRefresh.js';
 import { buildPartnerStatementData } from '../utils/partyStatementHelpers.js';
 import { computeSupplierPaymentPools, computeClientReceiptPools } from '../utils/duesSyncHelpers.js';
+import { useNotification } from '../context/NotificationContext';
 
 // Predefined Period Filter Helpers
 const getPeriodDates = (periodKey) => {
@@ -95,6 +96,7 @@ const getPeriodDates = (periodKey) => {
 };
 
 export default function PartnerStatementsMaster({ currentUser }) {
+  const { showAlert, showPrompt } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -375,19 +377,16 @@ export default function PartnerStatementsMaster({ currentUser }) {
 
   const handleReverseAdvanceSettlement = async (advanceId, settlementId) => {
     if (!isGeneralAdmin || reversingSettlementKey) return;
-    const reason = window.prompt(
-      isAr
+    const reason = await showPrompt({ message: isAr
         ? 'أدخل سبب عكس تسوية الدفعة المقدمة (إجراء إداري):'
-        : 'Enter reason for reversing advance settlement (Admin action):',
-      ''
-    );
+        : 'Enter reason for reversing advance settlement (Admin action):', defaultValue: '' });
     if (reason === null) return;
     setReversingSettlementKey(`${advanceId}::${settlementId}`);
     try {
       const fn = httpsCallable(functions, 'financeReverseClientAdvanceSettlement');
       await fn({ advanceId, settlementId, reason: reason.trim(), currentUser });
     } catch (err) {
-      alert(err?.message || (isAr ? 'تعذر عكس تسوية الدفعة المقدمة' : 'Failed to reverse advance settlement'));
+      showAlert({ message: err?.message || (isAr ? 'تعذر عكس تسوية الدفعة المقدمة' : 'Failed to reverse advance settlement'), variant: 'error' });
     } finally {
       setReversingSettlementKey('');
     }

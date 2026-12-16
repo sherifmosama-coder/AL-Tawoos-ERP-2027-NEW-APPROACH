@@ -32,6 +32,7 @@ import { ORDER_TYPE_META, fmtCtn } from './truckDispatchConstants.js';
 import { isBannedDefaultPackingLabel } from '../../utils/packingOptionUtils.js';
 import LabourEffortRosterEditor from './LabourEffortRosterEditor.jsx';
 import TruckNameBadge from '../TruckNameBadge.jsx';
+import { useNotification } from '../../context/NotificationContext';
 
 // DISPATCH MATRIX MODAL (Clients × Products/Options + Extras + Dual Labour)
 // =========================================================================
@@ -55,6 +56,7 @@ export default function TruckDispatchModal({
   onSaved,
   isAr = true,
 }) {
+  const { showAlert } = useNotification();
   const existing = trip?.dispatchDoc || null;
 
   const { columns: initialColumns, clientRows } = useMemo(() => {
@@ -744,7 +746,7 @@ export default function TruckDispatchModal({
       }
     } catch (err) {
       console.error('Error saving truck dispatch slip:', err);
-      alert(isAr ? `حدث خطأ أثناء حفظ بيان الصرف: ${err.message}` : `Error saving truck dispatch: ${err.message}`);
+      showAlert({ message: isAr ? `حدث خطأ أثناء حفظ بيان الصرف: ${err.message}` : `Error saving truck dispatch: ${err.message}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -764,7 +766,7 @@ export default function TruckDispatchModal({
       onClose();
     } catch (err) {
       console.error('Error assigning deferred pallets:', err);
-      alert(isAr ? `تعذر حفظ تخصيص الباليتات: ${err.message}` : `Error assigning pallets: ${err.message}`);
+      showAlert({ message: isAr ? `تعذر حفظ تخصيص الباليتات: ${err.message}` : `Error assigning pallets: ${err.message}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -785,7 +787,7 @@ export default function TruckDispatchModal({
       onClose();
     } catch (err) {
       console.error('Error resolving dispatch approval:', err);
-      alert(isAr ? `تعذر تنفيذ قرار المسؤول العام: ${err.message}` : `Error resolving approval: ${err.message}`);
+      showAlert({ message: isAr ? `تعذر تنفيذ قرار المسؤول العام: ${err.message}` : `Error resolving approval: ${err.message}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }

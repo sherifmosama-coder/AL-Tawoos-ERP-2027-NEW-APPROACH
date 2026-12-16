@@ -68,6 +68,7 @@ import {
   resolveItemAllowFractions
 } from '../utils/stockResolver';
 import { exportSheetsToXlsx, readXlsxBufferToRows } from '../utils/excelWorkbook';
+import { useNotification } from '../context/NotificationContext';
 
 // 5-Priority Hierarchical Sorting Helper: Warehouse -> Category -> Item -> Variant -> Lot
 const sortStockCountLines = (lines = []) => {
@@ -103,6 +104,7 @@ const sortStockCountLines = (lines = []) => {
 };
 
 export default function StockCount({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { companyProfile } = useCompanyProfile();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -340,13 +342,13 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     } = directAdjForm;
 
     if (!warehouseId || !itemId || !variantCode) {
-      alert(isAr ? 'يرجى تحديد المستودع، الخامة، والتنوع.' : 'Please specify warehouse, item, and variation.');
+      showAlert({ message: isAr ? 'يرجى تحديد المستودع، الخامة، والتنوع.' : 'Please specify warehouse, item, and variation.', variant: 'warning' });
       return;
     }
 
     const targetLotNumber = lotMode === 'existing' ? selectedLotNumber : newLotNumber.trim();
     if (!targetLotNumber) {
-      alert(isAr ? 'يرجى تحديد أو إدخال رقم اللوط.' : 'Please specify lot number.');
+      showAlert({ message: isAr ? 'يرجى تحديد أو إدخال رقم اللوط.' : 'Please specify lot number.', variant: 'warning' });
       return;
     }
 
@@ -354,22 +356,22 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     const allowFractions = resolveItemAllowFractions(itemObj);
 
     if (actualSmallQty === '' || actualSmallQty === null || isNaN(Number(actualSmallQty))) {
-      alert(isAr ? 'يرجى إدخال الرصيد الفعلي بعد التسوية.' : 'Please enter actual count.');
+      showAlert({ message: isAr ? 'يرجى إدخال الرصيد الفعلي بعد التسوية.' : 'Please enter actual count.', variant: 'warning' });
       return;
     }
 
     if (!allowFractions && !Number.isInteger(Number(actualSmallQty))) {
-      alert(isAr ? 'هذا البند وحداته غير قابلة للكسور (أعداد صحيحة فقط).' : 'This item does not accept decimal fractions (whole integers only).');
+      showAlert({ message: isAr ? 'هذا البند وحداته غير قابلة للكسور (أعداد صحيحة فقط).' : 'This item does not accept decimal fractions (whole integers only).', variant: 'warning' });
       return;
     }
 
     if (lotMode === 'new' && (unitCost === '' || Number(unitCost) < 0 || isNaN(Number(unitCost)))) {
-      alert(isAr ? 'تكلفة الوحدة إلزامية للوطات الجديدة لحساب تقييم الـ FIFO.' : 'Unit cost is mandatory for new lot valuation.');
+      showAlert({ message: isAr ? 'تكلفة الوحدة إلزامية للوطات الجديدة لحساب تقييم الـ FIFO.' : 'Unit cost is mandatory for new lot valuation.', variant: 'warning' });
       return;
     }
 
     if (!reason.trim()) {
-      alert(isAr ? 'يرجى كتابة سبب / تبرير التسوية المخزنية (إلزامي).' : 'Please enter adjustment reason.');
+      showAlert({ message: isAr ? 'يرجى كتابة سبب / تبرير التسوية المخزنية (إلزامي).' : 'Please enter adjustment reason.', variant: 'warning' });
       return;
     }
 
@@ -378,12 +380,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     const varianceDelta = actualCount - bookCount;
 
     if (varianceDelta === 0 && lotMode === 'existing') {
-      alert(isAr ? 'الرصيد الفعلي مطابق تماماً للرصيد الدفتري الحالي (الفارق = 0).' : 'Actual count equals book balance (Variance = 0).');
+      showAlert({ message: isAr ? 'الرصيد الفعلي مطابق تماماً للرصيد الدفتري الحالي (الفارق = 0).' : 'Actual count equals book balance (Variance = 0).', variant: 'warning' });
       return;
     }
 
     if (lotMode === 'new' && actualCount <= 0) {
-      alert(isAr ? 'كمية اللوط الجديد يجب أن تكون أكبر من الصفر.' : 'New lot quantity must be greater than zero.');
+      showAlert({ message: isAr ? 'كمية اللوط الجديد يجب أن تكون أكبر من الصفر.' : 'New lot quantity must be greater than zero.', variant: 'warning' });
       return;
     }
 
@@ -488,10 +490,10 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       });
 
       setShowDirectAdjModal(false);
-      alert(isAr ? `تمت التسوية المخزنية المباشرة للبند (${variantCode}) ورقم اللوط (${targetLotNumber}) بنجاح!` : `Direct stock adjustment for (${variantCode}) Lot (${targetLotNumber}) posted successfully!`);
+      showAlert({ message: isAr ? `تمت التسوية المخزنية المباشرة للبند (${variantCode}) ورقم اللوط (${targetLotNumber}) بنجاح!` : `Direct stock adjustment for (${variantCode}) Lot (${targetLotNumber}) posted successfully!`, variant: 'success' });
     } catch (err) {
       console.error('Error executing direct adjustment:', err);
-      alert(err.message || (isAr ? 'حدث خطأ أثناء تنفيذ التسوية المباشرة.' : 'Error saving direct adjustment.'));
+      showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء تنفيذ التسوية المباشرة.' : 'Error saving direct adjustment.'), variant: 'error' });
     } finally {
       setIsSavingDirectAdj(false);
     }
@@ -649,7 +651,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   const handleCreateSnapshotSession = async (e) => {
     e.preventDefault();
     if (finalMatchingLots.length === 0) {
-      alert(isAr ? 'لا توجد أصناف أو لوطات مطابقة للنطاق المحدد لبدء الجرد.' : 'No items match the selected scope.');
+      showAlert({ message: isAr ? 'لا توجد أصناف أو لوطات مطابقة للنطاق المحدد لبدء الجرد.' : 'No items match the selected scope.', variant: 'warning' });
       return;
     }
 
@@ -741,7 +743,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       setActiveSession(newSession);
     } catch (err) {
       console.error('Error creating stock count session:', err);
-      alert(isAr ? 'حدث خطأ أثناء بدء دورة الجرد.' : 'Error creating stock count session.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء بدء دورة الجرد.' : 'Error creating stock count session.', variant: 'error' });
     }
   };
 
@@ -878,7 +880,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       const importedRows = await readXlsxBufferToRows(buffer);
 
       if (importedRows.length === 0) {
-        alert(isAr ? 'الملف فارغ أو لا يحتوي على صفوف صالحة.' : 'Empty or invalid spreadsheet.');
+        showAlert({ message: isAr ? 'الملف فارغ أو لا يحتوي على صفوف صالحة.' : 'Empty or invalid spreadsheet.', variant: 'error' });
         return;
       }
 
@@ -978,10 +980,10 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         { merge: true }
       );
 
-      alert(isAr ? 'تم استيراد وتحديث الكميات الفعلية من ملف Excel بنجاح!' : 'Actual counts imported from Excel successfully!');
+      showAlert({ message: isAr ? 'تم استيراد وتحديث الكميات الفعلية من ملف Excel بنجاح!' : 'Actual counts imported from Excel successfully!', variant: 'success' });
     } catch (err) {
       console.error('Error importing XLSX:', err);
-      alert(isAr ? 'حدث خطأ أثناء قراءة ملف Excel.' : 'Error parsing Excel file.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء قراءة ملف Excel.' : 'Error parsing Excel file.', variant: 'error' });
     }
   };
 
@@ -1032,12 +1034,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       );
     } catch (err) {
       console.error('Error saving attachments:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المرفقات.' : 'Error uploading attachments.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المرفقات.' : 'Error uploading attachments.', variant: 'error' });
     }
   };
 
   const handleDeleteAttachment = async (attId, session) => {
-    if (!window.confirm(isAr ? 'حذف هذا المرفق نهائياً؟' : 'Delete this attachment?')) return;
+    if (!(await showConfirm({ message: isAr ? 'حذف هذا المرفق نهائياً؟' : 'Delete this attachment?', variant: 'danger' }))) return;
     const targetAtt = (session.attachments || []).find((a) => a.id !== attId);
     const deleteLog = createAuditLog(
       'attachment_deleted',
@@ -1085,12 +1087,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     }
 
     if (totalActual === null || totalActual === '' || isNaN(Number(totalActual))) {
-      alert(isAr ? 'يرجى إدخال الكمية الفعلية المحصورة.' : 'Please enter the actual counted quantity.');
+      showAlert({ message: isAr ? 'يرجى إدخال الكمية الفعلية المحصورة.' : 'Please enter the actual counted quantity.', variant: 'warning' });
       return;
     }
 
     if (!allowFractions && !Number.isInteger(Number(totalActual))) {
-      alert(isAr ? 'هذا البند وحداته غير قابلة للكسور (أعداد صحيحة فقط).' : 'This item does not accept decimal fractions (whole integers only).');
+      showAlert({ message: isAr ? 'هذا البند وحداته غير قابلة للكسور (أعداد صحيحة فقط).' : 'This item does not accept decimal fractions (whole integers only).', variant: 'warning' });
       return;
     }
 
@@ -1151,18 +1153,16 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       setShowEditLineModal(null);
     } catch (err) {
       console.error('Error updating line count:', err);
-      alert(isAr ? 'حدث خطأ أثناء تحديث الكميات.' : 'Error updating quantities.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تحديث الكميات.' : 'Error updating quantities.', variant: 'error' });
     }
   };
 
   const handleSubmitFindings = async (session) => {
     const uncountedCount = (session.lines || []).filter((l) => l.actualSmallQty === null || l.actualSmallQty === undefined).length;
     if (uncountedCount > 0) {
-      if (!window.confirm(
-        isAr
+      if (!(await showConfirm({ message: isAr
           ? `يوجد (${uncountedCount}) بند لم يتم إدخال نتائج جرده بعد. هل تريد تسليم الجرد الآن؟`
-          : `There are ${uncountedCount} uncounted items. Submit findings anyway?`
-      )) return;
+          : `There are ${uncountedCount} uncounted items. Submit findings anyway?`, variant: 'warning' }))) return;
     }
 
     const submitLog = createAuditLog(
@@ -1181,10 +1181,10 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         },
         { merge: true }
       );
-      alert(isAr ? 'تم تسليم نتائج الجرد بنجاح! بانتظار مراجعة واعتماد المسؤول العام.' : 'Findings submitted for Admin Review.');
+      showAlert({ message: isAr ? 'تم تسليم نتائج الجرد بنجاح! بانتظار مراجعة واعتماد المسؤول العام.' : 'Findings submitted for Admin Review.', variant: 'success' });
     } catch (err) {
       console.error('Error submitting findings:', err);
-      alert(isAr ? 'حدث خطأ أثناء تسليم الجرد.' : 'Error submitting findings.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تسليم الجرد.' : 'Error submitting findings.', variant: 'error' });
     }
   };
 
@@ -1193,12 +1193,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   // ==========================================
   const handleApproveReconciliationLines = async (session, indicesToApprove) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'اعتماد التسويات المخزنية مقصور حصراً على المسؤول العام.' : 'Reconciliation approval is strictly restricted to General Admin.');
+      showAlert({ message: isAr ? 'اعتماد التسويات المخزنية مقصور حصراً على المسؤول العام.' : 'Reconciliation approval is strictly restricted to General Admin.', variant: 'warning' });
       return;
     }
 
     if (indicesToApprove.length === 0) {
-      alert(isAr ? 'يرجى تحديد بند واحد على الأقل للاعتماد.' : 'Please select lines to approve.');
+      showAlert({ message: isAr ? 'يرجى تحديد بند واحد على الأقل للاعتماد.' : 'Please select lines to approve.', variant: 'warning' });
       return;
     }
 
@@ -1212,10 +1212,10 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       });
 
       setSelectedLineIndices([]);
-      alert(isAr ? `تم اعتماد وتسوية (${indicesToApprove.length}) بند بنجاح وتحديث أرصدة المخازن فورياً!` : `Approved (${indicesToApprove.length}) reconciliation lines successfully!`);
+      showAlert({ message: isAr ? `تم اعتماد وتسوية (${indicesToApprove.length}) بند بنجاح وتحديث أرصدة المخازن فورياً!` : `Approved (${indicesToApprove.length}) reconciliation lines successfully!`, variant: 'success' });
     } catch (err) {
       console.error('Error approving reconciliation:', err);
-      alert(isAr ? 'حدث خطأ أثناء اعتماد التسوية.' : 'Error approving reconciliation.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء اعتماد التسوية.' : 'Error approving reconciliation.', variant: 'error' });
     } finally {
       setIsProcessingApproval(false);
     }

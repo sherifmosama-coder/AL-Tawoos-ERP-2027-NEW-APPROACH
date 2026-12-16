@@ -19,9 +19,9 @@ import {
   ExternalLink,
   AlertTriangle,
   CheckCircle2,
-  Loader2,
   ArrowRightLeft,
 } from 'lucide-react';
+import PeacockLoader from './PeacockLoader';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import { useNotification } from '../context/NotificationContext';
 import { round2 } from '../utils/clientContractsEngine';
@@ -1216,7 +1216,7 @@ export default function ClientManyToManySettlementModal({
                           onClick={() => handleReverseSettlement(stl.id)}
                           className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold disabled:opacity-50 cursor-pointer flex items-center gap-1"
                         >
-                          {reversingId === stl.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          {reversingId === stl.id && <PeacockLoader size="xxs" inline variant="white" />}
                           <span>{isAr ? 'تأكيد العكس وإعادة الأرصدة' : 'Confirm Reversal'}</span>
                         </button>
                         <button
@@ -1280,7 +1280,7 @@ export default function ClientManyToManySettlementModal({
                   onClick={handleSubmitPreparedCollection}
                   className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black disabled:opacity-45 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
                 >
-                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  {isSubmitting ? <PeacockLoader size="xxs" inline variant="white" /> : <Sparkles className="w-4 h-4" />}
                   <span>
                     {prepareMode === 'direct_bank_draft'
                       ? (isAr ? 'حفظ وإدراج مسودة بالبنك (Draft)' : 'Save & Place Bank Draft')
@@ -1294,7 +1294,7 @@ export default function ClientManyToManySettlementModal({
                   onClick={handleSubmitSettlement}
                   className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black disabled:opacity-45 transition cursor-pointer flex items-center gap-1.5 shadow-sm"
                 >
-                  {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Handshake className="w-4 h-4" />}
+                  {isSubmitting ? <PeacockLoader size="xxs" inline variant="white" /> : <Handshake className="w-4 h-4" />}
                   <span>{isAr ? 'اعتماد وتنفيذ التسوية المتعددة' : 'Post Many-to-Many Settlement'}</span>
                 </button>
               )}

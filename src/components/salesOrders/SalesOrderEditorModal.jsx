@@ -91,6 +91,7 @@ import {
   CopyButton,
 } from './salesOrderConstants';
 import TruckNameBadge from '../TruckNameBadge';
+import { useNotification } from '../../context/NotificationContext';
 
 /**
  * =========================================================================
@@ -126,6 +127,7 @@ export function SalesOrderEditorModal({
   currentUserId = 'usr_unknown',
   onOpenAuditTrail = null
 }) {
+  const { showAlert, showConfirm } = useNotification();
   const nextSerial = generateNextOrderSerial(allOrders);
   const initialSerial = editingOrder ? resolveOrderSerial(editingOrder, allOrders) : nextSerial;
 
@@ -1260,7 +1262,7 @@ export function SalesOrderEditorModal({
 
     // Prevent duplicate row
     if (formData.lines.some((l) => l.productId === productId)) {
-      alert(isAr ? 'هذا الصنف مضاف بالفعل في قائمة بنود الطلب.' : 'This product is already in the order lines.');
+      showAlert({ message: isAr ? 'هذا الصنف مضاف بالفعل في قائمة بنود الطلب.' : 'This product is already in the order lines.', variant: 'warning' });
       setSelectedProductId('');
       return;
     }
@@ -1513,7 +1515,7 @@ export function SalesOrderEditorModal({
         }));
       } catch (err) {
         console.error('Error compressing attachment:', err);
-        alert(isAr ? `حدث خطأ أثناء تحميل الملف: ${file.name}` : `Failed to upload file: ${file.name}`);
+        showAlert({ message: isAr ? `حدث خطأ أثناء تحميل الملف: ${file.name}` : `Failed to upload file: ${file.name}`, variant: 'error' });
       }
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1720,11 +1722,9 @@ export function SalesOrderEditorModal({
 
     // Confirmation if private label is unofficial
     if (isInvoiceOrSales && hasPrivateLabelLines && formData.vatMode === 'none' && !acknowledgedPlWarning) {
-      const confirmProceed = window.confirm(
-        isAr
+      const confirmProceed = await showConfirm({ message: isAr
           ? 'تنبيه: يحتوي الطلب على أصناف علامة خاصة (Private Label) تتطلب عادة فاتورة ضريبية رسمية.\nهل ترغب في المتابعة كأمر غير رسمي (عينات / هدايا)؟'
-          : 'Warning: This order contains Private Label products which typically require a Tax Invoice. Proceed anyway as sample/gift?'
-      );
+          : 'Warning: This order contains Private Label products which typically require a Tax Invoice. Proceed anyway as sample/gift?', variant: 'warning' });
       if (!confirmProceed) return;
     }
 
@@ -3689,11 +3689,9 @@ export function SalesOrderEditorModal({
                             const rawUrl = String(att.url || '').trim();
                             if (!rawUrl) return;
                             if (!isSafeAttachmentPreviewUrl(rawUrl)) {
-                              alert(
-                                isAr
+                              showAlert({ message: isAr
                                   ? 'رابط المرفق غير آمن أو غير مدعوم للمعاينة.'
-                                  : 'Attachment URL uses an unsupported or unsafe scheme.'
-                              );
+                                  : 'Attachment URL uses an unsupported or unsafe scheme.', variant: 'warning' });
                               return;
                             }
                             const win = window.open('', '_blank');

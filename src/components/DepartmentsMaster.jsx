@@ -32,10 +32,12 @@ import {
 } from '../utils/personnelDirectory.js';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 const COLOR_KEYS = Object.keys(DEPARTMENT_COLOR_MAP);
 
 export default function DepartmentsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin =
@@ -231,14 +233,12 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
     if (!canDelete) return;
     const count = deptStatsMap[dept.id]?.total || 0;
     if (count > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف القسم "${dept.nameAr}" لوجود (${count}) موظف مرتبط به. انقل الموظفين لقسم آخر أولاً.`
-          : `Cannot delete "${dept.nameEn}" while ${count} active staff member(s) are assigned to it.`
-      );
+          : `Cannot delete "${dept.nameEn}" while ${count} active staff member(s) are assigned to it.`, variant: 'error' });
       return;
     }
-    if (!window.confirm(isAr ? `تأكيد حذف القسم "${dept.nameAr}"؟` : `Delete department "${dept.nameEn}"?`)) return;
+    if (!(await showConfirm({ message: isAr ? `تأكيد حذف القسم "${dept.nameAr}"؟` : `Delete department "${dept.nameEn}"?`, variant: 'danger' }))) return;
     try {
       await deleteDoc(doc(db, 'departments', dept.id));
       showToast(isAr ? 'تم حذف القسم' : 'Department deleted');

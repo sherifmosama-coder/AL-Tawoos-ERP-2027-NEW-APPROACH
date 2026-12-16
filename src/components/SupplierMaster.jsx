@@ -40,8 +40,10 @@ import {
 import VatNumberInput from './VatNumberInput';
 import VatNumberDisplay from './VatNumberDisplay';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 export default function SupplierMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -202,7 +204,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
   // Delete Supplier from Firestore
   const handleDeleteSupplier = async (id, name) => {
     if (!canDelete) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية حذف الموردين من المنظومة.' : 'You do not have permission to delete suppliers.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية حذف الموردين من المنظومة.' : 'You do not have permission to delete suppliers.', variant: 'error' });
       return;
     }
 
@@ -210,12 +212,12 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
       ? `هل أنت متأكد من حذف المورد (${name}) نهائياً من قاعدة البيانات السحابية؟`
       : `Are you sure you want to permanently delete supplier (${name}) from Cloud Database?`;
 
-    if (window.confirm(confirmMsg)) {
+    if (await showConfirm({ message: confirmMsg, variant: 'warning' })) {
       try {
         await deleteDoc(doc(db, 'suppliers', id));
       } catch (error) {
         console.error('Error deleting document:', error);
-        alert(isAr ? 'حدث خطأ أثناء حذف المورد من السحابة.' : 'Error deleting supplier from cloud.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف المورد من السحابة.' : 'Error deleting supplier from cloud.', variant: 'error' });
       }
     }
   };
@@ -388,11 +390,9 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
     try {
       if (mode === 'raw') {
         if (originalSize > MAX_SAFE_RAW_BYTES) {
-          const proceed = confirm(
-            isAr
+          const proceed = await showConfirm({ message: isAr
               ? `⚠️ تنبيه: حجم الملف الأصلي (${(originalSize / (1024 * 1024)).toFixed(2)} ميجابايت) يتجاوز الحد الآمن لقاعدة البيانات (700 كيلوبايت).\n\nهل ترغب في تحويله وضغطه ذكياً لتفادي فشل الحفظ؟\n(انقر OK للضغط والتحويل، أو Cancel للمحاولة كملف خام)`
-              : `⚠️ Warning: Original file (${(originalSize / (1024 * 1024)).toFixed(2)} MB) exceeds 700 KB database limit.\n\nWould you like to compress and convert it automatically?\n(Click OK to compress, Cancel to force raw upload)`
-          );
+              : `⚠️ Warning: Original file (${(originalSize / (1024 * 1024)).toFixed(2)} MB) exceeds 700 KB database limit.\n\nWould you like to compress and convert it automatically?\n(Click OK to compress, Cancel to force raw upload)`, variant: 'warning' });
           if (proceed) {
             return handleFileUpload(field, file, 'compress');
           }
@@ -452,7 +452,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
       }
     } catch (error) {
       console.error('Error handling file upload:', error);
-      alert(error.message || (isAr ? 'فشل معالجة الملف.' : 'Failed to process file.'));
+      showAlert({ message: error.message || (isAr ? 'فشل معالجة الملف.' : 'Failed to process file.'), variant: 'error' });
     }
   };
 
@@ -556,11 +556,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
     e.preventDefault();
 
     if (editingSupplierId && !canEdit) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية تعديل بيانات الموردين.' : 'You do not have permission to edit suppliers.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية تعديل بيانات الموردين.' : 'You do not have permission to edit suppliers.', variant: 'error' });
       return;
     }
     if (!editingSupplierId && !canCreate) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية تسجيل موردين جدد.' : 'You do not have permission to create suppliers.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية تسجيل موردين جدد.' : 'You do not have permission to create suppliers.', variant: 'error' });
       return;
     }
 
@@ -569,22 +569,20 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
       0
     );
     if (Math.abs(totalTranchePercent - 100) > 0.01) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `يجب أن يكون مجموع نسب دفعات السداد 100% بالضبط (المجموع الحالي: ${totalTranchePercent}%).`
-          : `Total payment tranche percentages must equal 100% (current total: ${totalTranchePercent}%).`
-      );
+          : `Total payment tranche percentages must equal 100% (current total: ${totalTranchePercent}%).`, variant: 'warning' });
       return;
     }
 
     // Enforce Advance WHT validation
     if (formData.whtCompliance === 'advance_payment') {
       if (!formData.whtAdvanceExpiryDate) {
-        alert(isAr ? 'يرجى تحديد تاريخ انتهاء سريان شهادة الدفعات المقدمة.' : 'Please specify the advance payment certificate expiry date.');
+        showAlert({ message: isAr ? 'يرجى تحديد تاريخ انتهاء سريان شهادة الدفعات المقدمة.' : 'Please specify the advance payment certificate expiry date.', variant: 'warning' });
         return;
       }
       if (!formData.whtAdvanceCertFile) {
-        alert(isAr ? 'يرجى إرفاق صورة/ملف شهادة سداد الدفعات المقدمة من مصلحة الضرائب.' : 'Please attach the official tax advance payment certificate.');
+        showAlert({ message: isAr ? 'يرجى إرفاق صورة/ملف شهادة سداد الدفعات المقدمة من مصلحة الضرائب.' : 'Please attach the official tax advance payment certificate.', variant: 'warning' });
         return;
       }
     }
@@ -596,11 +594,9 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
     );
 
     if (duplicate) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'اسم المورد مسجل بالفعل من قبل! يرجى اختيار اسم غير مكرر.'
-          : 'Supplier name already exists! Duplicate names are not allowed.'
-      );
+          : 'Supplier name already exists! Duplicate names are not allowed.', variant: 'warning' });
       return;
     }
 
@@ -621,7 +617,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
       setShowModal(false);
     } catch (error) {
       console.error('Error saving supplier to Firestore:', error);
-      alert(isAr ? 'حدث خطأ أثناء حفظ البيانات في السحابة.' : 'Error saving supplier to cloud database.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ البيانات في السحابة.' : 'Error saving supplier to cloud database.', variant: 'error' });
     }
   };
 

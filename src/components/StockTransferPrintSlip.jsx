@@ -5,6 +5,7 @@ import { Printer, X, QrCode, ArrowRightLeft } from 'lucide-react';
 import { useCompanyProfile } from '../hooks/useCompanyProfile.js';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator.js';
 import VatNumberDisplay from './VatNumberDisplay.jsx';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos.js';
 
 /**
  * StockTransferPrintSlip
@@ -167,8 +168,9 @@ export default function StockTransferPrintSlip({
           <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3.5 mb-3.5">
             <div className="flex items-center gap-3.5">
               <img
-                src="/logo.svg"
+                src={getCompanyLogoSrc(isAr)}
                 alt="Al Tawoos Logo"
+                onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(isAr); }}
                 className="h-14 w-auto max-w-[170px] object-contain"
               />
               <div>

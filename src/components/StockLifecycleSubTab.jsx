@@ -41,6 +41,7 @@ import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
 import { isUsableWarehouse, matchWarehouse, getWarehouseDisplayName } from '../utils/warehouseClassifier';
 import { resolveItemOrLotCost } from '../utils/stockResolver';
+import { useNotification } from '../context/NotificationContext';
 
 export default function StockLifecycleSubTab({
   itemsMaster = [],
@@ -57,6 +58,7 @@ export default function StockLifecycleSubTab({
   isAr = true,
   intermediateRecipes = [],
 }) {
+  const { showAlert } = useNotification();
   // =========================================================================
   // 1. FILTER STATES
   // =========================================================================
@@ -952,7 +954,7 @@ export default function StockLifecycleSubTab({
   // =========================================================================
   const handleExportToExcel = async () => {
     if (filteredTransactions.length === 0) {
-      alert(isAr ? 'لا توجد حركات مطابقة لتصديرها.' : 'No movements to export.');
+      showAlert({ message: isAr ? 'لا توجد حركات مطابقة لتصديرها.' : 'No movements to export.', variant: 'warning' });
       return;
     }
 

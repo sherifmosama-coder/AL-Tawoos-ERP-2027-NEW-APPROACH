@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import { useNotification } from '../context/NotificationContext';
 
 export default function OpeningStockSeederModal({
   isOpen,
@@ -35,6 +36,7 @@ export default function OpeningStockSeederModal({
   currentUser = {},
   warehousesList = []
 }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -157,7 +159,7 @@ export default function OpeningStockSeederModal({
   // Handle Fast-Auto Execution
   const handleExecuteFastAuto = async () => {
     if (!targetWhAuto) {
-      alert(isAr ? 'يرجى اختيار المستودع المستهدف أولاً.' : 'Please select target warehouse first.');
+      showAlert({ message: isAr ? 'يرجى اختيار المستودع المستهدف أولاً.' : 'Please select target warehouse first.', variant: 'warning' });
       return;
     }
 

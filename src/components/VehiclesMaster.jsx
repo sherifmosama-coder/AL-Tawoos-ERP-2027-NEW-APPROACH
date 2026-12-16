@@ -37,6 +37,7 @@ import {
   buildUnifiedPersonnelPool,
   formatOperationalTagsSubtitle,
 } from '../utils/personnelDirectory.js';
+import { useNotification } from '../context/NotificationContext';
 
 const VEHICLE_TYPES = [
   { id: 'van', labelAr: 'سيارة فان / توزيع', labelEn: 'Distribution Van', icon: Car },
@@ -79,6 +80,7 @@ function CopyButton({ text, title, isAr = true, className = '' }) {
 }
 
 export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
+  const { showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
@@ -305,7 +307,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
   // Delete Vehicle
   const handleDeleteVehicle = async (vehId) => {
     if (!isGeneralAdmin) return;
-    if (!window.confirm(isAr ? `هل تريد حذف المركبة (${vehId}) نهائياً؟` : `Delete vehicle (${vehId})?`)) {
+    if (!(await showConfirm({ message: isAr ? `هل تريد حذف المركبة (${vehId}) نهائياً؟` : `Delete vehicle (${vehId})?`, variant: 'danger' }))) {
       return;
     }
     try {

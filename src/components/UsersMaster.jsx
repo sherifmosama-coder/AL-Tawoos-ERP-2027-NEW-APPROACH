@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 const MODULES_LIST = [
   { id: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
@@ -46,6 +47,7 @@ const DEPARTMENTS = [
 ];
 
 export default function UsersMaster({ currentUser = {}, permissions = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -163,7 +165,7 @@ export default function UsersMaster({ currentUser = {}, permissions = {} }) {
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.nameAr.trim() && !formData.name.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم المستخدم.' : 'Please enter user name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم المستخدم.' : 'Please enter user name.', variant: 'warning' });
       return;
     }
 
@@ -193,7 +195,7 @@ export default function UsersMaster({ currentUser = {}, permissions = {} }) {
       showToast(isAr ? 'تم حفظ بيانات المستخدم بنجاح' : 'User account saved successfully');
     } catch (err) {
       console.error('Error saving user:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المستخدم.' : 'Failed to save user.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المستخدم.' : 'Failed to save user.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -202,22 +204,22 @@ export default function UsersMaster({ currentUser = {}, permissions = {} }) {
   // Delete user
   const handleDelete = async (uId) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'حذف المستخدمين مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete users.');
+      showAlert({ message: isAr ? 'حذف المستخدمين مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete users.', variant: 'warning' });
       return;
     }
 
     if (uId === currentUser.id) {
-      alert(isAr ? 'لا يمكنك حذف حسابك النشط الحالي.' : 'Cannot delete your active user account.');
+      showAlert({ message: isAr ? 'لا يمكنك حذف حسابك النشط الحالي.' : 'Cannot delete your active user account.', variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف الحساب (${uId})؟` : `Delete user account (${uId})?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف الحساب (${uId})؟` : `Delete user account (${uId})?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'users', uId));
         showToast(isAr ? 'تم حذف المستخدم بنجاح' : 'User account deleted successfully');
       } catch (err) {
         console.error('Error deleting user:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف المستخدم.' : 'Failed to delete user.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف المستخدم.' : 'Failed to delete user.', variant: 'error' });
       }
     }
   };

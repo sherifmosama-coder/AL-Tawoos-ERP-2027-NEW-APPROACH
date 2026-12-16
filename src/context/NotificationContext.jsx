@@ -1,20 +1,31 @@
-import React, { createContext, useContext, useState, useCallback, useId } from 'react';
+import React, { createContext, useContext, useState, useCallback } from 'react';
 import {
   CheckCircle2,
   AlertTriangle,
   AlertCircle,
   Info,
   X,
-  ShieldAlert,
   HelpCircle,
 } from 'lucide-react';
 
 const NotificationContext = createContext(null);
 
+const isRtlLocale = () => {
+  if (typeof document !== 'undefined' && document.documentElement?.dir) {
+    return document.documentElement.dir === 'rtl';
+  }
+  if (typeof localStorage !== 'undefined') {
+    const lng = localStorage.getItem('i18nextLng') || 'ar';
+    return lng.startsWith('ar');
+  }
+  return true;
+};
+
 export const NotificationProvider = ({ children }) => {
   const [toasts, setToasts] = useState([]);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const [alertDialog, setAlertDialog] = useState(null);
+  const [promptDialog, setPromptDialog] = useState(null);
 
   // 1. Toast Notification Manager
   const showToast = useCallback(({ type = 'info', title = '', message = '', duration = 4000 }) => {
@@ -45,64 +56,103 @@ export const NotificationProvider = ({ children }) => {
   };
 
   // 2. Custom Confirmation Modal (replaces window.confirm)
-  const showConfirm = useCallback(
-    ({
+  const showConfirm = useCallback((arg1 = {}, arg2 = undefined) => {
+    const opts =
+      typeof arg1 === 'string'
+        ? { title: arg2 ? arg1 : '', message: arg2 || arg1 }
+        : arg1 || {};
+    const {
       title = '',
       message = '',
-      confirmText = 'تأكيد',
-      cancelText = 'إلغاء',
+      confirmText,
+      cancelText,
       variant = 'primary', // 'primary' | 'danger' | 'warning'
       onConfirm,
       onCancel,
-    }) => {
-      return new Promise((resolve) => {
-        setConfirmDialog({
-          title,
-          message,
-          confirmText,
-          cancelText,
-          variant,
-          onConfirm: () => {
-            setConfirmDialog(null);
-            if (onConfirm) onConfirm();
-            resolve(true);
-          },
-          onCancel: () => {
-            setConfirmDialog(null);
-            if (onCancel) onCancel();
-            resolve(false);
-          },
-        });
+    } = opts;
+    const ar = isRtlLocale();
+    return new Promise((resolve) => {
+      setConfirmDialog({
+        title,
+        message,
+        confirmText: confirmText || (ar ? 'تأكيد' : 'Confirm'),
+        cancelText: cancelText || (ar ? 'إلغاء' : 'Cancel'),
+        variant,
+        onConfirm: () => {
+          setConfirmDialog(null);
+          if (onConfirm) onConfirm();
+          resolve(true);
+        },
+        onCancel: () => {
+          setConfirmDialog(null);
+          if (onCancel) onCancel();
+          resolve(false);
+        },
       });
-    },
-    []
-  );
+    });
+  }, []);
 
   // 3. Custom Alert Modal (replaces native window.alert)
-  const showAlert = useCallback(
-    ({
+  const showAlert = useCallback((arg1 = {}, arg2 = undefined, arg3 = undefined) => {
+    const opts =
+      typeof arg1 === 'string'
+        ? { title: arg2 ? arg1 : '', message: arg2 || arg1, variant: arg3 || 'warning' }
+        : arg1 || {};
+    const {
       title = '',
       message = '',
       variant = 'warning', // 'warning' | 'error' | 'info' | 'success'
-      buttonText = 'حسناً',
+      buttonText,
       onClose,
-    }) => {
-      return new Promise((resolve) => {
-        setAlertDialog({
-          title,
-          message,
-          variant,
-          buttonText,
-          onClose: () => {
-            setAlertDialog(null);
-            if (onClose) onClose();
-            resolve(true);
-          },
-        });
+    } = opts;
+    const ar = isRtlLocale();
+    return new Promise((resolve) => {
+      setAlertDialog({
+        title,
+        message,
+        variant,
+        buttonText: buttonText || (ar ? 'حسناً' : 'OK'),
+        onClose: () => {
+          setAlertDialog(null);
+          if (onClose) onClose();
+          resolve(true);
+        },
       });
-    },
-    []
-  );
+    });
+  }, []);
+
+  // 4. Custom Prompt Modal (replaces native window.prompt)
+  const showPrompt = useCallback((arg1 = {}, arg2 = '') => {
+    const opts =
+      typeof arg1 === 'string'
+        ? { message: arg1, defaultValue: arg2 || '' }
+        : arg1 || {};
+    const {
+      title = '',
+      message = '',
+      placeholder = '',
+      defaultValue = '',
+      confirmText,
+      cancelText,
+      variant = 'primary', // 'primary' | 'danger' | 'warning'
+      required = false,
+    } = opts;
+    const ar = isRtlLocale();
+    return new Promise((resolve) => {
+      setPromptDialog({
+        title,
+        message,
+        placeholder,
+        value: String(defaultValue ?? ''),
+        confirmText: confirmText || (ar ? 'تأكيد' : 'Submit'),
+        cancelText: cancelText || (ar ? 'إلغاء' : 'Cancel'),
+        variant,
+        required,
+        error: '',
+        resolve,
+      });
+    });
+  }, []);
 
   return (
     <NotificationContext.Provider
@@ -112,6 +162,7 @@ export const NotificationProvider = ({ children }) => {
         toast,
         showConfirm,
         showAlert,
+        showPrompt,
       }}
     >
       {children}
@@ -192,7 +243,7 @@ export const NotificationProvider = ({ children }) => {
               </div>
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">
-                  {confirmDialog.title || 'تأكيد الإجراء'}
+                  {confirmDialog.title || (isRtlLocale() ? 'تأكيد الإجراء' : 'Confirm Action')}
                 </h3>
               </div>
             </div>
@@ -255,7 +306,7 @@ export const NotificationProvider = ({ children }) => {
               </div>
               <div>
                 <h3 className="font-extrabold text-base text-slate-900">
-                  {alertDialog.title || 'تنبيه النظام'}
+                  {alertDialog.title || (isRtlLocale() ? 'تنبيه النظام' : 'System Alert')}
                 </h3>
               </div>
             </div>
@@ -276,6 +327,105 @@ export const NotificationProvider = ({ children }) => {
           </div>
         </div>
       )}
+
+      {/* THEMED PROMPT MODAL (Replaces native window.prompt) */}
+      {promptDialog && (
+        <div
+          dir={isRtlLocale() ? 'rtl' : 'ltr'}
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-9999 animate-in fade-in duration-150"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = String(promptDialog.value || '').trim();
+              if (promptDialog.required && !trimmed) {
+                setPromptDialog((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        error: isRtlLocale() ? 'يرجى إدخال قيمة للمتابعة.' : 'Please enter a value to continue.',
+                      }
+                    : null
+                );
+                return;
+              }
+              const res = promptDialog.resolve;
+              const val = promptDialog.value;
+              setPromptDialog(null);
+              res(val);
+            }}
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto animate-in zoom-in-95 duration-150 text-start"
+          >
+            <div className="flex items-center gap-3">
+              <div
+                className={`p-3 rounded-2xl shrink-0 ${
+                  promptDialog.variant === 'danger'
+                    ? 'bg-rose-100 text-rose-700'
+                    : promptDialog.variant === 'warning'
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-blue-100 text-blue-700'
+                }`}
+              >
+                <HelpCircle className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 className="font-extrabold text-base text-slate-900">
+                  {promptDialog.title || (isRtlLocale() ? 'إدخال مطلوب' : 'Input Required')}
+                </h3>
+              </div>
+            </div>
+
+            {promptDialog.message && (
+              <p className="text-xs text-slate-600 font-semibold leading-relaxed whitespace-pre-line">
+                {promptDialog.message}
+              </p>
+            )}
+
+            <div className="space-y-1.5">
+              <input
+                type="text"
+                autoFocus
+                value={promptDialog.value}
+                placeholder={promptDialog.placeholder}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setPromptDialog((prev) => (prev ? { ...prev, value: nextVal, error: '' } : null));
+                }}
+                className="w-full px-3.5 py-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              {promptDialog.error && (
+                <p className="text-[11px] font-bold text-rose-600">{promptDialog.error}</p>
+              )}
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const res = promptDialog.resolve;
+                  setPromptDialog(null);
+                  res(null);
+                }}
+                className="px-4 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                {promptDialog.cancelText}
+              </button>
+              <button
+                type="submit"
+                className={`px-5 py-2 rounded-xl text-xs font-bold text-white transition shadow-sm cursor-pointer ${
+                  promptDialog.variant === 'danger'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : promptDialog.variant === 'warning'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-blue-600 hover:bg-blue-700'
+                }`}
+              >
+                {promptDialog.confirmText}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </NotificationContext.Provider>
   );
 };
@@ -283,7 +433,6 @@ export const NotificationProvider = ({ children }) => {
 export const useNotification = () => {
   const context = useContext(NotificationContext);
   if (!context) {
-    // Graceful fallback to browser primitives if used outside provider
     return {
       showToast: ({ message }) => console.log(message),
       removeToast: () => {},
@@ -293,16 +442,16 @@ export const useNotification = () => {
         warning: (m) => console.warn(m),
         info: (m) => console.info(m),
       },
-      showConfirm: ({ message, onConfirm }) => {
-        const res = window.confirm(message);
-        if (res && onConfirm) onConfirm();
-        return Promise.resolve(res);
+      showConfirm: ({ onConfirm }) => {
+        if (onConfirm) onConfirm();
+        return Promise.resolve(false);
       },
       showAlert: ({ message, onClose }) => {
-        window.alert(message);
+        console.warn('[NotificationContext unavailable]', message);
         onClose?.();
         return Promise.resolve(true);
       },
+      showPrompt: () => Promise.resolve(null),
     };
   }
   return context;

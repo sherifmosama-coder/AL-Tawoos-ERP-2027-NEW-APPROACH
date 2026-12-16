@@ -21,6 +21,7 @@ import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import SearchableSelect from './SearchableSelect.jsx';
 import { sortBankAccountsGlobal } from '../utils/bankEngine.js';
+import { useNotification } from '../context/NotificationContext';
 
 export const MANUAL_ENTRY_CATEGORIES = [
   { id: 'adjustment', labelAr: 'تسوية حسابات عامة', labelEn: 'General Adjustment' },
@@ -53,6 +54,7 @@ export default function ManualJournalEntryModal({
   currentUser = null,
   isAr = true
 }) {
+  const { showAlert } = useNotification();
   const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [category, setCategory] = useState('adjustment');
   const [referenceNumber, setReferenceNumber] = useState('');
@@ -221,7 +223,7 @@ export default function ManualJournalEntryModal({
   // Remove a row (prevent reducing below 2 rows)
   const handleRemoveLine = (idx) => {
     if (lines.length <= 2) {
-      alert(isAr ? 'يجب أن يحتوي القيد على طرفين على الأقل (مدين ودائن)' : 'A journal entry must contain at least 2 legs');
+      showAlert({ message: isAr ? 'يجب أن يحتوي القيد على طرفين على الأقل (مدين ودائن)' : 'A journal entry must contain at least 2 legs', variant: 'warning' });
       return;
     }
     setLines((prev) => prev.filter((_, i) => i !== idx));

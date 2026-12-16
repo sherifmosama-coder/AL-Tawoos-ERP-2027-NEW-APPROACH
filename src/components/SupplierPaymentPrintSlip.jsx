@@ -23,6 +23,7 @@ import { db, functions } from '../firebase';
 import { tafqeetArabic } from '../utils/tafqeet';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos';
 import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal';
 import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
 import AttachmentViewerModal from './AttachmentViewerModal';
@@ -512,10 +513,10 @@ export default function SupplierPaymentPrintSlip({
           >
             <div className="flex items-center min-w-0 shrink-0">
               <img
-                src="/logo.svg"
+                src={getCompanyLogoSrc(slipIsAr)}
                 alt={companyName}
                 onError={(e) => {
-                  e.currentTarget.src = '/logo-inverted.svg';
+                  e.currentTarget.src = getCompanyLogoFallbackSrc(slipIsAr);
                 }}
                 className={`${isCompactSupplierCopy ? 'h-7 max-w-[96px]' : 'h-9 max-w-[115px]'} w-auto object-contain shrink-0`}
               />

@@ -33,8 +33,10 @@ import {
   getCollectionDisplayName,
   PURGE_TARGETS_CATALOG,
 } from '../../utils/adminCatalogs';
+import { useNotification } from '../../context/NotificationContext';
 
 export default function FactoryResetHub({ isAr = true, currentUser = {}, warehousesList = [], allTabsList = [] }) {
+  const { showAlert } = useNotification();
   const [isPatchingLots, setIsPatchingLots] = useState(false);
   const [patchSummaryMsg, setPatchSummaryMsg] = useState('');
 
@@ -94,7 +96,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
       setTimeout(() => setPatchSummaryMsg(''), 5000);
     } catch (err) {
       console.error('Error auditing lots:', err);
-      alert(isAr ? 'حدث خطأ أثناء تدقيق اللوطات.' : 'Error auditing historical lots.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تدقيق اللوطات.' : 'Error auditing historical lots.', variant: 'error' });
     } finally {
       setIsPatchingLots(false);
     }
@@ -105,7 +107,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
   // ==========================================
   const handleExecuteDynamicPurge = async () => {
     if (confirmationPhrase !== 'CONFIRM-RESET-ERP') {
-      alert(isAr ? 'عبارة التأكيد غير صحيحة.' : 'Incorrect confirmation phrase.');
+      showAlert({ message: isAr ? 'عبارة التأكيد غير صحيحة.' : 'Incorrect confirmation phrase.', variant: 'warning' });
       return;
     }
 
@@ -509,7 +511,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
       setTimeout(() => setPurgeSuccessMsg(''), 7000);
     } catch (err) {
       console.error('Error during purge:', err);
-      alert(isAr ? 'حدث خطأ أثناء مسح البيانات.' : 'Error during purge.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء مسح البيانات.' : 'Error during purge.', variant: 'error' });
     } finally {
       setIsPurging(false);
     }

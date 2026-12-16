@@ -51,6 +51,7 @@ import {
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 // Lightweight Client-Side Image Compression Helper (<80KB Web-Ready Payloads)
 const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.7) => {
@@ -99,6 +100,7 @@ const DEFAULT_PRODUCT_LINES = [
 ];
 
 export default function FinishedProductsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -389,7 +391,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
   const handleSaveCategory = async (e) => {
     e?.preventDefault();
     if (!catFormData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم التصنيف بالعربية.' : 'Please enter Arabic category name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم التصنيف بالعربية.' : 'Please enter Arabic category name.', variant: 'warning' });
       return;
     }
 
@@ -414,7 +416,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       setCatFormData({ id: '', key: '', sortOrder: 1, nameAr: '', nameEn: '' });
     } catch (err) {
       console.error('Error saving finished product category:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Error saving category.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Error saving category.', variant: 'error' });
     } finally {
       setIsSavingCategory(false);
     }
@@ -426,15 +428,13 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
     // Safety check: Prevent deletion if any product is assigned to this production line
     const linkedProducts = products.filter((p) => p.productionLine === catId);
     if (linkedProducts.length > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لأنه مرتبط بـ (${linkedProducts.length}) منتج تام مسجل.`
-          : `Cannot delete category. It is currently assigned to (${linkedProducts.length}) finished products.`
-      );
+          : `Cannot delete category. It is currently assigned to (${linkedProducts.length}) finished products.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Delete this category permanently?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Delete this category permanently?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'finished_product_categories', catId));
         if (editingCatId === catId) {
@@ -443,7 +443,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
         }
       } catch (err) {
         console.error('Error deleting category:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Error deleting category.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Error deleting category.', variant: 'error' });
       }
     }
   };
@@ -556,26 +556,24 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
   const handleDeleteProduct = async (code, name) => {
     if (!canDelete) {
-      alert(isAr ? 'ليس لديك صلاحية حذف المنتجات التامة.' : 'You do not have permission to delete products.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حذف المنتجات التامة.' : 'You do not have permission to delete products.', variant: 'error' });
       return;
     }
 
     const currentStock = liveStockMap[code] || 0;
     if (currentStock > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف المنتج التام (${name}) لأن رصيده المخزني الحالي = ${currentStock.toLocaleString()} عبوة. يجب تصفير رصيد المخزن أولاً.`
-          : `Cannot delete product (${name}) because current stock balance is ${currentStock}. Zero out stock first.`
-      );
+          : `Cannot delete product (${name}) because current stock balance is ${currentStock}. Zero out stock first.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف المنتج التام (${name}) نهائياً؟` : `Delete product (${name}) permanently?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف المنتج التام (${name}) نهائياً؟` : `Delete product (${name}) permanently?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'finished_products', code));
       } catch (err) {
         console.error('Error deleting product:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف المنتج.' : 'Error deleting product.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف المنتج.' : 'Error deleting product.', variant: 'error' });
       }
     }
   };
@@ -638,16 +636,16 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
     e.preventDefault();
 
     if (!canCreate && !editingProductCode) {
-      alert(isAr ? 'ليس لديك صلاحية إضافة منتجات تامة.' : 'Permission denied to create products.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية إضافة منتجات تامة.' : 'Permission denied to create products.', variant: 'error' });
       return;
     }
     if (!canEdit && editingProductCode) {
-      alert(isAr ? 'ليس لديك صلاحية تعديل المنتجات التامة.' : 'Permission denied to edit products.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تعديل المنتجات التامة.' : 'Permission denied to edit products.', variant: 'error' });
       return;
     }
 
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم المنتج باللغة العربية.' : 'Please enter Arabic product name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم المنتج باللغة العربية.' : 'Please enter Arabic product name.', variant: 'warning' });
       return;
     }
 
@@ -660,7 +658,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       selectedPlClientIds.length === 0 &&
       !formData.clientName.trim()
     ) {
-      alert(isAr ? 'يرجى اختيار عميل واحد على الأقل للعلامة الخاصة.' : 'Please select at least one client for private label.');
+      showAlert({ message: isAr ? 'يرجى اختيار عميل واحد على الأقل للعلامة الخاصة.' : 'Please select at least one client for private label.', variant: 'warning' });
       return;
     }
 
@@ -680,21 +678,17 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
     const currentStock = liveStockMap[targetCode] || 0;
 
     if (formData.status === 'inactive' && currentStock > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن تعطيل المنتج (${formData.nameAr}) لأن رصيده المخزني الفعلي = ${currentStock.toLocaleString()} عبوة.\nيجب تصفير أو صرف الرصيد من المستودعات قبل إيقاف الصنف.`
-          : `Cannot deactivate product (${formData.nameAr}) because available stock balance is ${currentStock}. Zero out stock first.`
-      );
+          : `Cannot deactivate product (${formData.nameAr}) because available stock balance is ${currentStock}. Zero out stock first.`, variant: 'error' });
       return;
     }
 
     const primaryOption = formData.packagingOptions[0];
     if (!primaryOption || !primaryOption.barcodeUnit || !primaryOption.barcodeUnit.trim()) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'باركود العبوة الصغرى (EAN-13) إلزامي للعبوة الأساسية (Option A).'
-          : 'Small unit barcode (EAN-13) is mandatory for primary packaging option (Option A).'
-      );
+          : 'Small unit barcode (EAN-13) is mandatory for primary packaging option (Option A).', variant: 'warning' });
       return;
     }
 
@@ -769,7 +763,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       setShowModal(false);
     } catch (err) {
       console.error('Error saving finished product:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المنتج التام.' : 'Error saving finished product.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المنتج التام.' : 'Error saving finished product.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }

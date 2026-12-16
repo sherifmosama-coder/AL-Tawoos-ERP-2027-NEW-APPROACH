@@ -21,6 +21,7 @@ import {
   Briefcase
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 const WORKER_ROLES = [
   { value: 'operator', labelAr: 'فني تشغيل ماكينات', labelEn: 'Machine Operator' },
@@ -40,6 +41,7 @@ const DEPARTMENTS = [
 ];
 
 export default function ProductionWorkersMaster({ currentUser = {}, permissions = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -138,7 +140,7 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم العامل / الفني.' : 'Please enter worker name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم العامل / الفني.' : 'Please enter worker name.', variant: 'warning' });
       return;
     }
 
@@ -166,7 +168,7 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
       showToast(isAr ? 'تم حفظ بيانات العامل بنجاح' : 'Worker profile saved successfully');
     } catch (err) {
       console.error('Error saving worker:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ بيانات العامل.' : 'Failed to save worker.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ بيانات العامل.' : 'Failed to save worker.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -175,17 +177,17 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
   // Delete worker
   const handleDelete = async (workerId) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'حذف العمالة مقتصر على المسؤول العام فقط.' : 'Only General Admin can remove workers.');
+      showAlert({ message: isAr ? 'حذف العمالة مقتصر على المسؤول العام فقط.' : 'Only General Admin can remove workers.', variant: 'warning' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا السجل نهائياً؟' : 'Permanently remove this worker?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا السجل نهائياً؟' : 'Permanently remove this worker?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'production_workers', workerId));
         showToast(isAr ? 'تم حذف السجل بنجاح' : 'Worker removed successfully');
       } catch (err) {
         console.error('Error deleting worker:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف السجل.' : 'Failed to delete worker.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف السجل.' : 'Failed to delete worker.', variant: 'error' });
       }
     }
   };

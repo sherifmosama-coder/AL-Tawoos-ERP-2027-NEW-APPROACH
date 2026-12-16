@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import FilterToggleButton from './FilterToggleButton';
+import PeacockLoader from './PeacockLoader';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -85,6 +86,7 @@ import {
   Gift,
   Target
 } from 'lucide-react';
+import { useNotification } from '../context/NotificationContext';
 
 // Mortar and Pestle icon for Apothecary, Spices & Herbs (عطارة وتوابل وأعشاب)
 export const MortarPestle = ({ size = 24, className = '', strokeWidth = 2, ...props }) => (
@@ -412,6 +414,7 @@ export const PRESET_DEFAULT_SEGMENTS = [
 ];
 
 export default function ClientSegmentsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -592,11 +595,9 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
   const handleDeleteSegment = async (segment) => {
     const linkedCount = getLinkedClientsCount(segment.id);
     if (linkedCount > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لوجود (${linkedCount}) عميل مرتبطين به حالياً. يرجى إعادة تعيين قطاعات هؤلاء العملاء أولاً.`
-          : `Cannot delete this segment because (${linkedCount}) client(s) are currently assigned to it.`
-      );
+          : `Cannot delete this segment because (${linkedCount}) client(s) are currently assigned to it.`, variant: 'error' });
       return;
     }
 
@@ -605,12 +606,12 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
       setDeleteConfirmSegment(null);
     } catch (err) {
       console.error('Error deleting client segment:', err);
-      alert(isAr ? 'حدث خطأ أثناء حذف التصنيف' : 'Error deleting segment');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف' : 'Error deleting segment', variant: 'error' });
     }
   };
 
   const handleSeedDefaultSegments = async () => {
-    if (!confirm(isAr ? 'هل ترغب في تثبيت التصنيفات والقطاعات الافتراضية للعملاء؟' : 'Install default client segments?')) {
+    if (!(await showConfirm({ message: isAr ? 'هل ترغب في تثبيت التصنيفات والقطاعات الافتراضية للعملاء؟' : 'Install default client segments?', variant: 'warning' }))) {
       return;
     }
 
@@ -625,7 +626,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
       }
     } catch (err) {
       console.error('Error seeding segments:', err);
-      alert(isAr ? 'فشل تثبيت التصنيفات الافتراضية' : 'Failed to seed default segments');
+      showAlert({ message: isAr ? 'فشل تثبيت التصنيفات الافتراضية' : 'Failed to seed default segments', variant: 'error' });
     } finally {
       setIsSeeding(false);
     }
@@ -712,8 +713,8 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
 
       {/* Cards Grid */}
       {loading ? (
-        <div className="p-12 text-center text-slate-400 font-bold">
-          {isAr ? 'جاري تحميل التصنيفات...' : 'Loading segments...'}
+        <div className="p-14 text-center bg-white rounded-2xl border border-slate-200">
+          <PeacockLoader size="md" text={isAr ? 'جاري تحميل التصنيفات...' : 'Loading segments...'} />
         </div>
       ) : filteredSegments.length === 0 ? (
         <div className="bg-white rounded-2xl p-12 text-center border border-slate-200 space-y-4">

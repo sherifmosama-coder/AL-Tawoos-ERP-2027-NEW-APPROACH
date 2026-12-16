@@ -120,12 +120,14 @@ import {
 } from '../utils/coaHierarchyHelpers.js';
 import { UPLOADED_CHART_OF_ACCOUNTS_ROWS } from '../utils/preconfiguredChartOfAccounts.js';
 import { sortBankAccountsGlobal } from '../utils/bankEngine.js';
+import { useNotification } from '../context/NotificationContext';
 
 export default function ChartOfAccountsMaster({
   currentUser,
   onNavigateToStatements = () => {},
   onNavigateToCash = () => {}
 }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -234,11 +236,9 @@ export default function ChartOfAccountsMaster({
     if (!isGeneralAdmin || isSyncingOpeningTreasuryGl) return;
     const safeGlCode = accountingLinks?.cashSafesAccount?.primaryCode || accountingLinks?.cashSafesAccount?.code || '1020101';
     const bankGlCode = accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020103';
-    const confirmed = window.confirm(
-      isAr
+    const confirmed = await showConfirm({ message: isAr
         ? `هل تريد مزامنة القيد الافتتاحي للخزائن (${safeGlCode}) والبنوك والتمويل (${bankGlCode}) في دليل الأستاذ العام؟`
-        : `Sync the Opening Treasury GL entry (Cash Safes ${safeGlCode} & Banks/Facilities ${bankGlCode})?`
-    );
+        : `Sync the Opening Treasury GL entry (Cash Safes ${safeGlCode} & Banks/Facilities ${bankGlCode})?`, variant: 'warning' });
     if (!confirmed) return;
     setIsSyncingOpeningTreasuryGl(true);
     setSalesGlBackfillNotice('');
@@ -266,11 +266,9 @@ export default function ChartOfAccountsMaster({
 
   const handleSyncOpeningFgGl = async () => {
     if (!isGeneralAdmin || isSyncingOpeningFgGl) return;
-    const confirmed = window.confirm(
-      isAr
+    const confirmed = await showConfirm({ message: isAr
         ? 'هل تريد مزامنة القيد الافتتاحي لمخزون الإنتاج التام (1020203) بناءً على تكلفة الأرصدة الافتتاحية والباليتات التاريخية المعتمدة؟'
-        : 'Sync the Opening Finished Goods Inventory GL entry (1020203) from priced opening stock & pre-cutoff accepted pallets?'
-    );
+        : 'Sync the Opening Finished Goods Inventory GL entry (1020203) from priced opening stock & pre-cutoff accepted pallets?', variant: 'warning' });
     if (!confirmed) return;
     setIsSyncingOpeningFgGl(true);
     setSalesGlBackfillNotice('');
@@ -298,11 +296,9 @@ export default function ChartOfAccountsMaster({
 
   const handleBackfillDeliveredSalesGl = async () => {
     if (!isGeneralAdmin || isBackfillingSalesGl) return;
-    const confirmed = window.confirm(
-      isAr
+    const confirmed = await showConfirm({ message: isAr
         ? 'هل تريد ترحيل قيود المبيعات والمستحقات التاريخية لجميع الأوامر المُسلّمة التي لم تُرحّل بعد إلى الأستاذ العام؟'
-        : 'Post GL revenue & receivable entries for all historical delivered orders that have not been posted yet?'
-    );
+        : 'Post GL revenue & receivable entries for all historical delivered orders that have not been posted yet?', variant: 'warning' });
     if (!confirmed) return;
     setIsBackfillingSalesGl(true);
     setSalesGlBackfillNotice('');
@@ -518,11 +514,9 @@ export default function ChartOfAccountsMaster({
       .slice(0, 8)
       .map((m) => `${m.code} (${m.nameAr}): L${m.storedLevel ?? '?'} → L${m.expectedLevel} (${m.expectedParentCode})`)
       .join('\n');
-    const confirmed = window.confirm(
-      isAr
+    const confirmed = await showConfirm({ message: isAr
         ? `سيتم تصحيح الربط الشجري لعدد (${misplacedAccounts.length}) حساب دون أي تعديل على أسماء الحسابات أو أرصدتها:\n\n${summaryList}${misplacedAccounts.length > 8 ? '\n...' : ''}\n\nهل تريد المتابعة؟`
-        : `Fix hierarchy placement for ${misplacedAccounts.length} account(s) without modifying account names or balances?\n\n${summaryList}${misplacedAccounts.length > 8 ? '\n...' : ''}`
-    );
+        : `Fix hierarchy placement for ${misplacedAccounts.length} account(s) without modifying account names or balances?\n\n${summaryList}${misplacedAccounts.length > 8 ? '\n...' : ''}`, variant: 'warning' });
     if (!confirmed) return;
 
     setIsFixingHierarchy(true);
@@ -719,11 +713,9 @@ export default function ChartOfAccountsMaster({
       return;
     }
     const previewCodes = missingRows.map((r) => `${r[0]} (${isAr ? r[1] : r[2]})`).join('، ');
-    const confirmed = window.confirm(
-      isAr
+    const confirmed = await showConfirm({ message: isAr
         ? `تم اكتشاف ${missingRows.length} حساباً ناقصاً فقط (دون المساس بالحسابات الحالية):\n${previewCodes}\nهل تريد إضافتها الآن؟`
-        : `Found ${missingRows.length} missing standard account(s) (existing accounts stay untouched):\n${previewCodes}\nAdd them now?`
-    );
+        : `Found ${missingRows.length} missing standard account(s) (existing accounts stay untouched):\n${previewCodes}\nAdd them now?`, variant: 'warning' });
     if (!confirmed) return;
 
     setIsSyncingMissingCoa(true);
@@ -900,11 +892,9 @@ export default function ChartOfAccountsMaster({
       if (suggestedParent) {
         const parentObj = accountsList.find((a) => String(a.code || a.id || '').trim() === suggestedParent);
         const targetLvl = (Number(parentObj?.level) || 1) + 1;
-        const acceptAuto = window.confirm(
-          isAr
+        const acceptAuto = await showConfirm({ message: isAr
             ? `كود الحساب (${cleanCode}) يندرج تحت الحساب الأب (${suggestedParent} — ${parentObj?.nameAr || suggestedParent}).\nهل تريد وضعه تلقائياً ضمن تدرجه الصحيح (المستوى ${targetLvl}) بدلاً من إضافته كمستوى أول (L1)؟`
-            : `Account code (${cleanCode}) belongs under parent (${suggestedParent} — ${parentObj?.nameEn || parentObj?.nameAr || suggestedParent}).\nPlace it automatically at Level ${targetLvl} instead of Level 1?`
-        );
+            : `Account code (${cleanCode}) belongs under parent (${suggestedParent} — ${parentObj?.nameEn || parentObj?.nameAr || suggestedParent}).\nPlace it automatically at Level ${targetLvl} instead of Level 1?`, variant: 'warning' });
         if (acceptAuto) {
           cleanParentCode = suggestedParent;
           resolvedLevel = targetLvl;
@@ -972,7 +962,7 @@ export default function ChartOfAccountsMaster({
 
   // Delete account
   const handleDelete = async (account) => {
-    if (!window.confirm(isAr ? `هل تريد حذف الحساب "${account.nameAr}" (${account.code})؟` : `Delete account "${account.nameAr}" (${account.code})?`)) {
+    if (!(await showConfirm({ message: isAr ? `هل تريد حذف الحساب "${account.nameAr}" (${account.code})؟` : `Delete account "${account.nameAr}" (${account.code})?`, variant: 'danger' }))) {
       return;
     }
     try {
@@ -1013,7 +1003,7 @@ export default function ChartOfAccountsMaster({
   // Handle Save Master Links Configuration (General Admin)
   const handleSaveAccountingLinks = async () => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'عفواً، ضبط ربط الحسابات بالقوائم متاح للمسؤول العام فقط.' : 'Only General Admin can modify accounting links.');
+      showAlert({ message: isAr ? 'عفواً، ضبط ربط الحسابات بالقوائم متاح للمسؤول العام فقط.' : 'Only General Admin can modify accounting links.', variant: 'warning' });
       return;
     }
 
@@ -1076,9 +1066,9 @@ export default function ChartOfAccountsMaster({
   };
 
   // Handle Reset to Standard Defaults
-  const handleResetAccountingLinks = () => {
+  const handleResetAccountingLinks = async () => {
     if (!isGeneralAdmin) return;
-    if (window.confirm(isAr ? 'هل تريد استعادة تعيينات الربط الافتراضية وفق الدليل المصري الموحد؟' : 'Reset accounting links to default standard?')) {
+    if (await showConfirm({ message: isAr ? 'هل تريد استعادة تعيينات الربط الافتراضية وفق الدليل المصري الموحد؟' : 'Reset accounting links to default standard?', variant: 'danger' })) {
       setLocalLinks(DEFAULT_ACCOUNTING_LINKS);
     }
   };
@@ -1474,11 +1464,11 @@ export default function ChartOfAccountsMaster({
   // Open Reversal Modal
   const handleOpenReversalModal = (entry) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'عفواً، عكس وإلغاء القيود متاح للمسؤولين فقط.' : 'Admin permission required to reverse journal entries.');
+      showAlert({ message: isAr ? 'عفواً، عكس وإلغاء القيود متاح للمسؤولين فقط.' : 'Admin permission required to reverse journal entries.', variant: 'warning' });
       return;
     }
     if (entry.status === 'reversed') {
-      alert(isAr ? 'هذا القيد تم عكسه وإلغاؤه بالفعل.' : 'This entry is already reversed.');
+      showAlert({ message: isAr ? 'هذا القيد تم عكسه وإلغاؤه بالفعل.' : 'This entry is already reversed.', variant: 'warning' });
       return;
     }
     setReversalModal({
@@ -4816,7 +4806,7 @@ export default function ChartOfAccountsMaster({
                             if (!newCode) return;
                             const conflict = checkParentChildConflict(newCode, linkedCodes, accountsList);
                             if (conflict.hasConflict) {
-                              alert(isAr ? conflict.messageAr : conflict.messageEn);
+                              showAlert({ message: isAr ? conflict.messageAr : conflict.messageEn, variant: 'warning' });
                               setErrorMsg(isAr ? conflict.messageAr : conflict.messageEn);
                               return;
                             }

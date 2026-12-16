@@ -37,12 +37,14 @@ import {
   hexToRgb
 } from '../utils/tabAppearanceConfig';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 export default function TabAppearanceManager({
   currentUser = {},
   initialTabFocus = null,
   onClose = null
 }) {
+  const { showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -154,11 +156,11 @@ export default function TabAppearanceManager({
     }
   };
 
-  const handleResetAll = () => {
+  const handleResetAll = async () => {
     const confirmMsg = isAr
       ? 'هل أنت متأكد من رغبتك في استعادة الإعدادات الأصلية لجميع التبويبات والمسميات والألوان والترتيب سحابياً؟'
       : 'Are you sure you want to reset all tab names, icons, order, and colors to factory defaults in Cloud Firestore?';
-    if (window.confirm(confirmMsg)) {
+    if (await showConfirm({ message: confirmMsg, variant: 'warning' })) {
       const res = resetAllTabConfigs();
       setTabConfigs(res);
       showSaveToast(isAr ? 'تمت استعادة إعدادات المصنع لجميع التبويبات سحابياً' : 'All tabs reset to factory defaults globally');

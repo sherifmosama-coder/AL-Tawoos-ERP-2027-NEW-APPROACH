@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos';
 import { db, functions } from '../firebase';
 import {
   collection,
@@ -742,7 +743,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
   const handleSaveTransfer = async (e) => {
     e.preventDefault();
     if (sourceWarehouse === targetWarehouse) {
-      alert(isAr ? 'لا يمكن اختيار نفس المخزن كمصدر ووجهة للتحويل.' : 'Source and destination warehouses cannot be the same.');
+      showAlert({ message: isAr ? 'لا يمكن اختيار نفس المخزن كمصدر ووجهة للتحويل.' : 'Source and destination warehouses cannot be the same.', variant: 'error' });
       return;
     }
 
@@ -750,15 +751,15 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
     for (let i = 0; i < transferLines.length; i++) {
       const line = transferLines[i];
       if (!line.itemId) {
-        alert(isAr ? `يرجى اختيار الخامة للسطر رقم ${i + 1}` : `Please select item for line ${i + 1}`);
+        showAlert({ message: isAr ? `يرجى اختيار الخامة للسطر رقم ${i + 1}` : `Please select item for line ${i + 1}`, variant: 'warning' });
         return;
       }
       if (!line.variantCode) {
-        alert(isAr ? `يرجى تحديد التنوع والمواصفة للسطر رقم ${i + 1} (حقل إلزامي)` : `Please select variation for line ${i + 1} (Mandatory)`);
+        showAlert({ message: isAr ? `يرجى تحديد التنوع والمواصفة للسطر رقم ${i + 1} (حقل إلزامي)` : `Please select variation for line ${i + 1} (Mandatory)`, variant: 'warning' });
         return;
       }
       if (!line.qtySmallUnits || Number(line.qtySmallUnits) <= 0) {
-        alert(isAr ? `يرجى إدخال كمية صحيحة للسطر رقم ${i + 1}` : `Please enter valid quantity for line ${i + 1}`);
+        showAlert({ message: isAr ? `يرجى إدخال كمية صحيحة للسطر رقم ${i + 1}` : `Please enter valid quantity for line ${i + 1}`, variant: 'warning' });
         return;
       }
 
@@ -767,11 +768,9 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
       const availableStock = selectedLotObj ? selectedLotObj.availableQty : getWarehouseStock(sourceWarehouse, line.itemId, line.variantCode);
 
       if (Number(line.qtySmallUnits) > availableStock) {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `الكمية المطلوبة للسطر ${i + 1} (${line.qtySmallUnits}) تتجاوز الرصيد المتاح في اللوط المحدد (${availableStock} ${line.smallUnit}).`
-            : `Quantity for line ${i + 1} exceeds available stock in selected Lot (${availableStock}).`
-        );
+            : `Quantity for line ${i + 1} exceeds available stock in selected Lot (${availableStock}).`, variant: 'warning' });
         return;
       }
     }
@@ -885,7 +884,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
       setShowCreateModal(false);
     } catch (err) {
       console.error('Error saving transfer:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ أمر التحويل.' : 'Error saving transfer order.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ أمر التحويل.' : 'Error saving transfer order.', variant: 'error' });
     } finally {
       setIsSavingTransfer(false);
     }
@@ -897,13 +896,13 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
     // Security Check: If custom date, only General Admin can verify
     if (verifyModalTransfer.status === 'pending_admin_verification' && !isGeneralAdmin) {
-      alert(isAr ? 'هذا التحويل معلق بتاريخ مخصص ولا يمكن اعتماده إلا من قبل المسؤول العام حصراً.' : 'Only the General Admin can approve transfers with custom dates.');
+      showAlert({ message: isAr ? 'هذا التحويل معلق بتاريخ مخصص ولا يمكن اعتماده إلا من قبل المسؤول العام حصراً.' : 'Only the General Admin can approve transfers with custom dates.', variant: 'error' });
       return;
     }
 
     // Security Check: Creator cannot verify their own transfer unless General Admin
     if (!isGeneralAdmin && verifyModalTransfer.issuedById && verifyModalTransfer.issuedById === currentUserId) {
-      alert(isAr ? 'لا يمكن اعتماد التحويل من قبل نفس المستخدم الذي قام بتحريره. يلزم اعتماد مسؤول المستودع المستلم/الصرف.' : 'You cannot approve a transfer initiated by yourself.');
+      showAlert({ message: isAr ? 'لا يمكن اعتماد التحويل من قبل نفس المستخدم الذي قام بتحريره. يلزم اعتماد مسؤول المستودع المستلم/الصرف.' : 'You cannot approve a transfer initiated by yourself.', variant: 'error' });
       return;
     }
 
@@ -948,7 +947,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
       setVerifyModalTransfer(null);
     } catch (err) {
       console.error('Error verifying transfer:', err);
-      alert(isAr ? 'حدث خطأ أثناء اعتماد التحويل.' : 'Error verifying transfer.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء اعتماد التحويل.' : 'Error verifying transfer.', variant: 'error' });
     } finally {
       setIsSavingTransfer(false);
     }
@@ -958,13 +957,13 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
   const handleRejectTransfer = async () => {
     if (!rejectModalTransfer) return;
     if (!rejectionReason.trim()) {
-      alert(isAr ? 'يرجى كتابة سبب رفض التحويل.' : 'Please provide a reason for rejection.');
+      showAlert({ message: isAr ? 'يرجى كتابة سبب رفض التحويل.' : 'Please provide a reason for rejection.', variant: 'warning' });
       return;
     }
 
     // Security Check: Creator cannot reject their own transfer unless General Admin
     if (!isGeneralAdmin && rejectModalTransfer.issuedById && rejectModalTransfer.issuedById === currentUserId) {
-      alert(isAr ? 'لا يمكن رفض التحويل من قبل نفس المستخدم الذي قام بتحريره.' : 'You cannot reject a transfer initiated by yourself.');
+      showAlert({ message: isAr ? 'لا يمكن رفض التحويل من قبل نفس المستخدم الذي قام بتحريره.' : 'You cannot reject a transfer initiated by yourself.', variant: 'error' });
       return;
     }
 
@@ -1011,7 +1010,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
       setRejectionReason('');
     } catch (err) {
       console.error('Error rejecting transfer:', err);
-      alert(isAr ? 'حدث خطأ أثناء تسجيل رفض التحويل.' : 'Error rejecting transfer.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تسجيل رفض التحويل.' : 'Error rejecting transfer.', variant: 'error' });
     } finally {
       setIsSavingTransfer(false);
     }
@@ -2367,8 +2366,9 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
           <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-4">
             <div className="flex items-center gap-4">
               <img
-                src="/logo.svg"
+                src={getCompanyLogoSrc(printLang === 'ar')}
                 alt="Al Tawoos Logo"
+                onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(printLang === 'ar'); }}
                 className="h-14 w-auto max-w-[180px] object-contain"
               />
               <div>

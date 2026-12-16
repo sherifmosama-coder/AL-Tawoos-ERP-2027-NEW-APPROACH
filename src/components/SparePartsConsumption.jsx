@@ -36,8 +36,10 @@ import {
   Check,
   Package
 } from 'lucide-react';
+import { useNotification } from '../context/NotificationContext';
 
 export default function SparePartsConsumption({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -294,7 +296,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
     e.preventDefault();
 
     if (!canCreate) {
-      alert(isAr ? 'ليس لديك صلاحية تسجيل إذن صرف.' : 'Permission denied.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تسجيل إذن صرف.' : 'Permission denied.', variant: 'error' });
       return;
     }
 
@@ -302,23 +304,23 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
     for (let i = 0; i < formLines.length; i++) {
       const line = formLines[i];
       if (!line.itemId) {
-        alert(isAr ? `يرجى اختيار اسم قطعة الغيار للوعاء رقم (${i + 1}).` : `Select item for container (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى اختيار اسم قطعة الغيار للوعاء رقم (${i + 1}).` : `Select item for container (${i + 1}).`, variant: 'warning' });
         return;
       }
 
       if (!line.variantCode) {
-        alert(isAr ? `يرجى اختيار تنوع الصنف للوعاء رقم (${i + 1}).` : `Select variance for container (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى اختيار تنوع الصنف للوعاء رقم (${i + 1}).` : `Select variance for container (${i + 1}).`, variant: 'warning' });
         return;
       }
 
       const qtyNum = Number(line.qty);
       if (line.qty === '' || isNaN(qtyNum) || qtyNum <= 0) {
-        alert(isAr ? `يرجى إدخال الكمية المطلوبة بشكل صحيح للوعاء رقم (${i + 1}).` : `Enter valid quantity for container (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى إدخال الكمية المطلوبة بشكل صحيح للوعاء رقم (${i + 1}).` : `Enter valid quantity for container (${i + 1}).`, variant: 'warning' });
         return;
       }
 
       if (!line.notes.trim()) {
-        alert(isAr ? `يرجى إدخال البيان والملاحظات (من المستلم، الماكينة، ولأي غرض) للوعاء رقم (${i + 1}).` : `Enter notes / purpose for container (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى إدخال البيان والملاحظات (من المستلم، الماكينة، ولأي غرض) للوعاء رقم (${i + 1}).` : `Enter notes / purpose for container (${i + 1}).`, variant: 'warning' });
         return;
       }
 
@@ -326,11 +328,9 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
       const stockInfo = getStockSummary(line.itemId, line.variantCode, line.targetWarehouse);
 
       if (!itemObj?.isStocklessUtility && qtyNum > stockInfo.selectedStock) {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `الكمية المطلوبة للوعاء (${i + 1}) هي (${qtyNum}) بينما الرصيد المتاح في المستودع المختار هو (${stockInfo.selectedStock}). لا يمكن الصرف بالسالب.`
-            : `Requested quantity (${qtyNum}) exceeds selected warehouse stock (${stockInfo.selectedStock}).`
-        );
+            : `Requested quantity (${qtyNum}) exceeds selected warehouse stock (${stockInfo.selectedStock}).`, variant: 'error' });
         return;
       }
     }
@@ -380,7 +380,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
       setShowModal(false);
     } catch (err) {
       console.error('Error recording consumption:', err);
-      alert(err.message || (isAr ? 'حدث خطأ أثناء حفظ إذن الصرف وتحديث الأرصدة.' : 'Error saving consumption voucher.'));
+      showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء حفظ إذن الصرف وتحديث الأرصدة.' : 'Error saving consumption voucher.'), variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -389,11 +389,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
   // Cancel Voucher Handler
   const handleCancelVoucher = async (voucher) => {
     if (!canCancel) {
-      alert(isAr ? 'ليس لديك صلاحية إلغاء أذون الصرف.' : 'Permission denied to cancel voucher.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية إلغاء أذون الصرف.' : 'Permission denied to cancel voucher.', variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من إلغاء إذن الصرف (${voucher.id}) ورد الكميات للمخزن؟` : `Cancel voucher (${voucher.id}) and revert stock?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من إلغاء إذن الصرف (${voucher.id}) ورد الكميات للمخزن؟` : `Cancel voucher (${voucher.id}) and revert stock?`, variant: 'danger' })) {
       setIsSaving(true);
       try {
         const cancelSpareFn = httpsCallable(functions, 'inventoryCancelSparePartsConsumption');
@@ -403,7 +403,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
         });
       } catch (err) {
         console.error('Error cancelling voucher:', err);
-        alert(err.message || (isAr ? 'حدث خطأ أثناء إلغاء الإذن.' : 'Error cancelling voucher.'));
+        showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء إلغاء الإذن.' : 'Error cancelling voucher.'), variant: 'error' });
       } finally {
         setIsSaving(false);
       }

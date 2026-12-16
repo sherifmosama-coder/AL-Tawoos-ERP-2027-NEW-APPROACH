@@ -75,6 +75,7 @@ import TruckDispatchModal from './truckDispatch/TruckDispatchModal.jsx';
 import TruckReturnReceivingModal from './truckDispatch/TruckReturnReceivingModal.jsx';
 import ClientProfileModal from './ClientProfileModal.jsx';
 import LoadCapacityGauge from './shared/LoadCapacityGauge.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 // =========================================================================
 // MAIN TAB COMPONENT: TruckDispatchMaster
@@ -87,6 +88,7 @@ export default function TruckDispatchMaster({
   userOverrides = {},
   usersList = [],
 }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin =
@@ -194,7 +196,7 @@ export default function TruckDispatchMaster({
       );
     } catch (err) {
       console.error('Error resolving exception approval:', err);
-      alert(isAr ? `تعذر تنفيذ القرار: ${err.message}` : `Failed to resolve approval: ${err.message}`);
+      showAlert({ message: isAr ? `تعذر تنفيذ القرار: ${err.message}` : `Failed to resolve approval: ${err.message}`, variant: 'error' });
     } finally {
       setResolvingApprovalTripId(null);
     }

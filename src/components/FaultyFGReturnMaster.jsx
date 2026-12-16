@@ -64,6 +64,7 @@ import {
   completeActionRequired,
   createNotification
 } from '../utils/notificationEngine';
+import { useNotification } from '../context/NotificationContext';
 
 // Client-side image compression helper
 const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.75) => {
@@ -101,6 +102,7 @@ const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.75) =>
 };
 
 export default function FaultyFGReturnMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -385,7 +387,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   // Trigger Inkjet Batch Code Translation for active line
   const handleTranslateBatch = () => {
     if (!printedBatchNo.trim()) {
-      alert(isAr ? 'يرجى إدخال كود التشغيلة المطبوع (8 أرقام: DDMMHHMM).' : 'Please enter 8-digit batch code (DDMMHHMM).');
+      showAlert({ message: isAr ? 'يرجى إدخال كود التشغيلة المطبوع (8 أرقام: DDMMHHMM).' : 'Please enter 8-digit batch code (DDMMHHMM).', variant: 'warning' });
       return;
     }
     const res = translateBatchToPallets(printedBatchNo.trim(), workOrders, selectedProductId || null);
@@ -395,15 +397,15 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   // Staged Item Action: Add Current Product to Staged Items & Reset Line Form
   const handleStageCurrentProduct = () => {
     if (!selectedProductId) {
-      alert(isAr ? 'يرجى اختيار المنتج التام أولاً.' : 'Please select finished good first.');
+      showAlert({ message: isAr ? 'يرجى اختيار المنتج التام أولاً.' : 'Please select finished good first.', variant: 'warning' });
       return false;
     }
     if (!qtySmall || Number(qtySmall) <= 0) {
-      alert(isAr ? 'يرجى إدخال كمية مرتجعة صالحة.' : 'Please enter a valid return quantity.');
+      showAlert({ message: isAr ? 'يرجى إدخال كمية مرتجعة صالحة.' : 'Please enter a valid return quantity.', variant: 'warning' });
       return false;
     }
     if (selectedTags.length === 0) {
-      alert(isAr ? 'يرجى تحديد تصنيف عيب واحد على الأقل.' : 'Please select at least one fault type tag.');
+      showAlert({ message: isAr ? 'يرجى تحديد تصنيف عيب واحد على الأقل.' : 'Please select at least one fault type tag.', variant: 'warning' });
       return false;
     }
 
@@ -530,7 +532,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   // Open Voucher in Edit Mode
   const handleOpenEditVoucher = (voucher) => {
     if (!canEditVoucher(voucher)) {
-      alert(isAr ? 'لا يمكن تعديل هذا الإشعار (مغلق بعد المعالجة أو لا تملك الصلاحية).' : 'Cannot edit this voucher (completed or unauthorized).');
+      showAlert({ message: isAr ? 'لا يمكن تعديل هذا الإشعار (مغلق بعد المعالجة أو لا تملك الصلاحية).' : 'Cannot edit this voucher (completed or unauthorized).', variant: 'error' });
       return;
     }
 
@@ -743,12 +745,12 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
     }
 
     if (finalItems.length === 0) {
-      alert(isAr ? 'يرجى إضافة صنف واحد على الأقل إلى إشعار المرتجع.' : 'Please add at least one product to the return voucher.');
+      showAlert({ message: isAr ? 'يرجى إضافة صنف واحد على الأقل إلى إشعار المرتجع.' : 'Please add at least one product to the return voucher.', variant: 'warning' });
       return;
     }
 
     if (sourceType === 'sales_return' && !returnNoteNo.trim()) {
-      alert(isAr ? 'رقم إذن الارتجاع إلزامي لمرتجعات المبيعات.' : 'Return Note # is mandatory for sales returns.');
+      showAlert({ message: isAr ? 'رقم إذن الارتجاع إلزامي لمرتجعات المبيعات.' : 'Return Note # is mandatory for sales returns.', variant: 'warning' });
       return;
     }
 
@@ -833,13 +835,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
         resetCreateForm();
 
         if (wasReceivedOnFloor) {
-          alert(
-            isAr
+          showAlert({ message: isAr
               ? `تم حفظ تعديلات الإشعار (${voucherId}) بنجاح.\n\n⚠️ نظراً لتأكيد استلامه بالصالة سابقاً، تمت إعادة حالته إلى "بانتظار الاستلام" وإدراج الفروقات ليتسنى لمسؤول الصالة مراجعتها وإعادة تأكيد الاستلام.`
-              : `Voucher (${voucherId}) updated. Re-confirmation required by production floor.`
-          );
+              : `Voucher (${voucherId}) updated. Re-confirmation required by production floor.`, variant: 'success' });
         } else {
-          alert(isAr ? `تم تعديل إشعار المرتجع بنجاح برقم: ${voucherId}` : `Return voucher updated successfully: ${voucherId}`);
+          showAlert({ message: isAr ? `تم تعديل إشعار المرتجع بنجاح برقم: ${voucherId}` : `Return voucher updated successfully: ${voucherId}`, variant: 'success' });
         }
       } else {
         const voucherId = generateVoucherId();
@@ -909,11 +909,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
         setShowCreateModal(false);
         resetCreateForm();
-        alert(isAr ? `تم تسجيل إشعار المرتجع بنجاح برقم: ${voucherId} متضمناً (${finalItems.length}) أصناف.` : `Return voucher registered successfully: ${voucherId} with (${finalItems.length}) products.`);
+        showAlert({ message: isAr ? `تم تسجيل إشعار المرتجع بنجاح برقم: ${voucherId} متضمناً (${finalItems.length}) أصناف.` : `Return voucher registered successfully: ${voucherId} with (${finalItems.length}) products.`, variant: 'success' });
       }
     } catch (err) {
       console.error('Error saving return voucher:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ إشعار المرتجع.' : 'Error saving return voucher.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ إشعار المرتجع.' : 'Error saving return voucher.', variant: 'error' });
     } finally {
       setIsSubmitting(false);
     }
@@ -966,10 +966,10 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       setShowConfirmModal(false);
       setConfirmNotes('');
       setActiveVoucher(null);
-      alert(isAr ? 'تم تأكيد استلام المنتجات المعيبة بصالة الإنتاج وانتقال العهدة بنجاح.' : 'Receipt confirmed on production floor. Custody officially transferred.');
+      showAlert({ message: isAr ? 'تم تأكيد استلام المنتجات المعيبة بصالة الإنتاج وانتقال العهدة بنجاح.' : 'Receipt confirmed on production floor. Custody officially transferred.', variant: 'success' });
     } catch (err) {
       console.error('Error confirming receipt:', err);
-      alert(isAr ? 'حدث خطأ أثناء تأكيد الاستلام.' : 'Error confirming receipt.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تأكيد الاستلام.' : 'Error confirming receipt.', variant: 'error' });
     } finally {
       setIsConfirming(false);
     }
@@ -991,14 +991,12 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       setShowResolveModal(false);
       setResolutionNotes('');
       setActiveVoucher(null);
-      alert(
-        resolutionType === 'reworked'
+      showAlert({ message: resolutionType === 'reworked'
           ? (isAr ? 'تم توثيق إعادة تشغيل وتعبئة المرتجع بنجاح.' : 'Voucher closed as Reworked successfully.')
-          : (isAr ? 'تم توثيق تخريد وإعدام المرتجع بنجاح.' : 'Voucher closed as Scrapped successfully.')
-      );
+          : (isAr ? 'تم توثيق تخريد وإعدام المرتجع بنجاح.' : 'Voucher closed as Scrapped successfully.'), variant: 'success' });
     } catch (err) {
       console.error('Error resolving voucher:', err);
-      alert(isAr ? 'حدث خطأ أثناء توثيق المعالجة.' : 'Error resolving voucher.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء توثيق المعالجة.' : 'Error resolving voucher.', variant: 'error' });
     } finally {
       setIsResolving(false);
     }
@@ -1058,7 +1056,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
     });
 
     if (unprintedQueue.length === 0) {
-      alert(isAr ? 'جميع الأصناف المصفاة حالياً تمت طباعة استيكراتها بالفعل!' : 'All currently filtered items have already been printed!');
+      showAlert({ message: isAr ? 'جميع الأصناف المصفاة حالياً تمت طباعة استيكراتها بالفعل!' : 'All currently filtered items have already been printed!', variant: 'success' });
       return;
     }
 
@@ -2366,7 +2364,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       type="button"
                       onClick={() => {
                         saveStoredThermalConfig(thermalConfig);
-                        alert(isAr ? 'تم حفظ إعدادات المقاس كافتراضي لهذه المحطة بنجاح!' : 'Thermal settings saved as default!');
+                        showAlert({ message: isAr ? 'تم حفظ إعدادات المقاس كافتراضي لهذه المحطة بنجاح!' : 'Thermal settings saved as default!', variant: 'success' });
                       }}
                       className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-[11px] shadow-2xs transition"
                     >

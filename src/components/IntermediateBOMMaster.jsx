@@ -45,7 +45,9 @@ import PeacockLoader from './PeacockLoader';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 export default function IntermediateBOMMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -346,16 +348,16 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
   // Delete Recipe
   const handleDeleteRecipe = async (code, name) => {
     if (!canDelete) {
-      alert(isAr ? 'ليس لديك صلاحية حذف التركيبات الوسيطة.' : 'Permission denied to delete intermediate recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حذف التركيبات الوسيطة.' : 'Permission denied to delete intermediate recipes.', variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف تركيبة التصنيع (${name}) نهائياً؟` : `Delete intermediate formula (${name})?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف تركيبة التصنيع (${name}) نهائياً؟` : `Delete intermediate formula (${name})?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'intermediate_recipes', code));
       } catch (err) {
         console.error('Error deleting intermediate recipe:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التركيبة.' : 'Error deleting formula.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التركيبة.' : 'Error deleting formula.', variant: 'error' });
       }
     }
   };
@@ -458,18 +460,18 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
     e.preventDefault();
 
     if (!canCreate && !editingRecipeCode) {
-      alert(isAr ? 'ليس لديك صلاحية إنشاء تركيبات.' : 'Permission denied to create recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية إنشاء تركيبات.' : 'Permission denied to create recipes.', variant: 'error' });
       return;
     }
 
     if (!formData.targetItemId) {
-      alert(isAr ? 'يرجى اختيار الخامة الوسيطة المصنعة (Flag M).' : 'Please select target M item.');
+      showAlert({ message: isAr ? 'يرجى اختيار الخامة الوسيطة المصنعة (Flag M).' : 'Please select target M item.', variant: 'warning' });
       return;
     }
 
     const cleanPrepCode = (formData.prepCode || '').trim();
     if (!cleanPrepCode) {
-      alert(isAr ? 'يرجى إدخال كود طريقة التحضير (حقل إلزامي).' : 'Preparation code is mandatory.');
+      showAlert({ message: isAr ? 'يرجى إدخال كود طريقة التحضير (حقل إلزامي).' : 'Preparation code is mandatory.', variant: 'warning' });
       return;
     }
 
@@ -481,37 +483,35 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
     );
 
     if (isDuplicatePrep) {
-      alert(
-        isAr 
+      showAlert({ message: isAr 
           ? `كود التحضير (${cleanPrepCode}) مسجل مسبقاً لنفس الخامة الوسيطة. يرجى استخدام كود تحضير فريد.` 
-          : `Preparation code (${cleanPrepCode}) already exists for this material.`
-      );
+          : `Preparation code (${cleanPrepCode}) already exists for this material.`, variant: 'warning' });
       return;
     }
 
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم التركيبة بالعربية.' : 'Please enter recipe name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم التركيبة بالعربية.' : 'Please enter recipe name.', variant: 'warning' });
       return;
     }
 
     if (Number(formData.batchYieldQty) <= 0) {
-      alert(isAr ? 'حجم التشغيلة يجب أن يكون أكبر من الصفر.' : 'Batch yield must be greater than zero.');
+      showAlert({ message: isAr ? 'حجم التشغيلة يجب أن يكون أكبر من الصفر.' : 'Batch yield must be greater than zero.', variant: 'warning' });
       return;
     }
 
     if (formData.validityType === 'custom_range' && !formData.endDate) {
-      alert(isAr ? 'تاريخ انتهاء السريان إلزامي للفترات المحددة.' : 'End date is required for custom range.');
+      showAlert({ message: isAr ? 'تاريخ انتهاء السريان إلزامي للفترات المحددة.' : 'End date is required for custom range.', variant: 'warning' });
       return;
     }
 
     for (let i = 0; i < formData.components.length; i++) {
       const c = formData.components[i];
       if (!c.itemId) {
-        alert(isAr ? `يرجى اختيار الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى اختيار الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`, variant: 'warning' });
         return;
       }
       if (Number(c.standardQty) <= 0 || isNaN(Number(c.standardQty))) {
-        alert(isAr ? `الكمية للسطر (${i + 1}) يجب أن تكون أكبر من الصفر.` : `Quantity in line (${i + 1}) must be > 0.`);
+        showAlert({ message: isAr ? `الكمية للسطر (${i + 1}) يجب أن تكون أكبر من الصفر.` : `Quantity in line (${i + 1}) must be > 0.`, variant: 'warning' });
         return;
       }
     }
@@ -615,7 +615,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
       setShowModal(false);
     } catch (err) {
       console.error('Error saving intermediate recipe:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التركيبة الوسيطة.' : 'Error saving intermediate formula.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التركيبة الوسيطة.' : 'Error saving intermediate formula.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -732,18 +732,18 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
     if (!editData) return;
 
     if (!canEdit) {
-      alert(isAr ? 'ليس لديك صلاحية تعديل التركيبات.' : 'Permission denied to edit recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تعديل التركيبات.' : 'Permission denied to edit recipes.', variant: 'error' });
       return;
     }
 
     for (let i = 0; i < editData.components.length; i++) {
       const c = editData.components[i];
       if (!c.itemId) {
-        alert(isAr ? `يرجى تحديد الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى تحديد الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`, variant: 'warning' });
         return;
       }
       if (Number(c.standardQty) <= 0 || isNaN(Number(c.standardQty))) {
-        alert(isAr ? `الكمية في السطر (${i + 1}) يجب أن تكون أكبر من صفر.` : `Quantity in line (${i + 1}) must be > 0.`);
+        showAlert({ message: isAr ? `الكمية في السطر (${i + 1}) يجب أن تكون أكبر من صفر.` : `Quantity in line (${i + 1}) must be > 0.`, variant: 'warning' });
         return;
       }
     }
@@ -828,7 +828,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
       }));
     } catch (err) {
       console.error('Error updating intermediate breakdown:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التعديلات.' : 'Error saving changes.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التعديلات.' : 'Error saving changes.', variant: 'error' });
       setBreakdownEdits((prev) => ({
         ...prev,
         [recipe.code]: { ...prev[recipe.code], isSaving: false }

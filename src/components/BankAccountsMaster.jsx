@@ -41,6 +41,7 @@ import BankGroupAvatar from './banks/BankGroupAvatar.jsx';
 import SearchableSelect from './SearchableSelect.jsx';
 import AdaptiveSelect from './banks/AdaptiveSelect.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 const CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'GBP'];
 
@@ -85,6 +86,7 @@ const buildEmptyBankForm = (code = '') => ({
 });
 
 export default function BankAccountsMaster({ currentUser = {}, permissions = {} }) {
+  const { showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
@@ -318,7 +320,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
   // Delete Bank Account
   const handleDeleteBank = async (bankId) => {
     if (!canDelete) return;
-    if (!window.confirm(isAr ? `هل تريد بالتأكيد حذف الحساب البنكي (${bankId})؟` : `Delete bank account (${bankId})?`)) {
+    if (!(await showConfirm({ message: isAr ? `هل تريد بالتأكيد حذف الحساب البنكي (${bankId})؟` : `Delete bank account (${bankId})?`, variant: 'danger' }))) {
       return;
     }
     try {

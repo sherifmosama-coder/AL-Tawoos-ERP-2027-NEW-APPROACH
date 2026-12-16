@@ -50,8 +50,7 @@ import {
   Receipt,
   LogOut,
   Handshake,
-  Globe,
-  QrCode
+  Globe
 } from 'lucide-react';
 import { HeaderPresencePill } from './UIUXComponents';
 import PeacockLoader from './PeacockLoader';
@@ -88,8 +87,7 @@ export default function TopNavbar({
   onSignOut = null,
   effectivePermissions = null,
   onToggleLanguage = null,
-  headerAlerts = null,
-  onOpenQrScanner = null
+  headerAlerts = null
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -518,23 +516,8 @@ export default function TopNavbar({
           </button>
         </div>
 
-        {/* Right Side: Universal QR Scanner, Actions Required, Notifications, & Online Teammates Header Presence Pill */}
+        {/* Right Side: Universal Database Refresh, Actions Required, Notifications, & Online Teammates Header Presence Pill */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-          {typeof onOpenQrScanner === 'function' && (
-            <button
-              type="button"
-              onClick={() => {
-                closeAllMenus();
-                onOpenQrScanner();
-              }}
-              className="relative p-2 rounded-xl transition cursor-pointer border bg-white hover:bg-blue-50 border-slate-200 hover:border-blue-300 text-slate-600 hover:text-blue-700 flex items-center justify-center min-w-[38px] min-h-[38px]"
-              title={isAr ? 'مسح كود QR (كاميرا الهاتف / الويب)' : 'Scan QR Code (Camera / Upload)'}
-              aria-label={isAr ? 'مسح كود QR' : 'Scan QR Code'}
-            >
-              <QrCode className="h-4.5 w-4.5 text-blue-600" />
-            </button>
-          )}
-
           {/* 1. Actions Required Button & Popover */}
           <div className="relative">
             <button

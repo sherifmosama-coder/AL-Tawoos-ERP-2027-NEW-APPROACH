@@ -71,6 +71,7 @@ import CustodyAcknowledgmentPrintSlip from './CustodyAcknowledgmentPrintSlip.jsx
 import EditCustodyModal from './EditCustodyModal.jsx';
 import SearchableSelect from './SearchableSelect.jsx';
 import { highlightTargetRow } from '../utils/notificationEngine.js';
+import { useNotification } from '../context/NotificationContext';
 
 // Expense Categories for Itemized Custody Liquidation
 const CUSTODY_EXPENSE_CATEGORIES = [
@@ -119,6 +120,7 @@ export default function CustodiesAdvancesMaster({
   allSafes = [],
   currentUser
 }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -1110,7 +1112,7 @@ export default function CustodiesAdvancesMaster({
   };
 
   const handleDeleteDraft = async (draftId) => {
-    if (!window.confirm(isAr ? 'هل أنت متأكد من حذف هذه المسودة نهائياً؟' : 'Are you sure you want to delete this draft?')) {
+    if (!(await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذه المسودة نهائياً؟' : 'Are you sure you want to delete this draft?', variant: 'danger' }))) {
       return;
     }
     try {
@@ -1120,7 +1122,7 @@ export default function CustodiesAdvancesMaster({
         text: isAr ? 'تم حذف المسودة بنجاح' : 'Draft deleted successfully'
       });
     } catch (err) {
-      alert(err.message || 'Failed to delete draft');
+      showAlert({ message: err.message || 'Failed to delete draft', variant: 'error' });
     }
   };
 

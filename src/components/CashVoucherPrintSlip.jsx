@@ -23,6 +23,7 @@ import { EGP_DENOMINATIONS } from '../utils/cashLedgerEngine.js';
 import { useCompanyProfile } from '../hooks/useCompanyProfile.js';
 import VatNumberDisplay from './VatNumberDisplay.jsx';
 import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal.jsx';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos.js';
 import MobileDeepLinkQrButton from './MobileDeepLinkQrButton.jsx';
 import AttachmentViewerModal from './AttachmentViewerModal.jsx';
 import {
@@ -497,9 +498,9 @@ export default function CashVoucherPrintSlip({
             <div className="border-b border-slate-300 pb-2.5 mb-2.5 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <img
-                  src="/logo.svg"
+                  src={getCompanyLogoSrc(isAr)}
                   alt="Logo"
-                  onError={(e) => { e.currentTarget.src = '/logo-inverted.svg'; }}
+                  onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(isAr); }}
                   className="h-11 w-auto max-w-[140px] object-contain shrink-0"
                 />
                 <div>

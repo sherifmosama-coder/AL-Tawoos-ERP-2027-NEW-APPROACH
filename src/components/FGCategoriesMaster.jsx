@@ -23,6 +23,7 @@ import {
   ArrowUpDown
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 const DEFAULT_FG_CATEGORIES = [
   { id: 'white_o', key: 'white_o', sortOrder: 1, nameAr: 'خل أبيض اقتصادي وتجاري', nameEn: 'White Vinegar' },
@@ -32,6 +33,7 @@ const DEFAULT_FG_CATEGORIES = [
 ];
 
 export default function FGCategoriesMaster({ currentUser = {}, permissions = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -142,7 +144,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم تصنيف المنتج التام بالعربية.' : 'Please enter FG category name in Arabic.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم تصنيف المنتج التام بالعربية.' : 'Please enter FG category name in Arabic.', variant: 'warning' });
       return;
     }
 
@@ -170,7 +172,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
       showToast(isAr ? 'تم حفظ تصنيف المنتج التام بنجاح' : 'FG category saved successfully');
     } catch (err) {
       console.error('Error saving FG category:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Failed to save category.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Failed to save category.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -179,27 +181,25 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
   // Delete handler with safety check
   const handleDelete = async (catId) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'حذف تصنيفات المنتج التام مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete FG categories.');
+      showAlert({ message: isAr ? 'حذف تصنيفات المنتج التام مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete FG categories.', variant: 'warning' });
       return;
     }
 
     const count = productCountByCat[catId] || 0;
     if (count > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لأنه مرتبط بـ (${count}) منتج تام مسجل في خطوط الإنتاج.`
-          : `Cannot delete FG category. Linked to (${count}) registered finished products.`
-      );
+          : `Cannot delete FG category. Linked to (${count}) registered finished products.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Permanently delete this FG category?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Permanently delete this FG category?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'finished_product_categories', catId));
         showToast(isAr ? 'تم حذف التصنيف بنجاح' : 'FG category deleted successfully');
       } catch (err) {
         console.error('Error deleting FG category:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Failed to delete category.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Failed to delete category.', variant: 'error' });
       }
     }
   };

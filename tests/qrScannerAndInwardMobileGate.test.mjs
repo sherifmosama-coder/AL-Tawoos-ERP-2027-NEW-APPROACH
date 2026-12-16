@@ -92,9 +92,9 @@ test('LandingPage, TopNavbar, and FinishedGoodsInward wire QrScannerModal and Mo
   assert.match(scannerSrc, /navigator\.mediaDevices\?\.getUserMedia/);
   assert.match(scannerSrc, /capture="environment"/);
 
-  // Entry triggers visible on LandingPage + TopNavbar + App root
+  // Entry triggers visible on LandingPage + App root (and intentionally removed from TopNavbar)
   assert.match(landingSrc, /onOpenQrScanner/);
-  assert.match(navbarSrc, /onOpenQrScanner/);
+  assert.equal(/onOpenQrScanner/.test(navbarSrc), false);
   assert.match(appSrc, /<QrScannerModal/);
   assert.match(appSrc, /app_focus_fg_inward/);
 

@@ -79,6 +79,7 @@ import {
   isSupplierCashPayment,
   resolveTxUnallocatedAmount,
 } from '../utils/duesSyncHelpers.js';
+import { useNotification } from '../context/NotificationContext';
 
 /**
  * Visual Theme definitions for individual Safes to guarantee prominent, distinct aesthetics
@@ -213,6 +214,7 @@ export default function CashSafesMaster({
   activeTab = 'cash_safes_hub',
   onSelectTab = () => {}
 }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -788,7 +790,7 @@ export default function CashSafesMaster({
       });
       setTransferHandshakeModal({ isOpen: false, transfer: null, mode: 'confirm', rejectReason: '', isSubmitting: false });
     } catch (err) {
-      alert(err.message || (isAr ? 'فشل تأكيد الاستلام' : 'Failed to confirm receipt'));
+      showAlert({ message: err.message || (isAr ? 'فشل تأكيد الاستلام' : 'Failed to confirm receipt'), variant: 'error' });
       setTransferHandshakeModal((prev) => ({ ...prev, isSubmitting: false }));
     }
   };
@@ -798,7 +800,7 @@ export default function CashSafesMaster({
     const tr = transferHandshakeModal.transfer;
     if (!tr) return;
     if (!transferHandshakeModal.rejectReason.trim()) {
-      alert(isAr ? 'يرجى كتابة سبب رفض الاستلام' : 'Please provide a reason for rejecting the transfer');
+      showAlert({ message: isAr ? 'يرجى كتابة سبب رفض الاستلام' : 'Please provide a reason for rejecting the transfer', variant: 'warning' });
       return;
     }
     setTransferHandshakeModal((prev) => ({ ...prev, isSubmitting: true }));
@@ -810,7 +812,7 @@ export default function CashSafesMaster({
       });
       setTransferHandshakeModal({ isOpen: false, transfer: null, mode: 'confirm', rejectReason: '', isSubmitting: false });
     } catch (err) {
-      alert(err.message || (isAr ? 'فشل رفض التحويل' : 'Failed to reject transfer'));
+      showAlert({ message: err.message || (isAr ? 'فشل رفض التحويل' : 'Failed to reject transfer'), variant: 'error' });
       setTransferHandshakeModal((prev) => ({ ...prev, isSubmitting: false }));
     }
   };
@@ -865,7 +867,7 @@ export default function CashSafesMaster({
   const handleConfirmReversal = async () => {
     if (!reversalDialog.voucher) return;
     if (!reversalDialog.reason.trim()) {
-      alert(isAr ? 'يرجى تدوين سبب إلغاء وعكس السند المالي' : 'Please provide a justification for voiding/reversing this voucher.');
+      showAlert({ message: isAr ? 'يرجى تدوين سبب إلغاء وعكس السند المالي' : 'Please provide a justification for voiding/reversing this voucher.', variant: 'warning' });
       return;
     }
     setIsReversing(true);
@@ -877,7 +879,7 @@ export default function CashSafesMaster({
       });
       setReversalDialog({ isOpen: false, voucher: null, reason: '' });
     } catch (err) {
-      alert(err.message || (isAr ? 'فشل إلغاء السند' : 'Failed to reverse voucher'));
+      showAlert({ message: err.message || (isAr ? 'فشل إلغاء السند' : 'Failed to reverse voucher'), variant: 'error' });
     } finally {
       setIsReversing(false);
     }

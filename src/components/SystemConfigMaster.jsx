@@ -35,6 +35,7 @@ import { MASTER_COLLECTIONS_REGISTRY, COLLECTION_DISPLAY_NAMES, getCollectionDis
 import VatNumberInput from './VatNumberInput';
 import { extractCoordinates } from '../utils/locationUtils';
 import EtaUnitMappingModal from './invoicing/EtaUnitMappingModal';
+import { useNotification } from '../context/NotificationContext';
 
 export default function SystemConfigMaster({
   currentUser = {},
@@ -42,6 +43,7 @@ export default function SystemConfigMaster({
   onOpenTabAppearance = () => {},
   onOpenPermissionsMatrix = () => {}
 }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -153,7 +155,7 @@ export default function SystemConfigMaster({
   const handleSaveProfile = async (e) => {
     e.preventDefault();
     if (!isGeneralAdmin) {
-      alert(isAr ? 'تعديل بيانات الشركة مقتصر على المسؤول العام فقط.' : 'Only General Admin can update organization settings.');
+      showAlert({ message: isAr ? 'تعديل بيانات الشركة مقتصر على المسؤول العام فقط.' : 'Only General Admin can update organization settings.', variant: 'warning' });
       return;
     }
 
@@ -184,7 +186,7 @@ export default function SystemConfigMaster({
       showToast(isAr ? 'تم حفظ إعدادات وتهيئة النظام بنجاح' : 'System configuration saved successfully');
     } catch (err) {
       console.error('Error saving system config:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ الإعدادات.' : 'Failed to save configuration.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ الإعدادات.' : 'Failed to save configuration.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -237,7 +239,7 @@ export default function SystemConfigMaster({
           : 'Loaded ETA keys locally. Click "Save Encrypted ETA Keys" to store server-side.'
       );
     } catch (err) {
-      alert(err?.message || 'Failed to parse credentials file.');
+      showAlert({ message: err?.message || 'Failed to parse credentials file.', variant: 'error' });
     } finally {
       e.target.value = '';
     }
@@ -286,7 +288,7 @@ export default function SystemConfigMaster({
       );
     } catch (err) {
       console.error('salesSaveEtaCredentials error:', err);
-      alert(err?.message || (isAr ? 'تعذر حفظ مفاتيح ETA.' : 'Failed to save ETA credentials.'));
+      showAlert({ message: err?.message || (isAr ? 'تعذر حفظ مفاتيح ETA.' : 'Failed to save ETA credentials.'), variant: 'error' });
     } finally {
       setIsSavingEtaVault(false);
     }
@@ -321,7 +323,7 @@ export default function SystemConfigMaster({
   const handleSwitchEtaEnvironment = async (targetEnv) => {
     if (!isGeneralAdmin) return;
     if (targetEnv === 'production' && prodConfirmInput.trim().toUpperCase() !== 'PRODUCTION') {
-      alert(isAr ? 'اكتب كلمة PRODUCTION للتأكيد الصريح.' : 'Type PRODUCTION to confirm switching live.');
+      showAlert({ message: isAr ? 'اكتب كلمة PRODUCTION للتأكيد الصريح.' : 'Type PRODUCTION to confirm switching live.', variant: 'warning' });
       return;
     }
     setIsSwitchingEtaEnv(true);
@@ -344,7 +346,7 @@ export default function SystemConfigMaster({
             : 'Switched to ETA Pre-Production Sandbox'
       );
     } catch (err) {
-      alert(err?.message || (isAr ? 'تعذر تغيير البيئة.' : 'Failed to switch ETA environment.'));
+      showAlert({ message: err?.message || (isAr ? 'تعذر تغيير البيئة.' : 'Failed to switch ETA environment.'), variant: 'error' });
     } finally {
       setIsSwitchingEtaEnv(false);
     }

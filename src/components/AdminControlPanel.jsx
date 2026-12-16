@@ -130,6 +130,7 @@ import {
 } from 'lucide-react';
 import { saveMasterPinToFirestore } from '../utils/dualLedgerEngine.js';
 import { getTabConfig, getIconComponent, hexToRgb } from '../utils/tabAppearanceConfig';
+import { useNotification } from '../context/NotificationContext';
 
 
 const WAREHOUSE_COLOR_PALETTE = [
@@ -164,6 +165,7 @@ const ICON_MAP = {
 
 
 export default function AdminControlPanel({ currentUser = {}, initialSubTab = null, initialTabFocus = null, onClose = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -216,7 +218,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     e.preventDefault();
     const clean = ledgerPasscode.trim();
     if (!/^\d{4,8}$/.test(clean)) {
-      alert(isAr ? 'رمز الأمان يجب أن يتكون من ٤ إلى ٨ أرقام' : 'Passcode must be 4 to 8 numeric digits');
+      showAlert({ message: isAr ? 'رمز الأمان يجب أن يتكون من ٤ إلى ٨ أرقام' : 'Passcode must be 4 to 8 numeric digits', variant: 'warning' });
       return;
     }
     setIsSavingPasscode(true);
@@ -227,7 +229,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       setTimeout(() => setPasscodeSaveSuccess(false), 3000);
     } catch (err) {
       console.error('Error saving ledger passcode:', err);
-      alert(err.message || 'Error saving passcode');
+      showAlert({ message: err.message || 'Error saving passcode', variant: 'error' });
     } finally {
       setIsSavingPasscode(false);
     }
@@ -586,31 +588,27 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
         secondaryEmail: userForm.secondaryEmail,
       });
     } catch {
-      alert(isAr ? 'يرجى إدخال صيغة بريد إلكتروني صحيحة.' : 'Please enter a valid email address format.');
+      showAlert({ message: isAr ? 'يرجى إدخال صيغة بريد إلكتروني صحيحة.' : 'Please enter a valid email address format.', variant: 'error' });
       return;
     }
 
     if (normalizedEmails.loginEmails.length === 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'يلزم إدخال بريد إلكتروني واحد على الأقل لتسجيل الدخول.'
-          : 'At least 1 valid login email address is required to create a user.'
-      );
+          : 'At least 1 valid login email address is required to create a user.', variant: 'warning' });
       return;
     }
 
     const trimmedInitPwd = String(userForm.initialPassword || '').trim();
     if (trimmedInitPwd.length > 0 && trimmedInitPwd.length < 6) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'كلمة المرور الأولية يجب أن لا تقل عن 6 أحرف.'
-          : 'Initial password must be at least 6 characters.'
-      );
+          : 'Initial password must be at least 6 characters.', variant: 'warning' });
       return;
     }
 
     if (!userForm.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم المستخدم باللغة العربية.' : 'Please enter Arabic user name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم المستخدم باللغة العربية.' : 'Please enter Arabic user name.', variant: 'warning' });
       return;
     }
 
@@ -625,11 +623,9 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       userDocId
     );
     if (existingDuplicate) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `أحد عناوين البريد الإلكتروني مسجل بالفعل لمستخدم آخر (${existingDuplicate.nameAr || existingDuplicate.name}).`
-          : `One of the email addresses is already assigned to another user (${existingDuplicate.name || existingDuplicate.nameAr}).`
-      );
+          : `One of the email addresses is already assigned to another user (${existingDuplicate.name || existingDuplicate.nameAr}).`, variant: 'warning' });
       return;
     }
 
@@ -666,7 +662,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
             await provisionFn({ email: pwdEmail, password: trimmedInitPwd, userId: userDocId });
           } catch (pwdErr) {
             console.warn('User password provisioning failed:', pwdErr?.message);
-            alert(pwdErr?.message || (isAr ? 'تم حفظ الحساب ولكن تعذر ربط كلمة المرور' : 'Saved user, but password link failed'));
+            showAlert({ message: pwdErr?.message || (isAr ? 'تم حفظ الحساب ولكن تعذر ربط كلمة المرور' : 'Saved user, but password link failed'), variant: 'error' });
           }
         }
       }
@@ -681,7 +677,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       setUserModalOpen(false);
     } catch (err) {
       console.error('Error saving user profile:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ بيانات المستخدم.' : 'Error saving user.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ بيانات المستخدم.' : 'Error saving user.', variant: 'error' });
     } finally {
       setIsSavingUser(false);
     }
@@ -689,10 +685,10 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
 
   const handleDeleteUser = async (userId) => {
     if (userId === currentUser.id) {
-      alert(isAr ? 'لا يمكنك حذف حسابك الحالي.' : 'Cannot delete your active account.');
+      showAlert({ message: isAr ? 'لا يمكنك حذف حسابك الحالي.' : 'Cannot delete your active account.', variant: 'error' });
       return;
     }
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف المستخدم (${userId})؟` : `Delete user (${userId})?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف المستخدم (${userId})؟` : `Delete user (${userId})?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'users', userId));
       } catch (err) {
@@ -762,7 +758,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
   const handleSaveWarehouse = async (e) => {
     e.preventDefault();
     if (!warehouseForm.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم المستودع بالعربية.' : 'Please enter Arabic warehouse name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم المستودع بالعربية.' : 'Please enter Arabic warehouse name.', variant: 'warning' });
       return;
     }
 
@@ -812,14 +808,14 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       setWarehouseModalOpen(false);
     } catch (err) {
       console.error('Error saving warehouse:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ بيانات المستودع.' : 'Error saving warehouse.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ بيانات المستودع.' : 'Error saving warehouse.', variant: 'error' });
     } finally {
       setIsSavingWarehouse(false);
     }
   };
 
   const handleDeleteWarehouse = async (whId) => {
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف المستودع (${whId})؟` : `Delete warehouse (${whId})?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف المستودع (${whId})؟` : `Delete warehouse (${whId})?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'warehouses', whId));
       } catch (err) {
@@ -882,7 +878,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
   // ==========================================
   const handleTogglePermission = (tier, key) => {
     if (activePermTargetUser?.isGeneralAdmin && key === 'admin_panel') {
-      alert(isAr ? 'لا يمكن تعطيل لوحة التحكم للمسؤول العام.' : 'Cannot disable control panel for General Admin.');
+      showAlert({ message: isAr ? 'لا يمكن تعطيل لوحة التحكم للمسؤول العام.' : 'Cannot disable control panel for General Admin.', variant: 'error' });
       return;
     }
 
@@ -938,11 +934,9 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       delete updated[selectedPermUserId];
       return updated;
     });
-    alert(
-      isAr
+    showAlert({ message: isAr
         ? 'تمت استعادة الصلاحيات الكاملة الافتراضية للمستخدم (مع استثناء لوحة التحكم للمسؤول العام فقط).'
-        : 'Full default permissions restored for this user (Admin Control Panel remains restricted to General Admin).'
-    );
+        : 'Full default permissions restored for this user (Admin Control Panel remains restricted to General Admin).', variant: 'success' });
   };
 
   const handleSavePermsToCloud = async () => {
@@ -961,7 +955,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err) {
       console.error('Error saving permissions:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ الصلاحيات.' : 'Error saving permissions.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ الصلاحيات.' : 'Error saving permissions.', variant: 'error' });
     } finally {
       setIsSavingPerms(false);
     }
@@ -1553,11 +1547,9 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       return updatedRows;
     });
 
-    alert(
-      isAr
+    showAlert({ message: isAr
         ? 'تم تطبيق التصحيح التلقائي للقيم الافتراضية ونسب الدفعات بنجاح!'
-        : 'Auto-fixed default percentages (100%), base dates, and WHT flags successfully!'
-    );
+        : 'Auto-fixed default percentages (100%), base dates, and WHT flags successfully!', variant: 'success' });
   };
 
   // -------------------------------------------------------------------------
@@ -1726,11 +1718,9 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
 
     if (mode === 'raw') {
       if (originalSize > MAX_SAFE_RAW_BYTES) {
-        const proceed = confirm(
-          isAr
+        const proceed = await showConfirm({ message: isAr
             ? `⚠️ تنبيه: حجم الملف الأصلي (${(originalSize / (1024 * 1024)).toFixed(2)} ميجابايت) يتجاوز الحد الآمن لقاعدة البيانات (700 كيلوبايت).\n\nهل ترغب في تحويله وضغطه ذكياً بنسبة 98% لتفادي فشل الحفظ؟\n(انقر OK للضغط والتحويل، أو Cancel للمحاولة كملف خام)`
-            : `⚠️ Warning: Original file (${(originalSize / (1024 * 1024)).toFixed(2)} MB) exceeds the 700 KB safe database limit.\n\nWould you like to compress and convert it automatically?\n(Click OK to compress, Cancel to force raw upload)`
-        );
+            : `⚠️ Warning: Original file (${(originalSize / (1024 * 1024)).toFixed(2)} MB) exceeds the 700 KB safe database limit.\n\nWould you like to compress and convert it automatically?\n(Click OK to compress, Cancel to force raw upload)`, variant: 'warning' });
         if (proceed) {
           return processDocumentFile(file, 'compress');
         }
@@ -1817,7 +1807,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       });
     } catch (err) {
       console.error('Error processing document:', err);
-      alert(err.message || (isAr ? 'حدث خطأ أثناء معالجة الملف.' : 'Error processing file.'));
+      showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء معالجة الملف.' : 'Error processing file.'), variant: 'error' });
     } finally {
       setRowCompressingSlot(null);
     }
@@ -1900,7 +1890,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
         const text = event.target.result;
         const lines = text.split(/\r\n|\n/).filter((l) => l.trim().length > 0);
         if (lines.length < 2) {
-          alert(isAr ? 'الملف فارغ أو لا يحتوي على بيانات صالحة.' : 'File is empty or invalid.');
+          showAlert({ message: isAr ? 'الملف فارغ أو لا يحتوي على بيانات صالحة.' : 'File is empty or invalid.', variant: 'error' });
           return;
         }
 
@@ -1954,7 +1944,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
         setImportFilterStatus('all');
       } catch (err) {
         console.error('Error parsing CSV:', err);
-        alert(isAr ? 'فشل قراءة ملف CSV.' : 'Failed to parse CSV file.');
+        showAlert({ message: isAr ? 'فشل قراءة ملف CSV.' : 'Failed to parse CSV file.', variant: 'error' });
       }
     };
     reader.readAsText(file);
@@ -1969,7 +1959,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       .filter(({ validation }) => (!onlyValidRows ? true : validation.status !== 'error'));
 
     if (targetRowsWithMeta.length === 0) {
-      alert(isAr ? 'لا توجد سجلات صالحة للاستيراد.' : 'No valid records found to import.');
+      showAlert({ message: isAr ? 'لا توجد سجلات صالحة للاستيراد.' : 'No valid records found to import.', variant: 'warning' });
       return;
     }
 
@@ -2520,7 +2510,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       setTimeout(() => setImportSuccessMsg(''), 4000);
     } catch (err) {
       console.error('Error committing dynamic import:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ البيانات المستوردة.' : 'Error committing import.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ البيانات المستوردة.' : 'Error committing import.', variant: 'error' });
     } finally {
       setIsImporting(false);
     }

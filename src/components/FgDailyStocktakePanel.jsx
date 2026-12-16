@@ -14,7 +14,6 @@ import {
   Check,
   CopyCheck,
   X,
-  Loader2,
   Clock,
   Info,
   ArrowUpRight,
@@ -42,6 +41,7 @@ import { useNotification } from '../context/NotificationContext';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import FilterToggleButton from './FilterToggleButton';
 import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
+import PeacockLoader from './PeacockLoader';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -1270,7 +1270,7 @@ export default function FgDailyStocktakePanel({
                         : 'bg-emerald-600 hover:bg-emerald-700'
                     }`}
                   >
-                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    {isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="h-4 w-4" />}
                     <span>
                       {stats.discrepancyCount > 0 || stats.uncountedCount > 0
                         ? isAr ? 'حفظ كمسودة (بها فروقات/متبقي)' : 'Save as Draft'
@@ -1664,7 +1664,7 @@ export default function FgDailyStocktakePanel({
                     : 'bg-blue-600 hover:bg-blue-500'
                 }`}
               >
-                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="h-4 w-4" />}
                 <span>{isAr ? 'حفظ التقدم والمزامنة' : 'Save Progress'}</span>
               </button>
             </div>
@@ -2130,7 +2130,7 @@ export default function FgDailyStocktakePanel({
                 onClick={handleApproveStocktake}
                 className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
               >
-                {isApproving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {isApproving && <PeacockLoader size="xxs" inline variant="white" />}
                 <span>{isAr ? 'تأكيد الاعتماد النهائي' : 'Confirm Final Approval'}</span>
               </button>
             </div>

@@ -25,6 +25,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 const CLASSIFICATION_OPTIONS = [
   { value: 'raw_materials', labelAr: 'مستودع خامات ومستلزمات إنتاج', labelEn: 'Raw Materials Storage', defaultColor: '#059669' },
@@ -48,6 +49,7 @@ const PRESET_COLORS = [
 ];
 
 export default function WarehouseMaster({ currentUser = {}, permissions = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -168,7 +170,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم المستودع بالعربية.' : 'Please enter warehouse name in Arabic.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم المستودع بالعربية.' : 'Please enter warehouse name in Arabic.', variant: 'warning' });
       return;
     }
 
@@ -217,7 +219,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
       showToast(isAr ? 'تم حفظ بيانات المستودع بنجاح' : 'Warehouse saved successfully');
     } catch (err) {
       console.error('Error saving warehouse:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المستودع.' : 'Failed to save warehouse.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المستودع.' : 'Failed to save warehouse.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -226,26 +228,24 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
   // Delete warehouse
   const handleDelete = async (wh) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'حذف المستودعات مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete warehouses.');
+      showAlert({ message: isAr ? 'حذف المستودعات مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete warehouses.', variant: 'warning' });
       return;
     }
 
     if (wh.classification === 'factory_floor' || wh.isFactoryLinked) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'لا يمكن حذف صالة الإنتاج الرئيسية (Factory Floor). يرجى تعيين مستودع آخر كصالة أولاً.'
-          : 'Cannot delete active Factory Floor. Designate another warehouse as floor first.'
-      );
+          : 'Cannot delete active Factory Floor. Designate another warehouse as floor first.', variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف المستودع (${wh.nameAr || wh.code})؟` : `Delete warehouse (${wh.code})?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف المستودع (${wh.nameAr || wh.code})؟` : `Delete warehouse (${wh.code})?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'warehouses', wh.id));
         showToast(isAr ? 'تم حذف المستودع بنجاح' : 'Warehouse deleted successfully');
       } catch (err) {
         console.error('Error deleting warehouse:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف المستودع.' : 'Failed to delete warehouse.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف المستودع.' : 'Failed to delete warehouse.', variant: 'error' });
       }
     }
   };

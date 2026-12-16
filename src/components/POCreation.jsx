@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos';
 import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
 import { 
@@ -182,13 +183,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
   }, [itemsMaster, selectedSupplierId]);
 
   // Supplier Change Handler with line reset confirmation
-  const handleSupplierChange = (newSupplierId) => {
+  const handleSupplierChange = async (newSupplierId) => {
     if (poLines.some((l) => l.itemId)) {
-      const confirmChange = window.confirm(
-        isAr
+      const confirmChange = await showConfirm({ message: isAr
           ? 'تغيير المورد سيؤدي إلى إعادة تعيين بنود الخامات لتتوافق مع قائمة خامات المورد الجديد. هل تريد المتابعة؟'
-          : 'Changing supplier will reset current line items to match new supplier. Proceed?'
-      );
+          : 'Changing supplier will reset current line items to match new supplier. Proceed?', variant: 'danger' });
       if (!confirmChange) return;
     }
 
@@ -624,15 +623,15 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
   const handleSavePo = async (targetStatus = 'draft', customLineOverrides = null) => {
     if (modalMode !== 'review_readonly') {
       if (!selectedSupplierId) {
-        alert(isAr ? 'يرجى اختيار المورد' : 'Please select a supplier');
+        showAlert({ message: isAr ? 'يرجى اختيار المورد' : 'Please select a supplier', variant: 'warning' });
         return;
       }
       if (!deliveryDate) {
-        alert(isAr ? 'يرجى تحديد تاريخ التوريد المتوقع' : 'Please select delivery date');
+        showAlert({ message: isAr ? 'يرجى تحديد تاريخ التوريد المتوقع' : 'Please select delivery date', variant: 'warning' });
         return;
       }
       if (poLines.some((l) => !l.itemId || !l.qty || l.qty <= 0)) {
-        alert(isAr ? 'يرجى استكمال بيانات جميع بنود الخامات والكميات' : 'Please complete all item lines and quantities');
+        showAlert({ message: isAr ? 'يرجى استكمال بيانات جميع بنود الخامات والكميات' : 'Please complete all item lines and quantities', variant: 'warning' });
         return;
       }
 
@@ -834,7 +833,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
       setSpecDecisionModal(null);
     } catch (error) {
       console.error('Error saving PO:', error);
-      alert(isAr ? 'حدث خطأ أثناء حفظ أمر الشراء.' : 'Error saving Purchase Order.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ أمر الشراء.' : 'Error saving Purchase Order.', variant: 'error' });
     } finally {
       setIsSavingPo(false);
     }
@@ -919,7 +918,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
       await handleSavePo(targetStatus, updatedLines);
     } catch (err) {
       console.error('Error applying spec decision:', err);
-      alert(isAr ? 'حدث خطأ أثناء تطبيق تعديل المواصفات.' : 'Error applying spec override.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تطبيق تعديل المواصفات.' : 'Error applying spec override.', variant: 'error' });
     }
   };
 
@@ -2033,7 +2032,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                             type="button"
                             onClick={() => {
                               if (!adjustmentComment.trim()) {
-                                alert(isAr ? 'يرجى كتابة ملاحظات التعديل المطلوبة.' : 'Please enter adjustment notes.');
+                                showAlert({ message: isAr ? 'يرجى كتابة ملاحظات التعديل المطلوبة.' : 'Please enter adjustment notes.', variant: 'warning' });
                                 return;
                               }
                               handleSavePo('pending_adjustments');
@@ -2267,8 +2266,9 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3">
                 <div className="flex items-center gap-4">
                   <img
-                    src="/logo.svg"
+                    src={getCompanyLogoSrc(printLang === 'ar')}
                     alt="Al Tawoos Logo"
+                    onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(printLang === 'ar'); }}
                     className="h-14 w-auto max-w-[180px] object-contain"
                   />
                   <div>

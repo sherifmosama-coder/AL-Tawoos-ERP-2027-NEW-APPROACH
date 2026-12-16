@@ -11,6 +11,7 @@
  */
 
 import { DOC_TYPES, formatSerialWithPrefix } from './salesInvoicingEngine.js';
+import { getCompanyLogoSrc } from './brandLogos.js';
 
 const escapeHtml = (val) => {
   if (val === null || val === undefined) return '';
@@ -166,11 +167,16 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
   const sellerCr = profile.commercialRegister || m.seller?.commercialRegister || '';
   const sellerAddress = profile.registeredAddress || m.seller?.address || '';
   const sellerPhone = profile.contactPhone || m.seller?.phone || '';
-  const defaultLogoUrl =
+  const originUrl =
     typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
-      ? `${window.location.origin}/logo.svg`
-      : '/logo.svg';
-  const sellerLogo = profile.logoUrl || profile.logoDataUrl || m.seller?.logoUrl || defaultLogoUrl;
+      ? window.location.origin
+      : '';
+  const defaultLogoUrl = getCompanyLogoSrc(isAr, originUrl);
+  const rawProfileLogo = profile.logoUrl || profile.logoDataUrl || m.seller?.logoUrl || '';
+  const sellerLogo =
+    !isAr && (!rawProfileLogo || rawProfileLogo.endsWith('/logo.svg'))
+      ? defaultLogoUrl
+      : rawProfileLogo || defaultLogoUrl;
 
   const buyer = m.buyer || {};
   const buyerName = isAr ? buyer.nameAr || buyer.nameEn || '—' : buyer.nameEn || buyer.nameAr || '—';

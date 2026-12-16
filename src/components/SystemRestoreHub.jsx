@@ -51,6 +51,7 @@ import {
   previewRestoreOperation,
   executeRestoreOperation,
 } from '../utils/systemRestoreEngine';
+import { useNotification } from '../context/NotificationContext';
 
 function formatBytes(bytes = 0) {
   const num = Number(bytes || 0);
@@ -96,6 +97,7 @@ function formatDeltaDuration(deltaMs, isAr) {
 }
 
 export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
+  const { showConfirm } = useNotification();
   const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
 
   const [config, setConfig] = useState(DEFAULT_RESTORE_CONFIG);
@@ -1021,7 +1023,7 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                           type="button"
                           title={isAr ? 'حذف هذه النقطة' : 'Delete Point'}
                           onClick={async () => {
-                            if (!window.confirm(isAr ? 'حذف نقطة الاستعادة هذه؟' : 'Delete this checkpoint?')) return;
+                            if (!(await showConfirm({ message: isAr ? 'حذف نقطة الاستعادة هذه؟' : 'Delete this checkpoint?', variant: 'danger' }))) return;
                             await deleteRestorePoint(pt.id);
                           }}
                           className="p-1.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 text-rose-600 cursor-pointer"

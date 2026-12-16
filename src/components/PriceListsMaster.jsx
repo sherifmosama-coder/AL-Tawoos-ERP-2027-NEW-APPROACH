@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import PeacockLoader from './PeacockLoader';
 import { db } from '../firebase';
 import {
   collection,
@@ -63,6 +64,7 @@ import {
   isPeriodActiveForDate,
   computePeriodStatus
 } from '../utils/pricingEngine';
+import { useNotification } from '../context/NotificationContext';
 
 /**
  * Resolves sequential serial (1001, 1002, ...) for any price list period.
@@ -121,6 +123,7 @@ const generateNextPeriodSerial = (allPriceLists = []) => {
 };
 
 export default function PriceListsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { t, i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -531,7 +534,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
       setActiveActionsMenuId(null);
     } catch (e) {
       console.error('Error closing period:', e);
-      alert(isAr ? 'تعذر إغلاق الفترة' : 'Failed to close period');
+      showAlert({ message: isAr ? 'تعذر إغلاق الفترة' : 'Failed to close period', variant: 'error' });
     }
   };
 
@@ -548,7 +551,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
           ? `هل أنت متأكد من اعتماد وتفعيل هذه الفترة الآن؟ سيتم إغلاق أي فترة نشطة سابقة متداخلة.`
           : `Are you sure you want to activate this period now? Any overlapping active period will be closed.`);
 
-    if (!window.confirm(confirmMsg)) return;
+    if (!(await showConfirm({ message: confirmMsg, variant: 'warning' }))) return;
 
     try {
       const batch = writeBatch(db);
@@ -632,7 +635,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
       setActiveActionsMenuId(null);
     } catch (err) {
       console.error('Error activating draft period:', err);
-      alert(isAr ? 'حدث خطأ أثناء تفعيل الفترة' : 'Error activating period');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تفعيل الفترة' : 'Error activating period', variant: 'error' });
     }
   };
 
@@ -642,7 +645,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
       setDeleteConfirmPeriod(null);
     } catch (e) {
       console.error('Error deleting price list period:', e);
-      alert(isAr ? 'تعذر حذف فترة الأسعار' : 'Failed to delete period');
+      showAlert({ message: isAr ? 'تعذر حذف فترة الأسعار' : 'Failed to delete period', variant: 'error' });
     }
   };
 
@@ -862,8 +865,8 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
       {/* Master Periods Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-400 font-bold text-xs">
-            {isAr ? 'جاري تحميل قوائم وفترات الأسعار...' : 'Loading price lists...'}
+          <div className="p-14 text-center">
+            <PeacockLoader size="md" text={isAr ? 'جاري تحميل قوائم وفترات الأسعار...' : 'Loading price lists...'} />
           </div>
         ) : filteredPeriods.length === 0 ? (
           <div className="p-12 text-center space-y-3">

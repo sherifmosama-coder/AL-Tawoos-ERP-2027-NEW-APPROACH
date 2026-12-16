@@ -1165,7 +1165,6 @@ export default function App() {
         effectivePermissions={effectivePermissions}
         onToggleLanguage={toggleLanguage}
         headerAlerts={headerAlerts}
-        onOpenQrScanner={() => setIsQrScannerOpen(true)}
       />
 
       {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (

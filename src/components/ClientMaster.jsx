@@ -78,6 +78,7 @@ import { RowCommentButton } from './comments';
 import { PricingStrategyBadge } from './PricingStrategiesModal';
 import { DEFAULT_PRICING_STRATEGIES } from '../utils/pricingEngine';
 import { normalizeLocationUrl, extractCoordinates } from '../utils/locationUtils';
+import { useNotification } from '../context/NotificationContext';
 
 // Helper to normalize phone numbers:
 // - Strips non-digits
@@ -401,6 +402,7 @@ const parseRfcCsv = (rawText) => {
 };
 
 export default function ClientMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -947,7 +949,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       setFormData((prev) => ({ ...prev, logo: resizedDataUrl }));
     } catch (err) {
       console.error('Error processing client logo:', err);
-      alert(isAr ? 'فشل معالجة صورة الشعار' : 'Failed to process logo image');
+      showAlert({ message: isAr ? 'فشل معالجة صورة الشعار' : 'Failed to process logo image', variant: 'error' });
     }
   };
 
@@ -1035,7 +1037,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       setDeleteConfirmClient(null);
     } catch (err) {
       console.error('Error deleting client:', err);
-      alert(isAr ? 'حدث خطأ أثناء حذف العميل' : 'Error deleting client');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حذف العميل' : 'Error deleting client', variant: 'error' });
     }
   };
 
@@ -1700,7 +1702,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       const text = evt.target.result;
       const parsedRows = parseRfcCsv(text);
       if (parsedRows.length < 2) {
-        alert(isAr ? 'الملف لا يحتوي على بيانات كافية' : 'CSV file is empty');
+        showAlert({ message: isAr ? 'الملف لا يحتوي على بيانات كافية' : 'CSV file is empty', variant: 'warning' });
         return;
       }
 
@@ -2035,7 +2037,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
   // Full 23-Column Backup CSV Generator (RFC 4180 compliant with UTF-8 BOM)
   const exportClientsBackupCsv = (clientList = [], filenamePrefix = 'tawoos_clients_backup') => {
     if (!clientList || clientList.length === 0) {
-      alert(isAr ? 'لا توجد بيانات عملاء لتصديرها' : 'No client records to export');
+      showAlert({ message: isAr ? 'لا توجد بيانات عملاء لتصديرها' : 'No client records to export', variant: 'warning' });
       return;
     }
 
@@ -2158,7 +2160,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       (r) => r.isValid && r.action !== 'skip' && r.action !== 'review_required'
     );
     if (rowsToCommit.length === 0) {
-      alert(isAr ? 'لا توجد سجلات صالحة ومعتمدة للاستيراد' : 'No valid records ready to commit');
+      showAlert({ message: isAr ? 'لا توجد سجلات صالحة ومعتمدة للاستيراد' : 'No valid records ready to commit', variant: 'warning' });
       return;
     }
 
@@ -2301,14 +2303,12 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       setImportRows([]);
       setRawImportRows([]);
       setExpandedImportClientIds(new Set());
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `تم بنجاح معالجة (${rowsToCommit.length}) عميل (${createdCount} عميل جديد، ${replacedCount} استبدال، ${mergedCount} دمج فروع) بإجمالي (${totalBranchesCount}) فرع.`
-          : `Successfully processed ${rowsToCommit.length} clients (${createdCount} new, ${replacedCount} replaced, ${mergedCount} merged) with ${totalBranchesCount} total branches.`
-      );
+          : `Successfully processed ${rowsToCommit.length} clients (${createdCount} new, ${replacedCount} replaced, ${mergedCount} merged) with ${totalBranchesCount} total branches.`, variant: 'success' });
     } catch (err) {
       console.error('Error committing bulk import:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ السجلات' : 'Error importing records');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ السجلات' : 'Error importing records', variant: 'error' });
     } finally {
       setIsCommittingImport(false);
       setCommitProgress({ current: 0, total: 0, percent: 0 });
@@ -2635,16 +2635,14 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
         await batch.commit();
       }
 
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `تم بنجاح تحديث (${selectedList.length}) عميل.`
-          : `Successfully updated ${selectedList.length} clients.`
-      );
+          : `Successfully updated ${selectedList.length} clients.`, variant: 'success' });
       setSelectedClientIds(new Set());
       setBulkEditValue('');
     } catch (err) {
       console.error('Error applying bulk edit:', err);
-      alert(isAr ? 'حدث خطأ أثناء تطبيق التعديل الجماعي' : 'Error updating clients in bulk');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تطبيق التعديل الجماعي' : 'Error updating clients in bulk', variant: 'error' });
     } finally {
       setIsApplyingBulkEdit(false);
     }
@@ -2673,7 +2671,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       setShowBulkDeleteModal(false);
     } catch (err) {
       console.error('Error deleting clients in bulk:', err);
-      alert(isAr ? 'حدث خطأ أثناء حذف العملاء المحددين' : 'Error deleting selected clients');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حذف العملاء المحددين' : 'Error deleting selected clients', variant: 'error' });
     } finally {
       setIsDeletingBulk(false);
     }
@@ -2942,8 +2940,8 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       {/* Main Table / Directory */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-400 font-bold">
-            {isAr ? 'جاري تحميل سجل العملاء...' : 'Loading clients...'}
+          <div className="p-14 text-center">
+            <PeacockLoader size="md" text={isAr ? 'جاري تحميل سجل العملاء...' : 'Loading clients...'} />
           </div>
         ) : filteredClients.length === 0 ? (
           <div className="p-12 text-center space-y-3">

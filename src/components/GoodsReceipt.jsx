@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos';
 import { db, functions } from '../firebase';
 import {
   collection,
@@ -899,7 +900,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         };
       } else if (docType === 'return') {
         // Returns strictly prohibit new variations
-        alert(isAr ? 'عفواً، لا توجد تنوعات مسجلة لهذا المورد في هذه الخامة.' : 'No certified variations exist for this supplier.');
+        showAlert({ message: isAr ? 'عفواً، لا توجد تنوعات مسجلة لهذا المورد في هذه الخامة.' : 'No certified variations exist for this supplier.', variant: 'warning' });
         updated[index] = {
           ...updated[index],
           itemId: selectedItem.code,
@@ -1289,7 +1290,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
   const handleOpenEdit = (grn) => {
     if (!canEditGrn(grn)) {
-      alert(isAr ? 'عفواً، لا يمكن تعديل الإذن بعد انتهاء يوم إنشائه إلا من خلال المسؤول العام.' : 'Cannot edit document after creation day.');
+      showAlert({ message: isAr ? 'عفواً، لا يمكن تعديل الإذن بعد انتهاء يوم إنشائه إلا من خلال المسؤول العام.' : 'Cannot edit document after creation day.', variant: 'error' });
       return;
     }
 
@@ -1434,7 +1435,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
       setStagedAttachments([]);
     } catch (err) {
       console.error('Error saving attachments:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المرفقات.' : 'Error saving attachments.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المرفقات.' : 'Error saving attachments.', variant: 'error' });
     } finally {
       setSavingAttachments(false);
     }
@@ -1486,7 +1487,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const handleCancelGrn = async (grnToCancel) => {
     if (!grnToCancel || grnToCancel.status === 'cancelled') return;
     if (!isGeneralAdmin && !isPurchasingAdmin) {
-      alert(isAr ? 'عفواً، إلغاء الأذون متاح للمسؤولين فقط.' : 'Admin permission required to cancel document.');
+      showAlert({ message: isAr ? 'عفواً، إلغاء الأذون متاح للمسؤولين فقط.' : 'Admin permission required to cancel document.', variant: 'warning' });
       return;
     }
 
@@ -1497,7 +1498,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
       ? `هل أنت متأكد من إلغاء ${docLabel} (${grnToCancel.id})؟\nسيتم عكس جميع الحركات وتحديث أرصدة المخازن وحالة أمر الشراء المرتبط.`
       : `Are you sure you want to cancel ${docLabel} (${grnToCancel.id})?\nAll inventory movements will be reversed.`;
 
-    if (!window.confirm(confirmMsg)) return;
+    if (!(await showConfirm({ message: confirmMsg, variant: 'warning' }))) return;
 
     setIsSavingGrn(true);
     try {
@@ -1514,7 +1515,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
       setEditingGrn(null);
     } catch (err) {
       console.error('Error cancelling document:', err);
-      alert(err.message || (isAr ? 'حدث خطأ أثناء إلغاء الإذن.' : 'Error cancelling document.'));
+      showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء إلغاء الإذن.' : 'Error cancelling document.'), variant: 'error' });
     } finally {
       setIsSavingGrn(false);
     }
@@ -1718,11 +1719,11 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   // Commit Document (Receipt / Return, Draft or Approved) + Unified Stock & PO Sync
   const handleSaveGrn = async (statusToSet = 'approved') => {
     if (!selectedSupplierId) {
-      alert(isAr ? 'يرجى تحديد المورد المعتمد.' : 'Please select certified supplier.');
+      showAlert({ message: isAr ? 'يرجى تحديد المورد المعتمد.' : 'Please select certified supplier.', variant: 'warning' });
       return;
     }
     if (!receiptDate) {
-      alert(isAr ? 'يرجى تحديد التاريخ.' : 'Please select date.');
+      showAlert({ message: isAr ? 'يرجى تحديد التاريخ.' : 'Please select date.', variant: 'warning' });
       return;
     }
 
@@ -1732,19 +1733,19 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     for (let idx = 0; idx < grnLines.length; idx++) {
       const line = grnLines[idx];
       if (!line.itemId) {
-        alert(isAr ? `السطر ${idx + 1}: يرجى اختيار الخامة.` : `Row ${idx + 1}: Select item.`);
+        showAlert({ message: isAr ? `السطر ${idx + 1}: يرجى اختيار الخامة.` : `Row ${idx + 1}: Select item.`, variant: 'warning' });
         return;
       }
       if (!line.variantCode) {
-        alert(isAr ? `السطر ${idx + 1}: تنوع الخامة إلزامي.` : `Row ${idx + 1}: Variation is mandatory.`);
+        showAlert({ message: isAr ? `السطر ${idx + 1}: تنوع الخامة إلزامي.` : `Row ${idx + 1}: Variation is mandatory.`, variant: 'warning' });
         return;
       }
       if (statusToSet === 'approved' && Number(line.receivedSmallUnits) <= 0) {
-        alert(isAr ? `السطر ${idx + 1}: يرجى إدخال الكمية الفعلية للاعتماد.` : `Row ${idx + 1}: Enter actual quantity.`);
+        showAlert({ message: isAr ? `السطر ${idx + 1}: يرجى إدخال الكمية الفعلية للاعتماد.` : `Row ${idx + 1}: Enter actual quantity.`, variant: 'warning' });
         return;
       }
       if (!line.targetWarehouse?.trim()) {
-        alert(isAr ? `السطر ${idx + 1}: يرجى تحديد المخزن المستهدف.` : `Row ${idx + 1}: Specify warehouse.`);
+        showAlert({ message: isAr ? `السطر ${idx + 1}: يرجى تحديد المخزن المستهدف.` : `Row ${idx + 1}: Specify warehouse.`, variant: 'warning' });
         return;
       }
 
@@ -1761,11 +1762,9 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
         const requestedQty = Number(line.receivedSmallUnits) || 0;
         if (requestedQty > effectiveMaxStock) {
-          alert(
-            isAr
+          showAlert({ message: isAr
               ? `السطر ${idx + 1}: الكمية المرتجعة (${requestedQty.toLocaleString()} ${line.smallUnit}) تتجاوز الرصيد المتاح في ${line.targetWarehouse} (${effectiveMaxStock.toLocaleString()} ${line.smallUnit}).`
-              : `Row ${idx + 1}: Return quantity (${requestedQty}) exceeds available stock in ${line.targetWarehouse} (${effectiveMaxStock}).`
-          );
+              : `Row ${idx + 1}: Return quantity (${requestedQty}) exceeds available stock in ${line.targetWarehouse} (${effectiveMaxStock}).`, variant: 'warning' });
           return;
         }
       }
@@ -1979,7 +1978,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
       setEditingGrn(null);
     } catch (err) {
       console.error('Error saving document:', err);
-      alert(err.message || (isAr ? 'حدث خطأ أثناء حفظ الإذن في السحابة.' : 'Error saving document.'));
+      showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء حفظ الإذن في السحابة.' : 'Error saving document.'), variant: 'error' });
     } finally {
       setIsSavingGrn(false);
     }
@@ -4112,8 +4111,9 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
             <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-4">
               <div className="flex items-center gap-4">
                 <img
-                  src="/logo.svg"
+                  src={getCompanyLogoSrc(printLang === 'ar')}
                   alt="Al Tawoos Logo"
+                  onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(printLang === 'ar'); }}
                   className="h-14 w-auto max-w-[180px] object-contain"
                 />
                 <div>

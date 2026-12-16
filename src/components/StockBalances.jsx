@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import FolderTabs from './FolderTabs';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos';
 import { db } from '../firebase';
 import {
   collection,
@@ -2112,10 +2113,10 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3">
                       <div className="flex items-center gap-3">
                         <img
-                          src="/logo.svg"
+                          src={getCompanyLogoSrc(isAr)}
                           alt="Al Tawoos Logo"
                           className="h-12 w-auto max-w-[140px] object-contain"
-                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                          onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(isAr); }}
                         />
                         <div>
                           <h1 className="text-sm font-black text-slate-900 leading-tight">
@@ -2386,10 +2387,10 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
           <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3 mb-3">
             <div className="flex items-center gap-3">
               <img
-                src="/logo.svg"
+                src={getCompanyLogoSrc(isAr)}
                 alt="Al Tawoos Logo"
                 className="h-12 w-auto max-w-[150px] object-contain"
-                onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(isAr); }}
               />
               <div>
                 <h1 className="text-sm font-black text-slate-900 leading-tight">

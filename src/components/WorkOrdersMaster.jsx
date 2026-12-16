@@ -1889,11 +1889,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSaveFloorTransfer = async (e) => {
     e.preventDefault();
     if (!floorTransferData.sourceWarehouse || !floorTransferData.targetWarehouse) {
-      alert(isAr ? 'يرجى تحديد مخزن الصرف ومخزن الوجهة.' : 'Please select source and destination warehouses.');
+      showAlert({ message: isAr ? 'يرجى تحديد مخزن الصرف ومخزن الوجهة.' : 'Please select source and destination warehouses.', variant: 'warning' });
       return;
     }
     if (floorTransferData.lines.length === 0) {
-      alert(isAr ? 'يجب إضافة خامة واحدة على الأقل للتحويل.' : 'Add at least one item to transfer.');
+      showAlert({ message: isAr ? 'يجب إضافة خامة واحدة على الأقل للتحويل.' : 'Add at least one item to transfer.', variant: 'warning' });
       return;
     }
 
@@ -1996,13 +1996,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       setShowFloorTransferModal(false);
       if (initialStatus === 'completed') {
-        alert(isAr ? `تم إنشاء واعتماد إذن التحويل بنجاح برقم: (${newTrnId})` : `Transfer created and approved successfully: (${newTrnId})`);
+        showAlert({ message: isAr ? `تم إنشاء واعتماد إذن التحويل بنجاح برقم: (${newTrnId})` : `Transfer created and approved successfully: (${newTrnId})`, variant: 'success' });
       } else {
-        alert(isAr ? `تم تسجيل إذن التحويل برقم (${newTrnId}) وبانتظار اعتماد مسؤول المستودع لتأكيد الصرف.` : `Transfer order registered (${newTrnId}); awaiting warehouse custodian approval.`);
+        showAlert({ message: isAr ? `تم تسجيل إذن التحويل برقم (${newTrnId}) وبانتظار اعتماد مسؤول المستودع لتأكيد الصرف.` : `Transfer order registered (${newTrnId}); awaiting warehouse custodian approval.`, variant: 'warning' });
       }
     } catch (err) {
       console.error('Error saving floor transfer:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ إذن التحويل.' : 'Error saving transfer.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ إذن التحويل.' : 'Error saving transfer.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2112,10 +2112,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         },
         updatedAt: serverTimestamp(),
       });
-      alert(isAr ? 'تم تأكيد استلام المرتجع ونقل العهدة لصالة الإنتاج بنجاح.' : 'Return confirmed on production floor.');
+      showAlert({ message: isAr ? 'تم تأكيد استلام المرتجع ونقل العهدة لصالة الإنتاج بنجاح.' : 'Return confirmed on production floor.', variant: 'success' });
     } catch (err) {
       console.error('Error confirming floor receipt:', err);
-      alert(isAr ? 'حدث خطأ أثناء تأكيد الاستلام.' : 'Error confirming receipt.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تأكيد الاستلام.' : 'Error confirming receipt.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2138,10 +2138,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         });
       }
       setShowFloorReceiptsModal(false);
-      alert(isAr ? `تم تأكيد استلام جميع المرتجعات (${pendingAcceptanceReturns.length}) بصالة الإنتاج بنجاح.` : 'All receipts confirmed.');
+      showAlert({ message: isAr ? `تم تأكيد استلام جميع المرتجعات (${pendingAcceptanceReturns.length}) بصالة الإنتاج بنجاح.` : 'All receipts confirmed.', variant: 'success' });
     } catch (err) {
       console.error('Error confirming bulk receipts:', err);
-      alert(isAr ? 'حدث خطأ أثناء تأكيد الاستلام المجمع.' : 'Error confirming bulk receipts.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تأكيد الاستلام المجمع.' : 'Error confirming bulk receipts.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2176,7 +2176,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Rework Reconciliation Matrix Handlers
   const handleOpenReconcileRework = (order) => {
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     setReconcilingOrder(order);
@@ -2476,7 +2476,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSaveReworkReconciliation = async () => {
     if (!reconcilingOrder) return;
     if (isOrderLocked(reconcilingOrder)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
 
@@ -2486,9 +2486,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       const errorDetails = matrixErrors
         .map((e) => `• ${e.itemNameAr}: إجمالي المحسوب (${e.totalAccounted} ${e.unit}) لا يطابق المطلوب للتشغيلة (${e.nominal} ${e.unit}) [فارق: ${e.diff > 0 ? `+${e.diff}` : e.diff}]`)
         .join('\n');
-      alert(isAr
+      showAlert({ message: isAr
         ? `🚫 لا يمكن اعتماد التسوية لوجود عدم تطابق في كميات الخامات!\n\nيجب أن يساوي مجموع (السليم + إكمال النواقص + استبدال التالف) المطلوب للتشغيلة تماماً:\n\n${errorDetails}\n\nيرجى تصحيح الكميات أو الضغط على "موازنة تلقائية" ثم المحاولة مجدداً.`
-        : `Cannot approve reconciliation due to material quantity mismatch:\n\n${errorDetails}`);
+        : `Cannot approve reconciliation due to material quantity mismatch:\n\n${errorDetails}`, variant: 'error' });
       return;
     }
 
@@ -2566,10 +2566,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       setShowReworkReconcileModal(false);
       setReconcilingOrder(null);
-      alert(isAr ? 'تم اعتماد تسوية أمر التصليح بنجاح وإغلاق إشعارات المرتجع المرتبطة!' : 'Rework reconciled and closed successfully!');
+      showAlert({ message: isAr ? 'تم اعتماد تسوية أمر التصليح بنجاح وإغلاق إشعارات المرتجع المرتبطة!' : 'Rework reconciled and closed successfully!', variant: 'success' });
     } catch (err) {
       console.error('Error saving rework reconciliation:', err);
-      alert(isAr ? 'حدث خطأ أثناء اعتماد تسوية أمر التصليح.' : 'Error saving reconciliation.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء اعتماد تسوية أمر التصليح.' : 'Error saving reconciliation.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2632,11 +2632,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Universal Scrap / Vendor Return Logger (For all orders)
   const handleOpenLogFloorScrap = (order) => {
     if (!canLogScrap) {
-      alert(isAr ? 'ليس لديك صلاحية إثبات الهالك وتسوية التشغيل وإعادة التدوير.' : 'You do not have permission to log floor scrap or rework.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية إثبات الهالك وتسوية التشغيل وإعادة التدوير.' : 'You do not have permission to log floor scrap or rework.', variant: 'error' });
       return;
     }
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     setScrapLogOrder(order);
@@ -2663,11 +2663,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSaveLogFloorScrap = async (e) => {
     e.preventDefault();
     if (isOrderLocked(scrapLogOrder)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     if (!scrapLogFormData.itemId || Number(scrapLogFormData.quantity) <= 0) {
-      alert(isAr ? 'يرجى اختيار الخامة وتحديد كمية صالحة.' : 'Please select material and valid quantity.');
+      showAlert({ message: isAr ? 'يرجى اختيار الخامة وتحديد كمية صالحة.' : 'Please select material and valid quantity.', variant: 'warning' });
       return;
     }
     setIsSaving(true);
@@ -2699,10 +2699,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       setShowLogFloorScrapModal(false);
       setScrapLogOrder(null);
-      alert(isAr ? 'تم تسجيل الخامة التالفة في عهدة الصالة بانتظار الترحيل للمستودع بنجاح.' : 'Scrap logged in floor staging.');
+      showAlert({ message: isAr ? 'تم تسجيل الخامة التالفة في عهدة الصالة بانتظار الترحيل للمستودع بنجاح.' : 'Scrap logged in floor staging.', variant: 'success' });
     } catch (err) {
       console.error('Error logging floor scrap:', err);
-      alert(isAr ? 'حدث خطأ أثناء تسجيل الهالك.' : 'Error logging scrap.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تسجيل الهالك.' : 'Error logging scrap.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2728,16 +2728,14 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     const availableQty = Number(scrapAllocationModalItem.quantity);
 
     if (allocQty <= 0 || allocQty > availableQty) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `يرجى تحديد كمية صالحة للترحيل بين 1 و ${availableQty}.`
-          : `Please specify a valid quantity between 1 and ${availableQty}.`
-      );
+          : `Please specify a valid quantity between 1 and ${availableQty}.`, variant: 'warning' });
       return;
     }
 
     if (!scrapAllocationFormData.targetWarehouseId) {
-      alert(isAr ? 'يرجى اختيار المستودع المستهدف.' : 'Please select target warehouse.');
+      showAlert({ message: isAr ? 'يرجى اختيار المستودع المستهدف.' : 'Please select target warehouse.', variant: 'warning' });
       return;
     }
 
@@ -2825,17 +2823,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       setScrapAllocationModalItem(null);
       if (isAuthorizedDirectly) {
-        alert(isAr ? `تم ترحيل الكمية (${allocQty}) بنجاح إلى (${targetWh?.nameAr}) بموجب إذن التحويل: ${newTrnId}` : `Transferred successfully: ${newTrnId}`);
+        showAlert({ message: isAr ? `تم ترحيل الكمية (${allocQty}) بنجاح إلى (${targetWh?.nameAr}) بموجب إذن التحويل: ${newTrnId}` : `Transferred successfully: ${newTrnId}`, variant: 'success' });
       } else {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `تم إنشاء طلب التحويل رقم (${newTrnId}) للكمية (${allocQty}) وبانتظار اعتماد أمين عهدة المستودع: ${getUserDisplayName(requiredVerifierId)}.`
-            : `Transfer created (${newTrnId}) for qty (${allocQty}) awaiting custodian approval: ${getUserDisplayName(requiredVerifierId)}.`
-        );
+            : `Transfer created (${newTrnId}) for qty (${allocQty}) awaiting custodian approval: ${getUserDisplayName(requiredVerifierId)}.`, variant: 'warning' });
       }
     } catch (err) {
       console.error('Error allocating scrap:', err);
-      alert(isAr ? 'حدث خطأ أثناء تخصيص وترحيل الهالك.' : 'Error allocating scrap.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تخصيص وترحيل الهالك.' : 'Error allocating scrap.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2852,7 +2848,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Open Finished Goods Pallet Transfer Modal
   const handleOpenTransferFgModal = (group = null) => {
     if (!canTransferFg) {
-      alert(isAr ? 'ليس لديك صلاحية ترحيل ونقل الباليتات لمستودع التام.' : 'You do not have permission to transfer pallets to Finished Goods warehouse.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية ترحيل ونقل الباليتات لمستودع التام.' : 'You do not have permission to transfer pallets to Finished Goods warehouse.', variant: 'error' });
       return;
     }
 
@@ -2860,11 +2856,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     const palletsToCheck = group ? (group.pallets || []) : activeStagedFloorPallets;
     const unprintedPallets = palletsToCheck.filter((p) => !isFloorPalletPrinted(p));
     if (unprintedPallets.length > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن ترحيل الباليتات لمستودع التام قبل طباعة ملصق الباليت (Barcode/QR) لكل بالتة.\nيوجد (${unprintedPallets.length}) بالتة بانتظار طباعة الملصق. يرجى طباعة الملصقات أولاً.`
-          : `Cannot transfer pallets to Finished Goods before printing pallet labels.\nThere are (${unprintedPallets.length}) unprinted pallet(s). Please print all labels first.`
-      );
+          : `Cannot transfer pallets to Finished Goods before printing pallet labels.\nThere are (${unprintedPallets.length}) unprinted pallet(s). Please print all labels first.`, variant: 'error' });
       return;
     }
 
@@ -3183,13 +3177,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Confirm Transfer of Staged Finished Pallets to FG Warehouse
   const handleConfirmTransferFg = async () => {
     if (!transferFgWarehouseId) {
-      alert(isAr ? 'يرجى اختيار مستودع المنتجات التامة.' : 'Please select target Finished Goods warehouse.');
+      showAlert({ message: isAr ? 'يرجى اختيار مستودع المنتجات التامة.' : 'Please select target Finished Goods warehouse.', variant: 'warning' });
       return;
     }
 
     const isFgWh = finishedGoodsWarehouses.some((w) => w.id === transferFgWarehouseId);
     if (!isFgWh) {
-      alert(isAr ? 'المستودع المختار ليس مستودع منتجات تامة مصنف.' : 'Selected warehouse is not classified as a Finished Goods warehouse.');
+      showAlert({ message: isAr ? 'المستودع المختار ليس مستودع منتجات تامة مصنف.' : 'Selected warehouse is not classified as a Finished Goods warehouse.', variant: 'warning' });
       return;
     }
 
@@ -3198,7 +3192,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       : activeStagedFloorPallets;
 
     if (!palletsToTransfer || palletsToTransfer.length === 0) {
-      alert(isAr ? 'لا توجد بالتات جاهزة للترحيل.' : 'No pallets to transfer.');
+      showAlert({ message: isAr ? 'لا توجد بالتات جاهزة للترحيل.' : 'No pallets to transfer.', variant: 'warning' });
       return;
     }
 
@@ -3449,10 +3443,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         }
       }
 
-      alert(isAr ? `تم اعتماد التحويل المخزني رقم (${trn.id}) ودخول الأصناف للمستودع بنجاح.` : `Transfer ${trn.id} verified successfully.`);
+      showAlert({ message: isAr ? `تم اعتماد التحويل المخزني رقم (${trn.id}) ودخول الأصناف للمستودع بنجاح.` : `Transfer ${trn.id} verified successfully.`, variant: 'success' });
     } catch (err) {
       console.error('Error approving transfer:', err);
-      alert(isAr ? 'حدث خطأ أثناء اعتماد التحويل.' : 'Error approving transfer.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء اعتماد التحويل.' : 'Error approving transfer.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -3533,17 +3527,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       }
 
       if (isAuthorizedDirectly) {
-        alert(isAr ? `تم ترحيل الخامات بنجاح إلى (${targetWh?.nameAr}) بموجب إذن التحويل: ${newTrnId}` : `Transferred successfully: ${newTrnId}`);
+        showAlert({ message: isAr ? `تم ترحيل الخامات بنجاح إلى (${targetWh?.nameAr}) بموجب إذن التحويل: ${newTrnId}` : `Transferred successfully: ${newTrnId}`, variant: 'success' });
       } else {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `تم إنشاء طلب ترحيل الخامات رقم (${newTrnId}) وهو الآن بانتظار فحص واعتماد أمين عهدة المستودع: ${getUserDisplayName(requiredVerifierId)}.`
-            : `Transfer created (${newTrnId}) awaiting custodian approval: ${getUserDisplayName(requiredVerifierId)}.`
-        );
+            : `Transfer created (${newTrnId}) awaiting custodian approval: ${getUserDisplayName(requiredVerifierId)}.`, variant: 'warning' });
       }
     } catch (err) {
       console.error('Error executing bulk transfer:', err);
-      alert(isAr ? 'حدث خطأ أثناء ترحيل الخامات للمستودع.' : 'Error executing bulk transfer.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء ترحيل الخامات للمستودع.' : 'Error executing bulk transfer.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -3552,7 +3544,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Plan Handlers
   const handleOpenCreatePlan = () => {
     if (isOrderLocked(selectedPlanDate)) {
-      alert(isAr ? '🚫 تاريخ الخطة هذا سابق ومقفل ضد إضافة أوامر تشغيل جديدة (محصور بالمسؤول العام).' : 'This plan date is in the past and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 تاريخ الخطة هذا سابق ومقفل ضد إضافة أوامر تشغيل جديدة (محصور بالمسؤول العام).' : 'This plan date is in the past and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     setEditingPlanOrder(null);
@@ -3590,7 +3582,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleOpenEditPlan = (order) => {
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد التعديل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد التعديل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     setEditingPlanOrder(order);
@@ -3913,7 +3905,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       setQuickWorkerTargetContext(null);
     } catch (err) {
       console.error('Error saving manual worker:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ العامل.' : 'Error saving worker.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ العامل.' : 'Error saving worker.', variant: 'error' });
     }
   };
 
@@ -5027,7 +5019,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       setShowPlanModal(false);
     } catch (err) {
       console.error('Error executing smart split:', err);
-      alert(isAr ? 'حدث خطأ أثناء تنفيذ التقسيم الذكي.' : 'Error executing smart split.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تنفيذ التقسيم الذكي.' : 'Error executing smart split.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -5051,15 +5043,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSavePlanOrder = async (e = null, bypassSplit = false) => {
     if (e && e.preventDefault) e.preventDefault();
     if (isOrderLocked(planFormData.planDate) || (editingPlanOrder && isOrderLocked(editingPlanOrder))) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order date is in the past and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order date is in the past and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     if (!planFormData.finishedProductId) {
-      alert(isAr ? 'يرجى اختيار المنتج التام.' : 'Please select a product.');
+      showAlert({ message: isAr ? 'يرجى اختيار المنتج التام.' : 'Please select a product.', variant: 'warning' });
       return;
     }
     if (!planFormData.plannedQtySmall || Number(planFormData.plannedQtySmall) <= 0) {
-      alert(isAr ? 'يرجى إدخال كمية إنتاج صالحة.' : 'Please enter planned quantity.');
+      showAlert({ message: isAr ? 'يرجى إدخال كمية إنتاج صالحة.' : 'Please enter planned quantity.', variant: 'warning' });
       return;
     }
 
@@ -5300,7 +5292,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       setShowPlanModal(false);
     } catch (err) {
       console.error('Error saving plan order:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ أمر التشغيل.' : 'Error saving order.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ أمر التشغيل.' : 'Error saving order.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -5310,19 +5302,17 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     const order = workOrders.find((o) => o.id === orderId);
     if (!order) return;
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد الحذف (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد الحذف (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     if ((order.pallets || []).length > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? '🚫 لا يمكن حذف أمر التشغيل مباشرة لوجود باليتات مسجلة عليه. يرجى حذف الباليتات من تبويب الباليتات أولاً لاسترجاع الخامات والسوائل بدقة.'
-          : 'Cannot delete order directly because it has registered pallets. Please delete the pallets first to reverse materials and liquid.'
-      );
+          : 'Cannot delete order directly because it has registered pallets. Please delete the pallets first to reverse materials and liquid.', variant: 'error' });
       return;
     }
     if (!canCancel) {
-      alert(isAr ? 'ليس لديك صلاحية حذف أوامر التشغيل.' : 'Permission denied.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حذف أوامر التشغيل.' : 'Permission denied.', variant: 'error' });
       return;
     }
     const confirmed = await showConfirm({
@@ -5975,7 +5965,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleOpenAdminPalletMenu = (order, pallet, pIdx) => {
     if (!isGeneralAdmin && !canAdminModifyPallet && !canReverse) {
-      alert(isAr ? 'هذا الإجراء محصور بالمسؤولين المعتمدين.' : 'This action is restricted to authorized personnel.');
+      showAlert({ message: isAr ? 'هذا الإجراء محصور بالمسؤولين المعتمدين.' : 'This action is restricted to authorized personnel.', variant: 'warning' });
       return;
     }
     const { hasBlockers, blockers } = checkPalletDownstreamDependencies(order, pallet);
@@ -6003,7 +5993,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleOpenAdminPalletEdit = (order, pallet, pIdx) => {
     setAdminPalletActionsMenuModal({ open: false, order: null, pallet: null, pIdx: -1 });
     if (!canAdminModifyPallet) {
-      alert(isAr ? 'ليس لديك صلاحية لتعديل بيانات الباليتة.' : 'You do not have permission to modify pallets.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية لتعديل بيانات الباليتة.' : 'You do not have permission to modify pallets.', variant: 'error' });
       return;
     }
     const { hasBlockers, blockers } = checkPalletDownstreamDependencies(order, pallet);
@@ -6028,7 +6018,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleOpenAdminPalletReversal = (order, pallet, pIdx) => {
     setAdminPalletActionsMenuModal({ open: false, order: null, pallet: null, pIdx: -1 });
     if (!canReverse) {
-      alert(isAr ? 'ليس لديك صلاحية لإلغاء وعكس الباليتة.' : 'You do not have permission to reverse pallets.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية لإلغاء وعكس الباليتة.' : 'You do not have permission to reverse pallets.', variant: 'error' });
       return;
     }
     const { hasBlockers, blockers } = checkPalletDownstreamDependencies(order, pallet);
@@ -6058,7 +6048,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleExecuteAdminReversal = async () => {
     const { order, pallet, palletIndex, reason } = adminReversalModal;
     if (!reason || reason.trim().length < 5) {
-      alert(isAr ? 'يرجى كتابة سبب الإلغاء الإداري بوضوح (5 أحرف على الأقل).' : 'Please enter a valid justification reason (at least 5 characters).');
+      showAlert({ message: isAr ? 'يرجى كتابة سبب الإلغاء الإداري بوضوح (5 أحرف على الأقل).' : 'Please enter a valid justification reason (at least 5 characters).', variant: 'warning' });
       return;
     }
 
@@ -6230,7 +6220,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleOpenEditPallet = (order, pIdx, isAdmin = false) => {
     if (!isAdmin && isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد التعديل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد التعديل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     const pallet = (order.pallets || [])[pIdx];
@@ -6282,24 +6272,24 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSavePalletPassport = async (forceWaitingMaterials = false, explicitShortages = [], e = null) => {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
     if (!canRegisterPallet) {
-      alert(isAr ? 'ليس لديك صلاحية تسجيل واعتماد باليتات الصالة وإصدار الجواز.' : 'You do not have permission to register floor pallets or issue passports.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تسجيل واعتماد باليتات الصالة وإصدار الجواز.' : 'You do not have permission to register floor pallets or issue passports.', variant: 'error' });
       return;
     }
     if (!palletTargetOrder) return;
     if (!isAdminPalletAction && isOrderLocked(palletTargetOrder)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
 
     if (isAdminPalletAction && (!adminPalletReason || adminPalletReason.trim().length < 5)) {
-      alert(isAr ? 'يرجى كتابة سبب التعديل الإداري المعتمد بوضوح (5 أحرف على الأقل).' : 'Please enter a valid justification reason for this admin modification (at least 5 characters).');
+      showAlert({ message: isAr ? 'يرجى كتابة سبب التعديل الإداري المعتمد بوضوح (5 أحرف على الأقل).' : 'Please enter a valid justification reason for this admin modification (at least 5 characters).', variant: 'warning' });
       return;
     }
 
     // Validate Pallet Number uniqueness within this work order
     const targetPalletNum = Number(palletFormData.palletNumber);
     if (!targetPalletNum || targetPalletNum <= 0) {
-      alert(isAr ? 'يرجى إدخال رقم باليتة صحيح أكبر من الصفر.' : 'Please enter a valid pallet number greater than zero.');
+      showAlert({ message: isAr ? 'يرجى إدخال رقم باليتة صحيح أكبر من الصفر.' : 'Please enter a valid pallet number greater than zero.', variant: 'warning' });
       return;
     }
 
@@ -6308,11 +6298,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       (p, idx) => (editingPalletIndex === null || idx !== editingPalletIndex) && Number(p.palletNumber) === targetPalletNum
     );
     if (isNumDuplicate) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `🚫 رقم الباليتة #${targetPalletNum} مسجل مسبقاً في أمر التشغيل هذا. يرجى اختيار رقم باليتة غير مكرر لتجنب تداخل البيانات.`
-          : `🚫 Pallet #${targetPalletNum} already exists in this work order. Please use another pallet number.`
-      );
+          : `🚫 Pallet #${targetPalletNum} already exists in this work order. Please use another pallet number.`, variant: 'warning' });
       return;
     }
 
@@ -6322,11 +6310,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
     if (unassignedMandatory.length > 0) {
       const missingList = unassignedMandatory.map((s) => `• الخطوة (${s.stepNum}): ${s.stepName}`).join('\n');
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `🚫 لا يمكن اعتماد أو حفظ الباليتة بدون تعيين عمال لكافة الخطوات الإلزامية:\n\n${missingList}\n\nيرجى تعيين عامل واحد على الأقل لكل خطوة إلزامية لإتمام الاعتماد.`
-          : `Cannot save pallet without assigning workers to all mandatory steps:\n\n${missingList}\n\nPlease assign at least one worker to each mandatory step.`
-      );
+          : `Cannot save pallet without assigning workers to all mandatory steps:\n\n${missingList}\n\nPlease assign at least one worker to each mandatory step.`, variant: 'error' });
       return;
     }
 
@@ -6999,18 +6985,16 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Delete Pallet and Instantly Reverse Consumed Raw Materials & Liquid Tanks
   const handleDeletePallet = async (order, palletIndex) => {
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد الحذف (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد الحذف (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     const pallet = (order.pallets || [])[palletIndex];
     if (!pallet) return;
 
     if (pallet.stagingStatus === 'transferred_to_fg' || pallet.status === 'transferred_to_fg') {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? '🚫 لا يمكن حذف هذه الباليتة لأنها رُحّلت بالفعل إلى مستودع المنتجات التامة.'
-          : 'Cannot delete pallet because it has already been transferred to Finished Goods warehouse.'
-      );
+          : 'Cannot delete pallet because it has already been transferred to Finished Goods warehouse.', variant: 'error' });
       return;
     }
 
@@ -7310,7 +7294,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleStartOrder = async (order, customTime) => {
     if (isOrderLocked(order)) {
-      alert(isAr ? 'أمر التشغيل مقفل ضد التعديل.' : 'This order is locked.');
+      showAlert({ message: isAr ? 'أمر التشغيل مقفل ضد التعديل.' : 'This order is locked.', variant: 'warning' });
       return;
     }
     const effectiveTime = customTime || minsToTime(timeToMins(new Date().toTimeString().slice(0, 5)));
@@ -8304,13 +8288,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleCloseEndShiftBreak = async (breakItem) => {
     if (!endShiftBreakEndTime) {
-      alert(isAr ? 'يرجى تحديد وقت نهاية الاستراحة أولاً.' : 'Please specify break end time first.');
+      showAlert({ message: isAr ? 'يرجى تحديد وقت نهاية الاستراحة أولاً.' : 'Please specify break end time first.', variant: 'warning' });
       return;
     }
     const sM = timeToMins(breakItem.startTime);
     const eM = timeToMins(endShiftBreakEndTime);
     if (eM <= sM) {
-      alert(isAr ? 'وقت نهاية الاستراحة يجب أن يكون بعد وقت البدء.' : 'Break end time must be after start time.');
+      showAlert({ message: isAr ? 'وقت نهاية الاستراحة يجب أن يكون بعد وقت البدء.' : 'Break end time must be after start time.', variant: 'warning' });
       return;
     }
 
@@ -12965,7 +12949,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               setPalletFormData((prev) => ({ ...prev, imageUrl: compressed }));
                             } catch (err) {
                               console.error('Failed to process pallet image:', err);
-                              alert(isAr ? 'فشل معالجة الصورة.' : 'Failed to process image.');
+                              showAlert({ message: isAr ? 'فشل معالجة الصورة.' : 'Failed to process image.', variant: 'error' });
                             }
                           }}
                           className="hidden"
@@ -12990,7 +12974,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             setPalletFormData((prev) => ({ ...prev, imageUrl: compressed }));
                           } catch (err) {
                             console.error('Failed to process pallet image:', err);
-                            alert(isAr ? 'فشل معالجة الصورة.' : 'Failed to process image.');
+                            showAlert({ message: isAr ? 'فشل معالجة الصورة.' : 'Failed to process image.', variant: 'error' });
                           }
                         }}
                         className="hidden"

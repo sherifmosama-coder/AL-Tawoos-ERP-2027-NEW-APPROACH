@@ -27,6 +27,7 @@ import AdaptiveSelect from './banks/AdaptiveSelect';
 import ClientManyToManySettlementModal from './ClientManyToManySettlementModal';
 import FilterToggleButton from './FilterToggleButton';
 import FolderTabs from './FolderTabs';
+import PeacockLoader from './PeacockLoader';
 import {
   extractInvoiceSubtotalBreakdown,
   formatSerialWithPrefix,
@@ -489,11 +490,9 @@ export default function ClientReceivablesSubTab({
   const triggerCollectForClient = (clientId) => {
     if (!onOpenClientCollection) return;
     if (allCollectionSafes.length === 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'لا توجد خزائن نقدية نشطة. للتحصيلات البنكية يرجى تسجيلها أولاً في تبويب البنوك ثم تخصيصها من زر (تسوية).'
-          : 'No active cash safes found. Bank receipts must be recorded first in Finance → Banks, then allocated via Settle (M2M).'
-      );
+          : 'No active cash safes found. Bank receipts must be recorded first in Finance → Banks, then allocated via Settle (M2M).', variant: 'warning' });
       return;
     }
     if (allCollectionSafes.length === 1) {
@@ -897,8 +896,8 @@ export default function ClientReceivablesSubTab({
 
         {/* Content Table */}
         {loading ? (
-          <div className="p-10 text-center text-xs font-bold text-slate-400">
-            {isAr ? 'جاري تحميل مستحقات العملاء والعقود...' : 'Loading client receivables & contracts...'}
+          <div className="p-12 text-center">
+            <PeacockLoader size="md" text={isAr ? 'جاري تحميل مستحقات العملاء والعقود...' : 'Loading client receivables & contracts...'} />
           </div>
         ) : viewMode === 'invoices' ? (
           <div className="overflow-x-auto">

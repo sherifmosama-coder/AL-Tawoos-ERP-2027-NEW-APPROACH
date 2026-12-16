@@ -48,6 +48,7 @@ import {
 import PeacockLoader from './PeacockLoader.jsx';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 const TAG_META_BY_ID = Object.fromEntries(OPERATIONAL_TAGS.map((t) => [t.id, t]));
 
@@ -56,6 +57,7 @@ export default function EmployeesDirectoryMaster({
   permissions = null,
   initialAccessFilter = 'all',
 }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin =
@@ -475,10 +477,10 @@ export default function EmployeesDirectoryMaster({
   const handleDeleteEmployee = async (emp) => {
     if (!canDelete) return;
     if (emp.isGeneralAdmin) {
-      alert(isAr ? 'لا يمكن حذف حساب المدير العام.' : 'Cannot delete a General Admin record.');
+      showAlert({ message: isAr ? 'لا يمكن حذف حساب المدير العام.' : 'Cannot delete a General Admin record.', variant: 'error' });
       return;
     }
-    if (!window.confirm(isAr ? `تأكيد حذف "${emp.nameAr}" من السجل الموحد؟` : `Delete "${emp.nameEn || emp.nameAr}"?`)) {
+    if (!(await showConfirm({ message: isAr ? `تأكيد حذف "${emp.nameAr}" من السجل الموحد؟` : `Delete "${emp.nameEn || emp.nameAr}"?`, variant: 'danger' }))) {
       return;
     }
     try {

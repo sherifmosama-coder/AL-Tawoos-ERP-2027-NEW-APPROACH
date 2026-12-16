@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import FolderTabs from './FolderTabs';
 import FilterToggleButton from './FilterToggleButton';
+import PeacockLoader from './PeacockLoader';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import ContractEditorModal from './contracts/ContractEditorModal';
 import InvoiceDiscountEditorModal from './contracts/InvoiceDiscountEditorModal';
@@ -57,8 +58,10 @@ import {
   sanitizeFirestorePayload,
   round2
 } from '../utils/clientContractsEngine';
+import { useNotification } from '../context/NotificationContext';
 
 export default function ClientContractsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -375,7 +378,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       return true;
     } catch (err) {
       console.error('Error saving client_contracts record:', err);
-      alert((isAr ? 'حدث خطأ أثناء الحفظ: ' : 'Save failed: ') + (err.message || err));
+      showAlert({ message: (isAr ? 'حدث خطأ أثناء الحفظ: ' : 'Save failed: ') + (err.message || err), variant: 'error' });
       return false;
     } finally {
       setSaving(false);
@@ -476,7 +479,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       return true;
     } catch (err) {
       console.error('Error saving renewed contract batch:', err);
-      alert((isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err));
+      showAlert({ message: (isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err), variant: 'error' });
       return false;
     } finally {
       setSaving(false);
@@ -577,7 +580,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       return true;
     } catch (err) {
       console.error('Error saving renewed invoice discount schedule:', err);
-      alert((isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err));
+      showAlert({ message: (isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err), variant: 'error' });
       return false;
     } finally {
       setSaving(false);
@@ -586,15 +589,13 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
   const handleDeleteRecord = async (docId, label) => {
     if (!canDelete) return;
-    const ok = window.confirm(
-      isAr ? `هل أنت متأكد من حذف "${label}"؟` : `Are you sure you want to delete "${label}"?`
-    );
+    const ok = await showConfirm({ message: isAr ? `هل أنت متأكد من حذف "${label}"؟` : `Are you sure you want to delete "${label}"?`, variant: 'danger' });
     if (!ok) return;
     try {
       await deleteDoc(doc(db, 'client_contracts', docId));
     } catch (err) {
       console.error('Delete failed:', err);
-      alert((isAr ? 'فشل الحذف: ' : 'Delete failed: ') + (err.message || err));
+      showAlert({ message: (isAr ? 'فشل الحذف: ' : 'Delete failed: ') + (err.message || err), variant: 'error' });
     }
   };
 
@@ -1310,8 +1311,8 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
       {/* Main Content Area */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs font-bold text-slate-400">
-          {isAr ? 'جاري تحميل العقود والخصومات...' : 'Loading contracts & deductions...'}
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+          <PeacockLoader size="md" text={isAr ? 'جاري تحميل العقود والخصومات...' : 'Loading contracts & deductions...'} />
         </div>
       ) : subTab === 'contracts' ? (
         /* SUB-TAB 1: GROUPED BY CLIENT -> BRAND -> ACTIVE ON TOP + DESCENDING HISTORY */

@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import { getRecordDepartmentIds } from '../../utils/personnelDirectory';
 import PeacockLoader from '../PeacockLoader';
+import { useNotification } from '../../context/NotificationContext';
 
 /**
  * Client-side Canvas Image Compression helper.
@@ -120,6 +121,7 @@ async function processFileForComment(file, isAr = false) {
 }
 
 export default function CommentThreadPopover() {
+  const { showConfirm } = useNotification();
   const {
     popoverState,
     closeCommentPopover,
@@ -710,11 +712,9 @@ export default function CommentThreadPopover() {
 
   const handleDeleteThread = async () => {
     if (!thread) return;
-    const confirmDelete = window.confirm(
-      isAr
+    const confirmDelete = await showConfirm({ message: isAr
         ? 'هل أنت متأكد من حذف هذه المحادثة بالكامل؟ لا يمكن التراجع عن هذا الإجراء.'
-        : 'Are you sure you want to permanently delete this entire conversation? This action cannot be undone.'
-    );
+        : 'Are you sure you want to permanently delete this entire conversation? This action cannot be undone.', variant: 'danger' });
     if (!confirmDelete) return;
 
     setIsSubmitting(true);

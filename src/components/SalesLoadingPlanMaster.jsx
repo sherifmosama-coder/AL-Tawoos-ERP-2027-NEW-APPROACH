@@ -92,6 +92,7 @@ import { syncOrdersDeliveryGlNonBlocking } from '../utils/salesGlSyncClient.js';
 import { formatDateKey } from '../utils/pricingEngine.js';
 import { getCairoTodayDateKey } from '../utils/cairoTime.js';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 const ORDER_TYPES = [
   { id: 'supply', labelAr: 'أمر توريد بيع', labelEn: 'Supply Order' },
@@ -2068,6 +2069,7 @@ function OrderProductsDetailsModal({ isOpen, onClose, order, availability = null
 }
 
 export default function SalesLoadingPlanMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin' || currentUser?.role === 'admin';
@@ -3987,9 +3989,9 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   };
 
   // Discard all staged changes
-  const handleDiscardChanges = () => {
+  const handleDiscardChanges = async () => {
     if (Object.keys(stagedAssignments).length === 0) return;
-    if (window.confirm(isAr ? 'هل تريد بالتأكيد إلغاء كافة التعديلات غير المحفوظة في خطة التحميل؟' : 'Discard all unsaved dispatch changes?')) {
+    if (await showConfirm({ message: isAr ? 'هل تريد بالتأكيد إلغاء كافة التعديلات غير المحفوظة في خطة التحميل؟' : 'Discard all unsaved dispatch changes?', variant: 'danger' })) {
       setStagedAssignments({});
       setIsManifestExpanded(false);
       setActiveEditingOrderId(null);
@@ -4000,7 +4002,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   // Pre-Save Validations & Open Confirmation Modal
   const handleOpenSaveModal = () => {
     if (hasIncompleteStagedOrder) {
-      alert(isAr ? 'لا يمكن حفظ الخطة! يوجد طلبات غير مكتملة البيانات الإلزامية (رقم الرحلة، السيارة، أو السائق). يرجى استكمالها أولاً.' : 'Cannot save plan! Some orders have incomplete mandatory fields (Trip #, Truck, or Driver). Please complete them first.');
+      showAlert({ message: isAr ? 'لا يمكن حفظ الخطة! يوجد طلبات غير مكتملة البيانات الإلزامية (رقم الرحلة، السيارة، أو السائق). يرجى استكمالها أولاً.' : 'Cannot save plan! Some orders have incomplete mandatory fields (Trip #, Truck, or Driver). Please complete them first.', variant: 'error' });
       return;
     }
 
@@ -4011,11 +4013,11 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       const targetStatus = eff.fulfillmentStatus || originalOrder?.fulfillmentStatus || 'not_yet';
       if (targetStatus !== 'not_yet' && eff.loadingOrderNumber) {
         if (!eff.assignedVehicleId) {
-          alert(isAr ? `تحميل #${eff.loadingOrderNumber} ينقصه اختيار السيارة!` : `Trip #${eff.loadingOrderNumber} is missing a selected truck!`);
+          showAlert({ message: isAr ? `تحميل #${eff.loadingOrderNumber} ينقصه اختيار السيارة!` : `Trip #${eff.loadingOrderNumber} is missing a selected truck!`, variant: 'warning' });
           return;
         }
         if (!eff.assignedDriverId) {
-          alert(isAr ? `تحميل #${eff.loadingOrderNumber} ينقصه تعيين السائق!` : `Trip #${eff.loadingOrderNumber} is missing an assigned driver!`);
+          showAlert({ message: isAr ? `تحميل #${eff.loadingOrderNumber} ينقصه تعيين السائق!` : `Trip #${eff.loadingOrderNumber} is missing an assigned driver!`, variant: 'warning' });
           return;
         }
       }
@@ -4196,7 +4198,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       showToast(isAr ? `تم حفظ واعتماد خطة التحميل بنجاح (${updatedCount} أمر بيع)` : `Loading Plan saved successfully (${updatedCount} orders)`);
     } catch (err) {
       console.error('Error saving loading plan:', err);
-      alert(isAr ? `حدث خطأ أثناء حفظ الخطة: ${err.message}` : `Error saving plan: ${err.message}`);
+      showAlert({ message: isAr ? `حدث خطأ أثناء حفظ الخطة: ${err.message}` : `Error saving plan: ${err.message}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }

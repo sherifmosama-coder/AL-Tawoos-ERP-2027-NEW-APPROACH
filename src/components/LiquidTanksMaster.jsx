@@ -726,7 +726,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
   const handleSaveSerialConfig = async (e) => {
     e.preventDefault();
     if (!canConfigureSerial) {
-      alert(isAr ? 'ليس لديك صلاحية ضبط السيريال وترتيب الخامات.' : 'Permission denied.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية ضبط السيريال وترتيب الخامات.' : 'Permission denied.', variant: 'error' });
       return;
     }
 
@@ -749,7 +749,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       setShowConfigModal(false);
     } catch (err) {
       console.error('Error saving tanks configuration:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ الإعدادات.' : 'Error saving settings.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ الإعدادات.' : 'Error saving settings.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -765,29 +765,27 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
     const cleanTankNum = isTankSerialized ? Number(normalizeArabicNumerals(tankNumber)) : null;
 
     if (!selectedItemCode) {
-      alert(isAr ? 'يرجى اختيار نوع الخامة.' : 'Please select material.');
+      showAlert({ message: isAr ? 'يرجى اختيار نوع الخامة.' : 'Please select material.', variant: 'warning' });
       return;
     }
 
     if (isTankSerialized) {
       if (!cleanTankNum || isNaN(cleanTankNum)) {
-        alert(isAr ? 'يرجى إدخال رقم تانك صحيح.' : 'Please enter valid tank number.');
+        showAlert({ message: isAr ? 'يرجى إدخال رقم تانك صحيح.' : 'Please enter valid tank number.', variant: 'warning' });
         return;
       }
       if (isDuplicateTank) {
-        alert(isAr ? 'هذا التانك مسجل مسبقاً (سيريال مكرر).' : 'This tank serial is already recorded.');
+        showAlert({ message: isAr ? 'هذا التانك مسجل مسبقاً (سيريال مكرر).' : 'This tank serial is already recorded.', variant: 'warning' });
         return;
       }
       if (!editingTank && isSkippingSerial) {
-        const proceed = window.confirm(
-          isAr
+        const proceed = await showConfirm({ message: isAr
             ? `تنبيه تخطي السيريال:\nالسيريال المتوقع التالي هو (#${nextRecommendedSerial}) بينما أدخلت (#${cleanTankNum}).\n\nهل ترغب في المتابعة بهذا الرقم وتخطي التسلسل؟`
-            : `Serial gap: Expected #${nextRecommendedSerial}, but entered #${cleanTankNum}. Proceed?`
-        );
+            : `Serial gap: Expected #${nextRecommendedSerial}, but entered #${cleanTankNum}. Proceed?`, variant: 'warning' });
         if (!proceed) return;
       }
       if (!tankImage) {
-        alert(isAr ? 'يرجى التقاط أو رفع صورة التانك (حقل إلزامي).' : 'Tank image is required.');
+        showAlert({ message: isAr ? 'يرجى التقاط أو رفع صورة التانك (حقل إلزامي).' : 'Tank image is required.', variant: 'warning' });
         return;
       }
     }
@@ -802,11 +800,9 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
         const deficitSummary = deficits
           .map((d) => `• ${d.nameAr} [${d.itemId}]: المطلوب (${d.requiredQty.toLocaleString()} ${d.unit}) | المتاح بمخزن الصرف (${d.availableInSource.toLocaleString()} ${d.unit}) [عجز: -${d.deficit.toLocaleString()} ${d.unit}]`)
           .join('\n');
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `🚫 لا يمكن تسجيل التانك لنقص خامات التحضير في مخزن الصرف:\n\n${deficitSummary}\n\nيرجى تحويل الخامات الناقصة لمخزن التحضير أولاً.`
-            : `Insufficient raw materials in source warehouse:\n\n${deficitSummary}`
-        );
+            : `Insufficient raw materials in source warehouse:\n\n${deficitSummary}`, variant: 'error' });
         return;
       }
     }
@@ -1020,7 +1016,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       setShowRegisterModal(false);
     } catch (err) {
       console.error('Error saving tank:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التانك.' : 'Error saving tank.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التانك.' : 'Error saving tank.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -1033,12 +1029,12 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
     const cleanConc = normalizeArabicNumerals(qaFormData.concentration);
     if (!cleanConc || isNaN(Number(cleanConc)) || Number(cleanConc) <= 0) {
-      alert(isAr ? 'يرجى إدخال نسبة تركيز صحيحة (حقل إلزامي).' : 'Please enter valid concentration % (Required).');
+      showAlert({ message: isAr ? 'يرجى إدخال نسبة تركيز صحيحة (حقل إلزامي).' : 'Please enter valid concentration % (Required).', variant: 'warning' });
       return;
     }
 
     if (!qaFormData.labImage) {
-      alert(isAr ? 'يرجى التقاط أو إرفاق صورة فحص المعمل (حقل إلزامي).' : 'Lab test photo is required.');
+      showAlert({ message: isAr ? 'يرجى التقاط أو إرفاق صورة فحص المعمل (حقل إلزامي).' : 'Lab test photo is required.', variant: 'warning' });
       return;
     }
 
@@ -1046,7 +1042,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
     if (qaFormData.oxidation !== '' && qaFormData.oxidation !== null && qaFormData.oxidation !== undefined) {
       const oxNum = Number(normalizeArabicNumerals(qaFormData.oxidation));
       if (isNaN(oxNum) || oxNum < 500 || oxNum > 1500) {
-        alert(isAr ? 'درجة الأكسدة يجب أن تكون رقماً بين 500 و 1500.' : 'Oxidation value must be between 500 and 1500.');
+        showAlert({ message: isAr ? 'درجة الأكسدة يجب أن تكون رقماً بين 500 و 1500.' : 'Oxidation value must be between 500 and 1500.', variant: 'warning' });
         return;
       }
       cleanOxidation = oxNum;
@@ -1125,7 +1121,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
   // Lifting / Pumping Lifecycle with Net Duration Tracking (Excluding Pauses)
   const handlePumpAction = async (tank, actionType) => {
     if (tank.needsQA && tank.qaStatus !== 'passed' && tank.qaStatus !== 'bypassed') {
-      alert(isAr ? 'لا يمكن تشغيل طلمبة الرفع قبل اعتماد فحص الجودة (QA) بنجاح.' : 'Cannot pump before QA verification.');
+      showAlert({ message: isAr ? 'لا يمكن تشغيل طلمبة الرفع قبل اعتماد فحص الجودة (QA) بنجاح.' : 'Cannot pump before QA verification.', variant: 'error' });
       return;
     }
 
@@ -1380,11 +1376,11 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
     const cleanSerial = Number(normalizeArabicNumerals(handoverData.enteredSerial));
 
     if (!cleanSerial || isNaN(cleanSerial)) {
-      alert(isAr ? 'يرجى إدخال رقم السيريال الموجود على الملصق.' : 'Please enter sticker serial number.');
+      showAlert({ message: isAr ? 'يرجى إدخال رقم السيريال الموجود على الملصق.' : 'Please enter sticker serial number.', variant: 'warning' });
       return;
     }
     if (!handoverData.labelImage) {
-      alert(isAr ? 'يرجى التقاط صورة ملصق السيريال التالي.' : 'Please capture label image.');
+      showAlert({ message: isAr ? 'يرجى التقاط صورة ملصق السيريال التالي.' : 'Please capture label image.', variant: 'warning' });
       return;
     }
 
@@ -1409,14 +1405,12 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       setShowHandoverModal(false);
       setHandoverData({ labelImage: '', enteredSerial: '', notes: '' });
 
-      alert(
-        isAligned
+      showAlert({ message: isAligned
           ? (isAr ? 'تم تسليم الوردية وتأكيد مطابقة ملصق السيريال بنجاح.' : 'Shift handed over with verified serial sticker.')
-          : (isAr ? `تم توثيق تسليم الوردية مع وجود عدم تطابق (المدخل: #${cleanSerial} | المتوقع: #${nextRecommendedSerial}).` : 'Shift handed over with recorded discrepancy.')
-      );
+          : (isAr ? `تم توثيق تسليم الوردية مع وجود عدم تطابق (المدخل: #${cleanSerial} | المتوقع: #${nextRecommendedSerial}).` : 'Shift handed over with recorded discrepancy.'), variant: 'success' });
     } catch (err) {
       console.error('Error logging shift handover:', err);
-      alert(isAr ? 'حدث خطأ أثناء توثيق تسليم الوردية.' : 'Error documenting handover.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء توثيق تسليم الوردية.' : 'Error documenting handover.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -1831,11 +1825,9 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                 const activePumpingTanks = tanks.filter((t) => t.pumpStatus === 'pumping');
                 if (activePumpingTanks.length > 0) {
                   const runningTanksStr = activePumpingTanks.map((t) => `#${t.tankNumber} (${t.shortName})`).join('، ');
-                  alert(
-                    isAr
+                  showAlert({ message: isAr
                       ? `🚫 لا يمكن تسليم الوردية أثناء تشغيل الطلمبة!\n\nالتانكات التالية قيد الرفع الفعلي الآن:\n${runningTanksStr}\n\nيرجى إيقاف الرفع مؤقتاً (إيقاف مؤقت) أو إنهاء الرفع بالكامل قبل تسليم الوردية.`
-                      : `Cannot handover shift while lifting is active on tanks: ${runningTanksStr}. Please pause or complete lifting first.`
-                  );
+                      : `Cannot handover shift while lifting is active on tanks: ${runningTanksStr}. Please pause or complete lifting first.`, variant: 'error' });
                   return;
                 }
 

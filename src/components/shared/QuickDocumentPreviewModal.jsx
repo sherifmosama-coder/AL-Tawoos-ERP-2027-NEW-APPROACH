@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../firebase';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
+import PeacockLoader from '../PeacockLoader';
 import EtaPdfBadgeButton from '../invoicing/EtaPdfBadgeButton';
 import {
   renderInvoiceDocumentHtml,
@@ -490,9 +491,8 @@ export default function QuickDocumentPreviewModal({
         {/* Body */}
         <div className="flex-1 bg-slate-200/70 p-2 sm:p-4 overflow-hidden flex items-center justify-center">
           {loading ? (
-            <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200 shadow-sm text-xs font-bold text-slate-700">
-              <RefreshCw className="w-4 h-4 animate-spin text-indigo-600" />
-              <span>{isAr ? 'جاري تحميل المستند...' : 'Loading generated document...'}</span>
+            <div className="px-6 py-5 rounded-2xl bg-white border border-slate-200 shadow-sm">
+              <PeacockLoader size="sm" text={isAr ? 'جاري تحميل المستند...' : 'Loading generated document...'} />
             </div>
           ) : errorMsg ? (
             <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2 max-w-md">

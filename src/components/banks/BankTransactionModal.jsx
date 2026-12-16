@@ -4,7 +4,6 @@ import {
   X,
   Landmark,
   Save,
-  Loader2,
   Paperclip,
   Trash2,
   Eye,
@@ -42,6 +41,7 @@ import {
   resolveDefaultDoneValueDate,
   resolveAutoUseNotesTransit
 } from '../../utils/bankEngine';
+import PeacockLoader from '../PeacockLoader';
 import { getCairoTodayDateKey } from '../../utils/cairoTime';
 import { buildInitialDraft } from './BankJournalInlineRow';
 import BankStatusSelect from './BankStatusSelect';
@@ -1786,7 +1786,7 @@ export default function BankTransactionModal({
                 }
                 className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-50"
               >
-                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="h-4 w-4" />}
                 <span>{mode === 'edit' ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'ترحيل الحركة' : 'Post Transaction')}</span>
               </button>
             </div>

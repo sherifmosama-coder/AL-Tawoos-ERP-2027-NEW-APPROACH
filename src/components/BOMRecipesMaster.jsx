@@ -60,7 +60,9 @@ import FilterToggleButton from './FilterToggleButton';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import { resolveDisplayPackingOptionLabel, isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
+import { useNotification } from '../context/NotificationContext';
 export default function BOMRecipesMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -335,18 +337,18 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
     if (!editData) return;
 
     if (!canEdit) {
-      alert(isAr ? 'ليس لديك صلاحية تعديل التركيبات.' : 'Permission denied to edit recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تعديل التركيبات.' : 'Permission denied to edit recipes.', variant: 'error' });
       return;
     }
 
     for (let i = 0; i < editData.components.length; i++) {
       const c = editData.components[i];
       if (!c.itemId) {
-        alert(isAr ? `يرجى تحديد الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى تحديد الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`, variant: 'warning' });
         return;
       }
       if (Number(c.standardQty) <= 0 || isNaN(Number(c.standardQty))) {
-        alert(isAr ? `الكمية في السطر (${i + 1}) يجب أن تكون أكبر من صفر.` : `Quantity in line (${i + 1}) must be > 0.`);
+        showAlert({ message: isAr ? `الكمية في السطر (${i + 1}) يجب أن تكون أكبر من صفر.` : `Quantity in line (${i + 1}) must be > 0.`, variant: 'warning' });
         return;
       }
     }
@@ -433,7 +435,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
       }));
     } catch (err) {
       console.error('Error saving component breakdown:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التعديلات.' : 'Error saving changes.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التعديلات.' : 'Error saving changes.', variant: 'error' });
       setBreakdownEdits((prev) => ({
         ...prev,
         [recipe.code]: { ...prev[recipe.code], isSaving: false },
@@ -717,7 +719,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
     const row = matrixGridState[rowKey];
     if (!row) return;
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف التركيبة (${row.nameAr})؟` : `Delete recipe (${row.nameAr})?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف التركيبة (${row.nameAr})؟` : `Delete recipe (${row.nameAr})?`, variant: 'danger' })) {
       if (row.isExisting) {
         try {
           await deleteDoc(doc(db, 'bom_recipes', row.recipeCode));
@@ -753,7 +755,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
   const handlePasteSubRow = (targetRowKey, targetSubRowType) => {
     if (!copiedRowBuffer || copiedRowBuffer.type !== targetSubRowType) {
-      alert(isAr ? 'نوع السطر المنسوخ لا يتطابق مع هذا السطر.' : 'Copied row type does not match.');
+      showAlert({ message: isAr ? 'نوع السطر المنسوخ لا يتطابق مع هذا السطر.' : 'Copied row type does not match.', variant: 'warning' });
       return;
     }
 
@@ -840,7 +842,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
   const handleSaveMatrixToCloud = async () => {
     if (!canCreate && !canEdit) {
-      alert(isAr ? 'ليس لديك صلاحية حفظ أو تعديل التركيبات.' : 'Permission denied to save recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حفظ أو تعديل التركيبات.' : 'Permission denied to save recipes.', variant: 'error' });
       return;
     }
 
@@ -956,7 +958,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
       setShowMatrixModal(false);
     } catch (err) {
       console.error('Error saving matrix BOM recipes:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ مصفوفة التركيبات.' : 'Error saving BOM matrix.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ مصفوفة التركيبات.' : 'Error saving BOM matrix.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -964,16 +966,16 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
   const handleDeleteRecipe = async (code, name) => {
     if (!canDelete) {
-      alert(isAr ? 'ليس لديك صلاحية حذف التركيبات.' : 'Permission denied to delete recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حذف التركيبات.' : 'Permission denied to delete recipes.', variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف التركيبة (${name}) نهائياً؟` : `Delete recipe (${name}) permanently?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف التركيبة (${name}) نهائياً؟` : `Delete recipe (${name}) permanently?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'bom_recipes', code));
       } catch (err) {
         console.error('Error deleting BOM recipe:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التركيبة.' : 'Error deleting BOM recipe.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التركيبة.' : 'Error deleting BOM recipe.', variant: 'error' });
       }
     }
   };

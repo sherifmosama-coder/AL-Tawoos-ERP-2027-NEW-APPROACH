@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 import { SEGMENT_ICON_MAP, SEGMENT_ICONS_METADATA } from './ClientSegmentsMaster';
 import { DEFAULT_PRICING_STRATEGIES } from '../utils/pricingEngine';
+import PeacockLoader from './PeacockLoader';
+import { useNotification } from '../context/NotificationContext';
 
 // Preset Color Swatches for Quick Strategy Theming
 const PRESET_COLORS = [
@@ -92,6 +94,7 @@ export default function PricingStrategiesModal({
   isAr = true,
   canManage = true
 }) {
+  const { showAlert } = useNotification();
   const [strategies, setStrategies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editingStrategy, setEditingStrategy] = useState(null);
@@ -221,7 +224,7 @@ export default function PricingStrategiesModal({
       setDeleteConfirmId(null);
     } catch (err) {
       console.error('Error deleting pricing strategy:', err);
-      alert(isAr ? 'تعذر حذف الاستراتيجية' : 'Failed to delete strategy');
+      showAlert({ message: isAr ? 'تعذر حذف الاستراتيجية' : 'Failed to delete strategy', variant: 'error' });
     }
   };
 
@@ -448,8 +451,8 @@ export default function PricingStrategiesModal({
 
           {/* Strategies List */}
           {loading ? (
-            <div className="p-8 text-center text-slate-400 text-xs font-bold">
-              {isAr ? 'جاري تحميل الاستراتيجيات...' : 'Loading strategies...'}
+            <div className="p-8 text-center">
+              <PeacockLoader size="sm" text={isAr ? 'جاري تحميل الاستراتيجيات...' : 'Loading strategies...'} />
             </div>
           ) : strategies.length === 0 ? (
             <div className="p-8 text-center text-slate-400 text-xs font-bold">

@@ -49,8 +49,10 @@ import {
 } from 'lucide-react';
 import { RowCommentButton, useRecordComments } from './comments';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 export default function ItemMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -323,7 +325,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   const handleSaveCategory = async (e) => {
     e?.preventDefault();
     if (!catFormData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم التصنيف بالعربية.' : 'Please enter Arabic category name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم التصنيف بالعربية.' : 'Please enter Arabic category name.', variant: 'warning' });
       return;
     }
 
@@ -347,7 +349,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       setCatFormData({ id: '', base: '', nameAr: '', nameEn: '' });
     } catch (err) {
       console.error('Error saving category:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Error saving category.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Error saving category.', variant: 'error' });
     } finally {
       setIsSavingCategory(false);
     }
@@ -359,15 +361,13 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     // Safety check: Prevent deletion if any items are linked to this category
     const linkedItems = items.filter((i) => Number(i.categoryId) === Number(catId));
     if (linkedItems.length > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لأنه مرتبط بـ (${linkedItems.length}) خامة في قاعدة البيانات.`
-          : `Cannot delete category. It is currently linked to (${linkedItems.length}) materials.`
-      );
+          : `Cannot delete category. It is currently linked to (${linkedItems.length}) materials.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Delete this category permanently?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Delete this category permanently?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'categories', String(catId)));
         if (editingCatId === catId) {
@@ -376,7 +376,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
         }
       } catch (err) {
         console.error('Error deleting category:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Error deleting category.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Error deleting category.', variant: 'error' });
       }
     }
   };
@@ -487,9 +487,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     setVariations([...variations, newVariant]);
   };
 
-  const handleRemoveVariation = (index) => {
+  const handleRemoveVariation = async (index) => {
     if (variations.length === 1) {
-      if (window.confirm(isAr ? 'حذف هذا التنوع سيجعل الخامة غير نشطة (Inactive). هل تريد المتابعة؟' : 'Removing the only variation will make the material inactive. Proceed?')) {
+      if (await showConfirm({ message: isAr ? 'حذف هذا التنوع سيجعل الخامة غير نشطة (Inactive). هل تريد المتابعة؟' : 'Removing the only variation will make the material inactive. Proceed?', variant: 'danger' })) {
         setVariations([]);
       }
       return;
@@ -665,7 +665,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   // Delete Handler
   const handleDeleteItem = async (codeToDelete) => {
     if (!canDelete) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية حذف الخامات من النظام.' : 'You do not have permission to delete items.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية حذف الخامات من النظام.' : 'You do not have permission to delete items.', variant: 'error' });
       return;
     }
 
@@ -673,12 +673,12 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       ? `هل أنت متأكد من حذف الخامة (${codeToDelete}) وجميع تنوعاتها نهائياً من قاعدة البيانات؟`
       : `Are you sure you want to permanently delete (${codeToDelete}) and its variations?`;
 
-    if (window.confirm(confirmMsg)) {
+    if (await showConfirm({ message: confirmMsg, variant: 'warning' })) {
       try {
         await deleteDoc(doc(db, 'items', codeToDelete));
       } catch (error) {
         console.error('Error deleting item:', error);
-        alert(isAr ? 'حدث خطأ أثناء حذف الخامة.' : 'Error deleting item.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف الخامة.' : 'Error deleting item.', variant: 'error' });
       }
     }
   };
@@ -688,17 +688,17 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     e?.preventDefault();
 
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم الخامة بالعربية.' : 'Please enter Arabic name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم الخامة بالعربية.' : 'Please enter Arabic name.', variant: 'warning' });
       return;
     }
     if (!formData.smallUnit.trim() || !formData.largeUnitName.trim()) {
-      alert(isAr ? 'يرجى تحديد الوحدة الصغرى واسم الوحدة الكبرى.' : 'Please enter small and large unit names.');
+      showAlert({ message: isAr ? 'يرجى تحديد الوحدة الصغرى واسم الوحدة الكبرى.' : 'Please enter small and large unit names.', variant: 'warning' });
       return;
     }
 
     const activeFlagsList = Object.keys(flags).filter((k) => flags[k]);
     if (activeFlagsList.length === 0) {
-      alert(isAr ? 'يجب اختيار طريقة استخدام واحدة على الأقل (F / M / R / X)' : 'Select at least one usage flag');
+      showAlert({ message: isAr ? 'يجب اختيار طريقة استخدام واحدة على الأقل (F / M / R / X)' : 'Select at least one usage flag', variant: 'warning' });
       return;
     }
 
@@ -756,19 +756,17 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   // Direct Save as Inactive (Skip Step 2)
   const handleSaveAsInactive = async () => {
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم الخامة بالعربية.' : 'Please enter Arabic name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم الخامة بالعربية.' : 'Please enter Arabic name.', variant: 'warning' });
       return;
     }
     if (!formData.smallUnit.trim() || !formData.largeUnitName.trim()) {
-      alert(isAr ? 'يرجى تحديد الوحدة الصغرى واسم الوحدة الكبرى.' : 'Please enter small and large unit names.');
+      showAlert({ message: isAr ? 'يرجى تحديد الوحدة الصغرى واسم الوحدة الكبرى.' : 'Please enter small and large unit names.', variant: 'warning' });
       return;
     }
 
-    const confirmInactive = window.confirm(
-      isAr
+    const confirmInactive = await showConfirm({ message: isAr
         ? 'هل ترغب في حفظ هذه الخامة كـ "غير نشطة" (Inactive) بدون تنوعات أو موردين؟\n(يمكنك تفعيلها لاحقاً في أي وقت بإضافة تنوع ومورد)'
-        : 'Save this material as "Inactive" without variations or suppliers?'
-    );
+        : 'Save this material as "Inactive" without variations or suppliers?', variant: 'warning' });
 
     if (confirmInactive) {
       await finalizeSaveItem([], 'inactive');
@@ -778,11 +776,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   // Final Atomic Save (Single Firestore Document Execution)
   const finalizeSaveItem = async (variationsListToSave, enforcedStatus = null) => {
     if (editingItemCode && !canEdit) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية تعديل بيانات الخامات.' : 'You do not have permission to edit items.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية تعديل بيانات الخامات.' : 'You do not have permission to edit items.', variant: 'error' });
       return;
     }
     if (!editingItemCode && !canCreate) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية إضافة خامات جديدة.' : 'You do not have permission to create items.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية إضافة خامات جديدة.' : 'You do not have permission to create items.', variant: 'error' });
       return;
     }
 
@@ -794,11 +792,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     if (variationsListToSave.length > 0) {
       for (const v of variationsListToSave) {
         if (!v.supplierId) {
-          alert(
-            isAr
+          showAlert({ message: isAr
               ? `يرجى اختيار المورد المعتمد للتنوع (${v.suffix}) أو حذف هذا التنوع.`
-              : `Please select a supplier for variation (${v.suffix}) or remove it.`
-          );
+              : `Please select a supplier for variation (${v.suffix}) or remove it.`, variant: 'warning' });
           return;
         }
       }
@@ -814,11 +810,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
             const v1SpecsStr = v1.specs.map((s) => `${s.label}:${s.value}`).join('|');
             const v2SpecsStr = v2.specs.map((s) => `${s.label}:${s.value}`).join('|');
             if (v1SpecsStr === v2SpecsStr && v1.packagingRatio === v2.packagingRatio) {
-              alert(
-                isAr
+              showAlert({ message: isAr
                   ? `تنبيه: التنوعان (${v1.suffix}) و (${v2.suffix}) متطابقان تماماً لنفس المورد. يرجى تعديل المواصفات أو معدل الشدة للتمييز بينهما.`
-                  : `Notice: Variations (${v1.suffix}) and (${v2.suffix}) are identical for the same supplier.`
-              );
+                  : `Notice: Variations (${v1.suffix}) and (${v2.suffix}) are identical for the same supplier.`, variant: 'warning' });
               return;
             }
           }
@@ -842,11 +836,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
         const openQty = Number(v.openingQtySmall || 0);
         if (openQty > 0) {
           if (!v.openingWarehouse) {
-            alert(isAr ? `يرجى تحديد مستودع الرصيد الافتتاحي للتنوع (${v.suffix}).` : `Please select target warehouse for variation (${v.suffix}) opening stock.`);
+            showAlert({ message: isAr ? `يرجى تحديد مستودع الرصيد الافتتاحي للتنوع (${v.suffix}).` : `Please select target warehouse for variation (${v.suffix}) opening stock.`, variant: 'warning' });
             return;
           }
           if (v.openingUnitCost === '' || v.openingUnitCost === undefined || Number(v.openingUnitCost) < 0) {
-            alert(isAr ? `يرجى إدخال تكلفة الوحدة للرصيد الافتتاحي للتنوع (${v.suffix}) لحساب تقييم المخزون بدقة (حقل إلزامي).` : `Please enter unit cost for opening stock of variation (${v.suffix}) to ensure accurate FIFO valuation.`);
+            showAlert({ message: isAr ? `يرجى إدخال تكلفة الوحدة للرصيد الافتتاحي للتنوع (${v.suffix}) لحساب تقييم المخزون بدقة (حقل إلزامي).` : `Please enter unit cost for opening stock of variation (${v.suffix}) to ensure accurate FIFO valuation.`, variant: 'warning' });
             return;
           }
         }
@@ -1072,7 +1066,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       setShowModal(false);
     } catch (error) {
       console.error('Error saving item to Firestore:', error);
-      alert(isAr ? 'حدث خطأ أثناء حفظ الخامة في السحابة.' : 'Error saving item.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ الخامة في السحابة.' : 'Error saving item.', variant: 'error' });
     }
   };
 

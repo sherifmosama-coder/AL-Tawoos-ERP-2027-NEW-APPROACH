@@ -34,8 +34,10 @@ import {
   serializeForBackup,
   hydrateFromBackup,
 } from '../../utils/adminCatalogs';
+import { useNotification } from '../../context/NotificationContext';
 
 export default function DatabaseInspectorHub({ isAr = true }) {
+  const { showAlert, showConfirm } = useNotification();
   const [discoveredCollections, setDiscoveredCollections] = useState([]);
   const [selectedCollection, setSelectedCollection] = useState('');
   const [customCollectionInput, setCustomCollectionInput] = useState('');
@@ -105,7 +107,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
       setTimeout(() => setDbInspectorMsg(''), 4000);
     } catch (err) {
       console.error('Error scanning collections:', err);
-      alert(isAr ? 'حدث خطأ أثناء فحص الجداول.' : 'Error scanning database.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء فحص الجداول.' : 'Error scanning database.', variant: 'error' });
     } finally {
       setIsScanningCollections(false);
     }
@@ -124,7 +126,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
       setCollectionDocs(list);
     } catch (err) {
       console.error('Error fetching collection documents:', err);
-      alert(isAr ? `فشل تحميل مستندات الجدول (${collName})` : `Failed to load docs for ${collName}`);
+      showAlert({ message: isAr ? `فشل تحميل مستندات الجدول (${collName})` : `Failed to load docs for ${collName}`, variant: 'error' });
     } finally {
       setIsLoadingDocs(false);
     }
@@ -160,7 +162,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
 
   const handleOpenCreateDocument = () => {
     if (!selectedCollection) {
-      alert(isAr ? 'يرجى اختيار الجدول أولاً.' : 'Please select a collection first.');
+      showAlert({ message: isAr ? 'يرجى اختيار الجدول أولاً.' : 'Please select a collection first.', variant: 'warning' });
       return;
     }
 
@@ -186,7 +188,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
         try {
           payload = JSON.parse(docJsonString);
         } catch (jsonErr) {
-          alert(isAr ? 'صيغة JSON غير صحيحة.' : 'Invalid JSON format.');
+          showAlert({ message: isAr ? 'صيغة JSON غير صحيحة.' : 'Invalid JSON format.', variant: 'error' });
           setIsSavingDoc(false);
           return;
         }
@@ -215,24 +217,24 @@ export default function DatabaseInspectorHub({ isAr = true }) {
 
       setSelectedDocForEdit(null);
       handleSelectCollection(selectedCollection);
-      alert(isAr ? 'تم حفظ وتحديث المستند في السحابة بنجاح!' : 'Document saved successfully!');
+      showAlert({ message: isAr ? 'تم حفظ وتحديث المستند في السحابة بنجاح!' : 'Document saved successfully!', variant: 'success' });
     } catch (err) {
       console.error('Error saving document:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المستند.' : 'Error saving document.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المستند.' : 'Error saving document.', variant: 'error' });
     } finally {
       setIsSavingDoc(false);
     }
   };
 
   const handleDeleteDocument = async (docId) => {
-    if (!window.confirm(isAr ? `هل أنت متأكد من حذف المستند (${docId}) نهائياً؟` : `Delete document (${docId}) permanently?`)) return;
+    if (!(await showConfirm({ message: isAr ? `هل أنت متأكد من حذف المستند (${docId}) نهائياً؟` : `Delete document (${docId}) permanently?`, variant: 'danger' }))) return;
 
     try {
       await deleteDoc(doc(db, selectedCollection, docId));
       handleSelectCollection(selectedCollection);
     } catch (err) {
       console.error('Error deleting document:', err);
-      alert(isAr ? 'حدث خطأ أثناء حذف المستند.' : 'Error deleting document.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حذف المستند.' : 'Error deleting document.', variant: 'error' });
     }
   };
 

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../../firebase';
+import PeacockLoader from '../PeacockLoader';
 
 function formatAuditTimestamp(ts, isAr) {
   if (!ts) return '—';
@@ -421,10 +422,7 @@ export default function InvoiceAuditTrailModal({
           </div>
 
           {loadingLogs && (
-            <span className="text-[11px] font-bold text-indigo-600 inline-flex items-center gap-1">
-              <RefreshCw className="w-3 h-3 animate-spin" />
-              <span>{isAr ? 'جاري تحميل السجل...' : 'Syncing server logs...'}</span>
-            </span>
+            <PeacockLoader size="xxs" inline text={isAr ? 'جاري تحميل السجل...' : 'Syncing server logs...'} />
           )}
         </div>
 

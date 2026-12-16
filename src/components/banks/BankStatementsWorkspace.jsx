@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../../firebase';
+import PeacockLoader from '../PeacockLoader';
 import {
   buildMonthCoverageMap,
   computeErpBalanceAsOfDate,
@@ -1079,9 +1080,8 @@ export default function BankStatementsWorkspace({
               {/* Embedded PDF Viewport */}
               <div className="relative bg-slate-100 h-[640px] lg:h-[700px] flex items-center justify-center">
                 {pdfPreviewState.loading && (
-                  <div className="flex flex-col items-center gap-2 text-slate-500 text-xs font-bold">
-                    <RefreshCw className="h-6 w-6 animate-spin text-blue-600" />
-                    <span>{isAr ? 'جاري فك ضغط وتحميل ملف PDF...' : 'Decompressing & loading PDF...'}</span>
+                  <div className="p-8 text-center">
+                    <PeacockLoader size="sm" text={isAr ? 'جاري فك ضغط وتحميل ملف PDF...' : 'Decompressing & loading PDF...'} />
                   </div>
                 )}
 

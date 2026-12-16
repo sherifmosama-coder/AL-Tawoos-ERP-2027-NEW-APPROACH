@@ -24,6 +24,7 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 const DEFAULT_CATEGORIES = [
   { id: 1, base: 100, nameAr: 'كرتون وفوارغ ومواد تعبئة', nameEn: 'Packaging & Empty Boxes' },
@@ -38,6 +39,7 @@ const DEFAULT_CATEGORIES = [
 ];
 
 export default function CategoriesMaster({ currentUser = {}, permissions = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -147,7 +149,7 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم المجموعة بالعربية.' : 'Please enter category name in Arabic.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم المجموعة بالعربية.' : 'Please enter category name in Arabic.', variant: 'warning' });
       return;
     }
 
@@ -171,7 +173,7 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
       showToast(isAr ? 'تم حفظ بيانات المجموعة بنجاح' : 'Category saved successfully');
     } catch (err) {
       console.error('Error saving category:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المجموعة.' : 'Failed to save category.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المجموعة.' : 'Failed to save category.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -180,27 +182,25 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
   // Delete handler with safety check
   const handleDelete = async (catId) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'حذف المجموعات مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete categories.');
+      showAlert({ message: isAr ? 'حذف المجموعات مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete categories.', variant: 'warning' });
       return;
     }
 
     const count = itemCountByCatId[Number(catId)] || 0;
     if (count > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لأنه مرتبط بـ (${count}) خامة ومستلزم مسجل في كارت الأصناف.`
-          : `Cannot delete category. Linked to (${count}) registered raw materials.`
-      );
+          : `Cannot delete category. Linked to (${count}) registered raw materials.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Permanently delete this category?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Permanently delete this category?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'categories', String(catId)));
         showToast(isAr ? 'تم حذف التصنيف بنجاح' : 'Category deleted successfully');
       } catch (err) {
         console.error('Error deleting category:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Failed to delete category.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Failed to delete category.', variant: 'error' });
       }
     }
   };

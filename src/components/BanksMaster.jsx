@@ -44,6 +44,7 @@ import BankAccountStatementsModal from './banks/BankAccountStatementsModal';
 import BankFacilitiesWorkspace from './banks/BankFacilitiesWorkspace';
 import BankChequesWorkspace from './banks/BankChequesWorkspace';
 import AdaptiveSelect from './banks/AdaptiveSelect';
+import { useNotification } from '../context/NotificationContext';
 
 export default function BanksMaster({
   currentUser = {},
@@ -51,6 +52,7 @@ export default function BanksMaster({
   onNavigateToBankMaster = () => {},
   isAr = true,
 }) {
+  const { showAlert } = useNotification();
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
   const canViewOverview = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canView', currentUser);
   const canReorderBankAccounts = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canReorderBankAccounts', currentUser);
@@ -472,7 +474,7 @@ export default function BanksMaster({
       await fn({ orderedIds: draftOrderIds, currentUser });
       setIsReorderMode(false);
     } catch (err) {
-      window.alert(err?.message || 'Failed to save bank priority ordering');
+      showAlert({ message: err?.message || 'Failed to save bank priority ordering', variant: 'error' });
     } finally {
       setIsSavingOrder(false);
     }

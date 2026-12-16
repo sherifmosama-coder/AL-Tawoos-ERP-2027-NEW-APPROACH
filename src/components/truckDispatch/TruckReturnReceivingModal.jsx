@@ -39,6 +39,7 @@ import RetailSettlementModal from '../RetailSettlementModal.jsx';
 import { DEFAULT_PRICING_STRATEGIES } from '../../utils/pricingEngine.js';
 import { ORDER_TYPE_META, fmtCtn } from './truckDispatchConstants.js';
 import TruckNameBadge from '../TruckNameBadge.jsx';
+import { useNotification } from '../../context/NotificationContext';
 
 // RETURN / RECEIVING MODAL (Strict Separation of Duties & 2-Party Alignment)
 // =========================================================================
@@ -64,6 +65,7 @@ export default function TruckReturnReceivingModal({
   onSaved,
   isAr = true,
 }) {
+  const { showAlert } = useNotification();
   const dispatchDoc = trip?.dispatchDoc || null;
 
   const {
@@ -322,11 +324,11 @@ export default function TruckReturnReceivingModal({
 
   const handleAssignSettlementTask = async () => {
     if (!taskNotes.trim()) {
-      alert(isAr ? 'يرجى كتابة ملاحظات توضح المطلوب تعديله أو إضافته لتسوية الرحلة.' : 'Please enter settlement notes describing the required order adjustments.');
+      showAlert({ message: isAr ? 'يرجى كتابة ملاحظات توضح المطلوب تعديله أو إضافته لتسوية الرحلة.' : 'Please enter settlement notes describing the required order adjustments.', variant: 'warning' });
       return;
     }
     if (taskTargetMode === 'selected' && selectedSettlerIds.length === 0) {
-      alert(isAr ? 'يرجى اختيار مستخدم واحد على الأقل من المؤهلين لتعديل أوامر البيع.' : 'Please select at least one authorized Sales Order user.');
+      showAlert({ message: isAr ? 'يرجى اختيار مستخدم واحد على الأقل من المؤهلين لتعديل أوامر البيع.' : 'Please select at least one authorized Sales Order user.', variant: 'warning' });
       return;
     }
 
@@ -423,7 +425,7 @@ export default function TruckReturnReceivingModal({
       setTaskNotes('');
     } catch (err) {
       console.error('Error assigning return settlement task:', err);
-      alert(isAr ? `تعذر إرسال المهمة: ${err.message}` : `Failed assigning task: ${err.message}`);
+      showAlert({ message: isAr ? `تعذر إرسال المهمة: ${err.message}` : `Failed assigning task: ${err.message}`, variant: 'error' });
     } finally {
       setIsSendingTask(false);
     }
@@ -655,7 +657,7 @@ export default function TruckReturnReceivingModal({
   const handleAdminReopenReconciled = async () => {
     if (!returnAuthority.isGeneralAdmin) return;
     if (!adminReopenReason.trim()) {
-      alert(isAr ? 'يرجى كتابة سبب إعادة فتح المطابقة للتعديل.' : 'Please provide an audit reason to reopen reconciled return.');
+      showAlert({ message: isAr ? 'يرجى كتابة سبب إعادة فتح المطابقة للتعديل.' : 'Please provide an audit reason to reopen reconciled return.', variant: 'warning' });
       return;
     }
     setIsSaving(true);
@@ -695,7 +697,7 @@ export default function TruckReturnReceivingModal({
       setAdminReopenReason('');
     } catch (err) {
       console.error('Failed reopening return:', err);
-      alert(err.message);
+      showAlert({ message: err.message, variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -704,23 +706,23 @@ export default function TruckReturnReceivingModal({
   const handleSubmitReturn = async (submitRole) => {
     // Hard Separation-of-Duties & Lock Enforcement
     if (submitRole === 'warehouse' && !fieldLocks.canSubmitWhSide) {
-      alert(fieldLocks.selfApprovalReasonAr || (isAr ? 'غير مصرح لك بتسجيل استلام المخزن.' : 'Not authorized for Warehouse receipt.'));
+      showAlert({ message: fieldLocks.selfApprovalReasonAr || (isAr ? 'غير مصرح لك بتسجيل استلام المخزن.' : 'Not authorized for Warehouse receipt.'), variant: 'warning' });
       return;
     }
     if (submitRole === 'accountant' && !fieldLocks.canSubmitAcctSide) {
-      alert(fieldLocks.selfApprovalReasonAr || (isAr ? 'غير مصرح لك بتسجيل تأكيد المحاسبة.' : 'Not authorized for Accounting submission.'));
+      showAlert({ message: fieldLocks.selfApprovalReasonAr || (isAr ? 'غير مصرح لك بتسجيل تأكيد المحاسبة.' : 'Not authorized for Accounting submission.'), variant: 'warning' });
       return;
     }
     if ((submitRole === 'admin_settle_both' || submitRole === 'admin_writeoff') && !returnAuthority.isGeneralAdmin) {
-      alert(isAr ? 'هذا الإجراء متاح للمدير العام فقط.' : 'General Admin permission required.');
+      showAlert({ message: isAr ? 'هذا الإجراء متاح للمدير العام فقط.' : 'General Admin permission required.', variant: 'warning' });
       return;
     }
     if (submitRole === 'warehouse' && fieldLocks.requiresWhAmendReason && !whAmendReason.trim()) {
-      alert(isAr ? 'يرجى إدخال سبب تعديل الكميات المستلمة مسبقاً.' : 'Please enter an amendment reason for modifying confirmed Warehouse quantities.');
+      showAlert({ message: isAr ? 'يرجى إدخال سبب تعديل الكميات المستلمة مسبقاً.' : 'Please enter an amendment reason for modifying confirmed Warehouse quantities.', variant: 'warning' });
       return;
     }
     if (submitRole === 'admin_writeoff' && !adminWriteOffReason.trim()) {
-      alert(isAr ? 'يرجى إدخال سبب تسوية الفرق / تحميل عهدة السائق.' : 'Please enter an audit reason for variance write-off.');
+      showAlert({ message: isAr ? 'يرجى إدخال سبب تسوية الفرق / تحميل عهدة السائق.' : 'Please enter an audit reason for variance write-off.', variant: 'warning' });
       return;
     }
 
@@ -1134,7 +1136,7 @@ export default function TruckReturnReceivingModal({
       onClose();
     } catch (err) {
       console.error('Error submitting return inspection:', err);
-      alert(isAr ? `حدث خطأ أثناء حفظ المرتجع: ${err.message}` : `Error saving return inspection: ${err.message}`);
+      showAlert({ message: isAr ? `حدث خطأ أثناء حفظ المرتجع: ${err.message}` : `Error saving return inspection: ${err.message}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }

@@ -4,7 +4,6 @@ import {
   X,
   Maximize2,
   Sparkles,
-  Loader2,
   ArrowDownLeft,
   ArrowUpRight,
   Lock
@@ -27,6 +26,7 @@ import { getCairoTodayDateKey } from '../../utils/cairoTime';
 import SearchableSelect from '../SearchableSelect';
 import AdaptiveSelect from './AdaptiveSelect';
 import BankStatusSelect from './BankStatusSelect';
+import PeacockLoader from '../PeacockLoader';
 
 export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId = '') {
   const today = new Date().toISOString().slice(0, 10);
@@ -566,7 +566,7 @@ export default function BankJournalInlineRow({
             onClick={submitInline}
             className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-2xs cursor-pointer disabled:opacity-40"
           >
-            {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+            {isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Check className="h-3.5 w-3.5" />}
             <span>{isAr ? 'حفظ' : 'Save'}</span>
           </button>
           <div className="flex items-center gap-1">
