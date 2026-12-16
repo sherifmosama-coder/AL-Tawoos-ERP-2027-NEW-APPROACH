@@ -7,6 +7,7 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import PeacockLoader from './PeacockLoader';
+import FilterToggleButton from './FilterToggleButton';
 import VariantComboBox from './VariantComboBox';
 import SearchableSelect from './SearchableSelect';
 import VariantIdentifierChip from './VariantIdentifierChip';
@@ -64,6 +65,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
   const [isSaving, setIsSaving] = useState(false);
 
   // Filter State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedIssues, setExpandedIssues] = useState({});
 
@@ -431,37 +433,47 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
         />
       )}
 
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {canCreate ? (
-          <button
-            type="button"
-            onClick={handleOpenCreateModal}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'تسجيل إذن صرف واستهلاك جديد' : 'New Consumption Voucher'}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
-            <Lock className="h-3.5 w-3.5" />
-            <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+      {/* Top Action Bar & Collapsible Search Filter */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            size="sm"
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((v) => !v)}
+            activeCount={searchTerm.trim() !== '' ? 1 : 0}
+            isAr={isAr}
+          />
+          {canCreate ? (
+            <button
+              type="button"
+              onClick={handleOpenCreateModal}
+              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'تسجيل إذن صرف واستهلاك جديد' : 'New Consumption Voucher'}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+              <Lock className="h-3.5 w-3.5" />
+              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+            </div>
+          )}
+        </div>
+
+        {isFiltersOpen && (
+          <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs animate-in fade-in duration-150">
+            <div className="relative max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder={isAr ? 'بحث برقم الإذن، اسم قطعة الغيار، البيان...' : 'Search voucher #, part name, notes...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
           </div>
         )}
-      </div>
-
-      {/* Search Filter */}
-      <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs">
-        <div className="relative max-w-md">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-          <input
-            type="text"
-            placeholder={isAr ? 'بحث برقم الإذن، اسم قطعة الغيار، البيان...' : 'Search voucher #, part name, notes...'}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-          />
-        </div>
       </div>
 
       {/* Vouchers Main Table */}

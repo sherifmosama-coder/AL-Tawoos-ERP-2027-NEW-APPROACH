@@ -22,6 +22,7 @@ import {
   X,
   ArrowUpDown
 } from 'lucide-react';
+import FilterToggleButton from './FilterToggleButton';
 
 const DEFAULT_FG_CATEGORIES = [
   { id: 'white_o', key: 'white_o', sortOrder: 1, nameAr: 'خل أبيض اقتصادي وتجاري', nameEn: 'White Vinegar' },
@@ -38,6 +39,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
   const [categories, setCategories] = useState([]);
   const [productsList, setProductsList] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCatId, setEditingCatId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -243,26 +245,40 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
       </div>
 
       {/* Filter and Action Bar */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-          <input
-            type="text"
-            placeholder={isAr ? 'بحث بكود الخط أو اسم التصنيف...' : 'Search by code or category name...'}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={searchTerm.trim() ? 1 : 0}
+            isAr={isAr}
+            size="sm"
           />
+
+          {isGeneralAdmin && (
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'إضافة تصنيف منتج تام' : 'Add FG Category'}</span>
+            </button>
+          )}
         </div>
 
-        {isGeneralAdmin && (
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'إضافة تصنيف منتج تام' : 'Add FG Category'}</span>
-          </button>
+        {isFiltersOpen && (
+          <div className="pt-2 border-t border-slate-100">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+              <input
+                type="text"
+                placeholder={isAr ? 'بحث بكود الخط أو اسم التصنيف...' : 'Search by code or category name...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
         )}
       </div>
 

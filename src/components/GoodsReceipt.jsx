@@ -62,6 +62,7 @@ import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import FilterToggleButton from './FilterToggleButton';
 import { useNotification } from '../context/NotificationContext';
 import {
   buildLiveStockMatrix,
@@ -114,6 +115,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const [loading, setLoading] = useState(true);
 
   // Filters State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [docTypeFilter, setDocTypeFilter] = useState('all'); // 'all' | 'receipt' | 'return'
   const [statusFilter, setStatusFilter] = useState('all');
@@ -2110,42 +2112,80 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         }
       `}} />
 
-      {/* Top Filter & Control Panel */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-lg">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث برقم الإذن، أمر الشراء، المورد، اسم الخامة، التنوع، أو المواصفات...' : 'Search GRN, PO, supplier, material, variation, or specs...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
-          </div>
+      {/* Top Action & Collapsible Filter Panel */}
+      {(() => {
+        const grnFilterCount = [
+          searchTerm.trim() !== '',
+          docTypeFilter !== 'all',
+          supplierFilter !== 'all',
+          materialFilter !== 'all',
+          warehouseFilter !== 'all',
+          typeFilter !== 'all',
+          statusFilter !== 'all',
+          printFilter !== 'all',
+          taxFilter !== 'all',
+        ].filter(Boolean).length;
 
-          {/* Action Buttons: GRN + RTV Return */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => handleOpenCreate('return')}
-              className="flex items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-            >
-              <ArrowUpRight className="h-4 w-4" />
-              <span>{isAr ? 'إذن مرتجع خامات للمورد (RTV)' : 'Supplier Return (RTV)'}</span>
-            </button>
+        return (
+          <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-700">
+                  {isAr ? `أذون الاستلام والمرتجعات (${filteredReceipts.length})` : `Goods Receipts & Returns (${filteredReceipts.length})`}
+                </span>
+                {grnFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
 
-            <button
-              onClick={() => handleOpenCreate('receipt')}
-              className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-            >
-              <ArrowDownLeft className="h-4 w-4" />
-              <span>{isAr ? 'إذن استلام خامات جديد (GRN)' : 'New Goods Receipt (GRN)'}</span>
-            </button>
-          </div>
-        </div>
+              {/* Action Buttons: Filter Toggle + GRN + RTV Return */}
+              <div className="flex flex-wrap items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={grnFilterCount}
+                  isAr={isAr}
+                />
 
-        {/* Secondary Filter Dropdowns */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-2 pt-2 border-t border-slate-100 text-xs">
+                <button
+                  onClick={() => handleOpenCreate('return')}
+                  className="flex items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+                >
+                  <ArrowUpRight className="h-4 w-4" />
+                  <span>{isAr ? 'إذن مرتجع خامات للمورد (RTV)' : 'Supplier Return (RTV)'}</span>
+                </button>
+
+                <button
+                  onClick={() => handleOpenCreate('receipt')}
+                  className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+                >
+                  <ArrowDownLeft className="h-4 w-4" />
+                  <span>{isAr ? 'إذن استلام خامات جديد (GRN)' : 'New Goods Receipt (GRN)'}</span>
+                </button>
+              </div>
+            </div>
+
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث برقم الإذن، أمر الشراء، المورد، اسم الخامة، التنوع، أو المواصفات...' : 'Search GRN, PO, supplier, material, variation, or specs...'}
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-2 text-xs">
           <div>
             <label className="block text-[10px] font-bold text-slate-500 mb-1">{isAr ? 'نوع الحركة:' : 'Operation Type:'}</label>
             <select
@@ -2269,7 +2309,11 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
             </button>
           </div>
         </div>
+        </div>
+        )}
       </div>
+        );
+      })()}
 
       {/* Main Receipts Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[320px]">

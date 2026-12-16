@@ -52,6 +52,7 @@ import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import FilterToggleButton from './FilterToggleButton';
 import { useNotification } from '../context/NotificationContext';
 import { 
   buildLiveStockMatrix, 
@@ -98,6 +99,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
   const [loading, setLoading] = useState(true);
 
   // Filters
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sourceWhFilter, setSourceWhFilter] = useState('all');
@@ -1297,75 +1299,114 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
         />
       )}
 
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <button
-          onClick={handleOpenCreateModal}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs shadow-xs transition cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{isAr ? 'إذن تحويل مخزني جديد (TRN)' : 'New Transfer Order (TRN)'}</span>
-        </button>
-      </div>
+      {/* Top Action Bar & Collapsible Search/Filters */}
+      {(() => {
+        const trnFilterCount = [
+          searchQuery.trim() !== '',
+          statusFilter !== 'all',
+          sourceWhFilter !== 'all',
+          targetWhFilter !== 'all',
+        ].filter(Boolean).length;
 
-      {/* Search & Filters */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs">
-        <div className="relative">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-          <input
-            type="text"
-            placeholder={isAr ? 'بحث برقم الإذن، أمر التشغيل، أو الصنف...' : 'Search TRN #, PO Ref, Item...'}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-          />
-        </div>
+        return (
+          <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-700">
+                {isAr ? `أذون التحويل (${filteredTransfers.length})` : `Stock Transfers (${filteredTransfers.length})`}
+              </span>
+              <div className="flex items-center gap-2 ms-auto">
+                {trnFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setStatusFilter('all');
+                      setSourceWhFilter('all');
+                      setTargetWhFilter('all');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    {isAr ? 'ضبط' : 'Reset'}
+                  </button>
+                )}
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={trnFilterCount}
+                  isAr={isAr}
+                />
+                <button
+                  onClick={handleOpenCreateModal}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs shadow-xs transition cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>{isAr ? 'إذن تحويل مخزني جديد (TRN)' : 'New Transfer Order (TRN)'}</span>
+                </button>
+              </div>
+            </div>
 
-        <div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-          >
-            <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-            <option value="pending_admin_verification">{isAr ? '🟣 معلق (بانتظار اعتماد المسؤول العام)' : 'Pending Admin (Custom Date)'}</option>
-            <option value="pending_custodian_verification">{isAr ? '🟡 بانتظار اعتماد مسؤول المستودع' : 'Pending Custodian'}</option>
-            <option value="completed">{isAr ? '🟢 مكتمل ومستلم' : 'Completed'}</option>
-            <option value="reversed">{isAr ? '🟣 ملغي ومسترجع إدارياً (Reversed)' : 'Reversed (Admin)'}</option>
-            <option value="rejected">{isAr ? '🔴 مرفوض' : 'Rejected'}</option>
-          </select>
-        </div>
+            {isFiltersOpen && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs animate-in fade-in duration-150">
+                <div className="relative">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث برقم الإذن، أمر التشغيل، أو الصنف...' : 'Search TRN #, PO Ref, Item...'}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
 
-        <div>
-          <select
-            value={sourceWhFilter}
-            onChange={(e) => setSourceWhFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-          >
-            <option value="all">{isAr ? 'من: جميع المخازن' : 'From: All Warehouses'}</option>
-            {warehouses.map((w) => (
-              <option key={w.id || w.code} value={w.id || w.code}>
-                {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
-              </option>
-            ))}
-          </select>
-        </div>
+                <div>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                    <option value="pending_admin_verification">{isAr ? '🟣 معلق (بانتظار اعتماد المسؤول العام)' : 'Pending Admin (Custom Date)'}</option>
+                    <option value="pending_custodian_verification">{isAr ? '🟡 بانتظار اعتماد مسؤول المستودع' : 'Pending Custodian'}</option>
+                    <option value="completed">{isAr ? '🟢 مكتمل ومستلم' : 'Completed'}</option>
+                    <option value="reversed">{isAr ? '🟣 ملغي ومسترجع إدارياً (Reversed)' : 'Reversed (Admin)'}</option>
+                    <option value="rejected">{isAr ? '🔴 مرفوض' : 'Rejected'}</option>
+                  </select>
+                </div>
 
-        <div>
-          <select
-            value={targetWhFilter}
-            onChange={(e) => setTargetWhFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none cursor-pointer"
-          >
-            <option value="all">{isAr ? 'إلى: جميع المخازن' : 'To: All Warehouses'}</option>
-            {warehouses.map((w) => (
-              <option key={w.id || w.code} value={w.id || w.code}>
-                {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+                <div>
+                  <select
+                    value={sourceWhFilter}
+                    onChange={(e) => setSourceWhFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">{isAr ? 'من: جميع المخازن' : 'From: All Warehouses'}</option>
+                    {warehouses.map((w) => (
+                      <option key={w.id || w.code} value={w.id || w.code}>
+                        {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <select
+                    value={targetWhFilter}
+                    onChange={(e) => setTargetWhFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">{isAr ? 'إلى: جميع المخازن' : 'To: All Warehouses'}</option>
+                    {warehouses.map((w) => (
+                      <option key={w.id || w.code} value={w.id || w.code}>
+                        {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Main Transfers Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[340px]">

@@ -38,6 +38,7 @@ import {
   UserPlus
 } from 'lucide-react';
 import { getTabConfig, hexToRgb } from '../utils/tabAppearanceConfig';
+import FilterToggleButton from './FilterToggleButton';
 
 // 14 Initial Processes from proposal spreadsheet
 export const INITIAL_SEEDED_PROCESSES = [
@@ -261,6 +262,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
   const [systemUsers, setSystemUsers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   // Modals
@@ -619,74 +621,83 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
       {/* Top Filter, Search & Action Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Search Box */}
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="h-4 w-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث بالكود أو الاسم أو الخطوة...' : 'Search code, name, step...'}
-              className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
-            />
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={(searchQuery.trim() ? 1 : 0) + (selectedCategory !== 'all' ? 1 : 0)}
+            isAr={isAr}
+            size="sm"
+          />
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setShowWorkerDrawer(true)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl shadow-2xs hover:shadow-xs transition cursor-pointer"
-            >
-              <Users className="h-4 w-4 text-indigo-600 shrink-0" />
-              <span>{isAr ? 'طاقم العمالة والمشغلين' : 'Workers Roster'}</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-700 font-mono font-bold">
-                {combinedWorkerPool.length}
+          <button
+            type="button"
+            onClick={() => setShowWorkerDrawer(true)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl shadow-2xs hover:shadow-xs transition cursor-pointer"
+          >
+            <Users className="h-4 w-4 text-indigo-600 shrink-0" />
+            <span>{isAr ? 'طاقم العمالة والمشغلين' : 'Workers Roster'}</span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-700 font-mono font-bold">
+              {combinedWorkerPool.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenCreateProcess}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>{isAr ? 'إضافة مسار تشغيل جديد' : 'New Process'}</span>
+          </button>
+        </div>
+
+        {isFiltersOpen && (
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            {/* Search Box */}
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="h-4 w-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'بحث بالكود أو الاسم أو الخطوة...' : 'Search code, name, step...'}
+                className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
+              />
+            </div>
+
+            {/* Category Chips */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-400 me-1 flex items-center gap-1">
+                <span>{isAr ? 'القسم:' : 'Category:'}</span>
               </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenCreateProcess}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
-            >
-              <Plus className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'إضافة مسار تشغيل جديد' : 'New Process'}</span>
-            </button>
+              {[
+                { id: 'all', labelAr: 'كافة المسارات', labelEn: 'All Processes' },
+                { id: 'vinegar', labelAr: 'الخل والعبوات العادية', labelEn: 'Vinegar & Bottles' },
+                { id: 'gallons', labelAr: 'الجوالين', labelEn: 'Gallons' },
+                { id: 'jerrycans', labelAr: 'الجراكن', labelEn: 'Jerrycans' },
+                { id: 'bundles', labelAr: 'عروض وباندل', labelEn: 'Bundles & Offers' },
+                { id: 'liquids', labelAr: 'سوائل خفيفة', labelEn: 'Light Liquids' },
+                { id: 'tahina', labelAr: 'طحينة', labelEn: 'Tahini' },
+                { id: 'rice', labelAr: 'أرز', labelEn: 'Rice' }
+              ].map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-xl transition cursor-pointer ${
+                    selectedCategory === cat.id
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {isAr ? cat.labelAr : cat.labelEn}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-
-        {/* Category Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-          <span className="text-xs font-bold text-slate-400 me-1 flex items-center gap-1">
-            <Filter className="h-3.5 w-3.5" />
-            <span>{isAr ? 'القسم:' : 'Category:'}</span>
-          </span>
-          {[
-            { id: 'all', labelAr: 'كافة المسارات', labelEn: 'All Processes' },
-            { id: 'vinegar', labelAr: 'الخل والعبوات العادية', labelEn: 'Vinegar & Bottles' },
-            { id: 'gallons', labelAr: 'الجوالين', labelEn: 'Gallons' },
-            { id: 'jerrycans', labelAr: 'الجراكن', labelEn: 'Jerrycans' },
-            { id: 'bundles', labelAr: 'عروض وباندل', labelEn: 'Bundles & Offers' },
-            { id: 'liquids', labelAr: 'سوائل خفيفة', labelEn: 'Light Liquids' },
-            { id: 'tahina', labelAr: 'طحينة', labelEn: 'Tahini' },
-            { id: 'rice', labelAr: 'أرز', labelEn: 'Rice' }
-          ].map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedCategory(cat.id)}
-              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition cursor-pointer ${
-                selectedCategory === cat.id
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {isAr ? cat.labelAr : cat.labelEn}
-            </button>
-          ))}
-        </div>
+        )}
       </div>
 
       {/* Processes Grid */}

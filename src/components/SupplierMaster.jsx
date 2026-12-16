@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import VatNumberInput from './VatNumberInput';
 import VatNumberDisplay from './VatNumberDisplay';
+import FilterToggleButton from './FilterToggleButton';
 
 export default function SupplierMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -110,6 +111,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
   }, []);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingSupplierId, setEditingSupplierId] = useState(null);
   const [compressionStats, setCompressionStats] = useState({}); // { [fieldKey]: statObj }
@@ -634,22 +636,14 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
   return (
     <div>
       {/* Header Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        {/* Search */}
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-          <input
-            type="text"
-            placeholder={
-              isAr
-                ? 'بحث باسم المورد، السجل التجاري، البطاقة الضريبية...'
-                : 'Search supplier, CR, Tax Card, District...'
-            }
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-          />
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2 mb-4">
+        <FilterToggleButton
+          isOpen={isFiltersOpen}
+          onClick={() => setIsFiltersOpen((prev) => !prev)}
+          activeCount={searchTerm.trim() ? 1 : 0}
+          isAr={isAr}
+          size="md"
+        />
 
         {/* Add Supplier Button Guarded by canCreate */}
         {canCreate ? (
@@ -667,6 +661,26 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
           </div>
         )}
       </div>
+
+      {isFiltersOpen && (
+        <div className="mb-6 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+          {/* Search */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+            <input
+              type="text"
+              placeholder={
+                isAr
+                  ? 'بحث باسم المورد، السجل التجاري، البطاقة الضريبية...'
+                  : 'Search supplier, CR, Tax Card, District...'
+              }
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Supplier Grid / Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-xl shadow-xs bg-white">

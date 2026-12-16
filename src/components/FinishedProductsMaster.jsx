@@ -50,6 +50,7 @@ import {
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
 
 // Lightweight Client-Side Image Compression Helper (<80KB Web-Ready Payloads)
 const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.7) => {
@@ -141,6 +142,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
   const [isSavingCategory, setIsSavingCategory] = useState(false);
 
   // Filters State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [lineFilter, setLineFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -848,109 +850,143 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
         />
       )}
 
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {/* Discrete Category Manager Trigger Button (General Admin Only) */}
-        {isGeneralAdmin && (
-          <button
-            type="button"
-            onClick={() => {
-              handleStartAddCategory();
-              setShowCategoryModal(true);
-            }}
-            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
-            title={isAr ? 'إدارة تصنيفات وخطوط إنتاج المنتجات التامة وترتيبها' : 'Manage Product Categories & Ordering'}
-          >
-            <FolderCog className="h-4 w-4 text-slate-600" />
-            <span>{isAr ? 'إدارة التصنيفات' : 'Categories'}</span>
-          </button>
-        )}
+      {/* Top Action Bar & Collapsible Filter Panel */}
+      {(() => {
+        const fpFilterCount = [
+          searchTerm.trim() !== '',
+          lineFilter !== 'all',
+          typeFilter !== 'all',
+          brandFilter !== 'all',
+          bonusFilter !== 'all',
+        ].filter(Boolean).length;
 
-        {canCreate ? (
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'تعريف منتج تام جديد' : 'Add New Product'}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
-            <Lock className="h-3.5 w-3.5" />
-            <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+        return (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {fpFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setLineFilter('all');
+                    setTypeFilter('all');
+                    setBrandFilter('all');
+                    setBonusFilter('all');
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                >
+                  {isAr ? 'ضبط' : 'Reset'}
+                </button>
+              )}
+
+              <FilterToggleButton
+                isOpen={isFiltersOpen}
+                onClick={() => setIsFiltersOpen((v) => !v)}
+                activeCount={fpFilterCount}
+                isAr={isAr}
+              />
+
+              {/* Discrete Category Manager Trigger Button (General Admin Only) */}
+              {isGeneralAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleStartAddCategory();
+                    setShowCategoryModal(true);
+                  }}
+                  className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                  title={isAr ? 'إدارة تصنيفات وخطوط إنتاج المنتجات التامة وترتيبها' : 'Manage Product Categories & Ordering'}
+                >
+                  <FolderCog className="h-4 w-4 text-slate-600" />
+                  <span>{isAr ? 'إدارة التصنيفات' : 'Categories'}</span>
+                </button>
+              )}
+
+              {canCreate ? (
+                <button
+                  type="button"
+                  onClick={handleOpenCreate}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>{isAr ? 'تعريف منتج تام جديد' : 'Add New Product'}</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+                </div>
+              )}
+            </div>
+
+            {isFiltersOpen && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs animate-in fade-in duration-150">
+                <div className="relative lg:col-span-2">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث بالكود، الاسم، الباركود، العميل...' : 'Search code, name, barcode, client...'}
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <select
+                    value={lineFilter}
+                    onChange={(e) => setLineFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="all">{isAr ? `🏭 كافة خطوط الإنتاج (${categories.length})` : `All Production Lines (${categories.length})`}</option>
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.key || cat.id}>
+                        {isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <select
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
+                  >
+                    <option value="all">{isAr ? '📦 جميع الأنواع' : 'All Types'}</option>
+                    <option value="main">{isAr ? 'منتج رئيسي دائم' : 'Main Standard'}</option>
+                    <option value="promotional_bundle">{isAr ? 'عروض ترويجية / مؤقت' : 'Promotional Bundle'}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <select
+                    value={brandFilter}
+                    onChange={(e) => setBrandFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
+                  >
+                    <option value="all">{isAr ? '🏷️ ملكية العلامة' : 'Brand Ownership'}</option>
+                    <option value="own_brand">{isAr ? 'علامة الشركة (الطاووس)' : 'Own Brand'}</option>
+                    <option value="private_label">{isAr ? 'تشغيل للغير (Private Label)' : 'Private Label'}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <select
+                    value={bonusFilter}
+                    onChange={(e) => setBonusFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
+                  >
+                    <option value="all">{isAr ? '🎁 موقف البونص' : 'Bonus Eligibility'}</option>
+                    <option value="bonus_eligible">{isAr ? 'متاح لعروض البونص' : 'Bonus Eligible'}</option>
+                    <option value="no_bonus">{isAr ? 'بدون بونص' : 'No Bonus'}</option>
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
-
-      {/* Multi-Criteria Filter Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs">
-        <div className="relative lg:col-span-2">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-          <input
-            type="text"
-            placeholder={isAr ? 'بحث بالكود، الاسم، الباركود، العميل...' : 'Search code, name, barcode, client...'}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-          />
-        </div>
-
-        {/* 1. Dynamic Production Line Filter */}
-        <div>
-          <select
-            value={lineFilter}
-            onChange={(e) => setLineFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
-          >
-            <option value="all">{isAr ? `🏭 كافة خطوط الإنتاج (${categories.length})` : `All Production Lines (${categories.length})`}</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.key || cat.id}>
-                {isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* 2. Product Type Filter */}
-        <div>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
-          >
-            <option value="all">{isAr ? '📦 جميع الأنواع' : 'All Types'}</option>
-            <option value="main">{isAr ? 'منتج رئيسي دائم' : 'Main Standard'}</option>
-            <option value="promotional_bundle">{isAr ? 'عروض ترويجية / مؤقت' : 'Promotional Bundle'}</option>
-          </select>
-        </div>
-
-        {/* 3. Brand Ownership Filter */}
-        <div>
-          <select
-            value={brandFilter}
-            onChange={(e) => setBrandFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
-          >
-            <option value="all">{isAr ? '🏷️ ملكية العلامة' : 'Brand Ownership'}</option>
-            <option value="own_brand">{isAr ? 'علامة الشركة (الطاووس)' : 'Own Brand'}</option>
-            <option value="private_label">{isAr ? 'تشغيل للغير (Private Label)' : 'Private Label'}</option>
-          </select>
-        </div>
-
-        {/* 4. Bonus Eligibility Filter */}
-        <div>
-          <select
-            value={bonusFilter}
-            onChange={(e) => setBonusFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
-          >
-            <option value="all">{isAr ? '🎁 موقف البونص' : 'Bonus Eligibility'}</option>
-            <option value="bonus_eligible">{isAr ? 'متاح لعروض البونص' : 'Bonus Eligible'}</option>
-            <option value="no_bonus">{isAr ? 'بدون بونص' : 'No Bonus'}</option>
-          </select>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Main Table: Grouped by Categories (Sorted by Category sortOrder) */}
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[360px]">

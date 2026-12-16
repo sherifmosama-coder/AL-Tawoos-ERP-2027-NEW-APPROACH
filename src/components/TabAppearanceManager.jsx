@@ -36,6 +36,7 @@ import {
   getAtmosphericWatercolorBannerStyle,
   hexToRgb
 } from '../utils/tabAppearanceConfig';
+import FilterToggleButton from './FilterToggleButton';
 
 export default function TabAppearanceManager({
   currentUser = {},
@@ -49,6 +50,7 @@ export default function TabAppearanceManager({
   const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedModuleFilter, setSelectedModuleFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [iconPickerTargetTab, setIconPickerTargetTab] = useState(null);
   const [iconPickerSearch, setIconPickerSearch] = useState('');
   const [saveToast, setSaveToast] = useState(null);
@@ -218,6 +220,13 @@ export default function TabAppearanceManager({
           </div>
 
           <div className="flex items-center gap-2">
+            <FilterToggleButton
+              isOpen={isFiltersOpen}
+              onClick={() => setIsFiltersOpen((prev) => !prev)}
+              activeCount={(searchQuery.trim() ? 1 : 0) + (selectedModuleFilter !== 'all' ? 1 : 0)}
+              isAr={isAr}
+              size="sm"
+            />
             <button
               type="button"
               onClick={handleResetAll}
@@ -231,53 +240,54 @@ export default function TabAppearanceManager({
         </div>
 
         {/* Filter and Search Bar */}
-        <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-slate-500 flex items-center gap-1">
-              <Filter className="h-3.5 w-3.5" />
-              <span>{isAr ? 'الوحدة:' : 'Module:'}</span>
-            </span>
-            {[
-              { id: 'all', labelAr: 'الكل', labelEn: 'All' },
-              ...sortModulesByOrder(
-                [
-                  { id: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
-                  { id: 'purchases', labelAr: 'الخامات والمخازن', labelEn: 'Materials & Stock' },
-                  { id: 'production', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production' },
-                  { id: 'finance', labelAr: 'المالية والسيولة', labelEn: 'Finance & Treasury' },
-                  { id: 'sales', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales & Distribution' },
-                  { id: 'settings', labelAr: 'الإدارة', labelEn: 'Admin' },
-                ],
-                (m) => m.id,
-                moduleOrder
-              ),
-            ].map((mod) => (
-              <button
-                key={mod.id}
-                type="button"
-                onClick={() => setSelectedModuleFilter(mod.id)}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                  selectedModuleFilter === mod.id
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {isAr ? mod.labelAr : mod.labelEn}
-              </button>
-            ))}
-          </div>
+        {isFiltersOpen && (
+          <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-500 flex items-center gap-1">
+                <span>{isAr ? 'الوحدة:' : 'Module:'}</span>
+              </span>
+              {[
+                { id: 'all', labelAr: 'الكل', labelEn: 'All' },
+                ...sortModulesByOrder(
+                  [
+                    { id: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
+                    { id: 'purchases', labelAr: 'الخامات والمخازن', labelEn: 'Materials & Stock' },
+                    { id: 'production', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production' },
+                    { id: 'finance', labelAr: 'المالية والسيولة', labelEn: 'Finance & Treasury' },
+                    { id: 'sales', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales & Distribution' },
+                    { id: 'settings', labelAr: 'الإدارة', labelEn: 'Admin' },
+                  ],
+                  (m) => m.id,
+                  moduleOrder
+                ),
+              ].map((mod) => (
+                <button
+                  key={mod.id}
+                  type="button"
+                  onClick={() => setSelectedModuleFilter(mod.id)}
+                  className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                    selectedModuleFilter === mod.id
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {isAr ? mod.labelAr : mod.labelEn}
+                </button>
+              ))}
+            </div>
 
-          <div className="relative min-w-[240px]">
-            <Search className="h-4 w-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث في التبويبات والمسميات...' : 'Search tabs & labels...'}
-              className="w-full ps-9 pe-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
-            />
+            <div className="relative min-w-[240px]">
+              <Search className="h-4 w-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'بحث في التبويبات والمسميات...' : 'Search tabs & labels...'}
+                className="w-full ps-9 pe-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Tabs Configuration Grid */}

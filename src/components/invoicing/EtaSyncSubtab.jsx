@@ -22,7 +22,6 @@ import {
   X,
   FileText,
   Search,
-  Filter,
   Calendar,
   RotateCcw,
   Copy,
@@ -30,6 +29,7 @@ import {
   Users,
 } from 'lucide-react';
 import AnchoredPortalPopover from './AnchoredPortalPopover';
+import FilterToggleButton from '../FilterToggleButton';
 import SearchableSelect from '../SearchableSelect';
 import { db, functions } from '../../firebase';
 import { openOrArchiveEtaPdf } from '../../utils/etaPdfArchiveClient';
@@ -594,6 +594,7 @@ export default function EtaSyncSubtab({
   }, [scopedPortalOnly, categoryFilter]);
 
   const activeFilterCount =
+    (String(searchTerm || '').trim() ? 1 : 0) +
     (categoryFilter !== 'needs_action' ? 1 : 0) +
     (periodPreset !== 'all' ? 1 : 0) +
     (clientFilter !== 'all' ? 1 : 0);
@@ -889,32 +890,8 @@ export default function EtaSyncSubtab({
           </div>
         </div>
 
-        {/* Universal Search + Collapsed-by-Default Filter Bar */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={
-                isAr
-                  ? 'بحث شامل (مسلسل، رقم الأمر، العميل، PO، أو UUID)...'
-                  : 'Universal search (serial #, order #, client, PO, UUID)...'
-              }
-              className="w-full ps-9 pe-8 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-indigo-400 focus:outline-none"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => setSearchTerm('')}
-                className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
+        {/* Universal Filter Bar Controls (Search + Secondary Filters Collapsed by Default) */}
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
           <button
             type="button"
             onClick={toggleGlobalSearch}
@@ -933,30 +910,14 @@ export default function EtaSyncSubtab({
             <span>{isAr ? 'بحث شامل' : 'Global Search'}</span>
           </button>
 
-          <button
-            type="button"
+          <FilterToggleButton
+            size="sm"
+            isOpen={filtersExpanded}
             onClick={() => setFiltersExpanded((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
-              filtersExpanded || activeFilterCount > 0
-                ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-            }`}
-            title={isAr ? 'إظهار/إخفاء الفلاتر والحالة والعميل والتاريخ' : 'Toggle status, date & client filters'}
-          >
-            <Filter className="w-3.5 h-3.5" />
-            <span>{isAr ? 'الفلاتر' : 'Filters'}</span>
-            {activeFilterCount > 0 && (
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                  filtersExpanded || activeFilterCount > 0
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
+            activeCount={activeFilterCount}
+            isAr={isAr}
+            title={isAr ? 'إظهار/إخفاء البحث والفلاتر والحالة والعميل والتاريخ' : 'Toggle search, status, date & client filters'}
+          />
 
           {(activeFilterCount > 0 || searchTerm || globalSearch) && (
             <button
@@ -1135,9 +1096,32 @@ export default function EtaSyncSubtab({
           </div>
         )}
 
-        {/* Collapsible Filter Bar (Collapsed by default: Date Periods, Client, & Status Toggles) */}
+        {/* Collapsible Filter Bar (Collapsed by default: Search, Date Periods, Client, & Status Toggles) */}
         {filtersExpanded && (
-          <div className="pt-3 border-t border-slate-200 space-y-3">
+          <div className="pt-3 border-t border-slate-200 space-y-3 animate-in fade-in duration-150">
+            <div className="relative w-full">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={
+                  isAr
+                    ? 'بحث شامل (مسلسل، رقم الأمر، العميل، PO، أو UUID)...'
+                    : 'Universal search (serial #, order #, client, PO, UUID)...'
+                }
+                className="w-full ps-9 pe-8 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
             {/* Date Periods & Client Selector */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">

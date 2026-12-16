@@ -48,6 +48,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { RowCommentButton, useRecordComments } from './comments';
+import FilterToggleButton from './FilterToggleButton';
 
 export default function ItemMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -139,6 +140,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'inactive'
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [expandedItems, setExpandedItems] = useState({}); // { 'F-101': true }
   
   const [showModal, setShowModal] = useState(false);
@@ -1231,29 +1233,14 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       </datalist>
 
       {/* Top Header Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div className="flex flex-1 items-center gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث بالكود، اسم الخامة، المورد، أو المواصفات...' : 'Search code, name, supplier, or specs...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-            />
-          </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="p-2 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 font-medium"
-          >
-            <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-            <option value="active">{isAr ? 'خامات نشطة' : 'Active Materials'}</option>
-            <option value="inactive">{isAr ? 'خامات موقوفة / بدون تنوعات' : 'Inactive Materials'}</option>
-          </select>
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2 mb-4">
+        <FilterToggleButton
+          isOpen={isFiltersOpen}
+          onClick={() => setIsFiltersOpen((prev) => !prev)}
+          activeCount={(searchTerm.trim() ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0)}
+          isAr={isAr}
+          size="md"
+        />
 
         <div className="flex items-center gap-2">
           {/* Master Category Management (General Admin Only) */}
@@ -1289,6 +1276,31 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
           )}
         </div>
       </div>
+
+      {isFiltersOpen && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-6 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+            <input
+              type="text"
+              placeholder={isAr ? 'بحث بالكود، اسم الخامة، المورد، أو المواصفات...' : 'Search code, name, supplier, or specs...'}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+            />
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="p-2 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 font-medium"
+          >
+            <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+            <option value="active">{isAr ? 'خامات نشطة' : 'Active Materials'}</option>
+            <option value="inactive">{isAr ? 'خامات موقوفة / بدون تنوعات' : 'Inactive Materials'}</option>
+          </select>
+        </div>
+      )}
 
       {/* Master Items Hierarchical Grid */}
       <div className="overflow-x-auto border border-slate-200 rounded-xl shadow-xs bg-white">

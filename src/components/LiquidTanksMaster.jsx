@@ -68,6 +68,7 @@ import {
 import PeacockLoader from './PeacockLoader';
 import { buildLiveStockMatrix, matchWarehouse, getFactoryFloorWarehouse, resolveItemOrLotCost } from '../utils/stockResolver';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
 import { useNotification } from '../context/NotificationContext';
 import {
   createActionRequired,
@@ -262,6 +263,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
   // Filter State (Date Range Defaults to Today)
   const getTodayIso = () => new Date().toISOString().split('T')[0];
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [fromDate, setFromDate] = useState(getTodayIso());
   const [toDate, setToDate] = useState(getTodayIso());
   const [searchTerm, setSearchTerm] = useState('');
@@ -1874,112 +1876,128 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
         </div>
       </div>
 
-      {/* Filter Bar with Date Range, Quick Presets & Status */}
-      <div className="bg-[#131722] p-3.5 rounded-3xl border border-slate-800 space-y-2.5 text-xs">
-        {/* Row 1: Search, Status & Next Serial */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
-          {/* Search Input */}
-          <div className="sm:col-span-5 relative">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث برقم التانك، الصنف، طريقة التحضير...' : 'Search tank #, item, prep code...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-8 pe-3 py-2 bg-[#1c2233] border border-slate-700 rounded-xl text-xs font-medium text-slate-100 placeholder-slate-500 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            />
-          </div>
+      {/* Collapsible Filter Bar with Date Range, Quick Presets & Status */}
+      {(() => {
+        const tanksFilterCount = [
+          searchTerm.trim() !== '',
+          statusFilter !== 'all',
+          fromDate !== getTodayIso() || toDate !== getTodayIso(),
+        ].filter(Boolean).length;
 
-          {/* Status Filter */}
-          <div className="sm:col-span-4">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full p-2 bg-[#1c2233] border border-slate-700 rounded-xl font-bold text-slate-200 focus:ring-2 focus:ring-blue-500 cursor-pointer"
-            >
-              <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-              <option value="pumping">{isAr ? 'جاري الرفع الآن' : 'Lifting Now'}</option>
-              <option value="paused">{isAr ? 'الرفع متوقف مؤقتاً' : 'Lifting Paused'}</option>
-              <option value="completed">{isAr ? 'مكتمل الرفع' : 'Lifting Completed'}</option>
-              <option value="pending_qa">{isAr ? 'بانتظار فحص QA' : 'Pending QA'}</option>
-              <option value="qa_passed">{isAr ? 'فحص QA مطابق' : 'QA Passed'}</option>
-              <option value="reversed">{isAr ? 'ملغاة (Reversed)' : 'Reversed Tanks'}</option>
-            </select>
-          </div>
+        return (
+          <div className="bg-[#131722] p-3.5 rounded-3xl border border-slate-800 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="px-3 py-1.5 bg-[#1c2233] border border-slate-700 rounded-xl flex items-center gap-2 text-[11px]">
+                <span className="text-slate-400 font-bold flex items-center gap-1">
+                  <Hash className="h-3.5 w-3.5 text-blue-400" />
+                  <span>{isAr ? 'السيريال المتوقع:' : 'Next Serial:'}</span>
+                </span>
+                <span className="font-mono font-extrabold text-blue-400 bg-[#131722] px-2 py-0.5 rounded border border-slate-700">
+                  #{nextRecommendedSerial}
+                </span>
+              </div>
 
-          {/* Next Expected Serial */}
-          <div className="sm:col-span-3 flex items-center justify-end">
-            <div className="w-full px-3 py-1.5 bg-[#1c2233] border border-slate-700 rounded-xl flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-slate-400 font-bold flex items-center gap-1">
-                <Hash className="h-3.5 w-3.5 text-blue-400" />
-                <span>{isAr ? 'السيريال المتوقع:' : 'Next Serial:'}</span>
-              </span>
-              <span className="font-mono font-extrabold text-blue-400 bg-[#131722] px-2 py-0.5 rounded border border-slate-700">
-                #{nextRecommendedSerial}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Row 2: Date Range Pickers & Quick Assignment Chips */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-800/80">
-          {/* From / To Inputs */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-[#1c2233] px-2.5 py-1 rounded-xl border border-slate-700">
-              <Calendar className="h-3.5 w-3.5 text-blue-400" />
-              <span className="text-[10px] text-slate-400 font-bold">{isAr ? 'من:' : 'From:'}</span>
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="bg-transparent text-white font-mono text-xs font-bold focus:outline-none cursor-pointer"
+              <FilterToggleButton
+                size="sm"
+                isOpen={isFiltersOpen}
+                onClick={() => setIsFiltersOpen((v) => !v)}
+                activeCount={tanksFilterCount}
+                isAr={isAr}
               />
             </div>
 
-            <div className="flex items-center gap-1.5 bg-[#1c2233] px-2.5 py-1 rounded-xl border border-slate-700">
-              <span className="text-[10px] text-slate-400 font-bold">{isAr ? 'إلى:' : 'To:'}</span>
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="bg-transparent text-white font-mono text-xs font-bold focus:outline-none cursor-pointer"
-              />
-            </div>
-          </div>
+            {isFiltersOpen && (
+              <div className="space-y-2.5 pt-2.5 border-t border-slate-800/80 animate-in fade-in duration-150">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                  <div className="sm:col-span-6 relative">
+                    <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
+                    <input
+                      type="text"
+                      placeholder={isAr ? 'بحث برقم التانك، الصنف، طريقة التحضير...' : 'Search tank #, item, prep code...'}
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="w-full ps-8 pe-3 py-2 bg-[#1c2233] border border-slate-700 rounded-xl text-xs font-medium text-slate-100 placeholder-slate-500 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    />
+                  </div>
 
-          {/* Quick Assignment Chips */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleSetDatePreset('today')}
-              className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
-            >
-              {isAr ? 'اليوم' : 'Today'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetDatePreset('yesterday')}
-              className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
-            >
-              {isAr ? 'أمس' : 'Yesterday'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetDatePreset('last7')}
-              className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
-            >
-              {isAr ? 'آخر ٧ أيام' : 'Last 7 Days'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetDatePreset('thisMonth')}
-              className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
-            >
-              {isAr ? 'هذا الشهر' : 'This Month'}
-            </button>
+                  <div className="sm:col-span-6">
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      className="w-full p-2 bg-[#1c2233] border border-slate-700 rounded-xl font-bold text-slate-200 focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                      <option value="pumping">{isAr ? 'جاري الرفع الآن' : 'Lifting Now'}</option>
+                      <option value="paused">{isAr ? 'الرفع متوقف مؤقتاً' : 'Lifting Paused'}</option>
+                      <option value="completed">{isAr ? 'مكتمل الرفع' : 'Lifting Completed'}</option>
+                      <option value="pending_qa">{isAr ? 'بانتظار فحص QA' : 'Pending QA'}</option>
+                      <option value="qa_passed">{isAr ? 'فحص QA مطابق' : 'QA Passed'}</option>
+                      <option value="reversed">{isAr ? 'ملغاة (Reversed)' : 'Reversed Tanks'}</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Date Range Pickers & Quick Assignment Chips */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-800/80">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5 bg-[#1c2233] px-2.5 py-1 rounded-xl border border-slate-700">
+                      <Calendar className="h-3.5 w-3.5 text-blue-400" />
+                      <span className="text-[10px] text-slate-400 font-bold">{isAr ? 'من:' : 'From:'}</span>
+                      <input
+                        type="date"
+                        value={fromDate}
+                        onChange={(e) => setFromDate(e.target.value)}
+                        className="bg-transparent text-white font-mono text-xs font-bold focus:outline-none cursor-pointer"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5 bg-[#1c2233] px-2.5 py-1 rounded-xl border border-slate-700">
+                      <span className="text-[10px] text-slate-400 font-bold">{isAr ? 'إلى:' : 'To:'}</span>
+                      <input
+                        type="date"
+                        value={toDate}
+                        onChange={(e) => setToDate(e.target.value)}
+                        className="bg-transparent text-white font-mono text-xs font-bold focus:outline-none cursor-pointer"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSetDatePreset('today')}
+                      className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      {isAr ? 'اليوم' : 'Today'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetDatePreset('yesterday')}
+                      className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      {isAr ? 'أمس' : 'Yesterday'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetDatePreset('last7')}
+                      className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      {isAr ? 'آخر ٧ أيام' : 'Last 7 Days'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetDatePreset('thisMonth')}
+                      className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      {isAr ? 'هذا الشهر' : 'This Month'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Period Analytics Dashboard */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">

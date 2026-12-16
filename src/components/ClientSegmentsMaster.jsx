@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import FilterToggleButton from './FilterToggleButton';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -437,6 +438,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
   const [segments, setSegments] = useState([]);
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modal State
@@ -642,20 +644,9 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
 
   return (
     <div className="space-y-6">
-      {/* Search, Stats & Action Ribbon */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3 flex-1">
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث في أسماء التصنيفات...' : 'Search segment names...'}
-              className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
-            />
-          </div>
-
+      {/* Stats, Collapsible Search & Action Ribbon */}
+      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
           <div className="text-xs font-bold text-slate-500 flex items-center gap-2">
             <span>
               {isAr ? 'التصنيفات:' : 'Segments:'}{' '}
@@ -667,33 +658,56 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
               <strong className="text-purple-600 font-black">{clients.length}</strong>
             </span>
           </div>
-        </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2 flex-wrap shrink-0">
-          {segments.length === 0 && (
-            <button
-              onClick={handleSeedDefaultSegments}
-              disabled={isSeeding}
-              className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-md hover:from-purple-700 hover:to-indigo-700 transition cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4" />
-              {isSeeding
-                ? (isAr ? 'جاري التثبيت...' : 'Seeding...')
-                : (isAr ? 'تثبيت التصنيفات الافتراضية' : 'Install Default Segments')}
-            </button>
-          )}
+          {/* Action Buttons */}
+          <div className="flex items-center gap-2 flex-wrap shrink-0 ms-auto">
+            <FilterToggleButton
+              size="sm"
+              isOpen={isFiltersOpen}
+              onClick={() => setIsFiltersOpen((v) => !v)}
+              activeCount={searchQuery.trim() !== '' ? 1 : 0}
+              isAr={isAr}
+            />
 
-          {canCreate && (
-            <button
-              onClick={handleOpenCreateModal}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
+            {segments.length === 0 && (
+              <button
+                onClick={handleSeedDefaultSegments}
+                disabled={isSeeding}
+                className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-md hover:from-purple-700 hover:to-indigo-700 transition cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                {isSeeding
+                  ? (isAr ? 'جاري التثبيت...' : 'Seeding...')
+                  : (isAr ? 'تثبيت التصنيفات الافتراضية' : 'Install Default Segments')}
+              </button>
+            )}
+
+            {canCreate && (
+              <button
+                onClick={handleOpenCreateModal}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{isAr ? 'إضافة تصنيف جديد' : 'New Segment'}</span>
-            </button>
+              </button>
           )}
         </div>
+        </div>
+
+        {isFiltersOpen && (
+          <div className="pt-3 border-t border-slate-100 animate-in fade-in duration-150">
+            <div className="relative w-full sm:max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'بحث في أسماء التصنيفات...' : 'Search segment names...'}
+                className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Cards Grid */}

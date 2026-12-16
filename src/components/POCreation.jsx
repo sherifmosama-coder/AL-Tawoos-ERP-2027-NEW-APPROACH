@@ -44,6 +44,7 @@ import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import FilterToggleButton from './FilterToggleButton';
 import VatNumberDisplay from './VatNumberDisplay';
 import { formatVariantLabel, resolveItemAllowFractions } from '../utils/stockResolver';
 import { useNotification } from '../context/NotificationContext';
@@ -75,6 +76,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
   const [loading, setLoading] = useState(true);
 
   // Filter & Modal States
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
@@ -1194,44 +1196,81 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
         }
       `}} />
 
-      {/* Top Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-        <div className="flex flex-1 items-center gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث برقم أمر الشراء، المورد، أو الخامة...' : 'Search PO ID, supplier, or material...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
+      {/* Top Controls & Collapsible Filters */}
+      {(() => {
+        const poFilterCount = [searchTerm.trim() !== '', statusFilter !== 'all'].filter(Boolean).length;
+        return (
+          <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-700">
+                  {isAr ? `أوامر الشراء (${filteredOrders.length})` : `Purchase Orders (${filteredOrders.length})`}
+                </span>
+                {poFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setStatusFilter('all');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    {isAr ? 'ضبط' : 'Reset'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={poFilterCount}
+                  isAr={isAr}
+                />
+
+                <button
+                  type="button"
+                  onClick={handleOpenCreate}
+                  className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>{isAr ? 'إنشاء أمر شراء جديد (PO)' : 'Create Purchase Order'}</span>
+                </button>
+              </div>
+            </div>
+
+            {isFiltersOpen && (
+              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-3 animate-in fade-in duration-150">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث برقم أمر الشراء، المورد، أو الخامة...' : 'Search PO ID, supplier, or material...'}
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="p-2 border border-slate-300 rounded-xl text-xs bg-white text-slate-700 font-medium"
+                >
+                  <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                  <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
+                  <option value="pending">{isAr ? 'معلق للاعتماد' : 'Pending Approval'}</option>
+                  <option value="pending_adjustments">{isAr ? 'مطلوب تعديلات' : 'Adjustments Required'}</option>
+                  <option value="approved">{isAr ? 'معتمد للتوريد' : 'Approved'}</option>
+                  <option value="partially_delivered">{isAr ? 'مستلم جزئياً' : 'Partially Delivered'}</option>
+                  <option value="delivered">{isAr ? 'تم التوريد' : 'Delivered'}</option>
+                  <option value="cancelled">{isAr ? 'ملغي' : 'Cancelled'}</option>
+                </select>
+              </div>
+            )}
           </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="p-2 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 font-medium"
-          >
-            <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-            <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
-            <option value="pending">{isAr ? 'معلق للاعتماد' : 'Pending Approval'}</option>
-            <option value="pending_adjustments">{isAr ? 'مطلوب تعديلات' : 'Adjustments Required'}</option>
-            <option value="approved">{isAr ? 'معتمد للتوريد' : 'Approved'}</option>
-            <option value="partially_delivered">{isAr ? 'مستلم جزئياً' : 'Partially Delivered'}</option>
-            <option value="delivered">{isAr ? 'تم التوريد' : 'Delivered'}</option>
-            <option value="cancelled">{isAr ? 'ملغي' : 'Cancelled'}</option>
-          </select>
-        </div>
-
-        <button
-          onClick={handleOpenCreate}
-          className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-bold transition cursor-pointer shadow-xs"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{isAr ? 'إنشاء أمر شراء جديد (PO)' : 'Create Purchase Order'}</span>
-        </button>
-      </div>
+        );
+      })()}
 
       {/* Orders Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-xl shadow-xs bg-white">

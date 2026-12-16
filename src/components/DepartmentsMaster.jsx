@@ -31,6 +31,7 @@ import {
   getRecordDepartmentIds,
 } from '../utils/personnelDirectory.js';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
+import FilterToggleButton from './FilterToggleButton.jsx';
 
 const COLOR_KEYS = Object.keys(DEPARTMENT_COLOR_MAP);
 
@@ -50,6 +51,7 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
   const [employees, setEmployees] = useState([]);
   const [users, setUsers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingDeptId, setEditingDeptId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -261,55 +263,72 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
       )}
 
       {/* Action & Search Ribbon (Global TabPageHeaderBanner sits above) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={isAr ? 'ابحث باسم القسم أو الكود...' : 'Search by department name or code...'}
-            className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-indigo-500"
-          />
+      <div className="bg-white rounded-2xl border border-slate-200 p-3 space-y-3 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold text-slate-600">
+            <span>
+              {isAr ? 'الأقسام:' : 'Depts:'}{' '}
+              <strong className="font-mono text-slate-900">{departments.length}</strong>
+            </span>
+            <span>•</span>
+            <span>
+              {isAr ? 'الموظفين:' : 'Staff:'}{' '}
+              <strong className="font-mono text-indigo-700">{employees.filter((e) => getRecordDepartmentIds(e, departments).length > 0).length}</strong>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <FilterToggleButton
+              isOpen={isFiltersOpen}
+              onClick={() => setIsFiltersOpen((prev) => !prev)}
+              activeCount={searchTerm.trim() ? 1 : 0}
+              isAr={isAr}
+              size="sm"
+            />
+            {canCreate && missingDefaultsCount > 0 && (
+              <button
+                type="button"
+                disabled={isSeeding}
+                onClick={handleSeedDefaults}
+                className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                <span>
+                  {isSeeding
+                    ? (isAr ? 'جاري الإنشاء...' : 'Seeding...')
+                    : isAr
+                    ? `الأقسام الافتراضية (${missingDefaultsCount})`
+                    : `Seed Defaults (${missingDefaultsCount})`}
+                </span>
+              </button>
+            )}
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isAr ? 'إضافة قسم' : 'Add Department'}</span>
+              </button>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold text-slate-600">
-          <span>
-            {isAr ? 'الأقسام:' : 'Depts:'}{' '}
-            <strong className="font-mono text-slate-900">{departments.length}</strong>
-          </span>
-          <span>•</span>
-          <span>
-            {isAr ? 'الموظفين:' : 'Staff:'}{' '}
-            <strong className="font-mono text-indigo-700">{employees.filter((e) => getRecordDepartmentIds(e, departments).length > 0).length}</strong>
-          </span>
-          {canCreate && missingDefaultsCount > 0 && (
-            <button
-              type="button"
-              disabled={isSeeding}
-              onClick={handleSeedDefaults}
-              className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              <span>
-                {isSeeding
-                  ? (isAr ? 'جاري الإنشاء...' : 'Seeding...')
-                  : isAr
-                  ? `الأقسام الافتراضية (${missingDefaultsCount})`
-                  : `Seed Defaults (${missingDefaultsCount})`}
-              </span>
-            </button>
-          )}
-          {canCreate && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isAr ? 'إضافة قسم' : 'Add Department'}</span>
-            </button>
-          )}
-        </div>
+
+        {isFiltersOpen && (
+          <div className="pt-2 border-t border-slate-100">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'ابحث باسم القسم أو الكود...' : 'Search by department name or code...'}
+                className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-indigo-500 bg-slate-50/50 focus:bg-white"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Departments Grid */}

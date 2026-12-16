@@ -33,9 +33,6 @@ import {
   Printer,
   X,
   ChevronRight,
-  ChevronDown,
-  ChevronUp,
-  SlidersHorizontal,
   Check,
   ShieldCheck,
   Building2,
@@ -49,6 +46,7 @@ import { RowCommentButton, useRecordComments } from './comments';
 import PeacockLoader from './PeacockLoader';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import StockLifecycleSubTab from './StockLifecycleSubTab';
+import FilterToggleButton from './FilterToggleButton';
 import { buildLiveStockMatrix } from '../utils/stockResolver';
 import { matchWarehouse, getWarehouseDisplayName } from '../utils/warehouseClassifier';
 
@@ -117,6 +115,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
     });
   }, [viewMode]);
 
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [selectedWarehouseFilter, setSelectedWarehouseFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -986,62 +985,106 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
             </div>
           </div>
 
-          {/* Global Filter Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs">
-            <div className="relative">
-              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder={isAr ? 'بحث بكود الخامة، الاسم، اللوط، أو المورد...' : 'Search item, code, lot, supplier...'}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-              />
-            </div>
+          {/* Collapsible Global Filter Bar */}
+          {(() => {
+            const stockFilterCount = [
+              searchQuery.trim() !== '',
+              selectedWarehouseFilter !== 'all',
+              categoryFilter !== 'all',
+              stockStatusFilter !== 'all',
+            ].filter(Boolean).length;
 
-            <div>
-              <select
-                value={selectedWarehouseFilter}
-                onChange={(e) => setSelectedWarehouseFilter(e.target.value)}
-                className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-              >
-                <option value="all">{isAr ? '📍 جميع المستودعات' : '📍 All Warehouses'}</option>
-                {warehouses.map((w) => (
-                  <option key={w.id || w.code} value={w.id || w.code}>
-                    {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
-                  </option>
-                ))}
-              </select>
-            </div>
+            return (
+              <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5 shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-slate-700">
+                    {isAr ? 'أرصدة الخامات ومستلزمات الإنتاج' : 'Raw Materials Stock Balances'}
+                  </span>
+                  <div className="flex items-center gap-2 ms-auto">
+                    {stockFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setSelectedWarehouseFilter('all');
+                          setCategoryFilter('all');
+                          setStockStatusFilter('all');
+                        }}
+                        className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                      >
+                        {isAr ? 'ضبط' : 'Reset'}
+                      </button>
+                    )}
+                    <FilterToggleButton
+                      size="sm"
+                      isOpen={isFiltersOpen}
+                      onClick={() => setIsFiltersOpen((v) => !v)}
+                      activeCount={stockFilterCount}
+                      isAr={isAr}
+                    />
+                  </div>
+                </div>
 
-            <div>
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-              >
-                <option value="all">{isAr ? `📂 جميع تصنيفات الخامات (${categories.length} مجموعات)` : `📂 All ${categories.length} Categories`}</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {isAr ? cat.nameAr : cat.nameEn || cat.nameAr} ({cat.base} Series)
-                  </option>
-                ))}
-              </select>
-            </div>
+                {isFiltersOpen && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs animate-in fade-in duration-150">
+                    <div className="relative">
+                      <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder={isAr ? 'بحث بكود الخامة، الاسم، اللوط، أو المورد...' : 'Search item, code, lot, supplier...'}
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                    </div>
 
-            <div>
-              <select
-                value={stockStatusFilter}
-                onChange={(e) => setStockStatusFilter(e.target.value)}
-                className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none cursor-pointer"
-              >
-                <option value="all">{isAr ? '⚡ جميع حالات الرصيد' : '⚡ All Stock States'}</option>
-                <option value="in_stock">{isAr ? '🟢 متوفر بالمخزن فقط' : 'In Stock Only'}</option>
-                <option value="low_stock">{isAr ? '⚠️ واصل لحد الطلب (منخفض)' : 'Low Stock Alert'}</option>
-                <option value="out_of_stock">{isAr ? '⚪ منتهي الرصيد (صفر)' : 'Out of Stock'}</option>
-              </select>
-            </div>
-          </div>
+                    <div>
+                      <select
+                        value={selectedWarehouseFilter}
+                        onChange={(e) => setSelectedWarehouseFilter(e.target.value)}
+                        className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                      >
+                        <option value="all">{isAr ? '📍 جميع المستودعات' : '📍 All Warehouses'}</option>
+                        {warehouses.map((w) => (
+                          <option key={w.id || w.code} value={w.id || w.code}>
+                            {w.code ? `${w.code} - ` : ''}{isAr ? w.nameAr : w.nameEn || w.nameAr}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <select
+                        value={categoryFilter}
+                        onChange={(e) => setCategoryFilter(e.target.value)}
+                        className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                      >
+                        <option value="all">{isAr ? `📂 جميع تصنيفات الخامات (${categories.length} مجموعات)` : `📂 All ${categories.length} Categories`}</option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {isAr ? cat.nameAr : cat.nameEn || cat.nameAr} ({cat.base} Series)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <select
+                        value={stockStatusFilter}
+                        onChange={(e) => setStockStatusFilter(e.target.value)}
+                        className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
+                      >
+                        <option value="all">{isAr ? '⚡ جميع حالات الرصيد' : '⚡ All Stock States'}</option>
+                        <option value="in_stock">{isAr ? '🟢 متوفر بالمخزن فقط' : 'In Stock Only'}</option>
+                        <option value="low_stock">{isAr ? '⚠️ واصل لحد الطلب (منخفض)' : 'Low Stock Alert'}</option>
+                        <option value="out_of_stock">{isAr ? '⚪ منتهي الرصيد (صفر)' : 'Out of Stock'}</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </>
       )}
 
@@ -1641,28 +1684,13 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
               {/* Always-visible compact trigger bar */}
               <div className="p-3 sm:px-4 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
+                  <FilterToggleButton
+                    size="sm"
+                    isOpen={isKardexFilterOpen}
                     onClick={() => setIsKardexFilterOpen(!isKardexFilterOpen)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer border ${
-                      isKardexFilterOpen || activeFilterCount > 0
-                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200 shadow-2xs'
-                        : 'bg-white text-slate-700 hover:bg-slate-100 border-slate-200'
-                    }`}
-                  >
-                    <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
-                    <span>{isAr ? 'تصفية الحركات' : 'Filter Ledger'}</span>
-                    {activeFilterCount > 0 && (
-                      <span className="bg-indigo-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
-                        {activeFilterCount}
-                      </span>
-                    )}
-                    {isKardexFilterOpen ? (
-                      <ChevronUp className="h-3.5 w-3.5 text-slate-500" />
-                    ) : (
-                      <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
-                    )}
-                  </button>
+                    activeCount={activeFilterCount}
+                    isAr={isAr}
+                  />
 
                   {/* Filter chips when active */}
                   {activeFilterCount > 0 && (

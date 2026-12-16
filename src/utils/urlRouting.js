@@ -18,7 +18,7 @@ export const TAB_ALLOWED_PARAMS = {
   financial_statements: ['subTab', 'subSubTab', 'view', 'highlight'],
   stock: ['subTab', 'highlight'],
   work_orders: ['subTab', 'highlight'],
-  fg_balances: ['subTab', 'highlight'],
+  fg_balances: ['subTab', 'stocktakeDate', 'mobileStocktake', 'highlight'],
   client_contracts: ['subTab', 'highlight'],
   admin_panel: ['subTab'],
   sales_orders: [

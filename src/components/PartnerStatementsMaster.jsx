@@ -20,8 +20,6 @@ import {
   Scale,
   RefreshCw,
   ExternalLink,
-  SlidersHorizontal,
-  ChevronDown,
   Check,
   X,
   Layers,
@@ -31,6 +29,7 @@ import {
   FileSpreadsheet,
   Wallet
 } from 'lucide-react';
+import FilterToggleButton from './FilterToggleButton.jsx';
 import {
   collection,
   doc,
@@ -210,6 +209,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, []);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [periodPreset, setPeriodPreset] = useState('this_month');
   const [fromDate, setFromDate] = useState(() => getPeriodDates('this_month').from);
   const [toDate, setToDate] = useState(() => getPeriodDates('this_month').to);
@@ -898,193 +898,218 @@ export default function PartnerStatementsMaster({ currentUser }) {
           ]}
         />
 
-        <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs space-y-4 relative z-10">
-          <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal className="h-4 w-4 text-indigo-600" />
-              <h4 className="font-black text-xs sm:text-sm text-slate-900">
-                {isAr ? 'شريط الفلاتر الشامل وتحديد الفترات' : 'Comprehensive Filter & Period Assignment Bar'}
-              </h4>
-            </div>
+        {(() => {
+          const psFilterCount = [
+            searchQuery.trim() !== '',
+            periodPreset !== 'this_month',
+            docTypeFilter !== 'all',
+            taxFilter !== 'all',
+            showReversed,
+          ].filter(Boolean).length;
 
-            {/* Reversed / Void Transactions Toggle Switch */}
-          <button
-            type="button"
-            onClick={() => setShowReversed(!showReversed)}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
-              showReversed
-                ? 'bg-rose-50 border-rose-300 text-rose-800 ring-2 ring-rose-400/30'
-                : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] font-bold ${
-              showReversed ? 'bg-rose-600 text-white' : 'bg-slate-300 text-slate-600'
-            }`}>
-              {showReversed ? '✓' : ''}
-            </div>
-            <span>
-              {isAr ? 'إظهار العمليات المعكوسة والملغاة' : 'Show Reversed / Cancelled Txs'}
-            </span>
-            {reversedCount > 0 && (
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
-                showReversed ? 'bg-rose-200 text-rose-900' : 'bg-slate-200 text-slate-700'
-              }`}>
-                {reversedCount}
-              </span>
-            )}
-          </button>
-        </div>
+          return (
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-2xs space-y-4 relative z-10">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-xs text-slate-500 font-medium">
+                  {isAr ? 'عرض' : 'Showing'}{' '}
+                  <strong className="font-mono text-slate-900">{periodTransactions.length}</strong>{' '}
+                  {isAr ? 'حركة خلال الفترة المحددة' : 'transactions in current period'}
+                </div>
 
-        {/* Period Presets Chips */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-          <span className="text-slate-400 font-bold shrink-0 text-[11px]">{isAr ? 'الفترة:' : 'Period:'}</span>
-          {[
-            { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
-            { id: 'this_week', labelAr: 'هذا الأسبوع', labelEn: 'This Week' },
-            { id: 'this_month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
-            { id: 'last_month', labelAr: 'الشهر الماضي', labelEn: 'Last Month' },
-            { id: 'this_quarter', labelAr: 'الربع الحالي', labelEn: 'This Quarter' },
-            { id: 'this_year', labelAr: 'السنة المالية', labelEn: 'Fiscal Year' },
-            { id: 'all', labelAr: 'كامل المدة', labelEn: 'All Time' },
-            { id: 'custom', labelAr: 'مخصص', labelEn: 'Custom' }
-          ].map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => handlePeriodPresetChange(preset.id)}
-              className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer shrink-0 border ${
-                periodPreset === preset.id
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              {isAr ? preset.labelAr : preset.labelEn}
-            </button>
-          ))}
-        </div>
+                <div className="flex items-center gap-2 flex-wrap ms-auto">
+                  {psFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handlePeriodPresetChange('this_month');
+                        setDocTypeFilter('all');
+                        setTaxFilter('all');
+                        setSearchQuery('');
+                        setShowReversed(false);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>{isAr ? 'ضبط' : 'Reset'}</span>
+                    </button>
+                  )}
 
-        {/* Filter Inputs Grid: Dates, Doc Types, Tax, Search */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-          {/* From Date */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'من تاريخ:' : 'From Date:'}
-            </label>
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => {
-                setFromDate(e.target.value);
-                setPeriodPreset('custom');
-              }}
-              className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-mono text-xs"
-            />
-          </div>
+                  <FilterToggleButton
+                    isOpen={isFiltersOpen}
+                    onClick={() => setIsFiltersOpen((v) => !v)}
+                    activeCount={psFilterCount}
+                    isAr={isAr}
+                  />
 
-          {/* To Date */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'إلى تاريخ:' : 'To Date:'}
-            </label>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(e) => {
-                setToDate(e.target.value);
-                setPeriodPreset('custom');
-              }}
-              className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-mono text-xs"
-            />
-          </div>
+                  <button
+                    type="button"
+                    disabled={!selectedParty || periodTransactions.length === 0}
+                    onClick={handleExportCSV}
+                    className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                    <span>{isAr ? 'تصدير إكسل (CSV)' : 'Export CSV'}</span>
+                  </button>
 
-          {/* Document Type Filter */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'نوع المستند:' : 'Doc Type:'}
-            </label>
-            <select
-              value={docTypeFilter}
-              onChange={(e) => setDocTypeFilter(e.target.value)}
-              className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-bold text-xs"
-            >
-              <option value="all">{isAr ? 'جميع المستندات (الكل)' : 'All Documents'}</option>
-              {partyType === 'supplier' && (
-                <option value="grn">{isAr ? 'أذون استلام وفواتير بضاعة (GRN)' : 'Goods Receipts (GRN)'}</option>
+                  <button
+                    type="button"
+                    disabled={!selectedParty}
+                    onClick={() => setIsPrintModalOpen(true)}
+                    className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-md hover:shadow-indigo-600/30 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Printer className="h-4 w-4" />
+                    <span>{isAr ? 'طباعة كشف الحساب A4' : 'Print Statement (A4)'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {isFiltersOpen && (
+                <div className="pt-3 border-t border-slate-100 space-y-3 animate-in fade-in duration-150">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+                      <span className="text-slate-400 font-bold shrink-0 text-[11px]">{isAr ? 'الفترة:' : 'Period:'}</span>
+                      {[
+                        { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
+                        { id: 'this_week', labelAr: 'هذا الأسبوع', labelEn: 'This Week' },
+                        { id: 'this_month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
+                        { id: 'last_month', labelAr: 'الشهر الماضي', labelEn: 'Last Month' },
+                        { id: 'this_quarter', labelAr: 'الربع الحالي', labelEn: 'This Quarter' },
+                        { id: 'this_year', labelAr: 'السنة المالية', labelEn: 'Fiscal Year' },
+                        { id: 'all', labelAr: 'كامل المدة', labelEn: 'All Time' },
+                        { id: 'custom', labelAr: 'مخصص', labelEn: 'Custom' }
+                      ].map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => handlePeriodPresetChange(preset.id)}
+                          className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer shrink-0 border ${
+                            periodPreset === preset.id
+                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isAr ? preset.labelAr : preset.labelEn}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowReversed(!showReversed)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                        showReversed
+                          ? 'bg-rose-50 border-rose-300 text-rose-800 ring-2 ring-rose-400/30'
+                          : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] font-bold ${
+                        showReversed ? 'bg-rose-600 text-white' : 'bg-slate-300 text-slate-600'
+                      }`}>
+                        {showReversed ? '✓' : ''}
+                      </div>
+                      <span>
+                        {isAr ? 'إظهار العمليات المعكوسة والملغاة' : 'Show Reversed / Cancelled Txs'}
+                      </span>
+                      {reversedCount > 0 && (
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
+                          showReversed ? 'bg-rose-200 text-rose-900' : 'bg-slate-200 text-slate-700'
+                        }`}>
+                          {reversedCount}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Filter Inputs Grid: Dates, Doc Types, Tax, Search */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        {isAr ? 'من تاريخ:' : 'From Date:'}
+                      </label>
+                      <input
+                        type="date"
+                        value={fromDate}
+                        onChange={(e) => {
+                          setFromDate(e.target.value);
+                          setPeriodPreset('custom');
+                        }}
+                        className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-mono text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        {isAr ? 'إلى تاريخ:' : 'To Date:'}
+                      </label>
+                      <input
+                        type="date"
+                        value={toDate}
+                        onChange={(e) => {
+                          setToDate(e.target.value);
+                          setPeriodPreset('custom');
+                        }}
+                        className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-mono text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        {isAr ? 'نوع المستند:' : 'Doc Type:'}
+                      </label>
+                      <select
+                        value={docTypeFilter}
+                        onChange={(e) => setDocTypeFilter(e.target.value)}
+                        className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-bold text-xs"
+                      >
+                        <option value="all">{isAr ? 'جميع المستندات (الكل)' : 'All Documents'}</option>
+                        {partyType === 'supplier' && (
+                          <option value="grn">{isAr ? 'أذون استلام وفواتير بضاعة (GRN)' : 'Goods Receipts (GRN)'}</option>
+                        )}
+                        <option value="disbursement">{isAr ? 'سندات صرف وسداد نقدي' : 'Cash Disbursements'}</option>
+                        <option value="collection">{isAr ? 'سندات تحصيل وقبض' : 'Cash Receipts / Collections'}</option>
+                        <option value="journal">{isAr ? 'قيود يومية وتسويات' : 'Journal Entries'}</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        {isAr ? 'التصنيف الضريبي للمستند:' : 'Tax Classification:'}
+                      </label>
+                      <select
+                        value={taxFilter}
+                        onChange={(e) => setTaxFilter(e.target.value)}
+                        className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-bold text-xs"
+                      >
+                        <option value="all">{isAr ? 'الكل (جميع الحركات والمستندات)' : 'All (All Transactions)'}</option>
+                        <option value="tax_all">{isAr ? 'كافة المستندات الضريبية (فواتير وإشعارات)' : 'All Taxable (Invoices, CN, DN)'}</option>
+                        <option value="invoices">{isAr ? 'فواتير ضريبية رسمية فقط' : 'Tax Invoices Only'}</option>
+                        <option value="credit_notes">{isAr ? 'إشعارات دائنة / خصم فقط (Credit Notes)' : 'Credit Notes Only (CN)'}</option>
+                        <option value="debit_notes">{isAr ? 'إشعارات مدينة / إضافة فقط (Debit Notes)' : 'Debit Notes Only (DN)'}</option>
+                        <option value="non_tax">{isAr ? 'مستندات وإيصالات داخلية غير ضريبية' : 'Internal / Non-Tax Only'}</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        {isAr ? 'بحث في البيان أو الرقم:' : 'Search Text / No:'}
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder={isAr ? 'رقم المستند، البيان...' : 'Doc no, notes...'}
+                          className="w-full p-2 ps-7 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 text-xs"
+                        />
+                        <Search className="h-3.5 w-3.5 text-slate-400 absolute start-2 top-2.5" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
               )}
-              <option value="disbursement">{isAr ? 'سندات صرف وسداد نقدي' : 'Cash Disbursements'}</option>
-              <option value="collection">{isAr ? 'سندات تحصيل وقبض' : 'Cash Receipts / Collections'}</option>
-              <option value="journal">{isAr ? 'قيود يومية وتسويات' : 'Journal Entries'}</option>
-            </select>
-          </div>
-
-          {/* Tax Status Filter */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'التصنيف الضريبي للمستند:' : 'Tax Classification:'}
-            </label>
-            <select
-              value={taxFilter}
-              onChange={(e) => setTaxFilter(e.target.value)}
-              className="w-full p-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 font-bold text-xs"
-            >
-              <option value="all">{isAr ? 'الكل (جميع الحركات والمستندات)' : 'All (All Transactions)'}</option>
-              <option value="tax_all">{isAr ? 'كافة المستندات الضريبية (فواتير وإشعارات)' : 'All Taxable (Invoices, CN, DN)'}</option>
-              <option value="invoices">{isAr ? 'فواتير ضريبية رسمية فقط' : 'Tax Invoices Only'}</option>
-              <option value="credit_notes">{isAr ? 'إشعارات دائنة / خصم فقط (Credit Notes)' : 'Credit Notes Only (CN)'}</option>
-              <option value="debit_notes">{isAr ? 'إشعارات مدينة / إضافة فقط (Debit Notes)' : 'Debit Notes Only (DN)'}</option>
-              <option value="non_tax">{isAr ? 'مستندات وإيصالات داخلية غير ضريبية' : 'Internal / Non-Tax Only'}</option>
-            </select>
-          </div>
-
-          {/* Search Query */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'بحث في البيان أو الرقم:' : 'Search Text / No:'}
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isAr ? 'رقم المستند، البيان...' : 'Doc no, notes...'}
-                className="w-full p-2 ps-7 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-indigo-500 text-xs"
-              />
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute start-2 top-2.5" />
             </div>
-          </div>
-        </div>
-
-        {/* Action Buttons Bar: Print & Export */}
-        <div className="flex items-center justify-between pt-2 border-t border-slate-100 flex-wrap gap-2">
-          <div className="text-xs text-slate-500 font-medium">
-            {isAr ? 'عرض' : 'Showing'}{' '}
-            <strong className="font-mono text-slate-900">{periodTransactions.length}</strong>{' '}
-            {isAr ? 'حركة خلال الفترة المحددة' : 'transactions in current period'}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={!selectedParty || periodTransactions.length === 0}
-              onClick={handleExportCSV}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
-              <span>{isAr ? 'تصدير إكسل (CSV)' : 'Export CSV'}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={!selectedParty}
-              onClick={() => setIsPrintModalOpen(true)}
-              className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-md hover:shadow-indigo-600/30 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Printer className="h-4 w-4" />
-              <span>{isAr ? 'طباعة كشف الحساب A4' : 'Print Statement (A4)'}</span>
-            </button>
-          </div>
-        </div>
-        </div>
+          );
+        })()}
       </div>
 
       {/* 4. Financial KPI Cards */}

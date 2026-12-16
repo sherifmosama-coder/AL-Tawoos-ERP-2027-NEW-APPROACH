@@ -475,6 +475,29 @@ export default function App() {
       } else if (targetTab === 'fg_balances' || targetTab === 'fg_stock' || targetTab === 'finished_goods_stock') {
         setActiveModule('production');
         setActiveTab('fg_balances');
+        const stocktakeDate = getParam('stocktakeDate') || getParam('date');
+        const mobileStocktake = getParam('mobileStocktake') || getParam('mobile');
+        const resolvedSubTab = subTab || (stocktakeDate || mobileStocktake ? 'stocktake' : '');
+        if (resolvedSubTab || stocktakeDate || mobileStocktake) {
+          if (typeof window !== 'undefined') {
+            window.__appFocusFgBalances = {
+              subTab: resolvedSubTab,
+              stocktakeDate,
+              mobileStocktake,
+            };
+          }
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('app_focus_fg_balances', {
+                detail: {
+                  subTab: resolvedSubTab,
+                  stocktakeDate,
+                  mobileStocktake,
+                },
+              })
+            );
+          }, 350);
+        }
       } else if (targetTab === 'work_orders') {
         setActiveModule('production');
         setActiveTab('work_orders');

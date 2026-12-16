@@ -52,6 +52,7 @@ import SearchableSelect from '../SearchableSelect';
 import AdaptiveSelect from './AdaptiveSelect';
 import BankStatusIcon from './BankStatusIcon';
 import BankStatusSelect from './BankStatusSelect';
+import FilterToggleButton from '../FilterToggleButton';
 import SupplierPaymentPrintSlip from '../SupplierPaymentPrintSlip';
 import { canAccessAction } from '../../config/appArchitecture';
 import { RowCommentButton } from '../comments';
@@ -83,6 +84,7 @@ export default function BankTransactionsJournal({
   const canViewBankAudit = isGeneralAdmin || canAccessAction(permissions, 'banks', 'canViewBankAudit', currentUser);
 
   // Filters
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [accountFilter, setAccountFilter] = useState(initialAccountFilter || 'all');
   const [groupFilter, setGroupFilter] = useState('all');
@@ -514,149 +516,200 @@ export default function BankTransactionsJournal({
       </div>
       )}
 
-      {/* Action & Filter Ribbon */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
-            <div className="relative flex-1 min-w-[180px] max-w-xs">
-              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث بالرقم، البيان، الشيك، الطرف...' : 'Search ID, memo, cheque #, partner...'}
-                className="w-full ps-8 pe-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
+      {/* Action & Collapsible Filter Ribbon */}
+      {(() => {
+        const journalFilterCount = [
+          searchTerm.trim() !== '',
+          accountFilter !== 'all',
+          groupFilter !== 'all',
+          statusFilter !== 'all',
+          typeFilter !== 'all',
+          revisedFilter !== 'all',
+          Boolean(startDate || endDate),
+        ].filter(Boolean).length;
+
+        return (
+          <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {draftCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter((prev) => (prev === 'draft' ? 'all' : 'draft'))}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-black transition cursor-pointer ${
+                      statusFilter === 'draft'
+                        ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
+                        : 'bg-violet-50 hover:bg-violet-100 text-violet-800 border-violet-300 border-dashed'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-violet-500 animate-pulse" />
+                    <span>
+                      {isAr
+                        ? `${draftCount} مسودة بانتظار المراجعة`
+                        : `${draftCount} Draft${draftCount > 1 ? 's' : ''} Needs Review`}
+                    </span>
+                  </button>
+                )}
+
+                {journalFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      if (!reconciliationContext) {
+                        setAccountFilter('all');
+                        setGroupFilter('all');
+                      }
+                      setStatusFilter('all');
+                      setTypeFilter('all');
+                      setRevisedFilter('all');
+                      setStartDate('');
+                      setEndDate('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>{isAr ? 'ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((prev) => !prev)}
+                  activeCount={journalFilterCount}
+                  isAr={isAr}
+                />
+
+                {canCreateBankTx && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingInlineId(null);
+                        setIsAddingInline(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold transition cursor-pointer"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>{isAr ? '+ سطر سريع' : '+ Quick Row'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFullModalState({ isOpen: true, mode: 'create', seed: null })}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{isAr ? '+ قيد بنكي كامل' : '+ Full Entry'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
-            {!reconciliationContext && (
-              <>
-                <div className="w-56 text-xs">
-                  <SearchableSelect
-                    options={accountSelectOptions}
-                    value={accountFilter}
-                    onChange={(val) => setAccountFilter(val || 'all')}
-                    placeholder={isAr ? 'كل الحسابات' : 'All Accounts'}
-                    isAr={isAr}
-                  />
-                </div>
+            {isFiltersOpen && (
+              <div className="pt-2.5 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[200px] max-w-sm">
+                    <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      placeholder={isAr ? 'بحث بالرقم، البيان، الشيك، الطرف...' : 'Search ID, memo, cheque #, partner...'}
+                      className="w-full ps-8 pe-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    />
+                  </div>
 
-                <div className="min-w-[120px]">
-                  <AdaptiveSelect
-                    options={[
-                      { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
-                      ...bankGroups.map((g) => ({ value: g, label: resolveBankInstitutionLabel(g, bankConfig, isAr) })),
-                    ]}
-                    value={groupFilter}
-                    onChange={(val) => setGroupFilter(val || 'all')}
-                    placeholder={isAr ? 'كل البنوك' : 'All Banks'}
+                  {!reconciliationContext && (
+                    <>
+                      <div className="w-56 text-xs">
+                        <SearchableSelect
+                          options={accountSelectOptions}
+                          value={accountFilter}
+                          onChange={(val) => setAccountFilter(val || 'all')}
+                          placeholder={isAr ? 'كل الحسابات' : 'All Accounts'}
+                          isAr={isAr}
+                        />
+                      </div>
+
+                      <div className="min-w-[120px]">
+                        <AdaptiveSelect
+                          options={[
+                            { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
+                            ...bankGroups.map((g) => ({ value: g, label: resolveBankInstitutionLabel(g, bankConfig, isAr) })),
+                          ]}
+                          value={groupFilter}
+                          onChange={(val) => setGroupFilter(val || 'all')}
+                          placeholder={isAr ? 'كل البنوك' : 'All Banks'}
+                          isAr={isAr}
+                          className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <BankStatusSelect
+                    value={statusFilter}
+                    onChange={(val) => setStatusFilter(val || 'all')}
+                    includeFilterOptions
                     isAr={isAr}
+                    compact
+                  />
+
+                  <select
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
                     className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
-                  />
+                  >
+                    <option value="all">{isAr ? 'كل الأنواع' : 'All Types'}</option>
+                    {BANK_JOURNAL_TRANX_TYPES.map((t) => (
+                      <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
+                    ))}
+                  </select>
                 </div>
-              </>
+
+                {/* Date & Revised sub-filter bar */}
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                  <span className="font-bold text-slate-500">{isAr ? 'تصفية حسب تاريخ:' : 'Date Basis:'}</span>
+                  <select
+                    value={dateField}
+                    onChange={(e) => setDateField(e.target.value)}
+                    className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700"
+                  >
+                    <option value="postingDate">{isAr ? 'تاريخ التسجيل (Posting)' : 'Posting Date'}</option>
+                    <option value="expectedValueDate">{isAr ? 'تاريخ القيمة المتوقع (Expected)' : 'Expected Value Date'}</option>
+                    <option value="valueDate">{isAr ? 'تاريخ القيمة الفعلي (Value)' : 'Actual Value Date'}</option>
+                  </select>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono"
+                  />
+                  <span className="text-slate-400">→</span>
+                  <input
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono"
+                  />
+                  <select
+                    value={revisedFilter}
+                    onChange={(e) => setRevisedFilter(e.target.value)}
+                    className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 ms-auto"
+                  >
+                    <option value="all">{isAr ? 'المراجعة: الكل' : 'Revised: All'}</option>
+                    <option value="revised">{isAr ? 'مراجع ومعتمد فقط ✓' : 'Revised Only ✓'}</option>
+                    <option value="unrevised">{isAr ? 'بانتظار المراجعة' : 'Unrevised Only'}</option>
+                  </select>
+                </div>
+              </div>
             )}
-
-            <BankStatusSelect
-              value={statusFilter}
-              onChange={(val) => setStatusFilter(val || 'all')}
-              includeFilterOptions
-              isAr={isAr}
-              compact
-            />
-
-            {draftCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setStatusFilter((prev) => (prev === 'draft' ? 'all' : 'draft'))}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-black transition cursor-pointer ${
-                  statusFilter === 'draft'
-                    ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
-                    : 'bg-violet-50 hover:bg-violet-100 text-violet-800 border-violet-300 border-dashed'
-                }`}
-              >
-                <span className="w-2 h-2 rounded-full bg-violet-500 animate-pulse" />
-                <span>
-                  {isAr
-                    ? `${draftCount} مسودة بانتظار المراجعة`
-                    : `${draftCount} Draft${draftCount > 1 ? 's' : ''} Needs Review`}
-                </span>
-              </button>
-            )}
-
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700"
-            >
-              <option value="all">{isAr ? 'كل الأنواع' : 'All Types'}</option>
-              {BANK_JOURNAL_TRANX_TYPES.map((t) => (
-                <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
-              ))}
-            </select>
           </div>
-
-          {canCreateBankTx && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingInlineId(null);
-                  setIsAddingInline(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold transition cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{isAr ? '+ سطر سريع' : '+ Quick Row'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFullModalState({ isOpen: true, mode: 'create', seed: null })}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>{isAr ? '+ قيد بنكي كامل' : '+ Full Entry'}</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Date & Revised sub-filter bar */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-[11px]">
-          <span className="font-bold text-slate-500">{isAr ? 'تصفية حسب تاريخ:' : 'Date Basis:'}</span>
-          <select
-            value={dateField}
-            onChange={(e) => setDateField(e.target.value)}
-            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700"
-          >
-            <option value="postingDate">{isAr ? 'تاريخ التسجيل (Posting)' : 'Posting Date'}</option>
-            <option value="expectedValueDate">{isAr ? 'تاريخ القيمة المتوقع (Expected)' : 'Expected Value Date'}</option>
-            <option value="valueDate">{isAr ? 'تاريخ القيمة الفعلي (Value)' : 'Actual Value Date'}</option>
-          </select>
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-          />
-          <span className="text-slate-400">→</span>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-          />
-          <select
-            value={revisedFilter}
-            onChange={(e) => setRevisedFilter(e.target.value)}
-            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 ms-auto"
-          >
-            <option value="all">{isAr ? 'المراجعة: الكل' : 'Revised: All'}</option>
-            <option value="revised">{isAr ? 'مراجع ومعتمد فقط ✓' : 'Revised Only ✓'}</option>
-            <option value="unrevised">{isAr ? 'بانتظار المراجعة' : 'Unrevised Only'}</option>
-          </select>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* 6-Column Compact Table */}
       <div className="bg-white border border-slate-200 rounded-3xl shadow-2xs overflow-hidden">

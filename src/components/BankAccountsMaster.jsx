@@ -40,6 +40,7 @@ import {
 import BankGroupAvatar from './banks/BankGroupAvatar.jsx';
 import SearchableSelect from './SearchableSelect.jsx';
 import AdaptiveSelect from './banks/AdaptiveSelect.jsx';
+import FilterToggleButton from './FilterToggleButton.jsx';
 
 const CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'GBP'];
 
@@ -100,6 +101,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
   const [selectedCurrencyFilter, setSelectedCurrencyFilter] = useState('all');
   const [selectedNatureFilter, setSelectedNatureFilter] = useState('all');
   const [selectedGroupFilter, setSelectedGroupFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedId, setCopiedId] = useState(null);
@@ -400,60 +402,21 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       </div>
 
       {/* Search & Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
-          <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث باسم البنك، رقم الحساب، أو الآيبان...' : 'Search bank, account #, or IBAN...'}
-              className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            />
-          </div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={
+              (searchTerm.trim() ? 1 : 0) +
+              (selectedGroupFilter !== 'all' ? 1 : 0) +
+              (selectedNatureFilter !== 'all' ? 1 : 0) +
+              (selectedCurrencyFilter !== 'all' ? 1 : 0)
+            }
+            isAr={isAr}
+            size="sm"
+          />
 
-          <div className="min-w-[130px]">
-            <AdaptiveSelect
-              options={[
-                { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
-                ...bankGroupsAvailable.map((grp) => {
-                  const b = resolveBankGroupBrand(grp, bankConfig);
-                  return { value: grp, label: isAr ? b.nameAr : b.nameEn };
-                }),
-              ]}
-              value={selectedGroupFilter}
-              onChange={(val) => setSelectedGroupFilter(val || 'all')}
-              placeholder={isAr ? 'كل البنوك' : 'All Banks'}
-              isAr={isAr}
-              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-            />
-          </div>
-
-          <select
-            value={selectedNatureFilter}
-            onChange={(e) => setSelectedNatureFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كل أنواع الحسابات' : 'All Natures'}</option>
-            {BANK_ACCOUNT_NATURES.map((nat) => (
-              <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
-            ))}
-          </select>
-
-          <select
-            value={selectedCurrencyFilter}
-            onChange={(e) => setSelectedCurrencyFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كافة العملات' : 'All Currencies'}</option>
-            {CURRENCIES.map((curr) => (
-              <option key={curr} value={curr}>{curr}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-3">
           <span className="text-xs font-bold text-slate-500">
             {filteredBanks.length} {isAr ? 'حساب بنكي' : 'accounts'}
           </span>
@@ -469,6 +432,60 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
             </button>
           )}
         </div>
+
+        {isFiltersOpen && (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'بحث باسم البنك، رقم الحساب، أو الآيبان...' : 'Search bank, account #, or IBAN...'}
+                className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="min-w-[130px]">
+              <AdaptiveSelect
+                options={[
+                  { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
+                  ...bankGroupsAvailable.map((grp) => {
+                    const b = resolveBankGroupBrand(grp, bankConfig);
+                    return { value: grp, label: isAr ? b.nameAr : b.nameEn };
+                  }),
+                ]}
+                value={selectedGroupFilter}
+                onChange={(val) => setSelectedGroupFilter(val || 'all')}
+                placeholder={isAr ? 'كل البنوك' : 'All Banks'}
+                isAr={isAr}
+                className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+              />
+            </div>
+
+            <select
+              value={selectedNatureFilter}
+              onChange={(e) => setSelectedNatureFilter(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كل أنواع الحسابات' : 'All Natures'}</option>
+              {BANK_ACCOUNT_NATURES.map((nat) => (
+                <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
+              ))}
+            </select>
+
+            <select
+              value={selectedCurrencyFilter}
+              onChange={(e) => setSelectedCurrencyFilter(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كافة العملات' : 'All Currencies'}</option>
+              {CURRENCIES.map((curr) => (
+                <option key={curr} value={curr}>{curr}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Bank Cards Grid */}

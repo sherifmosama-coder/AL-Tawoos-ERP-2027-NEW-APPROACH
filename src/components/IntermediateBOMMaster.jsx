@@ -44,6 +44,7 @@ import SearchableSelect from './SearchableSelect';
 import PeacockLoader from './PeacockLoader';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import FilterToggleButton from './FilterToggleButton';
 export default function IntermediateBOMMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -78,6 +79,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
   const [searchTerm, setSearchTerm] = useState('');
   const [targetItemFilter, setTargetItemFilter] = useState('all');
   const [validityFilter, setValidityFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Expandable Rows & Breakdown Editor State
   const [expandedRecipes, setExpandedRecipes] = useState({});
@@ -912,24 +914,39 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
           </div>
         </div>
 
-        {canCreate ? (
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'تعريف تركيبة خامة وسيطة جديدة' : 'New Intermediate Recipe'}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
-            <Lock className="h-3.5 w-3.5" />
-            <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={
+              (searchTerm.trim() ? 1 : 0) +
+              (targetItemFilter !== 'all' ? 1 : 0) +
+              (validityFilter !== 'all' ? 1 : 0)
+            }
+            isAr={isAr}
+            size="sm"
+          />
+
+          {canCreate ? (
+            <button
+              type="button"
+              onClick={handleOpenCreate}
+              className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'تعريف تركيبة خامة وسيطة جديدة' : 'New Intermediate Recipe'}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+              <Lock className="h-3.5 w-3.5" />
+              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Multi-Criteria Filter Bar */}
+      {isFiltersOpen && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs items-center">
         <div className="relative lg:col-span-4">
           <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
@@ -967,6 +984,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
           </select>
         </div>
       </div>
+      )}
 
       {/* Main Intermediate Recipes Listing Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[360px]">

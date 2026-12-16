@@ -26,6 +26,10 @@ import {
   Lock,
   Unlock,
   FileWarning,
+  Smartphone,
+  Monitor,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import {
   buildDailyStocktakeTemplateLines,
@@ -35,6 +39,9 @@ import {
 import { resolveDisplayPackingOptionLabel } from '../utils/packingOptionUtils';
 import { getCairoTodayDateKey } from '../utils/cairoTime';
 import { useNotification } from '../context/NotificationContext';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import FilterToggleButton from './FilterToggleButton';
+import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -195,14 +202,70 @@ export default function FgDailyStocktakePanel({
   const { toast, showAlert } = useNotification();
   const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
   const todayCairo = getCairoTodayDateKey();
-  const [selectedDate, setSelectedDate] = useState(() => getLatestWorkingDay(todayCairo));
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const params = getScopedHashParams(['fg_balances']);
+    const urlDate = params.get('stocktakeDate') || (typeof window !== 'undefined' ? window.__appFocusFgBalances?.stocktakeDate : '');
+    if (urlDate && /^\d{4}-\d{2}-\d{2}$/.test(urlDate)) return urlDate;
+    return getLatestWorkingDay(todayCairo);
+  });
+  const [isMobileMode, setIsMobileMode] = useState(() => {
+    const params = getScopedHashParams(['fg_balances']);
+    const urlMob = params.get('mobileStocktake') || (typeof window !== 'undefined' ? window.__appFocusFgBalances?.mobileStocktake : '');
+    if (urlMob === '1' || urlMob === 'true') return true;
+    return typeof window !== 'undefined' && window.innerWidth < 768;
+  });
 
   // Uncounted lines stay strictly '' — virtual placeholders display Expected
   const [draftInputs, setDraftInputs] = useState({});
+  const dirtyLineKeysRef = useRef(new Set());
+  const lastLoadedDateRef = useRef(selectedDate);
   const [sessionNotes, setSessionNotes] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [lineFilter, setLineFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'discrepant' | 'uncounted'
+
+  useEffect(() => {
+    const applyFocus = (detail) => {
+      if (!detail) return;
+      if (detail.stocktakeDate && /^\d{4}-\d{2}-\d{2}$/.test(detail.stocktakeDate)) {
+        setSelectedDate(detail.stocktakeDate);
+      }
+      if (detail.mobileStocktake === '1' || detail.mobileStocktake === 'true') {
+        setIsMobileMode(true);
+      }
+    };
+    const onFocusEvent = (e) => applyFocus(e?.detail);
+    window.addEventListener('app_focus_fg_balances', onFocusEvent);
+    if (typeof window !== 'undefined' && window.__appFocusFgBalances) {
+      applyFocus(window.__appFocusFgBalances);
+      window.__appFocusFgBalances = null;
+    }
+    return () => window.removeEventListener('app_focus_fg_balances', onFocusEvent);
+  }, []);
+
+  useEffect(() => {
+    syncTabHashParams(['fg_balances'], 'production', (params) => {
+      params.set('subTab', 'stocktake');
+      params.set('stocktakeDate', selectedDate);
+      if (isMobileMode) {
+        params.set('mobileStocktake', '1');
+      } else {
+        params.delete('mobileStocktake');
+      }
+    });
+  }, [selectedDate, isMobileMode]);
+
+  const stocktakeQrUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams({
+      module: 'production',
+      subTab: 'stocktake',
+      stocktakeDate: selectedDate,
+      mobileStocktake: '1',
+    });
+    return `${window.location.origin}${window.location.pathname}#fg_balances?${params.toString()}`;
+  }, [selectedDate]);
 
   const [isSaving, setIsSaving] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
@@ -304,7 +367,13 @@ export default function FgDailyStocktakePanel({
   }, [templateLines]);
 
   useEffect(() => {
-    const next = {};
+    const dateChanged = lastLoadedDateRef.current !== selectedDate;
+    if (dateChanged) {
+      dirtyLineKeysRef.current.clear();
+      lastLoadedDateRef.current = selectedDate;
+    }
+
+    const nextFromServer = {};
     const savedByKey = {};
     (savedDoc?.lines || []).forEach((l) => {
       const k = l.lineKey || `${l.skuCode}::${l.optionSuffix || 'A'}`;
@@ -316,13 +385,13 @@ export default function FgDailyStocktakePanel({
       const k = line.lineKey || `${line.skuCode}::${line.optionSuffix || 'A'}`;
       const existingLine = savedByKey[k];
       if (existingLine && existingLine.isCounted !== false && !isBlankVal(existingLine.actualSmallQty)) {
-        next[k] = {
+        nextFromServer[k] = {
           cartons: existingLine.actualCartons ?? 0,
           looseUnits: existingLine.actualLooseUnits ?? 0,
           notes: existingLine.notes || '',
         };
       } else {
-        next[k] = {
+        nextFromServer[k] = {
           cartons: '',
           looseUnits: '',
           notes: existingLine?.notes || '',
@@ -330,13 +399,24 @@ export default function FgDailyStocktakePanel({
       }
     });
 
-    setDraftInputs(next);
-    setSessionNotes(savedDoc?.notes || '');
-    setApproveConfirmOpen(false);
-    setApprovalNotes('');
-    setReopenConfirmOpen(false);
-    setReopenReason('');
-    setActivePopover(null);
+    if (dateChanged || isApproved) {
+      setDraftInputs(nextFromServer);
+      setSessionNotes(savedDoc?.notes || '');
+      setApproveConfirmOpen(false);
+      setApprovalNotes('');
+      setReopenConfirmOpen(false);
+      setReopenReason('');
+      setActivePopover(null);
+    } else {
+      // Merge-safe update: keep unsaved dirty line edits intact while accepting remote Firestore saves
+      setDraftInputs((prev) => {
+        const merged = { ...nextFromServer };
+        dirtyLineKeysRef.current.forEach((dirtyKey) => {
+          if (prev[dirtyKey]) merged[dirtyKey] = prev[dirtyKey];
+        });
+        return merged;
+      });
+    }
   }, [selectedDate, savedDoc?.id, savedDoc?.updatedAt, isApproved]);
 
   const computedRows = useMemo(() => {
@@ -470,6 +550,7 @@ export default function FgDailyStocktakePanel({
 
   const updateLineDraft = (lineKey, field, val) => {
     if (!canEditCounts) return;
+    dirtyLineKeysRef.current.add(lineKey);
     setDraftInputs((prev) => ({
       ...prev,
       [lineKey]: {
@@ -479,8 +560,29 @@ export default function FgDailyStocktakePanel({
     }));
   };
 
+  const stepLineDraft = (row, field, delta) => {
+    if (!canEditCounts) return;
+    dirtyLineKeysRef.current.add(row.lineKey);
+    setDraftInputs((prev) => {
+      const cur = prev[row.lineKey] || { cartons: '', looseUnits: '', notes: '' };
+      const currentRaw = cur[field];
+      const baseVal = isBlankVal(currentRaw)
+        ? 0
+        : Math.max(0, Number(currentRaw) || 0);
+      const nextVal = Math.max(0, baseVal + delta);
+      return {
+        ...prev,
+        [row.lineKey]: {
+          ...cur,
+          [field]: nextVal,
+        },
+      };
+    });
+  };
+
   const handleAutofillRow = (row) => {
     if (!canEditCounts) return;
+    dirtyLineKeysRef.current.add(row.lineKey);
     setDraftInputs((prev) => ({
       ...prev,
       [row.lineKey]: {
@@ -498,6 +600,7 @@ export default function FgDailyStocktakePanel({
       computedRows.forEach((r) => {
         const cur = next[r.lineKey] || { cartons: '', looseUnits: '', notes: '' };
         if (isBlankVal(cur.cartons) && isBlankVal(cur.looseUnits)) {
+          dirtyLineKeysRef.current.add(r.lineKey);
           next[r.lineKey] = {
             ...cur,
             cartons: r.expectedCartons ?? 0,
@@ -511,6 +614,7 @@ export default function FgDailyStocktakePanel({
 
   const handleClearAllActuals = () => {
     if (!canEditCounts) return;
+    dirtyLineKeysRef.current.clear();
     const next = {};
     computedRows.forEach((r) => {
       next[r.lineKey] = {
@@ -533,6 +637,7 @@ export default function FgDailyStocktakePanel({
         lines: computedRows.map(({ dayBreakdown, optionArtworkName, ...cleanLine }) => cleanLine),
         currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
+      dirtyLineKeysRef.current.clear();
       const st = res?.data?.stocktake;
       toast.success(
         st?.discrepancyCount > 0
@@ -1068,183 +1173,505 @@ export default function FgDailyStocktakePanel({
         </div>
       </div>
 
-      {/* SECTION 2: Separated Filters Strip & Categorized Actions Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs divide-y divide-slate-100">
-        {/* Zone 2A: Filters Only */}
-        <div className="p-3.5 flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="h-4 w-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث باسم المنتج أو التصميم...' : 'Search product or artwork name...'}
-              className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-teal-600 outline-none"
-            />
-          </div>
+      {/* SECTION 2: Actions Ribbon, Mobile QR Deep-Link, Mode Switcher & Collapsible Filters */}
+      {(() => {
+        const stocktakeFilterCount = [
+          searchTerm.trim() !== '',
+          lineFilter !== 'all',
+          statusFilter !== 'all',
+        ].filter(Boolean).length;
 
-          <select
-            value={lineFilter}
-            onChange={(e) => setLineFilter(e.target.value)}
-            className="min-w-[180px] px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
-          >
-            <option value="all">{isAr ? 'كل خطوط الإنتاج' : 'All Production Lines'}</option>
-            {categories.map((cat) => (
-              <option key={cat.key || cat.id} value={cat.key || cat.id}>
-                {isAr ? cat.nameAr : cat.nameEn || cat.nameAr}
-              </option>
-            ))}
-          </select>
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs divide-y divide-slate-100">
+            {/* Zone 2A: Secondary Utility Helpers, Mobile QR Deep-Link & Primary Commitment Buttons */}
+            <div className="px-3.5 py-3 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2.5">
+              {/* Secondary Tools Group */}
+              <div className="flex flex-wrap items-center gap-2">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((prev) => !prev)}
+                  activeCount={stocktakeFilterCount}
+                  isAr={isAr}
+                />
 
-          <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1 text-xs font-extrabold">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                statusFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {isAr ? `الكل (${stats.totalLines})` : `All (${stats.totalLines})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter((s) => (s === 'discrepant' ? 'all' : 'discrepant'))}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                statusFilter === 'discrepant'
-                  ? 'bg-rose-600 text-white shadow-2xs'
-                  : 'text-rose-700 hover:bg-rose-50'
-              }`}
-            >
-              {isAr ? `الفروقات (${stats.discrepancyCount})` : `Discrepancies (${stats.discrepancyCount})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter((s) => (s === 'uncounted' ? 'all' : 'uncounted'))}
-              className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                statusFilter === 'uncounted'
-                  ? 'bg-slate-800 text-white shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-200/70'
-              }`}
-            >
-              {isAr ? `بدون عد (${stats.uncountedCount})` : `Pending (${stats.uncountedCount})`}
-            </button>
-          </div>
-        </div>
+                <MobileDeepLinkQrButton
+                  targetUrl={stocktakeQrUrl}
+                  isAr={isAr}
+                  buttonLabelAr="QR جرد الموبايل"
+                  buttonLabelEn="Phone Count QR"
+                  titleAr={`امسح الكود لفتح جرد يوم ${selectedDate} على الموبايل`}
+                  titleEn={`Scan to count ${selectedDate} stocktake on your phone`}
+                  subtitleAr="يفتح شاشة الجرد الميداني للموبايل لهذا اليوم مباشرة، وأي حفظ من الهاتف يظهر على الديسكتوب فوراً."
+                  subtitleEn="Opens the mobile card-counting mode for this working day and syncs saved counts live back to desktop."
+                />
 
-        {/* Zone 2B: Secondary Utility Helpers vs Primary Commitment Buttons */}
-        <div className="px-3.5 py-3 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
-          {/* Secondary Tools Group */}
-          <div className="flex flex-wrap items-center gap-2">
-            {canEditCounts && (
-              <>
                 <button
                   type="button"
-                  onClick={handleFillRemainingExpected}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-teal-50 text-teal-800 border border-teal-200 text-xs font-bold transition cursor-pointer"
-                  title={isAr ? 'تعبئة الصفوف الفارغة فقط بالأرصدة المتوقعة' : 'Fill blank rows with Expected counts'}
+                  onClick={() => setIsMobileMode((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    isMobileMode
+                      ? 'bg-blue-50 text-blue-800 border-blue-300'
+                      : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                  title={isMobileMode ? (isAr ? 'التبديل لعرض الجدول' : 'Switch to Desktop Table') : (isAr ? 'التبديل لوضع الموبايل' : 'Switch to Mobile Card View')}
                 >
-                  <CopyCheck className="h-3.5 w-3.5 text-teal-600" />
-                  <span>{isAr ? 'تعبئة المتبقي بالمتوقع' : 'Fill Remaining'}</span>
+                  {isMobileMode ? <Monitor className="h-3.5 w-3.5 text-blue-600" /> : <Smartphone className="h-3.5 w-3.5 text-slate-500" />}
+                  <span>{isMobileMode ? (isAr ? 'جدول الديسكتوب' : 'Desktop Table') : (isAr ? 'وضع الموبايل' : 'Mobile View')}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleClearAllActuals}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold transition cursor-pointer"
+
+                {canEditCounts && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleFillRemainingExpected}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-teal-50 text-teal-800 border border-teal-200 text-xs font-bold transition cursor-pointer"
+                      title={isAr ? 'تعبئة الصفوف الفارغة فقط بالأرصدة المتوقعة' : 'Fill blank rows with Expected counts'}
+                    >
+                      <CopyCheck className="h-3.5 w-3.5 text-teal-600" />
+                      <span className="hidden sm:inline">{isAr ? 'تعبئة المتبقي بالمتوقع' : 'Fill Remaining'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearAllActuals}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold transition cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">{isAr ? 'تفريغ الكل' : 'Clear All'}</span>
+                    </button>
+                  </>
+                )}
+
+                {canExport && (
+                  <button
+                    type="button"
+                    onClick={handleExportSimplePdf}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-extrabold transition cursor-pointer"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-slate-600" />
+                    <span className="hidden sm:inline">
+                      {!savedDoc || isDiscrepancyDraft || stats.discrepancyCount > 0 || stats.uncountedCount > 0
+                        ? isAr ? 'تصدير PDF (مسودة)' : 'Export PDF (Draft)'
+                        : isAr ? 'تصدير PDF مبسط' : 'Export Simple PDF'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {/* Primary Actions Group */}
+              <div className="flex flex-wrap items-center gap-2">
+                {canEditCounts && (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleSaveStocktake}
+                    className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs font-black shadow-sm transition cursor-pointer disabled:opacity-50 ${
+                      stats.discrepancyCount > 0 || stats.uncountedCount > 0
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
+                  >
+                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    <span>
+                      {stats.discrepancyCount > 0 || stats.uncountedCount > 0
+                        ? isAr ? 'حفظ كمسودة (بها فروقات/متبقي)' : 'Save as Draft'
+                        : savedDoc
+                        ? isAr ? 'حفظ التعديلات' : 'Save Changes'
+                        : isAr ? 'حفظ الجرد المتطابق' : 'Save Stocktake'}
+                    </span>
+                  </button>
+                )}
+
+                {!isApproved && isGeneralAdmin && (
+                  <button
+                    type="button"
+                    disabled={stats.uncountedCount > 0}
+                    onClick={() => setApproveConfirmOpen(true)}
+                    title={stats.uncountedCount > 0 ? (isAr ? 'أكمل عد كل الأصناف أولاً' : 'Complete all counts first') : ''}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-sm transition cursor-pointer disabled:opacity-45"
+                  >
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>{isAr ? 'اعتماد الإدارة العامة وتسوية الفروقات' : 'General Admin Approve & Adjust'}</span>
+                  </button>
+                )}
+
+                {isApproved && isGeneralAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setReopenConfirmOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-black transition cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'إعادة فتح الجرد' : 'Reopen'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Zone 2B: Collapsible Filters Strip (Search + Production Line + Status Pills) */}
+            {isFiltersOpen && (
+              <div className="p-3.5 flex flex-wrap items-center gap-2.5 bg-white animate-in fade-in duration-150">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="h-4 w-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={isAr ? 'بحث باسم المنتج أو التصميم...' : 'Search product or artwork name...'}
+                    className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-blue-600 outline-none"
+                  />
+                </div>
+
+                <select
+                  value={lineFilter}
+                  onChange={(e) => setLineFilter(e.target.value)}
+                  className="min-w-[180px] px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'تفريغ الكل' : 'Clear All'}</span>
-                </button>
-              </>
+                  <option value="all">{isAr ? 'كل خطوط الإنتاج' : 'All Production Lines'}</option>
+                  {categories.map((cat) => (
+                    <option key={cat.key || cat.id} value={cat.key || cat.id}>
+                      {isAr ? cat.nameAr : cat.nameEn || cat.nameAr}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-100 p-1 gap-1 text-xs font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                      statusFilter === 'all' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {isAr ? `الكل (${stats.totalLines})` : `All (${stats.totalLines})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter((s) => (s === 'discrepant' ? 'all' : 'discrepant'))}
+                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                      statusFilter === 'discrepant'
+                        ? 'bg-rose-600 text-white shadow-2xs'
+                        : 'text-rose-700 hover:bg-rose-50'
+                    }`}
+                  >
+                    {isAr ? `الفروقات (${stats.discrepancyCount})` : `Discrepancies (${stats.discrepancyCount})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter((s) => (s === 'uncounted' ? 'all' : 'uncounted'))}
+                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                      statusFilter === 'uncounted'
+                        ? 'bg-slate-800 text-white shadow-2xs'
+                        : 'text-slate-600 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {isAr ? `بدون عد (${stats.uncountedCount})` : `Pending (${stats.uncountedCount})`}
+                  </button>
+                </div>
+
+                {stocktakeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setLineFilter('all');
+                      setStatusFilter('all');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'مسح' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
             )}
 
-            {canExport && (
-              <button
-                type="button"
-                onClick={handleExportSimplePdf}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-extrabold transition cursor-pointer"
-              >
-                <Printer className="h-3.5 w-3.5 text-slate-600" />
-                <span>
-                  {!savedDoc || isDiscrepancyDraft || stats.discrepancyCount > 0 || stats.uncountedCount > 0
-                    ? isAr ? 'تصدير PDF (مسودة)' : 'Export PDF (Draft)'
-                    : isAr ? 'تصدير PDF مبسط' : 'Export Simple PDF'}
+            {/* Zone 2C: Session Notes */}
+            <div className="px-3.5 py-2.5 flex flex-wrap items-center gap-3 text-xs bg-white">
+              <span className="font-bold text-slate-600 shrink-0">
+                {isAr ? 'ملاحظات عامة لمحضر الجرد:' : 'Session Remarks:'}
+              </span>
+              <input
+                type="text"
+                disabled={!canEditCounts}
+                value={sessionNotes}
+                onChange={(e) => setSessionNotes(e.target.value)}
+                placeholder={isAr ? 'أدخل أي ملاحظات عامة حول الجرد اليومي...' : 'Enter optional daily stocktake remarks...'}
+                className="flex-1 min-w-[220px] px-3 py-1.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white text-xs font-medium disabled:opacity-60"
+              />
+              {savedDoc?.jeId && (
+                <span className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[11px] font-bold">
+                  GL: {savedDoc.jeId}
                 </span>
-              </button>
-            )}
+              )}
+            </div>
           </div>
+        );
+      })()}
 
-          {/* Primary Actions Group */}
-          <div className="flex flex-wrap items-center gap-2">
-            {canEditCounts && (
+      {/* Main Content: On-Ground Mobile Card Mode vs Desktop Comparison Table */}
+      {isMobileMode ? (
+        <div className="space-y-3 pb-24">
+          {filteredRows.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 py-12 text-center text-slate-400 font-bold text-xs">
+              {isAr ? 'لا توجد أصناف مطابقة للعرض.' : 'No matching items to display.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {filteredRows.map((row, idx) => {
+                const prodTitle = isAr ? row.skuNameAr : row.skuNameEn || row.skuNameAr;
+                const optTitle = row.hasMultiOptions ? row.optionArtworkName : '';
+                const cat = categoryMap[row.productionLine];
+                const expSmart = formatClosureSmart(
+                  row.expectedSmallQty,
+                  row.packagingRatio,
+                  row.largeUnitName,
+                  row.smallUnit,
+                  isAr
+                );
+                const dayMovCount = row.dayBreakdown?.movements?.length || 0;
+
+                return (
+                  <div
+                    key={row.lineKey}
+                    className={`rounded-2xl border p-4 shadow-2xs space-y-3 transition ${
+                      row.isDiscrepant
+                        ? (row.varianceSmall || 0) < 0
+                          ? 'bg-rose-50/40 border-rose-300'
+                          : 'bg-sky-50/40 border-sky-300'
+                        : !row.isCounted
+                          ? 'bg-white border-slate-200'
+                          : 'bg-emerald-50/30 border-emerald-300'
+                    }`}
+                  >
+                    {/* Card Header */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[11px] font-mono font-bold text-slate-400">#{idx + 1}</span>
+                          <span className="font-black text-sm text-slate-900 leading-snug">{prodTitle}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {optTitle && (
+                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 font-bold">
+                              {optTitle}
+                            </span>
+                          )}
+                          {cat && (
+                            <span className="text-slate-500 font-semibold">
+                              {isAr ? cat.nameAr : cat.nameEn}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {!row.isCounted ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold shrink-0">
+                          <Clock className="h-3 w-3" />
+                          <span>{isAr ? 'بانتظار العد' : 'Pending'}</span>
+                        </span>
+                      ) : !row.isDiscrepant ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[11px] font-black shrink-0">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'متطابق ✓' : 'Matched ✓'}</span>
+                        </span>
+                      ) : (
+                        (() => {
+                          const varSmart = formatClosureSmart(
+                            Math.abs(row.varianceSmall || 0),
+                            row.packagingRatio,
+                            row.largeUnitName,
+                            row.smallUnit,
+                            isAr
+                          );
+                          const sign = (row.varianceSmall || 0) > 0 ? '+' : '-';
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-black font-mono shrink-0 ${
+                                (row.varianceSmall || 0) < 0
+                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                  : 'bg-sky-100 text-sky-800 border-sky-300'
+                              }`}
+                            >
+                              <AlertTriangle className="h-3 w-3" />
+                              <span>{sign}{varSmart.text}</span>
+                            </span>
+                          );
+                        })()
+                      )}
+                    </div>
+
+                    {/* Expected Closure + Quick Match Tap */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setActivePopover((prev) =>
+                            prev?.lineKey === row.lineKey ? null : { lineKey: row.lineKey, anchorRect: rect }
+                          );
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+                      >
+                        <span className="text-slate-500">{isAr ? 'المتوقع:' : 'Expected:'}</span>
+                        <span className="font-mono font-black text-slate-900">{expSmart.text}</span>
+                        {dayMovCount > 0 ? (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[9px] font-mono font-black">
+                            <ArrowLeftRight className="h-2.5 w-2.5" />
+                            {dayMovCount}
+                          </span>
+                        ) : (
+                          <Info className="h-3.5 w-3.5 text-slate-400" />
+                        )}
+                      </button>
+
+                      {canEditCounts && (
+                        <button
+                          type="button"
+                          onClick={() => handleAutofillRow(row)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-2xs transition cursor-pointer"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'مطابق للمتوقع' : 'Matches Expected'}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Big Touch Numeric Steppers */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <span className="text-[11px] font-bold text-slate-600 block">
+                          {row.largeUnitName}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={!canEditCounts}
+                            onClick={() => stepLineDraft(row, 'cartons', -1)}
+                            className="w-11 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center justify-center text-slate-700 disabled:opacity-40 cursor-pointer shrink-0"
+                            aria-label="Decrease Cartons"
+                          >
+                            <Minus className="h-4 w-4" />
+                          </button>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            min="0"
+                            step="1"
+                            disabled={!canEditCounts}
+                            placeholder={String(row.expectedCartons ?? 0)}
+                            value={isApproved ? row.actualCartons ?? '' : draftInputs[row.lineKey]?.cartons ?? ''}
+                            onChange={(e) => updateLineDraft(row.lineKey, 'cartons', e.target.value)}
+                            className="flex-1 min-w-0 h-11 px-2 border border-slate-300 rounded-xl text-center font-mono text-base font-black text-slate-900 placeholder:text-slate-300 bg-white focus:border-blue-600 outline-none disabled:bg-slate-100"
+                          />
+                          <button
+                            type="button"
+                            disabled={!canEditCounts}
+                            onClick={() => stepLineDraft(row, 'cartons', 1)}
+                            className="w-11 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center justify-center text-slate-700 disabled:opacity-40 cursor-pointer shrink-0"
+                            aria-label="Increase Cartons"
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {row.packagingRatio > 1 && (
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-bold text-slate-600 block">
+                            {row.smallUnit} ({isAr ? 'فرط' : 'Loose'})
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!canEditCounts}
+                              onClick={() => stepLineDraft(row, 'looseUnits', -1)}
+                              className="w-11 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center justify-center text-slate-700 disabled:opacity-40 cursor-pointer shrink-0"
+                              aria-label="Decrease Loose Units"
+                            >
+                              <Minus className="h-4 w-4" />
+                            </button>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              min="0"
+                              step="1"
+                              disabled={!canEditCounts}
+                              placeholder={String(row.expectedLooseUnits ?? 0)}
+                              value={isApproved ? row.actualLooseUnits ?? '' : draftInputs[row.lineKey]?.looseUnits ?? ''}
+                              onChange={(e) => updateLineDraft(row.lineKey, 'looseUnits', e.target.value)}
+                              className="flex-1 min-w-0 h-11 px-2 border border-slate-300 rounded-xl text-center font-mono text-base font-black text-slate-900 placeholder:text-slate-300 bg-white focus:border-blue-600 outline-none disabled:bg-slate-100"
+                            />
+                            <button
+                              type="button"
+                              disabled={!canEditCounts}
+                              onClick={() => stepLineDraft(row, 'looseUnits', 1)}
+                              className="w-11 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 flex items-center justify-center text-slate-700 disabled:opacity-40 cursor-pointer shrink-0"
+                              aria-label="Increase Loose Units"
+                            >
+                              <Plus className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Line Note */}
+                    <input
+                      type="text"
+                      disabled={!canEditCounts}
+                      value={isApproved ? row.notes || '' : draftInputs[row.lineKey]?.notes ?? ''}
+                      onChange={(e) => updateLineDraft(row.lineKey, 'notes', e.target.value)}
+                      placeholder={
+                        row.isDiscrepant
+                          ? isAr ? 'سبب الفرق (اختياري)...' : 'Variance reason...'
+                          : isAr ? 'ملاحظة الصنف...' : 'Item note...'
+                      }
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:border-blue-500 outline-none disabled:bg-slate-100"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Sticky Mobile Save Progress Bar */}
+          {canEditCounts && (
+            <div className="sticky bottom-3 z-30 mx-auto max-w-2xl bg-slate-900/95 backdrop-blur-md text-white rounded-2xl border border-slate-700 shadow-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs space-y-0.5">
+                <div className="font-black">
+                  {isAr
+                    ? `تم عد ${stats.countedCount} من ${stats.totalLines} صنف`
+                    : `Counted ${stats.countedCount} / ${stats.totalLines} items`}
+                </div>
+                <div className="text-[11px] text-slate-300 font-semibold">
+                  {stats.discrepancyCount > 0
+                    ? isAr ? `${stats.discrepancyCount} فرق مرصود` : `${stats.discrepancyCount} discrepancies`
+                    : stats.uncountedCount > 0
+                      ? isAr ? `متبقي ${stats.uncountedCount} بدون عد` : `${stats.uncountedCount} remaining`
+                      : isAr ? 'كل الأصناف متطابقة ✓' : 'All matched ✓'}
+                </div>
+              </div>
+
               <button
                 type="button"
                 disabled={isSaving}
                 onClick={handleSaveStocktake}
-                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs font-black shadow-sm transition cursor-pointer disabled:opacity-50 ${
+                className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs font-black shadow-md transition cursor-pointer disabled:opacity-50 ${
                   stats.discrepancyCount > 0 || stats.uncountedCount > 0
-                    ? 'bg-amber-600 hover:bg-amber-700'
-                    : 'bg-emerald-600 hover:bg-emerald-700'
+                    ? 'bg-amber-600 hover:bg-amber-500'
+                    : 'bg-blue-600 hover:bg-blue-500'
                 }`}
               >
                 {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                <span>
-                  {stats.discrepancyCount > 0 || stats.uncountedCount > 0
-                    ? isAr ? 'حفظ كمسودة (بها فروقات/متبقي)' : 'Save as Draft'
-                    : savedDoc
-                    ? isAr ? 'حفظ التعديلات' : 'Save Changes'
-                    : isAr ? 'حفظ الجرد المتطابق' : 'Save Stocktake'}
-                </span>
+                <span>{isAr ? 'حفظ التقدم والمزامنة' : 'Save Progress'}</span>
               </button>
-            )}
-
-            {!isApproved && isGeneralAdmin && (
-              <button
-                type="button"
-                disabled={stats.uncountedCount > 0}
-                onClick={() => setApproveConfirmOpen(true)}
-                title={stats.uncountedCount > 0 ? (isAr ? 'أكمل عد كل الأصناف أولاً' : 'Complete all counts first') : ''}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black shadow-sm transition cursor-pointer disabled:opacity-45"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                <span>{isAr ? 'اعتماد الإدارة العامة وتسوية الفروقات' : 'General Admin Approve & Adjust'}</span>
-              </button>
-            )}
-
-            {isApproved && isGeneralAdmin && (
-              <button
-                type="button"
-                onClick={() => setReopenConfirmOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-black transition cursor-pointer"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>{isAr ? 'إعادة فتح الجرد' : 'Reopen'}</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Zone 2C: Session Notes */}
-        <div className="px-3.5 py-2.5 flex flex-wrap items-center gap-3 text-xs bg-white">
-          <span className="font-bold text-slate-600 shrink-0">
-            {isAr ? 'ملاحظات عامة لمحضر الجرد:' : 'Session Remarks:'}
-          </span>
-          <input
-            type="text"
-            disabled={!canEditCounts}
-            value={sessionNotes}
-            onChange={(e) => setSessionNotes(e.target.value)}
-            placeholder={isAr ? 'أدخل أي ملاحظات عامة حول الجرد اليومي...' : 'Enter optional daily stocktake remarks...'}
-            className="flex-1 min-w-[220px] px-3 py-1.5 border border-slate-200 rounded-xl bg-slate-50 focus:bg-white text-xs font-medium disabled:opacity-60"
-          />
-          {savedDoc?.jeId && (
-            <span className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[11px] font-bold">
-              GL: {savedDoc.jeId}
-            </span>
+            </div>
           )}
         </div>
-      </div>
-
-      {/* Main Comparison Table */}
+      ) : (
+      /* Main Comparison Table */
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
@@ -1489,6 +1916,7 @@ export default function FgDailyStocktakePanel({
           </table>
         </div>
       </div>
+      )}
 
       {/* Portal Day Movements Tooltip */}
       {activePopoverRow &&

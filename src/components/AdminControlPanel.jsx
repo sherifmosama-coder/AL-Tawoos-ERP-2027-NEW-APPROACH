@@ -34,6 +34,7 @@ import { sanitizePackingOptionNameForSave } from '../utils/packingOptionUtils';
 import BackupRestoreHub from './admin/BackupRestoreHub';
 import FactoryResetHub from './admin/FactoryResetHub';
 import PeacockLoader from './PeacockLoader';
+import FilterToggleButton from './FilterToggleButton';
 import {
   STATIC_GRAPH_METADATA,
   resolveDynamicEntityRelations,
@@ -239,6 +240,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
   // --- LIVE USERS STATE ---
   const [usersList, setUsersList] = useState([]);
   const [userSearchTerm, setUserSearchTerm] = useState('');
+  const [isUserFiltersOpen, setIsUserFiltersOpen] = useState(false);
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [userForm, setUserForm] = useState({
@@ -378,6 +380,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
   const [warehousesList, setWarehousesList] = useState([]);
   const [suppliersList, setSuppliersList] = useState([]);
   const [warehouseSearchTerm, setWarehouseSearchTerm] = useState('');
+  const [isWarehouseFiltersOpen, setIsWarehouseFiltersOpen] = useState(false);
   const [warehouseModalOpen, setWarehouseModalOpen] = useState(false);
   const [editingWarehouse, setEditingWarehouse] = useState(null);
   const [warehouseForm, setWarehouseForm] = useState({
@@ -2735,25 +2738,39 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       {/* ========================================================================= */}
       {activeSubTab === 'users' && (
         <div className="space-y-4 animate-in fade-in duration-200">
-          <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-              <input
-                type="text"
-                placeholder={isAr ? 'بحث بالاسم، كود المستخدم، الإدارة...' : 'Search users by name, ID, department...'}
-                value={userSearchTerm}
-                onChange={(e) => setUserSearchTerm(e.target.value)}
-                className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+          <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <FilterToggleButton
+                isOpen={isUserFiltersOpen}
+                onClick={() => setIsUserFiltersOpen((prev) => !prev)}
+                activeCount={userSearchTerm.trim() ? 1 : 0}
+                isAr={isAr}
+                size="sm"
               />
+
+              <button
+                onClick={handleOpenCreateUser}
+                className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>{isAr ? 'تعريف مستخدم جديد' : 'Add New User'}</span>
+              </button>
             </div>
 
-            <button
-              onClick={handleOpenCreateUser}
-              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-            >
-              <UserPlus className="h-4 w-4" />
-              <span>{isAr ? 'تعريف مستخدم جديد' : 'Add New User'}</span>
-            </button>
+            {isUserFiltersOpen && (
+              <div className="pt-2 border-t border-slate-100">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث بالاسم، كود المستخدم، الإدارة...' : 'Search users by name, ID, department...'}
+                    value={userSearchTerm}
+                    onChange={(e) => setUserSearchTerm(e.target.value)}
+                    className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Users Table with Email & Module Badges */}
@@ -3304,25 +3321,39 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       {/* ========================================================================= */}
       {activeSubTab === 'warehouses' && (
         <div className="space-y-4 animate-in fade-in duration-200">
-          <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 max-w-md">
-              <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-              <input
-                type="text"
-                placeholder={isAr ? 'بحث باسم المستودع أو الكود...' : 'Search warehouse by name or code...'}
-                value={warehouseSearchTerm}
-                onChange={(e) => setWarehouseSearchTerm(e.target.value)}
-                className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+          <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <FilterToggleButton
+                isOpen={isWarehouseFiltersOpen}
+                onClick={() => setIsWarehouseFiltersOpen((prev) => !prev)}
+                activeCount={warehouseSearchTerm.trim() ? 1 : 0}
+                isAr={isAr}
+                size="sm"
               />
+
+              <button
+                onClick={handleOpenCreateWarehouse}
+                className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+              >
+                <Warehouse className="h-4 w-4" />
+                <span>{isAr ? 'إضافة مستودع جديد' : 'Add Warehouse'}</span>
+              </button>
             </div>
 
-            <button
-              onClick={handleOpenCreateWarehouse}
-              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-            >
-              <Warehouse className="h-4 w-4" />
-              <span>{isAr ? 'إضافة مستودع جديد' : 'Add Warehouse'}</span>
-            </button>
+            {isWarehouseFiltersOpen && (
+              <div className="pt-2 border-t border-slate-100">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث باسم المستودع أو الكود...' : 'Search warehouse by name or code...'}
+                    value={warehouseSearchTerm}
+                    onChange={(e) => setWarehouseSearchTerm(e.target.value)}
+                    className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Warehouses Table */}

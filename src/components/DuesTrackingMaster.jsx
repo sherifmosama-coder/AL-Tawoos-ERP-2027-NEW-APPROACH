@@ -38,15 +38,13 @@ import {
   Sparkles,
   History,
   Info,
-  ChevronDown,
-  ChevronUp,
-  SlidersHorizontal,
   Lock,
   ArrowRightLeft,
   Vault
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
 import AdaptiveSelect from './banks/AdaptiveSelect';
+import FilterToggleButton from './FilterToggleButton';
 import WhtNotePrintSlip from './WhtNotePrintSlip';
 import SupplierPaymentPrintSlip from './SupplierPaymentPrintSlip';
 import AttachmentViewerModal from './AttachmentViewerModal';
@@ -1404,6 +1402,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   }
 
   const activeSupplierFiltersCount = [
+    searchTerm.trim(),
     selectedSupplierFilter,
     docTypeFilter !== 'all' ? docTypeFilter : '',
     statusFilter !== 'all' ? statusFilter : '',
@@ -1823,9 +1822,22 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       )}
                     </div>
 
-                    {/* Quick Search + Collapsed-by-Default Filters Button */}
-                    <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
-                    <div className="relative min-w-[200px] sm:w-64">
+                    {/* Collapsed-by-Default Filter Toggler */}
+                    <div className="flex flex-wrap items-center gap-2 ms-auto">
+                      <FilterToggleButton
+                        size="sm"
+                        isOpen={showFiltersDrawer}
+                        onClick={() => setShowFiltersDrawer((v) => !v)}
+                        activeCount={activeSupplierFiltersCount}
+                        isAr={isAr}
+                      />
+                    </div>
+                  </div>
+
+                {/* Collapsible Filter Drawer (including Search + All Advanced Filters) */}
+                {showFiltersDrawer && (
+                  <div className="pt-3 border-t border-slate-200/80 space-y-3 animate-in fade-in duration-100">
+                    <div className="relative w-full">
                       <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-3.5 w-3.5" />
                       <input
                         type="text"
@@ -1839,32 +1851,6 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                         className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowFiltersDrawer((v) => !v)}
-                      aria-expanded={showFiltersDrawer}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
-                        showFiltersDrawer || activeSupplierFiltersCount > 0
-                          ? 'bg-blue-50 text-blue-800 border-blue-300'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'تصفية متقدمة' : 'Filters'}</span>
-                      {activeSupplierFiltersCount > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white font-mono text-[10px]">
-                          {activeSupplierFiltersCount}
-                        </span>
-                      )}
-                      {showFiltersDrawer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Collapsible Filter Drawer */}
-                {showFiltersDrawer && (
-                  <div className="pt-3 border-t border-slate-200/80 space-y-3 animate-in fade-in duration-100">
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
                       <div className="lg:col-span-2">
                         <label className="block text-[11px] font-bold text-slate-600 mb-1">

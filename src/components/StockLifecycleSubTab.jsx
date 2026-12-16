@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
 import { isUsableWarehouse, matchWarehouse, getWarehouseDisplayName } from '../utils/warehouseClassifier';
 import { resolveItemOrLotCost } from '../utils/stockResolver';
 
@@ -59,6 +60,7 @@ export default function StockLifecycleSubTab({
   // =========================================================================
   // 1. FILTER STATES
   // =========================================================================
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [selectedItemCode, setSelectedItemCode] = useState('all');
@@ -1118,11 +1120,84 @@ export default function StockLifecycleSubTab({
       </div>
 
       {/* ===================================================================== */}
-      {/* B. MULTI-DIMENSIONAL CRITERIA FILTER BAR                              */}
+      {/* B. COLLAPSIBLE MULTI-DIMENSIONAL CRITERIA FILTER BAR                  */}
       {/* ===================================================================== */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3.5 print:hidden">
-        {/* Row 1: Material, Variant, Lot, and Warehouse */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {(() => {
+        const lcFilterCount = [
+          tableSearchQuery.trim() !== '',
+          selectedItemCode !== 'all',
+          selectedVariantCode !== 'all',
+          selectedLotNumber !== 'all',
+          selectedWarehouse !== 'all',
+          selectedUser !== 'all',
+          selectedMovementType !== 'all',
+          Boolean(startDate || endDate),
+        ].filter(Boolean).length;
+
+        return (
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3.5 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-700">
+                  {isAr ? 'سجل حركات دورة حياة المخزون' : 'Inventory Lifecycle Ledger'}
+                </span>
+                {lcFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="py-1 px-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  size="sm"
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={lcFilterCount}
+                  isAr={isAr}
+                />
+
+                <button
+                  type="button"
+                  onClick={handleExportToExcel}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title={isAr ? 'تصدير إلى ملف إكسيل' : 'Export to Excel'}
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'إكسيل' : 'Excel'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handlePrintLandscape}
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title={isAr ? 'طباعة تقرير بالعرض' : 'Print Landscape Report'}
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'طباعة' : 'Print'}</span>
+                </button>
+              </div>
+            </div>
+
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-3.5 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="h-3.5 w-3.5 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={tableSearchQuery}
+                    onChange={(e) => setTableSearchQuery(e.target.value)}
+                    placeholder={isAr ? 'بحث برقم المستند، الصنف، اللوط...' : 'Search doc#, item, lot...'}
+                    className="w-full ps-9 pe-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 focus:bg-white transition"
+                  />
+                </div>
+                {/* Row 1: Material, Variant, Lot, and Warehouse */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* 1. Raw Material Selector */}
           <div>
             <label className="block text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1">
@@ -1289,8 +1364,7 @@ export default function StockLifecycleSubTab({
         <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
           {/* Quick Movement Type Chips */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-bold text-slate-500 flex items-center gap-1 me-1">
-              <Filter className="h-3.5 w-3.5" />
+            <span className="text-xs font-bold text-slate-500 me-1">
               <span>{isAr ? 'نوع الحركة:' : 'Type:'}</span>
             </span>
             {[
@@ -1319,42 +1393,12 @@ export default function StockLifecycleSubTab({
               </button>
             ))}
           </div>
-
-          {/* Search Box & Export Buttons */}
-          <div className="flex items-center gap-2">
-            <div className="relative min-w-[200px]">
-              <Search className="h-3.5 w-3.5 absolute start-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={tableSearchQuery}
-                onChange={(e) => setTableSearchQuery(e.target.value)}
-                placeholder={isAr ? 'بحث برقم المستند، الصنف، اللوط...' : 'Search doc#, item, lot...'}
-                className="w-full ps-8 pe-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={handleExportToExcel}
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title={isAr ? 'تصدير إلى ملف إكسيل' : 'Export to Excel'}
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>{isAr ? 'إكسيل' : 'Excel'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handlePrintLandscape}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title={isAr ? 'طباعة تقرير بالعرض' : 'Print Landscape Report'}
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span>{isAr ? 'طباعة' : 'Print'}</span>
-            </button>
-          </div>
         </div>
+        </div>
+        )}
       </div>
+        );
+      })()}
 
       {/* Mode Perspective Indicator Banner */}
       <div className="p-3 rounded-2xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs bg-indigo-50/70 border-indigo-200 text-indigo-950">

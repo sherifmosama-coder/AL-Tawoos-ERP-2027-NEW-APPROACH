@@ -53,6 +53,7 @@ import {
 import PricingStrategiesModal, { PricingStrategyBadge } from './PricingStrategiesModal';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
 import PricePeriodAuditModal from './PricePeriodAuditModal';
 import {
   DEFAULT_PRICING_STRATEGIES,
@@ -141,6 +142,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
   const [loading, setLoading] = useState(true);
 
   // Filters State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [clientFilter, setClientFilter] = useState('all');
   const [strategyFilter, setStrategyFilter] = useState('all');
@@ -709,129 +711,153 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
         </div>
       </div>
 
-      {/* Main Control Bar */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          {/* Search Box */}
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث بالكود، العميل، الاستراتيجية، أو الملاحظات...' : 'Search code, client, strategy...'}
-              className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+      {/* Main Control Bar with Collapsible Filters */}
+      {(() => {
+        const plFilterCount = [
+          searchQuery.trim() !== '',
+          clientFilter !== 'all',
+          strategyFilter !== 'all',
+          typeFilter !== 'all',
+          statusFilter !== 'all',
+        ].filter(Boolean).length;
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Non-prominent Strategies Configuration Button */}
-            <button
-              type="button"
-              onClick={() => setIsStratModalOpen(true)}
-              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title={isAr ? 'تخصيص استراتيجيات وبطاقات التسعير' : 'Configure Pricing Strategies'}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-              <span>{isAr ? 'إعداد الاستراتيجيات' : 'Strategies'}</span>
-            </button>
+        return (
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-700">
+                  {isAr ? `قوائم الأسعار (${filteredPriceLists.length})` : `Price Lists (${filteredPriceLists.length})`}
+                </span>
+                {plFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientFilter('all');
+                      setStrategyFilter('all');
+                      setTypeFilter('all');
+                      setStatusFilter('all');
+                      setSearchQuery('');
+                    }}
+                    className="text-rose-600 hover:text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
 
-            {/* Primary New Period Button */}
-            <button
-              type="button"
-              onClick={handleOpenNewPeriod}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isAr ? 'إضافة فترة أسعار جديدة' : 'New Price Period'}</span>
-            </button>
-          </div>
-        </div>
+              {/* Action Buttons */}
+              <div className="flex items-center gap-2 flex-wrap shrink-0 ms-auto">
+                <FilterToggleButton
+                  size="sm"
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={plFilterCount}
+                  isAr={isAr}
+                />
 
-        {/* Filters Row */}
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 text-xs">
-          {/* Client Filter (SearchableSelect) */}
-          <div className="flex items-center gap-1.5 w-56 sm:w-64 min-w-0 shrink-0">
-            <span className="text-slate-400 font-bold shrink-0">{isAr ? 'العميل:' : 'Client:'}</span>
-            <div className="flex-1 min-w-0">
-              <SearchableSelect
-                value={clientFilter}
-                onChange={(val) => setClientFilter(val || 'all')}
-                options={filterClientOptions}
-                placeholder={isAr ? 'جميع العملاء (كافة النطاقات)' : 'All Clients / Scopes'}
-                isAr={isAr}
-                className="w-full text-xs font-bold"
-                emptyText={isAr ? 'لا يوجد عميل مطابق' : 'No matching client'}
-              />
+                {/* Non-prominent Strategies Configuration Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsStratModalOpen(true)}
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title={isAr ? 'تخصيص استراتيجيات وبطاقات التسعير' : 'Configure Pricing Strategies'}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                  <span>{isAr ? 'إعداد الاستراتيجيات' : 'Strategies'}</span>
+                </button>
+
+                {/* Primary New Period Button */}
+                <button
+                  type="button"
+                  onClick={handleOpenNewPeriod}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isAr ? 'إضافة فترة أسعار جديدة' : 'New Price Period'}</span>
+                </button>
+              </div>
             </div>
-          </div>
 
-          {/* Strategy Filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 font-bold">{isAr ? 'الاستراتيجية:' : 'Strategy:'}</span>
-            <select
-              value={strategyFilter}
-              onChange={(e) => setStrategyFilter(e.target.value)}
-              className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-            >
-              <option value="all">{isAr ? 'جميع الاستراتيجيات' : 'All Strategies'}</option>
-              {strategies.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {isAr ? s.nameAr : s.nameEn}
-                </option>
-              ))}
-            </select>
-          </div>
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={isAr ? 'بحث بالكود، العميل، الاستراتيجية، أو الملاحظات...' : 'Search code, client, strategy...'}
+                    className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
 
-          {/* Type Filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 font-bold">{isAr ? 'النوع:' : 'Type:'}</span>
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-            >
-              <option value="all">{isAr ? 'رسمي وعروض' : 'All Types'}</option>
-              <option value="official">{isAr ? 'رسمي (Official)' : 'Official'}</option>
-              <option value="promotional">{isAr ? 'عرض ترويجي (Promotional)' : 'Promotional'}</option>
-            </select>
-          </div>
+                {/* Filters Row */}
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="flex items-center gap-1.5 w-56 sm:w-64 min-w-0 shrink-0">
+                    <span className="text-slate-400 font-bold shrink-0">{isAr ? 'العميل:' : 'Client:'}</span>
+                    <div className="flex-1 min-w-0">
+                      <SearchableSelect
+                        value={clientFilter}
+                        onChange={(val) => setClientFilter(val || 'all')}
+                        options={filterClientOptions}
+                        placeholder={isAr ? 'جميع العملاء (كافة النطاقات)' : 'All Clients / Scopes'}
+                        isAr={isAr}
+                        className="w-full text-xs font-bold"
+                        emptyText={isAr ? 'لا يوجد عميل مطابق' : 'No matching client'}
+                      />
+                    </div>
+                  </div>
 
-          {/* Status Filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 font-bold">{isAr ? 'الحالة:' : 'Status:'}</span>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-            >
-              <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-              <option value="active">{isAr ? 'ساري حالياً' : 'Active Now'}</option>
-              <option value="draft">{isAr ? 'مسودات قيد الإعداد' : 'Drafts'}</option>
-              <option value="upcoming">{isAr ? 'مستقبلي' : 'Upcoming'}</option>
-              <option value="expired">{isAr ? 'منتهي ومغلق' : 'Expired / Closed'}</option>
-            </select>
-          </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400 font-bold">{isAr ? 'الاستراتيجية:' : 'Strategy:'}</span>
+                    <select
+                      value={strategyFilter}
+                      onChange={(e) => setStrategyFilter(e.target.value)}
+                      className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">{isAr ? 'جميع الاستراتيجيات' : 'All Strategies'}</option>
+                      {strategies.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {isAr ? s.nameAr : s.nameEn}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-          {(clientFilter !== 'all' || strategyFilter !== 'all' || typeFilter !== 'all' || statusFilter !== 'all' || searchQuery) && (
-            <button
-              type="button"
-              onClick={() => {
-                setClientFilter('all');
-                setStrategyFilter('all');
-                setTypeFilter('all');
-                setStatusFilter('all');
-                setSearchQuery('');
-              }}
-              className="ms-auto text-rose-600 hover:text-rose-800 text-xs font-bold hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}</span>
-            </button>
-          )}
-        </div>
-      </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400 font-bold">{isAr ? 'النوع:' : 'Type:'}</span>
+                    <select
+                      value={typeFilter}
+                      onChange={(e) => setTypeFilter(e.target.value)}
+                      className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">{isAr ? 'رسمي وعروض' : 'All Types'}</option>
+                      <option value="official">{isAr ? 'رسمي (Official)' : 'Official'}</option>
+                      <option value="promotional">{isAr ? 'عرض ترويجي (Promotional)' : 'Promotional'}</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400 font-bold">{isAr ? 'الحالة:' : 'Status:'}</span>
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                      <option value="active">{isAr ? 'ساري حالياً' : 'Active Now'}</option>
+                      <option value="draft">{isAr ? 'مسودات قيد الإعداد' : 'Drafts'}</option>
+                      <option value="upcoming">{isAr ? 'مستقبلي' : 'Upcoming'}</option>
+                      <option value="expired">{isAr ? 'منتهي ومغلق' : 'Expired / Closed'}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Master Periods Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">

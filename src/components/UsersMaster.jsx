@@ -23,6 +23,7 @@ import {
   Building
 } from 'lucide-react';
 import { getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
+import FilterToggleButton from './FilterToggleButton';
 
 const MODULES_LIST = [
   { id: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
@@ -52,6 +53,7 @@ export default function UsersMaster({ currentUser = {}, permissions = {} }) {
   const [users, setUsers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUserId, setEditingUserId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -270,38 +272,50 @@ export default function UsersMaster({ currentUser = {}, permissions = {} }) {
       </div>
 
       {/* Filter and Action Bar */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1 max-w-xl">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث بالاسم، البريد، الكود، أو الإدارة...' : 'Search by name, email, ID or dept...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
-          </div>
+      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={(searchTerm.trim() ? 1 : 0) + (roleFilter !== 'all' ? 1 : 0)}
+            isAr={isAr}
+            size="sm"
+          />
 
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 font-semibold focus:outline-none cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كافة الأدوار' : 'All Roles'}</option>
-            <option value="general_admin">{isAr ? 'مسؤول عام (Admin)' : 'General Admin'}</option>
-            <option value="standard">{isAr ? 'مستخدم تشغيلي' : 'Standard User'}</option>
-          </select>
+          {isGeneralAdmin && (
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'تعريف مستخدم جديد' : 'Add User'}</span>
+            </button>
+          )}
         </div>
 
-        {isGeneralAdmin && (
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'تعريف مستخدم جديد' : 'Add User'}</span>
-          </button>
+        {isFiltersOpen && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+              <input
+                type="text"
+                placeholder={isAr ? 'بحث بالاسم، البريد، الكود، أو الإدارة...' : 'Search by name, email, ID or dept...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 font-semibold focus:outline-none cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كافة الأدوار' : 'All Roles'}</option>
+              <option value="general_admin">{isAr ? 'مسؤول عام (Admin)' : 'General Admin'}</option>
+              <option value="standard">{isAr ? 'مستخدم تشغيلي' : 'Standard User'}</option>
+            </select>
+          </div>
         )}
       </div>
 

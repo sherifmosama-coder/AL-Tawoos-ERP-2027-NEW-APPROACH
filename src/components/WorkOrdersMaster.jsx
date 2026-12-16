@@ -108,6 +108,7 @@ import {
 } from 'lucide-react';
 import { useRecordComments } from '../context/CommentContext';
 import { RowCommentButton } from './comments';
+import FilterToggleButton from './FilterToggleButton';
 import { 
   getStoredPalletThermalConfig, 
   saveStoredPalletThermalConfig, 
@@ -411,6 +412,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const [inspectPalletModal, setInspectPalletModal] = useState(null);
   const [waitingMaterialsPromptModal, setWaitingMaterialsPromptModal] = useState(null);
 
+  const [isPlanFiltersOpen, setIsPlanFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [productFilter, setProductFilter] = useState('all');
@@ -9923,119 +9925,146 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             </div>
           )}
 
-          {/* Multi-Filter & Search Bar for Production Plan */}
-          <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex-1 min-w-[220px] relative">
-              <Search className="h-4 w-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث برقم الأمر أو اسم المنتج أو الكود...' : 'Search by order #, product name, code...'}
-                className="w-full ps-9 pe-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none transition"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
-                  className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+          {/* Collapsible Multi-Filter & Search Bar for Production Plan */}
+          {(() => {
+            const woFilterCount = [
+              searchTerm.trim() !== '',
+              productFilter !== 'all',
+              priorityFilter !== 'all',
+              statusFilter !== 'all',
+              Boolean(filterDateFrom || filterDateTo),
+            ].filter(Boolean).length;
 
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Product Filter (Replaces Line Filter) */}
-              <div className="w-48 sm:w-56">
-                <SearchableSelect
-                  value={productFilter === 'all' ? '' : productFilter}
-                  onChange={(val) => setProductFilter(val || 'all')}
-                  options={availableFilterProducts.map((p) => ({
-                    value: p.id,
-                    label: isAr ? p.nameAr : (p.nameEn || p.nameAr),
-                    sublabel: p.id,
-                  }))}
-                  placeholder={isAr ? 'جميع المنتجات' : 'All Products'}
-                  isAr={isAr}
-                />
-              </div>
+            return (
+              <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-slate-600 font-bold">
+                    <span>{isAr ? 'أوامر التشغيل والخطة' : 'Work Orders & Production Plan'}</span>
+                    {woFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm('');
+                          setProductFilter('all');
+                          setPriorityFilter('all');
+                          setStatusFilter('all');
+                          setFilterDateFrom('');
+                          setFilterDateTo('');
+                        }}
+                        className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                        title={isAr ? 'إعادة ضبط كافة الفلاتر' : 'Reset All Filters'}
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                      </button>
+                    )}
+                  </div>
 
-              {/* Date Range Filter */}
-              <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200 text-xs">
-                <Calendar className="h-3.5 w-3.5 text-slate-400 ms-1 shrink-0" />
-                <input
-                  type="date"
-                  value={filterDateFrom}
-                  onChange={(e) => setFilterDateFrom(e.target.value)}
-                  className="bg-transparent text-[11px] font-bold font-mono text-slate-800 focus:outline-none py-0.5 px-1"
-                  title={isAr ? 'من تاريخ' : 'From Date'}
-                />
-                <ArrowRight className="h-3.5 w-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
-                <input
-                  type="date"
-                  value={filterDateTo}
-                  onChange={(e) => setFilterDateTo(e.target.value)}
-                  className="bg-transparent text-[11px] font-bold font-mono text-slate-800 focus:outline-none py-0.5 px-1"
-                  title={isAr ? 'إلى تاريخ' : 'To Date'}
-                />
-                {(filterDateFrom || filterDateTo) && (
-                  <button
-                    type="button"
-                    onClick={() => { setFilterDateFrom(''); setFilterDateTo(''); }}
-                    className="p-0.5 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-200 transition shrink-0"
-                    title={isAr ? 'إلغاء فلتر التاريخ' : 'Clear Date Filter'}
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
+                  <FilterToggleButton
+                    size="sm"
+                    isOpen={isPlanFiltersOpen}
+                    onClick={() => setIsPlanFiltersOpen((v) => !v)}
+                    activeCount={woFilterCount}
+                    isAr={isAr}
+                  />
+                </div>
+
+                {isPlanFiltersOpen && (
+                  <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5 animate-in fade-in duration-150">
+                    <div className="flex-1 min-w-[220px] relative">
+                      <Search className="h-4 w-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder={isAr ? 'بحث برقم الأمر أو اسم المنتج أو الكود...' : 'Search by order #, product name, code...'}
+                        className="w-full ps-9 pe-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none transition"
+                      />
+                      {searchTerm && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchTerm('')}
+                          className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="w-48 sm:w-56">
+                        <SearchableSelect
+                          value={productFilter === 'all' ? '' : productFilter}
+                          onChange={(val) => setProductFilter(val || 'all')}
+                          options={availableFilterProducts.map((p) => ({
+                            value: p.id,
+                            label: isAr ? p.nameAr : (p.nameEn || p.nameAr),
+                            sublabel: p.id,
+                          }))}
+                          placeholder={isAr ? 'جميع المنتجات' : 'All Products'}
+                          isAr={isAr}
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200 text-xs">
+                        <Calendar className="h-3.5 w-3.5 text-slate-400 ms-1 shrink-0" />
+                        <input
+                          type="date"
+                          value={filterDateFrom}
+                          onChange={(e) => setFilterDateFrom(e.target.value)}
+                          className="bg-transparent text-[11px] font-bold font-mono text-slate-800 focus:outline-none py-0.5 px-1"
+                          title={isAr ? 'من تاريخ' : 'From Date'}
+                        />
+                        <ArrowRight className="h-3.5 w-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
+                        <input
+                          type="date"
+                          value={filterDateTo}
+                          onChange={(e) => setFilterDateTo(e.target.value)}
+                          className="bg-transparent text-[11px] font-bold font-mono text-slate-800 focus:outline-none py-0.5 px-1"
+                          title={isAr ? 'إلى تاريخ' : 'To Date'}
+                        />
+                        {(filterDateFrom || filterDateTo) && (
+                          <button
+                            type="button"
+                            onClick={() => { setFilterDateFrom(''); setFilterDateTo(''); }}
+                            className="p-0.5 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-200 transition shrink-0"
+                            title={isAr ? 'إلغاء فلتر التاريخ' : 'Clear Date Filter'}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      <select
+                        value={priorityFilter}
+                        onChange={(e) => setPriorityFilter(e.target.value)}
+                        className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="all">{isAr ? 'جميع الأولويات' : 'All Priorities'}</option>
+                        <option value="urgent">{isAr ? 'مستعجل' : 'Urgent'}</option>
+                        <option value="important">{isAr ? 'مهم' : 'Important'}</option>
+                        <option value="prep_and_run">{isAr ? 'تجهيز وتشغيل' : 'Prep & Run'}</option>
+                        <option value="prep_only">{isAr ? 'تجهيز فقط' : 'Prep Only'}</option>
+                        <option value="today">{isAr ? 'خلال اليوم' : 'Today'}</option>
+                      </select>
+
+                      <select
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                        className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                        <option value="scheduled">{isAr ? 'مجدول' : 'Scheduled'}</option>
+                        <option value="in_progress">{isAr ? 'قيد التشغيل' : 'In Progress'}</option>
+                        <option value="paused">{isAr ? 'متوقف مؤقتاً' : 'Paused'}</option>
+                        <option value="completed">{isAr ? 'مكتمل' : 'Completed'}</option>
+                      </select>
+                    </div>
+                  </div>
                 )}
               </div>
-
-              <select
-                value={priorityFilter}
-                onChange={(e) => setPriorityFilter(e.target.value)}
-                className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="all">{isAr ? 'جميع الأولويات' : 'All Priorities'}</option>
-                <option value="urgent">{isAr ? 'مستعجل' : 'Urgent'}</option>
-                <option value="important">{isAr ? 'مهم' : 'Important'}</option>
-                <option value="prep_and_run">{isAr ? 'تجهيز وتشغيل' : 'Prep & Run'}</option>
-                <option value="prep_only">{isAr ? 'تجهيز فقط' : 'Prep Only'}</option>
-                <option value="today">{isAr ? 'خلال اليوم' : 'Today'}</option>
-              </select>
-
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-                <option value="scheduled">{isAr ? 'مجدول' : 'Scheduled'}</option>
-                <option value="in_progress">{isAr ? 'قيد التشغيل' : 'In Progress'}</option>
-                <option value="paused">{isAr ? 'متوقف مؤقتاً' : 'Paused'}</option>
-                <option value="completed">{isAr ? 'مكتمل' : 'Completed'}</option>
-              </select>
-
-              {(searchTerm || productFilter !== 'all' || priorityFilter !== 'all' || statusFilter !== 'all' || filterDateFrom || filterDateTo) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchTerm('');
-                    setProductFilter('all');
-                    setPriorityFilter('all');
-                    setStatusFilter('all');
-                    setFilterDateFrom('');
-                    setFilterDateTo('');
-                  }}
-                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
-                  title={isAr ? 'إعادة ضبط كافة الفلاتر' : 'Reset All Filters'}
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
-                </button>
-              )}
-            </div>
-          </div>
+            );
+          })()}
 
           {/* ================================================================= */}
           {/* ERA 1: PRESENT (الحاضر: اليوم أو يوم العمل القادم عند الإغلاق)    */}

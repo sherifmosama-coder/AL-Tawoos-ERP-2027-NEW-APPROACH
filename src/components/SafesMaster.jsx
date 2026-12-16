@@ -29,6 +29,7 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
+import FilterToggleButton from './FilterToggleButton.jsx';
 
 const SAFE_COLORS = [
   { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-blue-600', borderClass: 'border-blue-500' },
@@ -49,6 +50,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
   const [usersList, setUsersList] = useState([]);
   const [treasuryConfig, setTreasuryConfig] = useState({ generalAuthorizerUserIds: [] });
   const [searchTerm, setSearchTerm] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -390,35 +392,45 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
       {/* SECTION 2: Physical Safes Registry Grid */}
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[240px] max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث بكود أو اسم الخزينة...' : 'Search by code or vault name...'}
-              className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-            />
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={searchTerm.trim() ? 1 : 0}
+            isAr={isAr}
+            size="sm"
+          />
 
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-bold text-slate-500">
-              {filteredSafes.length} {isAr ? 'خزينة مسجلة' : 'vaults found'}
-            </span>
+          <span className="text-xs font-bold text-slate-500">
+            {filteredSafes.length} {isAr ? 'خزينة مسجلة' : 'vaults found'}
+          </span>
 
-            {isGeneralAdmin && (
-              <button
-                type="button"
-                onClick={handleOpenCreateSafe}
-                className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{isAr ? 'إنشاء خزينة جديدة +' : 'Create Vault +'}</span>
-              </button>
-            )}
-          </div>
+          {isGeneralAdmin && (
+            <button
+              type="button"
+              onClick={handleOpenCreateSafe}
+              className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'إنشاء خزينة جديدة +' : 'Create Vault +'}</span>
+            </button>
+          )}
         </div>
+
+        {isFiltersOpen && (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'بحث بكود أو اسم الخزينة...' : 'Search by code or vault name...'}
+                className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredSafes.map((safe) => {

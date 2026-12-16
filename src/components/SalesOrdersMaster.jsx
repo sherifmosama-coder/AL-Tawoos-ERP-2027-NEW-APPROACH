@@ -16,7 +16,6 @@ import {
   ShoppingCart,
   Plus,
   Search,
-  Filter,
   Calendar,
   Clock,
   Layers,
@@ -81,6 +80,7 @@ import RetailSettlementModal from './RetailSettlementModal';
 import StandardRetailListModal from './StandardRetailListModal';
 import ClientProfileModal from './ClientProfileModal';
 import PeacockLoader from './PeacockLoader';
+import FilterToggleButton from './FilterToggleButton';
 import SplitDocChip from './shared/SplitDocChip';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton';
@@ -1288,6 +1288,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
   const activeFiltersCount = useMemo(() => {
     let cnt = 0;
+    if (searchTerm.trim()) cnt++;
     if (clientFilter !== 'all') cnt++;
     if (orderTypeFilter !== 'all') cnt++;
     if (confirmationFilter !== 'all') cnt++;
@@ -1300,6 +1301,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     if (groupBy !== 'none') cnt++;
     return cnt;
   }, [
+    searchTerm,
     clientFilter,
     orderTypeFilter,
     confirmationFilter,
@@ -1538,23 +1540,11 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
         );
       })()}
 
-      {/* Main Action & Search Toolbar (Filter Bar Hidden Until Toggled) */}
+      {/* Main Action & Filter Toggle Toolbar (Search + Filters Collapsed by Default) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Search Input */}
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث بالمسلسل (#0001)، العميل، الفرع، أمر الشراء PO، الملاحظات...' : 'Search by serial (#0001), client, branch, PO #, notes...'}
-              className="w-full ps-10 pe-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:bg-white transition"
-            />
-          </div>
-
           {/* Grouped Action Controls Ordered by Operational Importance */}
-          <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1 rounded-2xl border border-slate-200/80">
+          <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1 rounded-2xl border border-slate-200/80 ms-auto">
             {/* 1. Primary Action: New Sales Order */}
             {canCreateSalesOrder && (
               <button
@@ -1615,33 +1605,32 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
               </button>
             )}
 
-            {/* 5. Filter Bar Toggler */}
-            <button
-              type="button"
+            {/* 5. Unified Icon-Only Filter Bar Toggler */}
+            <FilterToggleButton
+              isOpen={isFiltersOpen}
               onClick={() => setIsFiltersOpen((prev) => !prev)}
-              aria-expanded={isFiltersOpen}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                isFiltersOpen
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-              }`}
-              title={isFiltersOpen ? (isAr ? 'إخفاء شريط الفلاتر' : 'Hide Filters') : (isAr ? 'إظهار شريط الفلاتر' : 'Show Filters')}
-            >
-              <Filter className={`w-3.5 h-3.5 ${isFiltersOpen ? 'text-emerald-400' : 'text-slate-500'}`} />
-              <span>{isAr ? 'تصفية' : 'Filters'}</span>
-              {activeFiltersCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-emerald-500 text-white font-mono text-[10px] font-black">
-                  {activeFiltersCount}
-                </span>
-              )}
-            </button>
+              activeCount={activeFiltersCount}
+              isAr={isAr}
+            />
           </div>
         </div>
 
-        {/* Collapsible Dropdown Filters Row & Date Range Sub-Bar */}
+        {/* Collapsible Search, Dropdown Filters Row & Date Range Sub-Bar */}
         {isFiltersOpen && (
           <>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 xl:grid-cols-8 gap-2 pt-2.5 border-t border-slate-100 text-xs animate-in fade-in duration-150">
+        <div className="pt-2.5 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+          <div className="relative w-full">
+            <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={isAr ? 'بحث بالمسلسل (#0001)، العميل، الفرع، أمر الشراء PO، الملاحظات...' : 'Search by serial (#0001), client, branch, PO #, notes...'}
+              className="w-full ps-10 pe-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white transition"
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 xl:grid-cols-8 gap-2 pt-1 text-xs animate-in fade-in duration-150">
           {/* 1. Client SearchableSelect */}
           <div className="lg:col-span-2">
             <SearchableSelect

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import PeacockLoader from './PeacockLoader';
 import FolderTabs from './FolderTabs';
+import FilterToggleButton from './FilterToggleButton';
 import {
   BadgeDollarSign,
   BookOpen,
@@ -454,6 +455,9 @@ export default function ChartOfAccountsMaster({
   };
 
   // Search & Filtering
+  const [isTreeFiltersOpen, setIsTreeFiltersOpen] = useState(false);
+  const [isJournalFiltersOpen, setIsJournalFiltersOpen] = useState(false);
+  const [isTbFiltersOpen, setIsTbFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('all'); // 'all' | 'main' | 'sub'
   const [filterStatement, setFilterStatement] = useState('all'); // 'all' | 'balance_sheet' | 'income_statement'
@@ -2523,157 +2527,185 @@ export default function ChartOfAccountsMaster({
             )}
           </div>
 
-          {/* Action Toolbar & Filters */}
-          <div className="space-y-2.5 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-1 min-w-[240px]">
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={isAr ? 'بحث برقم أو اسم الحساب أو الوصف...' : 'Search by code, account name, or notes...'}
-                    className="w-full px-3 py-2 ps-8 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 font-bold"
-                  />
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute start-2.5 top-3" />
+          {/* Action Toolbar & Collapsible Filters */}
+          {(() => {
+            const treeFilterCount = [
+              searchQuery.trim() !== '',
+              filterType !== 'all',
+              filterStatement !== 'all',
+            ].filter(Boolean).length;
+
+            return (
+              <div className="space-y-2.5 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <FilterToggleButton
+                      isOpen={isTreeFiltersOpen}
+                      onClick={() => setIsTreeFiltersOpen((v) => !v)}
+                      activeCount={treeFilterCount}
+                      isAr={isAr}
+                    />
+                    {treeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setFilterType('all');
+                          setFilterStatement('all');
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                      >
+                        {isAr ? 'ضبط' : 'Reset'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleDownloadTemplate}
+                      title={isAr ? 'تحميل شجرة الحسابات المرفوعة مسبقاً (١٢٧ حساب) مملوءة بالكامل وفق الهيكل الجديد (١٦ عمود)' : 'Download 127-Account Sheet in New 16-Column Structure'}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-xs transition cursor-pointer shadow-2xs"
+                    >
+                      <Download className="h-3.5 w-3.5 text-indigo-700" />
+                      <span>{isAr ? 'تحميل الشيت المحدث (١٢٧ حساب - CSV)' : 'Download Updated 127-Account CSV'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleExportCurrentCOA}
+                      title={isAr ? 'تصدير شجرة الحسابات الحالية المسجلة بالنظام بالهيكل الجديد (١٦ عمود)' : 'Export Current Live COA'}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer shadow-2xs"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-slate-600" />
+                      <span>{isAr ? 'تصدير الشجرة الحالية' : 'Export Live COA'}</span>
+                    </button>
+
+                    {isGeneralAdmin && (
+                      <button
+                        type="button"
+                        onClick={handleSyncMissingSystemAccounts}
+                        disabled={isSyncingMissingCoa}
+                        title={isAr ? 'فحص وإضافة الحسابات القياسية الناقصة فقط دون تعديل أي حساب موجود' : 'Detect & add missing standard accounts without overwriting existing accounts'}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold text-xs transition cursor-pointer shadow-2xs disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 text-blue-700 ${isSyncingMissingCoa ? 'animate-spin' : ''}`} />
+                        <span>{isAr ? 'مزامنة الحسابات الناقصة بالدليل' : 'Sync Missing System Accounts'}</span>
+                      </button>
+                    )}
+
+                    {isGeneralAdmin && (
+                      <button
+                        type="button"
+                        onClick={handlePreviewPreconfigured127}
+                        title={isAr ? 'معاينة وتطبيق الهيكلة المحدثة للـ ١٢٧ حساب مباشرة على قاعدة البيانات' : 'Preview & Sync Updated 127 Accounts'}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs transition cursor-pointer shadow-2xs"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-amber-700" />
+                        <span>{isAr ? 'تطبيق الهيكلة المحدثة (١٢٧ حساب)' : 'Sync 127 Standard Accounts'}</span>
+                      </button>
+                    )}
+
+                    <label className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs transition cursor-pointer shadow-2xs">
+                      <Upload className="h-3.5 w-3.5 text-emerald-700" />
+                      <span>{isAr ? 'استيراد CSV' : 'Import CSV'}</span>
+                      <input
+                        type="file"
+                        accept=".csv,text/csv"
+                        onChange={handleFileChange}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {isGeneralAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreate()}
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer shadow-xs"
+                      >
+                        <PlusCircle className="h-3.5 w-3.5" />
+                        <span>{isAr ? '+ حساب جديد' : '+ New Account'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* Type Filter */}
-                <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5 text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setFilterType('all')}
-                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
-                  >
-                    {isAr ? 'الكل' : 'All'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilterType('main')}
-                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'main' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
-                  >
-                    {isAr ? 'الأستاذ العام' : 'Main GL'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilterType('sub')}
-                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'sub' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
-                  >
-                    {isAr ? 'المساعد' : 'Sub-Ledger'}
-                  </button>
-                </div>
-              </div>
+                {isTreeFiltersOpen && (
+                  <div className="pt-2.5 border-t border-slate-200 space-y-2.5 animate-in fade-in duration-150">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative flex-1 min-w-[220px]">
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder={isAr ? 'بحث برقم أو اسم الحساب أو الوصف...' : 'Search by code, account name, or notes...'}
+                          className="w-full px-3 py-2 ps-8 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 font-bold"
+                        />
+                        <Search className="h-3.5 w-3.5 text-slate-400 absolute start-2.5 top-3" />
+                      </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                {/* Instant Download of Pre-filled 127-Account Sheet in New 16-Column Structure */}
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  title={isAr ? 'تحميل شجرة الحسابات المرفوعة مسبقاً (١٢٧ حساب) مملوءة بالكامل وفق الهيكل الجديد (١٦ عمود)' : 'Download 127-Account Sheet in New 16-Column Structure'}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-xs transition cursor-pointer shadow-2xs"
-                >
-                  <Download className="h-3.5 w-3.5 text-indigo-700" />
-                  <span>{isAr ? 'تحميل الشيت المحدث (١٢٧ حساب - CSV)' : 'Download Updated 127-Account CSV'}</span>
-                </button>
+                      <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setFilterType('all')}
+                          className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                        >
+                          {isAr ? 'الكل' : 'All'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterType('main')}
+                          className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'main' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                        >
+                          {isAr ? 'الأستاذ العام' : 'Main GL'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterType('sub')}
+                          className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'sub' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                        >
+                          {isAr ? 'المساعد' : 'Sub-Ledger'}
+                        </button>
+                      </div>
+                    </div>
 
-                {/* Export Live COA */}
-                <button
-                  type="button"
-                  onClick={handleExportCurrentCOA}
-                  title={isAr ? 'تصدير شجرة الحسابات الحالية المسجلة بالنظام بالهيكل الجديد (١٦ عمود)' : 'Export Current Live COA'}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer shadow-2xs"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5 text-slate-600" />
-                  <span>{isAr ? 'تصدير الشجرة الحالية' : 'Export Live COA'}</span>
-                </button>
-
-                {/* Non-Destructive Missing System Accounts Sync */}
-                {isGeneralAdmin && (
-                  <button
-                    type="button"
-                    onClick={handleSyncMissingSystemAccounts}
-                    disabled={isSyncingMissingCoa}
-                    title={isAr ? 'فحص وإضافة الحسابات القياسية الناقصة فقط دون تعديل أي حساب موجود' : 'Detect & add missing standard accounts without overwriting existing accounts'}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold text-xs transition cursor-pointer shadow-2xs disabled:opacity-50"
-                  >
-                    <RefreshCw className={`h-3.5 w-3.5 text-blue-700 ${isSyncingMissingCoa ? 'animate-spin' : ''}`} />
-                    <span>{isAr ? 'مزامنة الحسابات الناقصة بالدليل' : 'Sync Missing System Accounts'}</span>
-                  </button>
-                )}
-
-                {/* 1-Click Sync of Updated 127-Account Structure */}
-                {isGeneralAdmin && (
-                  <button
-                    type="button"
-                    onClick={handlePreviewPreconfigured127}
-                    title={isAr ? 'معاينة وتطبيق الهيكلة المحدثة للـ ١٢٧ حساب مباشرة على قاعدة البيانات' : 'Preview & Sync Updated 127 Accounts'}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs transition cursor-pointer shadow-2xs"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 text-amber-700" />
-                    <span>{isAr ? 'تطبيق الهيكلة المحدثة (١٢٧ حساب)' : 'Sync 127 Standard Accounts'}</span>
-                  </button>
-                )}
-
-                {/* Import CSV */}
-                <label className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs transition cursor-pointer shadow-2xs">
-                  <Upload className="h-3.5 w-3.5 text-emerald-700" />
-                  <span>{isAr ? 'استيراد CSV' : 'Import CSV'}</span>
-                  <input
-                    type="file"
-                    accept=".csv,text/csv"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-                </label>
-
-                {/* Add Account */}
-                {isGeneralAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenCreate()}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer shadow-xs"
-                  >
-                    <PlusCircle className="h-3.5 w-3.5" />
-                    <span>{isAr ? '+ حساب جديد' : '+ New Account'}</span>
-                  </button>
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-200/70 text-xs">
+                      <span className="text-slate-400 font-bold text-[11px]">{isAr ? 'القائمة المالية:' : 'Statement:'}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setFilterStatement('all')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                            filterStatement === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isAr ? 'جميع القوائم' : 'All Statements'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterStatement('balance_sheet')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                            filterStatement === 'balance_sheet' ? 'bg-blue-700 text-white' : 'bg-white border border-blue-200 text-blue-800 hover:bg-blue-50'
+                          }`}
+                        >
+                          {isAr ? 'قائمة المركز المالي (الميزانية العمومية)' : 'Balance Sheet'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterStatement('income_statement')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                            filterStatement === 'income_statement' ? 'bg-emerald-700 text-white' : 'bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
-
-            {/* Statement Filter Buttons */}
-            <div className="flex items-center gap-2 pt-2 border-t border-slate-200 text-xs">
-              <span className="text-slate-400 font-bold text-[11px]">{isAr ? 'القائمة المالية:' : 'Statement:'}</span>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setFilterStatement('all')}
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
-                    filterStatement === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  {isAr ? 'جميع القوائم' : 'All Statements'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterStatement('balance_sheet')}
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
-                    filterStatement === 'balance_sheet' ? 'bg-blue-700 text-white' : 'bg-white border border-blue-200 text-blue-800 hover:bg-blue-50'
-                  }`}
-                >
-                  {isAr ? 'قائمة المركز المالي (الميزانية العمومية)' : 'Balance Sheet'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterStatement('income_statement')}
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
-                    filterStatement === 'income_statement' ? 'bg-emerald-700 text-white' : 'bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50'
-                  }`}
-                >
-                  {isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)'}
-                </button>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Table */}
           <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
@@ -3168,6 +3200,18 @@ export default function ChartOfAccountsMaster({
                   </div>
                 )}
 
+                <FilterToggleButton
+                  isOpen={isJournalFiltersOpen}
+                  onClick={() => setIsJournalFiltersOpen((v) => !v)}
+                  activeCount={[
+                    journalSearchTerm.trim() !== '',
+                    journalStatusFilter !== 'all',
+                    Boolean(journalStartDate),
+                    Boolean(journalEndDate),
+                  ].filter(Boolean).length}
+                  isAr={isAr}
+                />
+
                 <button
                   type="button"
                   onClick={() => setIsManualEntryModalOpen(true)}
@@ -3192,8 +3236,9 @@ export default function ChartOfAccountsMaster({
               </div>
             )}
 
-            {/* Advanced Audit Filter Strip */}
-            <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between flex-wrap gap-2.5">
+            {/* Collapsible Audit Filter Strip */}
+            {isJournalFiltersOpen && (
+              <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between flex-wrap gap-2.5 animate-in fade-in duration-150">
               <div className="flex items-center gap-2 flex-wrap flex-1">
                 {/* Search Input */}
                 <div className="relative flex-1 min-w-[220px] max-w-sm">
@@ -3265,6 +3310,7 @@ export default function ChartOfAccountsMaster({
                 )}
               </div>
             </div>
+            )}
 
             {/* Live Financial Summary Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200/80">
@@ -3842,10 +3888,9 @@ export default function ChartOfAccountsMaster({
             />
 
             <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3 relative z-10">
-              <div className="flex items-center justify-between flex-wrap gap-2 pb-2 border-b border-slate-100 text-xs">
+              <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
                 <div className="flex items-center gap-2 text-slate-700 font-extrabold">
-                  <Filter className="h-4 w-4 text-indigo-600" />
-                  <span>{isAr ? 'فلترة وتخصيص ميزان المراجعة (Comprehensive Filters)' : 'Trial Balance Filter Toolbar'}</span>
+                  <span>{isAr ? 'ميزان المراجعة التفصيلي' : 'Trial Balance'}</span>
                   {hasActiveTbFilters && (
                     <span className="px-2 py-0.2 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
                       {isAr ? 'فلاتر مخصصة مفعلة' : 'Filters Active'}
@@ -3855,40 +3900,58 @@ export default function ChartOfAccountsMaster({
                 <div className="flex items-center gap-2 flex-wrap">
                   {tbViewMode === 'hierarchy' && (
                     <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
-                    <button
-                      type="button"
-                      onClick={handleExpandAllTb}
-                      title={isAr ? 'توسيع جميع المستويات' : 'Expand All Levels'}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition cursor-pointer"
-                    >
-                      <ChevronsUpDown className="h-3 w-3" />
-                      <span>{isAr ? 'توسيع الكل' : 'Expand All'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleCollapseAllTb}
-                      title={isAr ? 'طي جميع المستويات' : 'Collapse All Levels'}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
-                    >
-                      <ChevronsDownUp className="h-3 w-3" />
-                      <span>{isAr ? 'طي الكل' : 'Collapse All'}</span>
-                    </button>
-                  </div>
-                )}
+                      <button
+                        type="button"
+                        onClick={handleExpandAllTb}
+                        title={isAr ? 'توسيع جميع المستويات' : 'Expand All Levels'}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition cursor-pointer"
+                      >
+                        <ChevronsUpDown className="h-3 w-3" />
+                        <span>{isAr ? 'توسيع الكل' : 'Expand All'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCollapseAllTb}
+                        title={isAr ? 'طي جميع المستويات' : 'Collapse All Levels'}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+                      >
+                        <ChevronsDownUp className="h-3 w-3" />
+                        <span>{isAr ? 'طي الكل' : 'Collapse All'}</span>
+                      </button>
+                    </div>
+                  )}
 
-                {hasActiveTbFilters && (
-                  <button
-                    type="button"
-                    onClick={handleResetTbFilters}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
-                    title={isAr ? 'إعادة ضبط كافة الفلاتر' : 'Reset all filters'}
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
-                  </button>
-                )}
+                  {hasActiveTbFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetTbFilters}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
+                      title={isAr ? 'إعادة ضبط كافة الفلاتر' : 'Reset all filters'}
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                    </button>
+                  )}
+
+                  <FilterToggleButton
+                    size="sm"
+                    isOpen={isTbFiltersOpen}
+                    onClick={() => setIsTbFiltersOpen((v) => !v)}
+                    activeCount={[
+                      tbSearchTerm.trim() !== '',
+                      tbLevelFilter !== 'all',
+                      tbStatementFilter !== 'all',
+                      tbBalanceFilter !== 'all',
+                      tbCostCenterFilter !== 'all',
+                      tbPeriodPreset !== 'all_time',
+                    ].filter(Boolean).length}
+                    isAr={isAr}
+                  />
+                </div>
               </div>
-            </div>
+
+              {isTbFiltersOpen && (
+                <div className="pt-3 border-t border-slate-100 space-y-3 animate-in fade-in duration-150">
 
             {/* Filter Inputs Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
@@ -4051,6 +4114,8 @@ export default function ChartOfAccountsMaster({
                 </div>
               )}
             </div>
+          </div>
+          )}
           </div>
           </div>
 

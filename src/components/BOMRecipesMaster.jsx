@@ -56,6 +56,7 @@ import {
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
 import PeacockLoader from './PeacockLoader';
+import FilterToggleButton from './FilterToggleButton';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import { resolveDisplayPackingOptionLabel, isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
@@ -98,6 +99,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
   const [productFilter, setProductFilter] = useState('all');
   const [validityFilter, setValidityFilter] = useState('all');
   const [scopeFilter, setScopeFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Expandable Rows & Breakdown In-Place Editor State
   const [expandedRecipes, setExpandedRecipes] = useState({});
@@ -1106,24 +1108,41 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
           </div>
         </div>
 
-        {canCreate || canEdit ? (
-          <button
-            type="button"
-            onClick={handleOpenMatrixModal}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Grid className="h-4 w-4" />
-            <span>{isAr ? 'مصفوفة تركيبات الإنتاج (Matrix Editor)' : 'BOM Formulation Matrix'}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
-            <Lock className="h-3.5 w-3.5" />
-            <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={
+              (searchTerm.trim() ? 1 : 0) +
+              (categoryFilter !== 'all' ? 1 : 0) +
+              (productFilter !== 'all' ? 1 : 0) +
+              (validityFilter !== 'all' ? 1 : 0) +
+              (scopeFilter !== 'all' ? 1 : 0)
+            }
+            isAr={isAr}
+            size="sm"
+          />
+
+          {canCreate || canEdit ? (
+            <button
+              type="button"
+              onClick={handleOpenMatrixModal}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Grid className="h-4 w-4" />
+              <span>{isAr ? 'مصفوفة تركيبات الإنتاج (Matrix Editor)' : 'BOM Formulation Matrix'}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+              <Lock className="h-3.5 w-3.5" />
+              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Multi-Criteria Filter Bar (Enhanced with Category & SearchableSelect) */}
+      {isFiltersOpen && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs items-center">
         {/* 1. Global Search Box */}
         <div className="relative lg:col-span-3">
@@ -1194,6 +1213,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
           </select>
         </div>
       </div>
+      )}
 
       {/* Main BOM Recipes Listing Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[360px]">

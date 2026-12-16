@@ -39,6 +39,7 @@ import BankGroupAvatar from './banks/BankGroupAvatar';
 import BankTransactionsJournal from './banks/BankTransactionsJournal';
 import BankStatementsWorkspace from './banks/BankStatementsWorkspace';
 import FolderTabs from './FolderTabs';
+import FilterToggleButton from './FilterToggleButton';
 import BankAccountStatementsModal from './banks/BankAccountStatementsModal';
 import BankFacilitiesWorkspace from './banks/BankFacilitiesWorkspace';
 import BankChequesWorkspace from './banks/BankChequesWorkspace';
@@ -131,6 +132,7 @@ export default function BanksMaster({
   const [cashSafesList, setCashSafesList] = useState([]);
   const [costCentersList, setCostCentersList] = useState([]);
   const [accountingLinks, setAccountingLinks] = useState({});
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [groupFilter, setGroupFilter] = useState('all');
   const [natureFilter, setNatureFilter] = useState('all');
@@ -608,86 +610,130 @@ export default function BanksMaster({
             </div>
           </div>
 
-          {/* Filters */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[220px] max-w-md">
-              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث باسم الحساب، البنك، أو رقم الحساب...' : 'Search account name, bank, or account #...'}
-                className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
-              />
-            </div>
+          {/* Actions & Collapsible Filter Ribbon */}
+          {(() => {
+            const overviewFilterCount = [
+              searchTerm.trim() !== '',
+              groupFilter !== 'all',
+              natureFilter !== 'all',
+            ].filter(Boolean).length;
 
-            <div className="min-w-[130px]">
-              <AdaptiveSelect
-                options={[
-                  { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
-                  ...bankGroups.map((g) => ({ value: g, label: resolveBankInstitutionLabel(g, bankConfig, isAr) })),
-                ]}
-                value={groupFilter}
-                onChange={(val) => setGroupFilter(val || 'all')}
-                placeholder={isAr ? 'كل البنوك' : 'All Banks'}
-                isAr={isAr}
-                className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-              />
-            </div>
+            return (
+              <div className="bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-extrabold text-slate-700">
+                      {isAr ? `دليل الحسابات البنكية (${filteredBanks.length})` : `Bank Accounts Directory (${filteredBanks.length})`}
+                    </span>
+                    {overviewFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm('');
+                          setGroupFilter('all');
+                          setNatureFilter('all');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                      >
+                        {isAr ? 'ضبط' : 'Reset'}
+                      </button>
+                    )}
+                  </div>
 
-            <select
-              value={natureFilter}
-              onChange={(e) => setNatureFilter(e.target.value)}
-              disabled={isReorderMode}
-              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-50"
-            >
-              <option value="all">{isAr ? 'كل الأنواع' : 'All Natures'}</option>
-              {BANK_ACCOUNT_NATURES.map((nat) => (
-                <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
-              ))}
-            </select>
+                  <div className="flex items-center gap-2 ms-auto">
+                    <FilterToggleButton
+                      isOpen={isFiltersOpen}
+                      onClick={() => setIsFiltersOpen((prev) => !prev)}
+                      activeCount={overviewFilterCount}
+                      isAr={isAr}
+                    />
 
-            {canReorderBankAccounts && banksList.length > 1 && (
-              <div className="flex items-center gap-2 ms-auto">
-                {!isReorderMode ? (
-                  <button
-                    type="button"
-                    onClick={enterReorderMode}
-                    aria-pressed={false}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
-                  >
-                    <ArrowUpDown className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>{isAr ? 'ترتيب أولوية الحسابات' : 'Reorder Priority'}</span>
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={isSavingOrder}
-                      onClick={() => setIsReorderMode(false)}
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                    {canReorderBankAccounts && banksList.length > 1 && (
+                      <div className="flex items-center gap-2">
+                        {!isReorderMode ? (
+                          <button
+                            type="button"
+                            onClick={enterReorderMode}
+                            aria-pressed={false}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition cursor-pointer"
+                          >
+                            <ArrowUpDown className="h-3.5 w-3.5 text-emerald-400" />
+                            <span>{isAr ? 'ترتيب أولوية الحسابات' : 'Reorder Priority'}</span>
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isSavingOrder}
+                              onClick={() => setIsReorderMode(false)}
+                              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              <span>{isAr ? 'إلغاء' : 'Cancel'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSavingOrder}
+                              onClick={handleSaveGlobalOrder}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                            >
+                              <Save className="h-3.5 w-3.5" />
+                              <span>
+                                {isSavingOrder
+                                  ? isAr ? 'جاري الحفظ...' : 'Saving...'
+                                  : isAr ? 'حفظ الترتيب العالمي' : 'Save Priority Order'}
+                              </span>
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {isFiltersOpen && (
+                  <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2.5 animate-in fade-in duration-150">
+                    <div className="relative flex-1 min-w-[220px] max-w-md">
+                      <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder={isAr ? 'بحث باسم الحساب، البنك، أو رقم الحساب...' : 'Search account name, bank, or account #...'}
+                        className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="min-w-[130px]">
+                      <AdaptiveSelect
+                        options={[
+                          { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
+                          ...bankGroups.map((g) => ({ value: g, label: resolveBankInstitutionLabel(g, bankConfig, isAr) })),
+                        ]}
+                        value={groupFilter}
+                        onChange={(val) => setGroupFilter(val || 'all')}
+                        placeholder={isAr ? 'كل البنوك' : 'All Banks'}
+                        isAr={isAr}
+                        className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+                      />
+                    </div>
+
+                    <select
+                      value={natureFilter}
+                      onChange={(e) => setNatureFilter(e.target.value)}
+                      disabled={isReorderMode}
+                      className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-50"
                     >
-                      <X className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'إلغاء' : 'Cancel'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSavingOrder}
-                      onClick={handleSaveGlobalOrder}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      <span>
-                        {isSavingOrder
-                          ? isAr ? 'جاري الحفظ...' : 'Saving...'
-                          : isAr ? 'حفظ الترتيب العالمي' : 'Save Priority Order'}
-                      </span>
-                    </button>
-                  </>
+                      <option value="all">{isAr ? 'كل الأنواع' : 'All Natures'}</option>
+                      {BANK_ACCOUNT_NATURES.map((nat) => (
+                        <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
+                      ))}
+                    </select>
+                  </div>
                 )}
               </div>
-            )}
-          </div>
+            );
+          })()}
 
           <p role="status" className="sr-only">
             {reorderStatusAnnouncement}

@@ -47,6 +47,7 @@ import {
 } from '../schemas/personnelSchema.js';
 import PeacockLoader from './PeacockLoader.jsx';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
+import FilterToggleButton from './FilterToggleButton.jsx';
 
 const TAG_META_BY_ID = Object.fromEntries(OPERATIONAL_TAGS.map((t) => [t.id, t]));
 
@@ -75,6 +76,7 @@ export default function EmployeesDirectoryMaster({
   const [accessFilter, setAccessFilter] = useState(initialAccessFilter || 'all'); // 'all' | 'system' | 'worker'
   const [tagFilter, setTagFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'inactive' | 'all'
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   useEffect(() => {
     setAccessFilter(initialAccessFilter || 'all');
@@ -564,85 +566,105 @@ export default function EmployeesDirectoryMaster({
       </div>
 
       {/* Filters Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center gap-2.5 shadow-2xs">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={isAr ? 'بحث بالاسم، الكود، الهاتف، المسمى...' : 'Search name, code, phone, title...'}
-            className="w-full ps-9 pe-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+      <div className="bg-white rounded-2xl border border-slate-200 p-3 space-y-2.5 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={
+              (searchTerm.trim() ? 1 : 0) +
+              (deptFilter !== 'all' ? 1 : 0) +
+              (accessFilter !== 'all' ? 1 : 0) +
+              (tagFilter !== 'all' ? 1 : 0) +
+              (statusFilter !== 'active' ? 1 : 0)
+            }
+            isAr={isAr}
+            size="sm"
           />
+
+          {isGeneralAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsFullMatrixOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
+              <span>{isAr ? 'مصفوفة الصلاحيات' : 'Permissions Matrix'}</span>
+            </button>
+          )}
+
+          {canCreate && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isAr ? 'إضافة موظف / عامل' : 'Add Staff / Worker'}</span>
+            </button>
+          )}
         </div>
 
-        <select
-          value={deptFilter}
-          onChange={(e) => setDeptFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
-        >
-          <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
-          <option value="unassigned">{isAr ? 'بدون قسم' : 'Unassigned'}</option>
-          {departments.map((d) => (
-            <option key={d.id} value={d.id}>
-              {isAr ? d.nameAr : d.nameEn || d.nameAr}
-            </option>
-          ))}
-        </select>
+        {isFiltersOpen && (
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'بحث بالاسم، الكود، الهاتف، المسمى...' : 'Search name, code, phone, title...'}
+                className="w-full ps-9 pe-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+              />
+            </div>
 
-        <select
-          value={accessFilter}
-          onChange={(e) => setAccessFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
-        >
-          <option value="all">{isAr ? 'الكل (مستخدمين + عمالة)' : 'All Personnel'}</option>
-          <option value="system">{isAr ? 'مستخدمو النظام فقط' : 'System Users Only'}</option>
-          <option value="worker">{isAr ? 'العمالة فقط (بدون حساب)' : 'Non-System Workers Only'}</option>
-        </select>
+            <select
+              value={deptFilter}
+              onChange={(e) => setDeptFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
+            >
+              <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
+              <option value="unassigned">{isAr ? 'بدون قسم' : 'Unassigned'}</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {isAr ? d.nameAr : d.nameEn || d.nameAr}
+                </option>
+              ))}
+            </select>
 
-        <select
-          value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
-        >
-          <option value="all">{isAr ? 'كل التصنيفات التشغيلية' : 'All Operational Tags'}</option>
-          {OPERATIONAL_TAGS.map((t) => (
-            <option key={t.id} value={t.id}>
-              {isAr ? t.labelAr : t.labelEn}
-            </option>
-          ))}
-        </select>
+            <select
+              value={accessFilter}
+              onChange={(e) => setAccessFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
+            >
+              <option value="all">{isAr ? 'الكل (مستخدمين + عمالة)' : 'All Personnel'}</option>
+              <option value="system">{isAr ? 'مستخدمو النظام فقط' : 'System Users Only'}</option>
+              <option value="worker">{isAr ? 'العمالة فقط (بدون حساب)' : 'Non-System Workers Only'}</option>
+            </select>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
-        >
-          <option value="active">{isAr ? 'النشطين فقط' : 'Active Only'}</option>
-          <option value="inactive">{isAr ? 'الموقوفين' : 'Inactive'}</option>
-          <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
-        </select>
+            <select
+              value={tagFilter}
+              onChange={(e) => setTagFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
+            >
+              <option value="all">{isAr ? 'كل التصنيفات التشغيلية' : 'All Operational Tags'}</option>
+              {OPERATIONAL_TAGS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {isAr ? t.labelAr : t.labelEn}
+                </option>
+              ))}
+            </select>
 
-        {isGeneralAdmin && (
-          <button
-            type="button"
-            onClick={() => setIsFullMatrixOpen(true)}
-            className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-            <span>{isAr ? 'مصفوفة الصلاحيات' : 'Permissions Matrix'}</span>
-          </button>
-        )}
-
-        {canCreate && (
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isAr ? 'إضافة موظف / عامل' : 'Add Staff / Worker'}</span>
-          </button>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
+            >
+              <option value="active">{isAr ? 'النشطين فقط' : 'Active Only'}</option>
+              <option value="inactive">{isAr ? 'الموقوفين' : 'Inactive'}</option>
+              <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
+            </select>
+          </div>
         )}
       </div>
 

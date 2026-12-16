@@ -21,13 +21,11 @@ import {
   Landmark,
   CheckCircle2,
   Sparkles,
-  ChevronDown,
-  ChevronUp,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { useNotification } from '../context/NotificationContext';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import ClientManyToManySettlementModal from './ClientManyToManySettlementModal';
+import FilterToggleButton from './FilterToggleButton';
 import FolderTabs from './FolderTabs';
 import {
   extractInvoiceSubtotalBreakdown,
@@ -509,6 +507,7 @@ export default function ClientReceivablesSubTab({
   };
 
   const activeClientFiltersCount = [
+    searchTerm.trim(),
     clientFilter && clientFilter !== 'all' ? clientFilter : '',
     brandFilter && brandFilter !== 'all' ? brandFilter : '',
     dueStatusFilter && dueStatusFilter !== 'all' ? dueStatusFilter : '',
@@ -792,8 +791,20 @@ export default function ClientReceivablesSubTab({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
-              <div className="relative min-w-[200px] sm:w-64">
+              <div className="flex flex-wrap items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  size="sm"
+                  isOpen={showFiltersDrawer}
+                  onClick={() => setShowFiltersDrawer((v) => !v)}
+                  activeCount={activeClientFiltersCount}
+                  isAr={isAr}
+                />
+              </div>
+          </div>
+
+          {showFiltersDrawer && (
+            <div className="pt-3 border-t border-slate-200/80 space-y-2.5 animate-in fade-in duration-100">
+              <div className="relative w-full">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -803,31 +814,6 @@ export default function ClientReceivablesSubTab({
                   className="w-full ps-8 pe-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
-
-              <button
-                type="button"
-                onClick={() => setShowFiltersDrawer((v) => !v)}
-                aria-expanded={showFiltersDrawer}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
-                  showFiltersDrawer || activeClientFiltersCount > 0
-                    ? 'bg-blue-50 text-blue-800 border-blue-300'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>{isAr ? 'تصفية متقدمة' : 'Filters'}</span>
-                {activeClientFiltersCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white font-mono text-[10px]">
-                    {activeClientFiltersCount}
-                  </span>
-                )}
-                {showFiltersDrawer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-          </div>
-
-          {showFiltersDrawer && (
-            <div className="pt-3 border-t border-slate-200/80 space-y-2.5 animate-in fade-in duration-100">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-[220px] flex-1 max-w-xs">
                   <AdaptiveSelect

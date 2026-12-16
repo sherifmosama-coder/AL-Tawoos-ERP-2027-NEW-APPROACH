@@ -43,6 +43,7 @@ import AdaptiveSelect from './AdaptiveSelect';
 import BankGroupAvatar from './BankGroupAvatar';
 import AttachmentViewerModal from '../AttachmentViewerModal';
 import SupplierPaymentPrintSlip from '../SupplierPaymentPrintSlip';
+import FilterToggleButton from '../FilterToggleButton';
 import { partitionRecordAttachments } from '../../utils/printedReceiptArchiveHelpers';
 import FolderTabs from '../FolderTabs';
 
@@ -133,6 +134,7 @@ export default function BankChequesWorkspace({
   const [accountFilter, setAccountFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [printFilter, setPrintFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -1034,46 +1036,90 @@ export default function BankChequesWorkspace({
             </div>
           </div>
 
-          {/* Filter Bar */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center gap-2.5">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث برقم الشيك أو المستفيد أو البيان...' : 'Search serial, payee, notes...'}
-                className="w-full ps-8 pe-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500"
-              />
-            </div>
+          {/* Collapsible Register Filter Bar */}
+          {(() => {
+            const chequesFilterCount = [
+              searchTerm.trim() !== '',
+              accountFilter !== 'all',
+              statusFilter !== 'all',
+              printFilter !== 'all',
+            ].filter(Boolean).length;
 
-            <div className="min-w-[200px]">
-              <AdaptiveSelect
-                options={filterAccountOptions}
-                value={accountFilter}
-                onChange={(val) => setAccountFilter(val || 'all')}
-                isAr={isAr}
-              />
-            </div>
+            return (
+              <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-slate-700">
+                    {isAr ? `سجل الشيكات الصادرة (${filteredCheques.length})` : `Outgoing Cheques Register (${filteredCheques.length})`}
+                  </span>
+                  <div className="flex items-center gap-2 ms-auto">
+                    {chequesFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm('');
+                          setAccountFilter('all');
+                          setStatusFilter('all');
+                          setPrintFilter('all');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>{isAr ? 'ضبط' : 'Reset'}</span>
+                      </button>
+                    )}
+                    <FilterToggleButton
+                      isOpen={isFiltersOpen}
+                      onClick={() => setIsFiltersOpen((prev) => !prev)}
+                      activeCount={chequesFilterCount}
+                      isAr={isAr}
+                    />
+                  </div>
+                </div>
 
-            <div className="min-w-[155px]">
-              <AdaptiveSelect
-                options={statusFilterOptions}
-                value={statusFilter}
-                onChange={(val) => setStatusFilter(val || 'all')}
-                isAr={isAr}
-              />
-            </div>
+                {isFiltersOpen && (
+                  <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2.5 animate-in fade-in duration-150">
+                    <div className="relative flex-1 min-w-[200px]">
+                      <Search className="h-3.5 w-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                      <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder={isAr ? 'بحث برقم الشيك أو المستفيد أو البيان...' : 'Search serial, payee, notes...'}
+                        className="w-full ps-8 pe-3 py-2 text-xs border border-slate-200 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
 
-            <div className="min-w-[155px]">
-              <AdaptiveSelect
-                options={printFilterOptions}
-                value={printFilter}
-                onChange={(val) => setPrintFilter(val || 'all')}
-                isAr={isAr}
-              />
-            </div>
-          </div>
+                    <div className="min-w-[200px]">
+                      <AdaptiveSelect
+                        options={filterAccountOptions}
+                        value={accountFilter}
+                        onChange={(val) => setAccountFilter(val || 'all')}
+                        isAr={isAr}
+                      />
+                    </div>
+
+                    <div className="min-w-[155px]">
+                      <AdaptiveSelect
+                        options={statusFilterOptions}
+                        value={statusFilter}
+                        onChange={(val) => setStatusFilter(val || 'all')}
+                        isAr={isAr}
+                      />
+                    </div>
+
+                    <div className="min-w-[155px]">
+                      <AdaptiveSelect
+                        options={printFilterOptions}
+                        value={printFilter}
+                        onChange={(val) => setPrintFilter(val || 'all')}
+                        isAr={isAr}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Register Table */}
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">

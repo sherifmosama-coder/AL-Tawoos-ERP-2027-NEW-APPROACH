@@ -35,7 +35,6 @@ import {
   X,
   Printer,
   AlertCircle,
-  Filter,
   Check,
   Package,
   Layers,
@@ -54,6 +53,7 @@ import {
 } from 'lucide-react';
 import { translateBatchToPallets, parseInkjetBatch } from '../utils/inkjetBatchTranslator';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
 import {
   getStoredThermalConfig,
   saveStoredThermalConfig,
@@ -137,6 +137,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   const [isLoading, setIsLoading] = useState(true);
 
   // Filters & Search State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending_acceptance' | 'received_on_floor' | 'reworked' | 'scrapped'
   const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'fg_warehouse' | 'sales_return'
@@ -1327,121 +1328,155 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
         </div>
       </div>
 
-      {/* 2. SEARCH, FILTERS & ACTION BAR */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Search Input */}
-          <div className="relative flex-1 min-w-[240px]">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث برقم الإشعار، الصنف، إذن الارتجاع، العميل، السيارة أو كود التشغيلة...' : 'Search by voucher ID, product, return note, client...'}
-              className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 focus:outline-none transition"
-            />
-          </div>
+      {/* 2. ACTION BAR & COLLAPSIBLE FILTERS */}
+      {(() => {
+        const faultyFilterCount = [
+          searchTerm.trim() !== '',
+          statusFilter !== 'all',
+          sourceFilter !== 'all',
+          printFilter !== 'all',
+        ].filter(Boolean).length;
 
-          {/* Action Buttons: Bulk Print Unprinted + New Voucher */}
-          <div className="flex items-center gap-2">
-            {unprintedItemsCount > 0 && (
-              <button
-                type="button"
-                onClick={handleOpenBulkUnprintedPrint}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl shadow-xs transition cursor-pointer shrink-0"
-                title={isAr ? 'طباعة استيكرات لكافة الأصناف التي لم تطبع بعد ضمن النتائج' : 'Print all unprinted labels in current results'}
-              >
-                <Printer className="h-4 w-4 text-amber-600" />
-                <span>{isAr ? `طباعة الكل غير المطبوع (${unprintedItemsCount})` : `Print Unprinted (${unprintedItemsCount})`}</span>
-              </button>
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                {faultyFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setStatusFilter('all');
+                      setSourceFilter('all');
+                      setPrintFilter('all');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    {isAr ? 'ضبط' : 'Reset'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={faultyFilterCount}
+                  isAr={isAr}
+                />
+
+                {unprintedItemsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleOpenBulkUnprintedPrint}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl shadow-xs transition cursor-pointer shrink-0"
+                    title={isAr ? 'طباعة استيكرات لكافة الأصناف التي لم تطبع بعد ضمن النتائج' : 'Print all unprinted labels in current results'}
+                  >
+                    <Printer className="h-4 w-4 text-amber-600" />
+                    <span>{isAr ? `طباعة الكل غير المطبوع (${unprintedItemsCount})` : `Print Unprinted (${unprintedItemsCount})`}</span>
+                  </button>
+                )}
+
+                {canCreate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetCreateForm();
+                      setShowCreateModal(true);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs hover:shadow-md transition cursor-pointer shrink-0"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>{isAr ? 'تسجيل إشعار مرتجع معيب جديد' : 'New Faulty Return Voucher'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={isAr ? 'بحث برقم الإشعار، الصنف، إذن الارتجاع، العميل، السيارة أو كود التشغيلة...' : 'Search by voucher ID, product, return note, client...'}
+                    className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none transition"
+                  />
+                </div>
+
+                {/* Filter Chips Row */}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-slate-500 font-bold shrink-0">{isAr ? 'الحالة:' : 'Status:'}</span>
+
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'all' ? 'bg-slate-800 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                  >
+                    {isAr ? 'الكل' : 'All'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('pending_acceptance')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'pending_acceptance' ? 'bg-amber-600 text-white shadow-xs' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
+                  >
+                    {isAr ? `قيد الاستلام (${metrics.pending})` : `Pending (${metrics.pending})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('received_on_floor')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'received_on_floor' ? 'bg-blue-600 text-white shadow-xs' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
+                  >
+                    {isAr ? `في عهدة الصالة (${metrics.onFloor})` : `On Floor (${metrics.onFloor})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('reworked')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'reworked' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}
+                  >
+                    {isAr ? `تمت إعادة التشغيل (${metrics.reworked})` : `Reworked (${metrics.reworked})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('scrapped')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'scrapped' ? 'bg-rose-600 text-white shadow-xs' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
+                  >
+                    {isAr ? `تم التخريد (${metrics.scrapped})` : `Scrapped (${metrics.scrapped})`}
+                  </button>
+
+                  <span className="text-slate-300 mx-1">|</span>
+
+                  <span className="text-slate-500 font-bold shrink-0">{isAr ? 'المصدر:' : 'Source:'}</span>
+                  <select
+                    value={sourceFilter}
+                    onChange={(e) => setSourceFilter(e.target.value)}
+                    className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
+                  >
+                    <option value="all">{isAr ? 'كافة المصادر' : 'All Sources'}</option>
+                    <option value="fg_warehouse">{isAr ? 'مستودع المنتج التام' : 'FG Warehouse'}</option>
+                    <option value="sales_return">{isAr ? 'مرتجع مبيعات (سيارات/عملاء)' : 'Sales Returns (Vans/Clients)'}</option>
+                  </select>
+
+                  <span className="text-slate-300 mx-1">|</span>
+
+                  <span className="text-slate-500 font-bold shrink-0">{isAr ? 'الطباعة:' : 'Print:'}</span>
+                  <select
+                    value={printFilter}
+                    onChange={(e) => setPrintFilter(e.target.value)}
+                    className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
+                  >
+                    <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                    <option value="unprinted">{isAr ? 'لم تتم طباعتها' : 'Unprinted'}</option>
+                    <option value="printed">{isAr ? 'تمت طباعتها' : 'Printed'}</option>
+                  </select>
+                </div>
+              </div>
             )}
-
-            {canCreate && (
-              <button
-                type="button"
-                onClick={() => {
-                  resetCreateForm();
-                  setShowCreateModal(true);
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs hover:shadow-md transition cursor-pointer shrink-0"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{isAr ? 'تسجيل إشعار مرتجع معيب جديد' : 'New Faulty Return Voucher'}</span>
-              </button>
-            )}
           </div>
-        </div>
-
-        {/* Filter Chips Row */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs">
-          <span className="text-slate-500 font-bold flex items-center gap-1 shrink-0">
-            <Filter className="h-3.5 w-3.5 text-slate-400" />
-            <span>{isAr ? 'الحالة:' : 'Status:'}</span>
-          </span>
-
-          <button
-            type="button"
-            onClick={() => setStatusFilter('all')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'all' ? 'bg-slate-800 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
-          >
-            {isAr ? 'الكل' : 'All'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('pending_acceptance')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'pending_acceptance' ? 'bg-amber-600 text-white shadow-xs' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
-          >
-            {isAr ? `قيد الاستلام (${metrics.pending})` : `Pending (${metrics.pending})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('received_on_floor')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'received_on_floor' ? 'bg-blue-600 text-white shadow-xs' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
-          >
-            {isAr ? `في عهدة الصالة (${metrics.onFloor})` : `On Floor (${metrics.onFloor})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('reworked')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'reworked' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}
-          >
-            {isAr ? `تمت إعادة التشغيل (${metrics.reworked})` : `Reworked (${metrics.reworked})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('scrapped')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'scrapped' ? 'bg-rose-600 text-white shadow-xs' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
-          >
-            {isAr ? `تم التخريد (${metrics.scrapped})` : `Scrapped (${metrics.scrapped})`}
-          </button>
-
-          <span className="text-slate-300 mx-1">|</span>
-
-          <span className="text-slate-500 font-bold shrink-0">{isAr ? 'المصدر:' : 'Source:'}</span>
-          <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value)}
-            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
-          >
-            <option value="all">{isAr ? 'كافة المصادر' : 'All Sources'}</option>
-            <option value="fg_warehouse">{isAr ? 'مستودع المنتج التام' : 'FG Warehouse'}</option>
-            <option value="sales_return">{isAr ? 'مرتجع مبيعات (سيارات/عملاء)' : 'Sales Returns (Vans/Clients)'}</option>
-          </select>
-
-          <span className="text-slate-300 mx-1">|</span>
-
-          <span className="text-slate-500 font-bold shrink-0">{isAr ? 'الطباعة:' : 'Print:'}</span>
-          <select
-            value={printFilter}
-            onChange={(e) => setPrintFilter(e.target.value)}
-            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
-          >
-            <option value="all">{isAr ? 'الكل' : 'All'}</option>
-            <option value="unprinted">{isAr ? 'لم تتم طباعتها' : 'Unprinted'}</option>
-            <option value="printed">{isAr ? 'تمت طباعتها' : 'Printed'}</option>
-          </select>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* 3. RETURNS TABLE (MULTI-PRODUCT & PRINT STATUS AWARE) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">

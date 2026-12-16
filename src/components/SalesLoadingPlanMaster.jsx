@@ -62,6 +62,7 @@ import {
 import { db } from '../firebase.js';
 import SearchableSelect from './SearchableSelect.jsx';
 import PeacockLoader from './PeacockLoader.jsx';
+import FilterToggleButton from './FilterToggleButton.jsx';
 import { canAccessAction } from '../config/appArchitecture.js';
 import { RowCommentButton } from './comments';
 import { resolveLocationInfo, normalizeLocationUrl } from '../utils/locationUtils.js';
@@ -4310,25 +4311,13 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
             const fleetAlertsCount = truckFleetAnalysis.filter((t) => t.operationalStatus === 'alert').length;
             return (
               <>
-                <button
-                  type="button"
+                <FilterToggleButton
+                  size="lg"
+                  isOpen={isFiltersOpen}
                   onClick={() => setIsFiltersOpen((prev) => !prev)}
-                  title={isFiltersOpen ? (isAr ? 'إخفاء شريط الفلاتر' : 'Hide Filter Bar') : (isAr ? 'إظهار شريط الفلاتر' : 'Show Filter Bar')}
-                  aria-label={isFiltersOpen ? (isAr ? 'إخفاء شريط الفلاتر' : 'Hide Filter Bar') : (isAr ? 'إظهار شريط الفلاتر' : 'Show Filter Bar')}
-                  aria-expanded={isFiltersOpen}
-                  className={`relative w-12 min-h-[48px] rounded-2xl border flex items-center justify-center transition cursor-pointer shadow-2xs ${
-                    isFiltersOpen
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  <Filter className={`w-5 h-5 ${isFiltersOpen ? 'text-emerald-400' : 'text-slate-600'}`} />
-                  {lpFilterCount > 0 && (
-                    <span className="absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs">
-                      {lpFilterCount}
-                    </span>
-                  )}
-                </button>
+                  activeCount={lpFilterCount}
+                  isAr={isAr}
+                />
 
                 <button
                   type="button"

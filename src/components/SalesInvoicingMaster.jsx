@@ -5,7 +5,6 @@ import { httpsCallable } from 'firebase/functions';
 import {
   Receipt,
   Search,
-  Filter,
   AlertTriangle,
   Lock,
   Printer,
@@ -48,6 +47,7 @@ import EtaSyncSubtab from './invoicing/EtaSyncSubtab';
 import BatchSerialPlacerModal from './invoicing/BatchSerialPlacerModal';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton';
 import PaymentStatusBadge from './invoicing/PaymentStatusBadge';
+import FilterToggleButton from './FilterToggleButton';
 import FolderTabs from './FolderTabs';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { RowCommentButton } from './comments';
@@ -1047,32 +1047,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 )}
               </div>
 
-              {/* Search + Global Search + Collapsed Filter Bar Toggler */}
-              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder={
-                      isAr
-                        ? 'بحث بمسلسل المستند، رقم الأمر، العميل، أو PO...'
-                        : 'Search serial #, order #, client, PO...'
-                    }
-                    className="w-full ps-9 pe-8 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-indigo-400 focus:outline-none"
-                  />
-                  {searchTerm && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchTerm('')}
-                      className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
+              {/* Collapsed Search & Filter Bar Toggler */}
+              <div className="flex flex-wrap items-center gap-2 ms-auto">
                 <button
                   type="button"
                   onClick={() => setGlobalSearch((v) => !v)}
@@ -1091,43 +1067,27 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                   <span>{isAr ? 'بحث شامل' : 'Global Search'}</span>
                 </button>
 
-                {/* Filter Bar Toggler (Period selectors + Scorecards hidden inside until toggled) */}
-                <button
-                  type="button"
+                <FilterToggleButton
+                  size="sm"
+                  isOpen={issuedFiltersExpanded}
                   onClick={() => setIssuedFiltersExpanded((v) => !v)}
-                  className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                    issuedFiltersExpanded || hasIssuedSecondaryFilters
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
+                  activeCount={[
+                    searchTerm.trim() !== '',
+                    taxBrandFilter !== 'all',
+                    issuedTaxClassFilter !== 'all',
+                    issuedFulfillmentFilter !== 'all',
+                    issuedPrintFilter !== 'all',
+                    needsRevOnlyIssued,
+                    includeVoided,
+                    periodPreset !== 'current_month',
+                  ].filter(Boolean).length}
+                  isAr={isAr}
                   title={
                     isAr
-                      ? 'إظهار الفلاتر والفترة الشهرية وبطاقات الإجماليات'
-                      : 'Toggle Filters, Month Presets & Tax Scorecards'
+                      ? 'إظهار البحث والفلاتر والفترة الشهرية وبطاقات الإجماليات'
+                      : 'Toggle Search, Filters, Month Presets & Tax Scorecards'
                   }
-                >
-                  <Filter className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'الفلاتر والإجماليات' : 'Filters & Totals'}</span>
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                      issuedFiltersExpanded || hasIssuedSecondaryFilters
-                        ? 'bg-white/20 text-white'
-                        : 'bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    {periodPreset === 'current_month'
-                      ? currentMonthRange.monthKey
-                      : periodPreset === 'prev_month'
-                        ? prevMonthRange.monthKey
-                        : periodPreset === 'all'
-                          ? isAr
-                            ? 'الكل'
-                            : 'All'
-                          : isAr
-                            ? 'مخصص'
-                            : 'Custom'}
-                  </span>
-                </button>
+                />
 
                 {(highlightedOrderId || hasIssuedSecondaryFilters || searchTerm) && (
                   <button
@@ -1153,9 +1113,32 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               </div>
             </div>
 
-            {/* EXPANDED FILTER BAR (Period Presets + Secondary Filters + Financial Scorecards) */}
+            {/* EXPANDED FILTER BAR (Search + Period Presets + Secondary Filters + Financial Scorecards) */}
             {issuedFiltersExpanded && (
-              <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="pt-3 border-t border-slate-200 space-y-3 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={
+                      isAr
+                        ? 'بحث بمسلسل المستند، رقم الأمر، العميل، أو PO...'
+                        : 'Search serial #, order #, client, PO...'
+                    }
+                    className="w-full ps-9 pe-8 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                  />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm('')}
+                      className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
                 {/* Row 1: Quick Period Selectors + Custom Date Range */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -2313,31 +2296,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[220px]">
-                <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? 'بحث برقم الأمر، اسم العميل، مسلسل الفاتورة أو الإذن، أو PO...'
-                      : 'Search order #, client, invoice/DN serial, PO...'
-                  }
-                  className="w-full ps-9 pe-8 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-indigo-400 focus:outline-none"
-                />
-                {searchTerm && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchTerm('')}
-                    className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
+            <div className="flex flex-wrap items-center gap-2 ms-auto">
               <button
                 type="button"
                 onClick={() => setGlobalSearch((v) => !v)}
@@ -2382,21 +2341,19 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                 </div>
               )}
 
-              <button
-                type="button"
+              <FilterToggleButton
+                isOpen={pendingFiltersExpanded}
                 onClick={() => setPendingFiltersExpanded((v) => !v)}
-                className={`relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                  pendingFiltersExpanded || hasPendingHiddenFilters
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <Filter className="w-3.5 h-3.5" />
-                <span>{isAr ? 'فلاتر' : 'Filters'}</span>
-                {hasPendingHiddenFilters && (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                )}
-              </button>
+                activeCount={[
+                  searchTerm.trim() !== '',
+                  Boolean(pendingDateFrom),
+                  Boolean(pendingDateTo),
+                  pendingVatModeFilter !== 'all',
+                  pendingFulfillmentFilter !== 'all',
+                  pendingInternalTaxFilter !== 'all',
+                ].filter(Boolean).length}
+                isAr={isAr}
+              />
 
               {(highlightedOrderId || hasPendingHiddenFilters || pendingDocTypeFilter !== 'all' || searchTerm) && (
                 <button
@@ -2422,7 +2379,31 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             </div>
 
             {pendingFiltersExpanded && (
-              <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+              <div className="pt-3 border-t border-slate-200 space-y-2.5 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={
+                      isAr
+                        ? 'بحث برقم الأمر، اسم العميل، مسلسل الفاتورة أو الإذن، أو PO...'
+                        : 'Search order #, client, invoice/DN serial, PO...'
+                    }
+                    className="w-full ps-9 pe-8 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none"
+                  />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm('')}
+                      className="absolute top-1/2 -translate-y-1/2 end-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">
                     {isAr ? 'من تاريخ' : 'Date From'}
@@ -2500,6 +2481,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
                     </option>
                   </select>
                 </div>
+              </div>
               </div>
             )}
           </div>

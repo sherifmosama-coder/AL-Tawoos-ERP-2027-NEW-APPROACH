@@ -30,6 +30,7 @@ import {
   History
 } from 'lucide-react';
 import FolderTabs from './FolderTabs';
+import FilterToggleButton from './FilterToggleButton';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import ContractEditorModal from './contracts/ContractEditorModal';
 import InvoiceDiscountEditorModal from './contracts/InvoiceDiscountEditorModal';
@@ -110,6 +111,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       params.set('subTab', subTab);
     });
   }, [subTab]);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [clientFilter, setClientFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
@@ -1132,125 +1134,179 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
             )}
           </div>
 
-          {/* Filters Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={isAr ? 'بحث برقم العقد، الكود، اسم العميل، أو الملاحظات...' : 'Search by code, client, or notes...'}
-            className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-amber-500"
-          />
-        </div>
+      {/* Collapsible Filters Toolbar */}
+      {(() => {
+        const ccFilterCount = [
+          searchQuery.trim() !== '',
+          clientFilter !== 'all',
+          subTab !== 'invoice_discounts' && brandFilter !== 'all',
+          subTab === 'deductions' && sourceFilter !== 'all',
+          subTab === 'deductions' && etaFilter !== 'all',
+          statusFilter !== 'all',
+        ].filter(Boolean).length;
 
-        <select
-          value={clientFilter}
-          onChange={(e) => setClientFilter(e.target.value)}
-          className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-        >
-          <option value="all">{isAr ? 'جميع العملاء' : 'All Clients'}</option>
-          {clients.map((c) => (
-            <option key={c.id} value={c.id}>
-              {isAr ? (c.tradeNameAr || c.nameAr || c.id) : (c.tradeNameEn || c.tradeNameAr || c.id)}
-            </option>
-          ))}
-        </select>
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-700">
+                {subTab === 'deductions'
+                  ? isAr ? 'سجل الإشعارات والخصومات' : 'Deduction Vouchers'
+                  : subTab === 'invoice_discounts'
+                    ? isAr ? 'خصومات الفواتير المباشرة' : 'Invoice Discounts'
+                    : isAr ? 'عقود العملاء والاتفاقيات' : 'Client Contracts'}
+              </span>
 
-        {subTab !== 'invoice_discounts' && (
-          <select
-            value={brandFilter}
-            onChange={(e) => setBrandFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-          >
-            <option value="all">{isAr ? 'كل البراندات' : 'All Brands'}</option>
-            {CONTRACT_BRAND_LINES.map((b) => (
-              <option key={b.id} value={b.id}>{isAr ? b.labelAr : b.labelEn}</option>
-            ))}
-          </select>
-        )}
+              <div className="flex items-center gap-2 ms-auto">
+                {subTab !== 'deductions' && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={expandAllClients}
+                      className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
+                      title={isAr ? 'توسيع الكل' : 'Expand All'}
+                    >
+                      <ChevronsUpDown className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={collapseAllClients}
+                      className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
+                      title={isAr ? 'طي الكل' : 'Collapse All'}
+                    >
+                      <ChevronsDownUp className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
 
-        {subTab === 'deductions' && (
-          <>
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(Number(e.target.value))}
-              className="px-3 py-2 text-xs font-mono font-black bg-violet-50 text-violet-800 border border-violet-200 rounded-xl focus:outline-none"
-            >
-              {yearsOptions.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
+                {ccFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setClientFilter('all');
+                      setBrandFilter('all');
+                      setStatusFilter('all');
+                      setSourceFilter('all');
+                      setEtaFilter('all');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    {isAr ? 'ضبط' : 'Reset'}
+                  </button>
+                )}
 
-            <select
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-            >
-              <option value="all">{isAr ? 'كل المصادر (تلقائي + يدوي)' : 'All Sources'}</option>
-              <option value="auto">{isAr ? 'تلقائي من العقد' : 'Auto Contract'}</option>
-              <option value="manual">{isAr ? 'يدوي (X-)' : 'Manual (X-)'}</option>
-            </select>
+                <FilterToggleButton
+                  size="sm"
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={ccFilterCount}
+                  isAr={isAr}
+                />
+              </div>
+            </div>
 
-            <select
-              value={etaFilter}
-              onChange={(e) => setEtaFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-            >
-              <option value="all">{isAr ? 'كل حالات ETA' : 'All ETA Statuses'}</option>
-              {ETA_INVOICE_STATUSES.map((st) => (
-                <option key={st.id} value={st.id}>{isAr ? st.labelAr : st.labelEn}</option>
-              ))}
-            </select>
-          </>
-        )}
+            {isFiltersOpen && (
+              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2.5 animate-in fade-in duration-150">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={isAr ? 'بحث برقم العقد، الكود، اسم العميل، أو الملاحظات...' : 'Search by code, client, or notes...'}
+                    className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-blue-500"
+                  />
+                </div>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-        >
-          <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
-          {subTab === 'deductions' ? (
-            <>
-              <option value="upcoming">{isAr ? 'قادم (Upcoming)' : 'Upcoming'}</option>
-              <option value="open">{isAr ? 'مفتوح (Open)' : 'Open'}</option>
-              <option value="partial">{isAr ? 'مسدد جزئياً' : 'Partial'}</option>
-              <option value="settled">{isAr ? 'مسوى بالكامل' : 'Settled'}</option>
-            </>
-          ) : (
-            <>
-              <option value="active">{isAr ? 'ساري (Active)' : 'Active'}</option>
-              <option value="scheduled">{isAr ? 'مجدول (Scheduled)' : 'Scheduled'}</option>
-              <option value="expired">{isAr ? 'منتهي (Expired)' : 'Expired'}</option>
-              <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
-              <option value="terminated">{isAr ? 'ملغي (Terminated)' : 'Terminated'}</option>
-            </>
-          )}
-        </select>
+                <select
+                  value={clientFilter}
+                  onChange={(e) => setClientFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                >
+                  <option value="all">{isAr ? 'جميع العملاء' : 'All Clients'}</option>
+                  {clients.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {isAr ? (c.tradeNameAr || c.nameAr || c.id) : (c.tradeNameEn || c.tradeNameAr || c.id)}
+                    </option>
+                  ))}
+                </select>
 
-        {subTab !== 'deductions' && (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={expandAllClients}
-              className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
-              title={isAr ? 'توسيع الكل' : 'Expand All'}
-            >
-              <ChevronsUpDown className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={collapseAllClients}
-              className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
-              title={isAr ? 'طي الكل' : 'Collapse All'}
-            >
-              <ChevronsDownUp className="w-4 h-4" />
-            </button>
+                {subTab !== 'invoice_discounts' && (
+                  <select
+                    value={brandFilter}
+                    onChange={(e) => setBrandFilter(e.target.value)}
+                    className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                  >
+                    <option value="all">{isAr ? 'كل البراندات' : 'All Brands'}</option>
+                    {CONTRACT_BRAND_LINES.map((b) => (
+                      <option key={b.id} value={b.id}>{isAr ? b.labelAr : b.labelEn}</option>
+                    ))}
+                  </select>
+                )}
+
+                {subTab === 'deductions' && (
+                  <>
+                    <select
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(Number(e.target.value))}
+                      className="px-3 py-2 text-xs font-mono font-black bg-violet-50 text-violet-800 border border-violet-200 rounded-xl focus:outline-none"
+                    >
+                      {yearsOptions.map((y) => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={sourceFilter}
+                      onChange={(e) => setSourceFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                    >
+                      <option value="all">{isAr ? 'كل المصادر (تلقائي + يدوي)' : 'All Sources'}</option>
+                      <option value="auto">{isAr ? 'تلقائي من العقد' : 'Auto Contract'}</option>
+                      <option value="manual">{isAr ? 'يدوي (X-)' : 'Manual (X-)'}</option>
+                    </select>
+
+                    <select
+                      value={etaFilter}
+                      onChange={(e) => setEtaFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                    >
+                      <option value="all">{isAr ? 'كل حالات ETA' : 'All ETA Statuses'}</option>
+                      {ETA_INVOICE_STATUSES.map((st) => (
+                        <option key={st.id} value={st.id}>{isAr ? st.labelAr : st.labelEn}</option>
+                      ))}
+                    </select>
+                  </>
+                )}
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                >
+                  <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+                  {subTab === 'deductions' ? (
+                    <>
+                      <option value="upcoming">{isAr ? 'قادم (Upcoming)' : 'Upcoming'}</option>
+                      <option value="open">{isAr ? 'مفتوح (Open)' : 'Open'}</option>
+                      <option value="partial">{isAr ? 'مسدد جزئياً' : 'Partial'}</option>
+                      <option value="settled">{isAr ? 'مسوى بالكامل' : 'Settled'}</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="active">{isAr ? 'ساري (Active)' : 'Active'}</option>
+                      <option value="scheduled">{isAr ? 'مجدول (Scheduled)' : 'Scheduled'}</option>
+                      <option value="expired">{isAr ? 'منتهي (Expired)' : 'Expired'}</option>
+                      <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
+                      <option value="terminated">{isAr ? 'ملغي (Terminated)' : 'Terminated'}</option>
+                    </>
+                  )}
+                </select>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* Main Content Area */}
       {loading ? (
