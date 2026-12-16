@@ -71,7 +71,9 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileImage,
-  RotateCcw
+  RotateCcw,
+  Globe,
+  CalendarCheck
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
 import SalesOrderAuditModal from './SalesOrderAuditModal';
@@ -140,6 +142,8 @@ import {
   CopyButton,
 } from './salesOrders/salesOrderConstants';
 import { SalesOrderEditorModal } from './salesOrders/SalesOrderEditorModal';
+import OrderWorkflowChips from './salesOrders/OrderWorkflowChips';
+import { isBranchActive, resolveClientWorkflowFlags, shiftIsoDate } from '../utils/clientWorkflowHelpers';
 import TruckNameBadge from './TruckNameBadge';
 import PaymentStatusBadge from './invoicing/PaymentStatusBadge';
 import { useNotification } from '../context/NotificationContext';
@@ -218,6 +222,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
   const [cancelModalOrder, setCancelModalOrder] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
   const [isCanceling, setIsCanceling] = useState(false);
+  const [workflowQuickModal, setWorkflowQuickModal] = useState(null);
 
   // 3-Dots Action Menu Anchor & Viewport-Aware Popover Refs
   const [activeActionsMenuOrderId, setActiveActionsMenuOrderId] = useState(null);
@@ -926,6 +931,121 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     } catch (err) {
       console.error('Error toggling PO review status:', err);
       showAlert({ message: isAr ? 'حدث خطأ أثناء تحديث حالة مراجعة الطلب' : 'Failed to update review status', variant: 'error' });
+    }
+  };
+
+  const openWorkflowQuickModal = (mode, order, clientObj) => {
+    if (!order?.id) return;
+    const isTruckLocked = Boolean(order.assignedVehicleId || order.loadingOrderNumber);
+    const defaultPriorDay =
+      order.loadingDate &&
+      order.confirmedDeliveryDate &&
+      order.loadingDate === shiftIsoDate(order.confirmedDeliveryDate, -1);
+    setWorkflowQuickModal({
+      mode,
+      order,
+      client: clientObj || null,
+      onlineBookingStatus: order.onlineBookingStatus || 'not_yet',
+      onlineBookingRef: order.onlineBookingRef || '',
+      requestedDeliveryDate: order.requestedDeliveryDate || '',
+      requestedDeliveryTime: order.requestedDeliveryTime || '',
+      confirmedDeliveryDate: order.confirmedDeliveryDate || '',
+      confirmedDeliveryTime: order.confirmedDeliveryTime || '',
+      loadingDateMode: defaultPriorDay ? 'prior_day' : 'same_day',
+      loadingDate: order.loadingDate || order.invoiceDate || '',
+      syncLoadingDate: !isTruckLocked,
+      isTruckLocked,
+      saving: false,
+    });
+  };
+
+  const handleSaveWorkflowQuickModal = async (e) => {
+    e?.preventDefault?.();
+    if (!workflowQuickModal?.order?.id || workflowQuickModal.saving) return;
+    const {
+      mode,
+      order,
+      onlineBookingStatus,
+      onlineBookingRef,
+      requestedDeliveryDate,
+      requestedDeliveryTime,
+      confirmedDeliveryDate,
+      confirmedDeliveryTime,
+      loadingDate,
+      syncLoadingDate,
+      isTruckLocked,
+    } = workflowQuickModal;
+
+    const now = new Date().toISOString();
+    const orderSerial = resolveOrderSerial(order, orders);
+    const updates = {
+      updatedAt: serverTimestamp(),
+      updatedBy: currentUserName,
+    };
+
+    let summaryAr = '';
+    let summaryEn = '';
+
+    if (mode === 'booking') {
+      const cleanRef = onlineBookingStatus === 'booked' ? String(onlineBookingRef || '').trim() : '';
+      updates.onlineBookingStatus = onlineBookingStatus === 'booked' ? 'booked' : 'not_yet';
+      updates.onlineBookingRef = cleanRef;
+      updates.onlineBookingUpdatedAt = now;
+      updates.onlineBookingUpdatedBy = currentUserName;
+      summaryAr = updates.onlineBookingStatus === 'booked'
+        ? `تم تأكيد الحجز الإلكتروني (${cleanRef ? `#${cleanRef}` : 'بدون رقم'}) لأمر البيع #${orderSerial}`
+        : `تم إعادة حالة الحجز الإلكتروني إلى (لم يُحجز بعد) لأمر البيع #${orderSerial}`;
+      summaryEn = updates.onlineBookingStatus === 'booked'
+        ? `Online booking updated (${cleanRef ? `#${cleanRef}` : 'Booked'}) for order #${orderSerial}`
+        : `Online booking reset to Not Yet for order #${orderSerial}`;
+    } else {
+      const cleanConfirmedDate = String(confirmedDeliveryDate || '').trim();
+      updates.requestedDeliveryDate = String(requestedDeliveryDate || '').trim();
+      updates.requestedDeliveryTime = String(requestedDeliveryTime || '').trim();
+      updates.confirmedDeliveryDate = cleanConfirmedDate;
+      updates.confirmedDeliveryTime = String(confirmedDeliveryTime || '').trim();
+      if (cleanConfirmedDate) {
+        if (order.confirmationStatus !== 'canceled') {
+          updates.confirmationStatus = 'confirmed';
+        }
+        updates.invoiceDate = cleanConfirmedDate;
+        if (syncLoadingDate && !isTruckLocked && loadingDate) {
+          updates.loadingDate = loadingDate;
+        }
+      }
+      summaryAr = cleanConfirmedDate
+        ? `تم تحديد موعد التسليم المؤكد (${cleanConfirmedDate}${updates.confirmedDeliveryTime ? ` ${updates.confirmedDeliveryTime}` : ''}) وتحديث تاريخ الفاتورة وحالة التأكيد لأمر البيع #${orderSerial}`
+        : `تم تحديث طلب موعد التسليم لأمر البيع #${orderSerial}`;
+      summaryEn = cleanConfirmedDate
+        ? `Confirmed delivery slot set (${cleanConfirmedDate}${updates.confirmedDeliveryTime ? ` ${updates.confirmedDeliveryTime}` : ''}); updated invoice date & confirmation status for order #${orderSerial}`
+        : `Delivery slot request updated for order #${orderSerial}`;
+    }
+
+    const existingAudit = order.auditTrail || [];
+    updates.auditTrail = [
+      ...existingAudit,
+      {
+        id: `AUD-${Date.now()}-${existingAudit.length + 1}`,
+        action: mode === 'booking' ? 'update_online_booking' : 'update_delivery_slot',
+        performedBy: currentUserName,
+        performedById: currentUser?.id || currentUser?.uid || '',
+        timestamp: now,
+        summaryAr,
+        summaryEn,
+      },
+    ];
+
+    setWorkflowQuickModal((prev) => (prev ? { ...prev, saving: true } : null));
+    try {
+      await setDoc(doc(db, 'sales_orders', order.id), updates, { merge: true });
+      setWorkflowQuickModal(null);
+    } catch (err) {
+      console.error('Error saving client workflow update:', err);
+      showAlert({
+        message: isAr ? 'حدث خطأ أثناء حفظ بيانات سير العمل' : 'Failed to save workflow update',
+        variant: 'error',
+      });
+      setWorkflowQuickModal((prev) => (prev ? { ...prev, saving: false } : null));
     }
   };
 
@@ -2110,9 +2230,14 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                           });
                                         }
                                       }}
-                                      className="font-semibold text-slate-600 hover:text-indigo-700 hover:underline cursor-pointer"
+                                      className="font-semibold text-slate-600 hover:text-indigo-700 hover:underline cursor-pointer inline-flex items-center gap-1"
                                     >
-                                      {order.branchName}
+                                      <span>{order.branchName}</span>
+                                      {targetBranch && !isBranchActive(targetBranch) && (
+                                        <span className="px-1 py-0.2 rounded bg-rose-100 text-rose-700 border border-rose-200 text-[9px] font-bold">
+                                          {isAr ? 'غير نشط' : 'Inactive'}
+                                        </span>
+                                      )}
                                     </button>
                                   )}
 
@@ -2618,6 +2743,29 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                     </button>
                                   )}
                                 </div>
+
+                                {/* Client-Specific Workflows: Online Turn Booking & Confirmed Delivery Slot */}
+                                <OrderWorkflowChips
+                                  order={order}
+                                  client={clientObj}
+                                  isAr={isAr}
+                                  onClickBooking={
+                                    canEditSalesOrder
+                                      ? (ord, e) => {
+                                          e?.stopPropagation?.();
+                                          openWorkflowQuickModal('booking', ord, clientObj);
+                                        }
+                                      : null
+                                  }
+                                  onClickSlot={
+                                    canEditSalesOrder
+                                      ? (ord, e) => {
+                                          e?.stopPropagation?.();
+                                          openWorkflowQuickModal('slot', ord, clientObj);
+                                        }
+                                      : null
+                                  }
+                                />
 
                                 {/* Fulfillment Status (Prominent Corporate Badges matching Loading Plan) */}
                                 {order.isSplitParent && splitChildPortions.length > 0 ? (
@@ -4762,6 +4910,284 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
         onClose={() => setQuickDocPreview(null)}
         isAr={isAr}
       />
+
+      {/* Quick Client Workflow Editor Modal (Online Booking / Delivery Slot) */}
+      {workflowQuickModal && (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                {workflowQuickModal.mode === 'booking' ? (
+                  <Globe className="w-5 h-5 text-sky-400 shrink-0" />
+                ) : (
+                  <CalendarCheck className="w-5 h-5 text-teal-400 shrink-0" />
+                )}
+                <div>
+                  <h3 className="text-sm font-black">
+                    {workflowQuickModal.mode === 'booking'
+                      ? (isAr ? 'تحديث الحجز الإلكتروني (الدور)' : 'Online Turn Booking')
+                      : (isAr ? 'تحديد / تأكيد موعد التسليم' : 'Delivery Slot Request & Confirmation')}
+                  </h3>
+                  <p className="text-[11px] text-slate-300 font-mono">
+                    #{resolveOrderSerial(workflowQuickModal.order, orders)} · {workflowQuickModal.order.clientName || ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWorkflowQuickModal(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveWorkflowQuickModal} className="p-5 space-y-4">
+              {workflowQuickModal.mode === 'booking' ? (
+                <>
+                  {resolveClientWorkflowFlags(workflowQuickModal.client).bookingPortalUrl && (
+                    <a
+                      href={resolveClientWorkflowFlags(workflowQuickModal.client).bookingPortalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-xs font-bold hover:bg-sky-100 transition"
+                    >
+                      <span>{isAr ? 'فتح بوابة الحجز الإلكترونية للعميل' : 'Open Client Booking Portal'}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  )}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      {isAr ? 'حالة الحجز الإلكتروني' : 'Booking Status'}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, onlineBookingStatus: 'not_yet' } : null))
+                        }
+                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                          workflowQuickModal.onlineBookingStatus !== 'booked'
+                            ? 'bg-slate-800 text-white border-slate-800'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {isAr ? 'لم يُحجز بعد (not yet)' : 'not yet'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, onlineBookingStatus: 'booked' } : null))
+                        }
+                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                          workflowQuickModal.onlineBookingStatus === 'booked'
+                            ? 'bg-sky-600 text-white border-sky-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {isAr ? 'تم الحجز (Booked)' : 'Booked'}
+                      </button>
+                    </div>
+                  </div>
+                  {workflowQuickModal.onlineBookingStatus === 'booked' && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        {isAr ? 'رقم الحجز / الدور' : 'Booking / Turn #'}
+                      </label>
+                      <input
+                        type="text"
+                        value={workflowQuickModal.onlineBookingRef}
+                        onChange={(e) =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, onlineBookingRef: e.target.value } : null))
+                        }
+                        placeholder={isAr ? 'مثال: 4829' : 'e.g. 4829'}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                        autoFocus
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="text-[11px] font-bold text-slate-600">
+                      {isAr ? 'الموعد المطلوب للتسليم (اختياري)' : 'Requested Delivery Date & Time'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="date"
+                        value={workflowQuickModal.requestedDeliveryDate}
+                        onChange={(e) =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, requestedDeliveryDate: e.target.value } : null))
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      />
+                      <input
+                        type="time"
+                        value={workflowQuickModal.requestedDeliveryTime}
+                        onChange={(e) =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, requestedDeliveryTime: e.target.value } : null))
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200 space-y-2.5">
+                    <div className="text-[11px] font-bold text-teal-900 flex items-center gap-1.5">
+                      <CalendarCheck className="w-3.5 h-3.5 text-teal-600" />
+                      <span>{isAr ? 'موعد التسليم المؤكد من العميل' : 'Confirmed Delivery Slot'}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="date"
+                        value={workflowQuickModal.confirmedDeliveryDate}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWorkflowQuickModal((p) => {
+                            if (!p) return null;
+                            const nextLoading =
+                              val && p.syncLoadingDate && !p.isTruckLocked
+                                ? p.loadingDateMode === 'prior_day'
+                                  ? shiftIsoDate(val, -1)
+                                  : val
+                                : p.loadingDate;
+                            return { ...p, confirmedDeliveryDate: val, loadingDate: nextLoading };
+                          });
+                        }}
+                        className="w-full px-2.5 py-1.5 border border-teal-300 rounded-lg text-xs font-mono bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                      />
+                      <input
+                        type="time"
+                        value={workflowQuickModal.confirmedDeliveryTime}
+                        onChange={(e) =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, confirmedDeliveryTime: e.target.value } : null))
+                        }
+                        className="w-full px-2.5 py-1.5 border border-teal-300 rounded-lg text-xs font-mono bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                      />
+                    </div>
+
+                    {workflowQuickModal.confirmedDeliveryDate && (
+                      <div className="text-[11px] text-teal-800 space-y-2 pt-1 border-t border-teal-200/70">
+                        <div>
+                          {isAr
+                            ? 'عند الحفظ: سيتم تأكيد الطلب تلقائياً وتعيين تاريخ الفاتورة/التسليم الرسمي إلى:'
+                            : 'Saving automatically confirms this order and sets Invoice Date to:'}{' '}
+                          <span className="font-mono font-bold">{workflowQuickModal.confirmedDeliveryDate}</span>
+                        </div>
+                        {!workflowQuickModal.isTruckLocked ? (
+                          <div className="space-y-1.5">
+                            <label className="flex items-center gap-2 cursor-pointer font-semibold">
+                              <input
+                                type="checkbox"
+                                checked={workflowQuickModal.syncLoadingDate}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setWorkflowQuickModal((p) => {
+                                    if (!p) return null;
+                                    const nextLoading =
+                                      checked && p.confirmedDeliveryDate
+                                        ? p.loadingDateMode === 'prior_day'
+                                          ? shiftIsoDate(p.confirmedDeliveryDate, -1)
+                                          : p.confirmedDeliveryDate
+                                        : p.loadingDate;
+                                    return { ...p, syncLoadingDate: checked, loadingDate: nextLoading };
+                                  });
+                                }}
+                                className="rounded border-teal-400 text-teal-600"
+                              />
+                              <span>{isAr ? 'مزامنة تاريخ التحميل تلقائياً' : 'Sync Loading Date automatically'}</span>
+                            </label>
+                            {workflowQuickModal.syncLoadingDate && (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setWorkflowQuickModal((p) =>
+                                      p
+                                        ? {
+                                            ...p,
+                                            loadingDateMode: 'same_day',
+                                            loadingDate: p.confirmedDeliveryDate,
+                                          }
+                                        : null
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded-md text-[10px] font-bold border ${
+                                    workflowQuickModal.loadingDateMode === 'same_day'
+                                      ? 'bg-teal-700 text-white border-teal-700'
+                                      : 'bg-white text-teal-800 border-teal-300'
+                                  }`}
+                                >
+                                  {isAr ? 'نفس اليوم' : 'Same Day'} ({workflowQuickModal.confirmedDeliveryDate})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setWorkflowQuickModal((p) =>
+                                      p
+                                        ? {
+                                            ...p,
+                                            loadingDateMode: 'prior_day',
+                                            loadingDate: shiftIsoDate(p.confirmedDeliveryDate, -1),
+                                          }
+                                        : null
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded-md text-[10px] font-bold border ${
+                                    workflowQuickModal.loadingDateMode === 'prior_day'
+                                      ? 'bg-teal-700 text-white border-teal-700'
+                                      : 'bg-white text-teal-800 border-teal-300'
+                                  }`}
+                                >
+                                  {isAr ? 'اليوم السابق (-1)' : 'Prior Day (-1d)'} (
+                                  {shiftIsoDate(workflowQuickModal.confirmedDeliveryDate, -1)})
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-amber-700 font-semibold flex items-center gap-1">
+                            <Truck className="w-3 h-3 shrink-0" />
+                            <span>
+                              {isAr
+                                ? 'تاريخ التحميل مقفل لأن الطلب مُسند بالفعل إلى شاحنة/أمر تحميل.'
+                                : 'Loading date kept unchanged because order is already assigned to a truck.'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setWorkflowQuickModal(null)}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={workflowQuickModal.saving}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-50"
+                >
+                  {workflowQuickModal.saving
+                    ? isAr
+                      ? 'جاري الحفظ...'
+                      : 'Saving...'
+                    : isAr
+                      ? 'حفظ التحديث'
+                      : 'Save Update'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

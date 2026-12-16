@@ -45,9 +45,18 @@ import {
   PackageMinus,
   Store,
   ClipboardList,
+  CalendarCheck,
+  Globe,
+  ExternalLink,
 } from 'lucide-react';
 import SearchableSelect from '../SearchableSelect';
 import PeacockLoader from '../PeacockLoader';
+import {
+  isBranchActive,
+  filterSelectableBranches,
+  resolveClientWorkflowFlags,
+  shiftIsoDate,
+} from '../../utils/clientWorkflowHelpers';
 import {
   PHYSICAL_DELIVERY_EXCLUDED_TYPES,
   POST_DISPATCH_STATUSES,
@@ -210,6 +219,12 @@ export function SalesOrderEditorModal({
     poPrivateLabel: editingOrder?.poPrivateLabel || '',
     salesRep: editingOrder?.salesRep || '',
     salesRepId: editingOrder?.salesRepId || '',
+    onlineBookingStatus: editingOrder?.onlineBookingStatus || '',
+    onlineBookingRef: editingOrder?.onlineBookingRef || '',
+    requestedDeliveryDate: editingOrder?.requestedDeliveryDate || '',
+    requestedDeliveryTime: editingOrder?.requestedDeliveryTime || '',
+    confirmedDeliveryDate: editingOrder?.confirmedDeliveryDate || '',
+    confirmedDeliveryTime: editingOrder?.confirmedDeliveryTime || '',
     internalComments: editingOrder?.internalComments || '',
     externalComments: editingOrder?.externalComments || '',
     poAttachments: editingOrder?.poAttachments ? [...editingOrder.poAttachments] : [],
@@ -249,28 +264,39 @@ export function SalesOrderEditorModal({
     return clients.find((c) => c.id === formData.clientId) || null;
   }, [clients, formData.clientId]);
 
+  // Active workflows resolved from selected Client Master config
+  const clientWorkflowFlags = useMemo(
+    () => resolveClientWorkflowFlags(selectedClient),
+    [selectedClient]
+  );
+
   // Client Branches list
   const clientBranches = useMemo(() => {
     if (!selectedClient || !Array.isArray(selectedClient.branches)) return [];
     return selectedClient.branches;
   }, [selectedClient]);
 
-  // In Sales Mode: Delivery / Warehouse branches only (Main Branch excluded when multiple branches exist)
+  // Selectable Delivery Branches (inactive branches hidden on create; inactive current branch kept with badge on edit)
   const deliveryBranches = useMemo(() => {
-    if (!selectedClient || !Array.isArray(selectedClient.branches)) return [];
-    const deliv = selectedClient.branches.filter((b) => !b.isMain && b.id !== 'br_main');
-    return deliv.length > 0 ? deliv : selectedClient.branches;
-  }, [selectedClient]);
+    return filterSelectableBranches(selectedClient?.branches, {
+      isAdminModal,
+      currentBranchId: formData.branchId,
+      includeCurrentInactive: Boolean(editingOrder),
+    });
+  }, [selectedClient, isAdminModal, formData.branchId, editingOrder]);
 
   // SearchableSelect options for Delivery Branch picker (branch name only; region/address stay searchable via `specs`)
   const branchSelectOptions = useMemo(() => {
     return deliveryBranches.map((b) => {
       const id = b.id || 'br_main';
-      const label = resolveBranchDisplayName(b, isAr);
+      const baseLabel = resolveBranchDisplayName(b, isAr);
+      const label = !isBranchActive(b)
+        ? `${baseLabel} (${isAr ? 'غير نشط' : 'Inactive'})`
+        : baseLabel;
       return {
         value: id,
         label,
-        sublabel: '',
+        sublabel: !isBranchActive(b) ? (isAr ? 'فرع متوقف — محفوظ من أمر سابق' : 'Inactive branch') : '',
         specs: `${b.nameAr || ''} ${b.nameEn || ''} ${b.name || ''} ${b.code || ''} ${b.region || ''} ${b.address || ''} ${b.contactPerson || ''} ${id}`.toLowerCase(),
         icon: MapPin,
         iconColor: b.isMain ? '#6366f1' : '#059669'
@@ -585,21 +611,20 @@ export function SalesOrderEditorModal({
       ? (cl.tradeNameAr || cl.legalName || cl.tradeNameEn || cl.name || cl.id)
       : (cl.tradeNameEn || cl.tradeNameAr || cl.legalName || cl.name || cl.id);
 
-    // Auto-select branch ONLY if there is a single branch (sales mode); otherwise leave empty until explicitly chosen
-    const branches = Array.isArray(cl.branches) ? cl.branches : [];
-    let selectedBr = null;
-    if (isAdminModal) {
-      selectedBr = branches.find((b) => b.isMain) || branches[0] || null;
-    } else {
-      const deliveryList = branches.filter((b) => !b.isMain && b.id !== 'br_main');
-      const availableBranches = deliveryList.length > 0 ? deliveryList : branches;
-      selectedBr = availableBranches.length === 1 ? availableBranches[0] : null;
-    }
+    // Auto-select ONLY active branches when picking a client
+    const availableBranches = filterSelectableBranches(cl.branches, {
+      isAdminModal,
+      includeCurrentInactive: false,
+    });
+    const selectedBr = isAdminModal
+      ? (availableBranches.find((b) => b.isMain) || availableBranches[0] || null)
+      : (availableBranches.length === 1 ? availableBranches[0] : null);
 
     const branchId = selectedBr ? (selectedBr.id || 'br_main') : '';
     const branchName = selectedBr ? resolveBranchDisplayName(selectedBr, isAr) : '';
     const region = selectedBr?.region || cl.region || '';
     const deliveryAddress = selectedBr?.address || cl.address || '';
+    const wf = resolveClientWorkflowFlags(cl);
 
     setFormData((prev) => {
       const updatedLines = repriceLinesFromCatalog(prev.lines, {
@@ -612,6 +637,8 @@ export function SalesOrderEditorModal({
         vatMode: prev.vatMode,
       });
 
+      const isPhysicalSalesOrder = !isAdminModal && !['admin', 'collection'].includes(prev.orderType);
+
       return {
         ...prev,
         clientId: cl.id,
@@ -622,6 +649,17 @@ export function SalesOrderEditorModal({
         branchName,
         region,
         deliveryAddress,
+        ...(!editingOrder && isPhysicalSalesOrder
+          ? {
+              confirmationStatus: wf.requiresDeliveryAppointment ? 'not_confirmed' : 'confirmed',
+              onlineBookingStatus: wf.requiresOnlineBookingWindow ? 'not_yet' : '',
+              onlineBookingRef: '',
+              requestedDeliveryDate: wf.requiresDeliveryAppointment ? (prev.invoiceDate || todayStr) : '',
+              requestedDeliveryTime: '',
+              confirmedDeliveryDate: '',
+              confirmedDeliveryTime: '',
+            }
+          : {}),
         lines: updatedLines
       };
     });
@@ -941,6 +979,25 @@ export function SalesOrderEditorModal({
     }
     if (!eqStr(old.salesRep, formData.salesRep)) {
       metaDiffs.push({ labelAr: 'مندوب المبيعات', labelEn: 'Sales Rep', oldValue: old.salesRep || '—', newValue: formData.salesRep || '—' });
+    }
+    if (!eqStr(old.onlineBookingStatus, formData.onlineBookingStatus) || !eqStr(old.onlineBookingRef, formData.onlineBookingRef)) {
+      metaDiffs.push({
+        labelAr: 'حجز الدور أونلاين',
+        labelEn: 'Online Booking',
+        oldValue: old.onlineBookingStatus === 'booked' && old.onlineBookingRef ? `#${old.onlineBookingRef}` : (old.onlineBookingStatus || '—'),
+        newValue: formData.onlineBookingStatus === 'booked' && formData.onlineBookingRef ? `#${formData.onlineBookingRef}` : (formData.onlineBookingStatus || '—'),
+      });
+    }
+    if (
+      !eqStr(old.confirmedDeliveryDate, formData.confirmedDeliveryDate) ||
+      !eqStr(old.confirmedDeliveryTime, formData.confirmedDeliveryTime)
+    ) {
+      metaDiffs.push({
+        labelAr: 'موعد التسليم المعتمد',
+        labelEn: 'Confirmed Delivery Slot',
+        oldValue: [old.confirmedDeliveryDate, old.confirmedDeliveryTime].filter(Boolean).join(' ') || '—',
+        newValue: [formData.confirmedDeliveryDate, formData.confirmedDeliveryTime].filter(Boolean).join(' ') || '—',
+      });
     }
     if (!eqStr(old.internalComments, formData.internalComments)) {
       metaDiffs.push({ labelAr: 'ملاحظات داخلية', labelEn: 'Internal Notes', oldValue: old.internalComments || '—', newValue: formData.internalComments || '—' });
@@ -2384,9 +2441,20 @@ export function SalesOrderEditorModal({
                           ? (isAr ? '— اختر العميل أولاً —' : '— Select client first —')
                           : (isAr ? 'اختر فرع التسليم والمستودع...' : 'Select delivery branch...')
                       }
-                      emptyText={isAr ? '— لا توجد فروع تسليم مسجلة للعميل —' : '— No delivery branches found —'}
+                      emptyText={isAr ? '— لا توجد فروع تسليم نشطة مسجلة للعميل —' : '— No active delivery branches found —'}
                       isAr={isAr}
                     />
+                    {(() => {
+                      const chosenBranch = clientBranches.find((b) => (b.id || 'br_main') === formData.branchId);
+                      if (chosenBranch && !isBranchActive(chosenBranch)) {
+                        return (
+                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black">
+                            <span>{isAr ? 'فرع غير نشط (محتفظ به للطلب السابق)' : 'Inactive Branch (Preserved from existing order)'}</span>
+                          </span>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 )}
               </div>
@@ -2534,6 +2602,235 @@ export function SalesOrderEditorModal({
                 )}
               </div>
             )}
+
+            {/* Client Booking Window & Delivery Appointment Assignment */}
+            {!isAdminModal &&
+              !['admin', 'collection'].includes(formData.orderType) &&
+              (clientWorkflowFlags.requiresOnlineBookingWindow ||
+                clientWorkflowFlags.requiresDeliveryAppointment ||
+                Boolean(formData.confirmedDeliveryDate) ||
+                Boolean(formData.requestedDeliveryDate) ||
+                Boolean(formData.onlineBookingRef) ||
+                Boolean(formData.onlineBookingStatus)) && (
+                <div className="mt-3 p-3.5 bg-blue-50/50 border border-blue-200 rounded-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-200/70 pb-2">
+                    <div className="flex items-center gap-2">
+                      <CalendarCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                      <span className="text-xs font-extrabold text-slate-900">
+                        {isAr ? 'حجز الدور وموعد التسليم الخاص بالعميل' : 'Client Booking Window & Delivery Appointment'}
+                      </span>
+                    </div>
+                    {clientWorkflowFlags.bookingPortalUrl && (
+                      <a
+                        href={clientWorkflowFlags.bookingPortalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10.5px] font-bold"
+                      >
+                        <Globe className="w-3 h-3" />
+                        <span>{isAr ? 'بوابة الحجز' : 'Booking Portal'}</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    {/* Online Booking Window */}
+                    {(clientWorkflowFlags.requiresOnlineBookingWindow || Boolean(formData.onlineBookingStatus) || Boolean(formData.onlineBookingRef)) && (
+                      <div className="p-3 bg-white rounded-xl border border-blue-200/80 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
+                            <Globe className="w-3.5 h-3.5 text-sky-600" />
+                            <span>{isAr ? 'حجز الدور أونلاين' : 'Online Turn Booking'}</span>
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                            formData.onlineBookingStatus === 'booked' && String(formData.onlineBookingRef || '').trim()
+                              ? 'bg-sky-50 text-sky-800 border-sky-300'
+                              : 'bg-amber-50 text-amber-800 border-amber-300 border-dashed'
+                          }`}>
+                            {formData.onlineBookingStatus === 'booked' && String(formData.onlineBookingRef || '').trim()
+                              ? (isAr ? `حجز # ${formData.onlineBookingRef}` : `Booking # ${formData.onlineBookingRef}`)
+                              : (isAr ? 'لم يتم الحجز' : 'not yet')}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                              {isAr ? 'حالة الحجز:' : 'Booking Status:'}
+                            </label>
+                            <select
+                              value={formData.onlineBookingStatus || 'not_yet'}
+                              onChange={(e) => {
+                                const nextSt = e.target.value;
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  onlineBookingStatus: nextSt,
+                                  onlineBookingRef: nextSt === 'not_yet' ? '' : prev.onlineBookingRef,
+                                }));
+                              }}
+                              className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 focus:outline-none"
+                            >
+                              <option value="not_yet">{isAr ? 'لم يتم الحجز' : 'Not Yet'}</option>
+                              <option value="booked">{isAr ? 'تم الحجز' : 'Booked'}</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                              {isAr ? 'رقم الحجز / الدور:' : 'Booking / Turn #:'}
+                            </label>
+                            <input
+                              type="text"
+                              dir="ltr"
+                              value={formData.onlineBookingRef || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  onlineBookingRef: val,
+                                  onlineBookingStatus: val.trim() ? 'booked' : 'not_yet',
+                                }));
+                              }}
+                              placeholder={isAr ? 'مثال: 4829' : 'e.g. 4829'}
+                              className="w-full py-1.5 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Requested vs Confirmed Delivery Date & Time */}
+                    {(clientWorkflowFlags.requiresDeliveryAppointment ||
+                      Boolean(formData.requestedDeliveryDate) ||
+                      Boolean(formData.confirmedDeliveryDate)) && (
+                      <div className="p-3 bg-white rounded-xl border border-indigo-200/80 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
+                            <CalendarCheck className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>{isAr ? 'موعد التسليم المطلوب والمعتمد' : 'Requested & Confirmed Delivery Slot'}</span>
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-semibold">
+                            {isAr ? 'التأكيد يحدّث تاريخ الفاتورة تلقائياً' : 'Confirmed auto-sets Invoice Date'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                              {isAr ? 'التاريخ المطلوب:' : 'Requested Date:'}
+                            </label>
+                            <input
+                              type="date"
+                              value={formData.requestedDeliveryDate || ''}
+                              onChange={(e) => setFormData({ ...formData, requestedDeliveryDate: e.target.value })}
+                              className="w-full py-1.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-700"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                              {isAr ? 'الوقت المطلوب:' : 'Requested Time:'}
+                            </label>
+                            <input
+                              type="time"
+                              value={formData.requestedDeliveryTime || ''}
+                              onChange={(e) => setFormData({ ...formData, requestedDeliveryTime: e.target.value })}
+                              className="w-full py-1.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-700"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-emerald-700 mb-1">
+                              {isAr ? 'التاريخ المعتمد (التوريد):' : 'Confirmed Delivery Date:'}
+                            </label>
+                            <input
+                              type="date"
+                              value={formData.confirmedDeliveryDate || ''}
+                              onChange={(e) => {
+                                const newConfirmedDate = e.target.value;
+                                setFormData((prev) => {
+                                  const hasAssignment = Boolean(prev.assignedVehicleId || prev.loadingOrderNumber);
+                                  const nextInvoiceDate = !isStructureLocked && newConfirmedDate ? newConfirmedDate : prev.invoiceDate;
+                                  const nextLoadingDate =
+                                    newConfirmedDate && prev.isDatesLinked && !hasAssignment && !isStructureLocked
+                                      ? newConfirmedDate
+                                      : prev.loadingDate;
+                                  const updatedLines =
+                                    nextInvoiceDate !== prev.invoiceDate
+                                      ? repriceLinesFromCatalog(prev.lines, {
+                                          clientId: prev.clientId,
+                                          clientName: prev.clientName,
+                                          branchId: prev.branchId,
+                                          branchName: prev.branchName,
+                                          strategy: clientStrategy,
+                                          invoiceDate: nextInvoiceDate,
+                                          vatMode: prev.vatMode,
+                                        })
+                                      : prev.lines;
+                                  return {
+                                    ...prev,
+                                    confirmedDeliveryDate: newConfirmedDate,
+                                    invoiceDate: nextInvoiceDate,
+                                    loadingDate: nextLoadingDate,
+                                    confirmationStatus: newConfirmedDate ? 'confirmed' : prev.confirmationStatus,
+                                    lines: updatedLines,
+                                  };
+                                });
+                              }}
+                              className="w-full py-1.5 px-2 bg-emerald-50/40 border border-emerald-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-emerald-700 mb-1">
+                              {isAr ? 'التوقيت المعتمد:' : 'Confirmed Time:'}
+                            </label>
+                            <input
+                              type="time"
+                              value={formData.confirmedDeliveryTime || ''}
+                              onChange={(e) => setFormData({ ...formData, confirmedDeliveryTime: e.target.value })}
+                              className="w-full py-1.5 px-2 bg-emerald-50/40 border border-emerald-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                        </div>
+
+                        {formData.confirmedDeliveryDate && !hasActiveAssignment && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span className="text-[10px] font-bold text-slate-500">
+                              {isAr ? 'مزامنة تاريخ التحميل:' : 'Loading Date:'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  loadingDate: prev.confirmedDeliveryDate || prev.invoiceDate,
+                                  isDatesLinked: true,
+                                }))
+                              }
+                              className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              {isAr ? 'نفس يوم التسليم المعتمد' : 'Same as Confirmed'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  loadingDate: shiftIsoDate(prev.confirmedDeliveryDate || prev.invoiceDate, -1),
+                                  isDatesLinked: false,
+                                }))
+                              }
+                              className="px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              {isAr ? 'التحميل قبلها بيوم (-1)' : 'Prior Day (-1d)'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
             {/* Retail Van-Sales Route Settlement Auto-Detection + Optional Per-Order Override */}
             {retailContext.isAllowedOrderType && (() => {

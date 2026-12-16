@@ -79,6 +79,7 @@ import ClientProfileModal from './ClientProfileModal.jsx';
 import TruckNameBadge from './TruckNameBadge.jsx';
 import SplitDocChip from './shared/SplitDocChip.jsx';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
+import OrderWorkflowChips from './salesOrders/OrderWorkflowChips.jsx';
 import LoadCapacityGauge, { computeLoadGaugeModel } from './shared/LoadCapacityGauge.jsx';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton.jsx';
 import { buildOrderTripAvailabilityMap } from '../utils/fgStockEngine.js';
@@ -4864,6 +4865,13 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   </span>
                                 </div>
 
+                                <OrderWorkflowChips
+                                  order={order}
+                                  client={clientObj}
+                                  isAr={isAr}
+                                  compact
+                                />
+
                                 {(order.splitParentId || (order.hasPartialRejection && Number(order.returnedCartons || 0) > 0)) && (
                                   <div className="flex flex-wrap items-center gap-1">
                                     {order.splitParentId && (
@@ -5424,13 +5432,19 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   </span>
                                 </div>
 
-                                {/* Cartons Summary & Sequential Trip Availability Chip */}
-                                <div className="flex items-center gap-2">
+                                {/* Cartons Summary & Sequential Trip Availability Chip + Client Workflow Chips */}
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <OrderCartonsAvailabilityChip
                                     order={order}
                                     availability={orderAvailabilityMap[order.id]}
                                     onClick={() => setSelectedOrderForProducts(order)}
                                     isAr={isAr}
+                                  />
+                                  <OrderWorkflowChips
+                                    order={order}
+                                    client={clientObj}
+                                    isAr={isAr}
+                                    compact
                                   />
                                 </div>
                               </div>
@@ -5863,13 +5877,19 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   </span>
                                 </div>
 
-                                {/* Cartons Summary & Sequential Trip Availability Chip */}
-                                <div className="flex items-center gap-2">
+                                {/* Cartons Summary & Sequential Trip Availability Chip + Client Workflow Chips */}
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <OrderCartonsAvailabilityChip
                                     order={order}
                                     availability={orderAvailabilityMap[order.id]}
                                     onClick={() => setSelectedOrderForProducts(order)}
                                     isAr={isAr}
+                                  />
+                                  <OrderWorkflowChips
+                                    order={order}
+                                    client={clientObj}
+                                    isAr={isAr}
+                                    compact
                                   />
                                 </div>
                               </div>
