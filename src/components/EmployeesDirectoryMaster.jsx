@@ -525,7 +525,7 @@ export default function EmployeesDirectoryMaster({
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-5" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="w-full p-4 sm:p-6 max-w-7xl mx-auto space-y-5" dir={isAr ? 'rtl' : 'ltr'}>
       {toastMsg && (
         <div
           className={`fixed bottom-5 end-5 z-50 px-4 py-2.5 rounded-2xl shadow-xl text-xs font-black flex items-center gap-2 border ${

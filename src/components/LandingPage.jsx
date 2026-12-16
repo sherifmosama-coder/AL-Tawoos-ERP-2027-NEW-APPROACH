@@ -47,7 +47,8 @@ import {
   ArrowUp,
   ArrowDown,
   GripVertical,
-  RotateCcw
+  RotateCcw,
+  QrCode
 } from 'lucide-react';
 import {
   getStoredTabConfigs,
@@ -71,7 +72,8 @@ export default function LandingPage({
   onSignOut = null,
   onToggleLanguage = () => {},
   onOpenAdminPanel = () => {},
-  onUpdateDefaultTab = () => {}
+  onUpdateDefaultTab = () => {},
+  onOpenQrScanner = null
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -301,6 +303,18 @@ export default function LandingPage({
 
         {/* Right: Global Floating Controls */}
         <div className="flex items-center gap-2 flex-wrap">
+          {typeof onOpenQrScanner === 'function' && (
+            <button
+              type="button"
+              onClick={onOpenQrScanner}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 text-xs font-bold transition cursor-pointer shadow-xs"
+              title={isAr ? 'مسح كود QR بالكاميرا لفتح الشاشات الميدانية أو ملصق الباليتة' : 'Scan QR code with camera to open field workflows or pallet tags'}
+            >
+              <QrCode className="h-3.5 w-3.5 shrink-0" />
+              <span>{isAr ? 'مسح كود QR' : 'Scan QR'}</span>
+            </button>
+          )}
+
           {/* Admin Control Panel & Module Reorder Toggle (Only for General Admin) */}
           {isGeneralAdmin && (
             <>

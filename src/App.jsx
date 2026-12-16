@@ -51,6 +51,7 @@ import {
 import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
 import TopNavbar from './components/TopNavbar';
+import QrScannerModal from './components/QrScannerModal';
 import TabPageHeaderBanner from './components/TabPageHeaderBanner';
 import {
   getStoredTabConfigs,
@@ -472,6 +473,20 @@ export default function App() {
       if (targetTab === 'fg_inward' || targetTab === 'fg_inwards' || targetTab === 'finished_goods_inward' || targetTab === 'finished_goods_inwards') {
         setActiveModule('production');
         setActiveTab('fg_inward');
+        const targetPalletId = getParam('palletId');
+        const mobileGate = getParam('mobileGate') || getParam('mobile');
+        if (targetPalletId || mobileGate) {
+          if (typeof window !== 'undefined') {
+            window.__appFocusFgInward = { palletId: targetPalletId, mobileGate };
+          }
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('app_focus_fg_inward', {
+                detail: { palletId: targetPalletId, mobileGate },
+              })
+            );
+          }, 300);
+        }
       } else if (targetTab === 'fg_balances' || targetTab === 'fg_stock' || targetTab === 'finished_goods_stock') {
         setActiveModule('production');
         setActiveTab('fg_balances');
@@ -1075,6 +1090,7 @@ export default function App() {
     scopeType: 'module',
     targetKey: ''
   });
+  const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
 
   const handleOpenScopedMatrix = (scopeType, targetKey) => {
     setScopedMatrixModal({
@@ -1149,6 +1165,7 @@ export default function App() {
         effectivePermissions={effectivePermissions}
         onToggleLanguage={toggleLanguage}
         headerAlerts={headerAlerts}
+        onOpenQrScanner={() => setIsQrScannerOpen(true)}
       />
 
       {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (
@@ -1776,6 +1793,7 @@ export default function App() {
                       setActiveTab('admin_panel');
                     }}
                     onUpdateDefaultTab={handleUpdateUserDefaultTab}
+                    onOpenQrScanner={() => setIsQrScannerOpen(true)}
                   />
                 )}
 
@@ -2146,6 +2164,11 @@ export default function App() {
       <CommentContextMenu />
       <CommentThreadPopover />
       <GlobalCommentsDrawer />
+      <QrScannerModal
+        isOpen={isQrScannerOpen}
+        onClose={() => setIsQrScannerOpen(false)}
+        isAr={isAr}
+      />
     </div>
   </CommentProvider>
   );

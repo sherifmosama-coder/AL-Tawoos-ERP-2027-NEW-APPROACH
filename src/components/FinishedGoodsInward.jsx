@@ -30,7 +30,10 @@ import {
   ChevronUp,
   Package,
   ShieldAlert,
-  Activity
+  Activity,
+  Smartphone,
+  Monitor,
+  ScanLine
 } from 'lucide-react';
 import { collection, doc, getDoc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -42,6 +45,10 @@ import BatchRangeDisplay from './BatchRangeDisplay';
 import PalletThermalPrintModal from './PalletThermalPrintModal';
 import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
+import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
+import QrScannerModal from './QrScannerModal';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import { buildFgInwardMobileGateUrl } from '../utils/qrNavigationHelpers';
 import {
   completeActionRequired,
   createNotification
@@ -125,6 +132,24 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
   const [imagePreviewUrl, setImagePreviewUrl] = useState(null);
   const [intermediateRecipes, setIntermediateRecipes] = useState([]);
   const [thermalPrintItems, setThermalPrintItems] = useState(null);
+  const [isPalletScannerOpen, setIsPalletScannerOpen] = useState(false);
+  const [isMobileGateMode, setIsMobileGateMode] = useState(() => {
+    const params = getScopedHashParams(['fg_inward']);
+    const urlMob = params.get('mobileGate') || (typeof window !== 'undefined' ? window.__appFocusFgInward?.mobileGate : '');
+    if (urlMob === '1' || urlMob === 'true') return true;
+    return typeof window !== 'undefined' ? window.innerWidth < 768 : false;
+  });
+
+  const toggleMobileGateMode = (nextVal) => {
+    const resolved = typeof nextVal === 'function' ? nextVal(isMobileGateMode) : Boolean(nextVal);
+    setIsMobileGateMode(resolved);
+    syncTabHashParams(['fg_inward'], 'production', (params) => {
+      if (resolved) params.set('mobileGate', '1');
+      else params.delete('mobileGate');
+    });
+  };
+
+  const fgInwardQrUrl = useMemo(() => buildFgInwardMobileGateUrl(), []);
 
   // Subscribe to Cloud Collections
   useEffect(() => {
@@ -1132,6 +1157,23 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
     setApplyToAllInTrn(false);
   };
 
+  useEffect(() => {
+    const handleFocusFgInward = (e) => {
+      const detail = e?.detail || {};
+      if (detail.mobileGate === '1' || detail.mobileGate === 'true') {
+        setIsMobileGateMode(true);
+      }
+      if (detail.palletId) {
+        const pendingMatch = pendingInwardPallets.find((p) => (p.palletId || p.id) === detail.palletId);
+        if (pendingMatch && pendingMatch.canRespondToPallet) {
+          handleOpenResponseModal(pendingMatch);
+        }
+      }
+    };
+    window.addEventListener('app_focus_fg_inward', handleFocusFgInward);
+    return () => window.removeEventListener('app_focus_fg_inward', handleFocusFgInward);
+  }, [pendingInwardPallets]);
+
   // Direct Inward Acceptance from Response Modal (No Extra Confirmation Modal)
   const handleAcceptFromResponseModal = async (palletItem, applyToAll = false) => {
     if (!palletItem) return;
@@ -1439,7 +1481,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12 animate-in fade-in duration-150">
+    <div className="w-full space-y-6 max-w-7xl mx-auto pb-12 animate-in fade-in duration-150">
       {/* ========================================================================= */}
       {/* SECTION 1: CUSTODIAN INWARD VERIFICATION GATE (بوابة فحص واعتماد أمناء العهدة) */}
       {/* ========================================================================= */}
@@ -1465,7 +1507,54 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               </h3>
             </div>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsPalletScannerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer shadow-2xs"
+              title={isAr ? 'مسح باركود الباليتة المطبوع لفتحها فوراً' : 'Scan printed pallet QR tag to inspect/accept immediately'}
+            >
+              <ScanLine className="h-3.5 w-3.5" />
+              <span>{isAr ? 'مسح باليتة (QR)' : 'Scan Pallet'}</span>
+            </button>
+
+            <MobileDeepLinkQrButton
+              targetUrl={fgInwardQrUrl}
+              isAr={isAr}
+              buttonLabelAr="QR بوابة الموبايل"
+              buttonLabelEn="Gate Mobile QR"
+              titleAr="امسح الكود لفتح بوابة الاستلام على الموبايل"
+              titleEn="Scan to open FG Inward Gate on your phone"
+              subtitleAr="يفتح بوابة اعتماد الباليتات وأرشيف الجوازات على الهاتف فوراً مع المزامنة اللحظية."
+              subtitleEn="Opens mobile-optimized inward receiving gate directly and syncs decisions live to desktop."
+            />
+
+            <button
+              type="button"
+              onClick={() => toggleMobileGateMode((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
+                isMobileGateMode
+                  ? 'bg-blue-50 text-blue-800 border-blue-300'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+              }`}
+              title={isMobileGateMode ? (isAr ? 'وضع الديسكتوب العادي' : 'Desktop Grid View') : (isAr ? 'وضع البوابة للموبايل' : 'Mobile Receiving View')}
+            >
+              {isMobileGateMode ? <Monitor className="h-3.5 w-3.5 text-blue-600" /> : <Smartphone className="h-3.5 w-3.5 text-slate-500" />}
+              <span>{isMobileGateMode ? (isAr ? 'عرض عادي' : 'Standard View') : (isAr ? 'وضع الموبايل' : 'Mobile View')}</span>
+            </button>
+          </div>
         </div>
+
+        {isMobileGateMode && (
+          <div className="px-3 py-2 rounded-2xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {isAr
+                ? 'وضع الاستلام الميداني للموبايل نشط — امسح ملصق الباليتة أو اختر البطاقة للاعتماد الفوري.'
+                : 'Mobile Dock Receiving Mode active — scan a pallet tag or tap a card to inspect & accept.'}
+            </span>
+          </div>
+        )}
 
         {pendingInwardPallets.length === 0 ? (
           <div className="p-6 text-center text-amber-900/60 bg-white/60 rounded-2xl border border-amber-200/60 space-y-1">
@@ -1475,8 +1564,8 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
             </p>
           </div>
         ) : (
-          /* Dense Responsive Grid of Mini-Cards (25% Size) */
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+          /* Dense Responsive Grid of Mini-Cards (larger touch targets in Mobile Gate mode) */
+          <div className={isMobileGateMode ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5'}>
             {pendingInwardPallets.map((item) => {
               return (
                 <div
@@ -3043,6 +3132,57 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
           finishedProducts={finishedProducts}
         />
       )}
+
+      <QrScannerModal
+        isOpen={isPalletScannerOpen}
+        onClose={() => setIsPalletScannerOpen(false)}
+        isAr={isAr}
+        titleAr="مسح باركود الباليتة"
+        titleEn="Scan Pallet Sticker QR"
+        subtitleAr="امسح ملصق الباليتة الحراري لفتح نافذة الفحص والاعتماد أو جواز الباليتة فوراً."
+        subtitleEn="Scan a printed pallet QR label to jump straight to inspection & acceptance or its passport."
+        onScanned={(_rawText, resolved) => {
+          const targetId = resolved?.palletId;
+          if (targetId) {
+            const pendingMatch = pendingInwardPallets.find((p) => (p.palletId || p.id) === targetId);
+            if (pendingMatch) {
+              setIsPalletScannerOpen(false);
+              if (pendingMatch.canRespondToPallet) {
+                handleOpenResponseModal(pendingMatch);
+              } else {
+                setSelectedPalletPassport(pendingMatch.stagedPallet || pendingMatch);
+              }
+              return;
+            }
+            let foundAccepted = stagedPallets.find((p) => (p.palletId || p.id) === targetId);
+            if (!foundAccepted) {
+              for (const t of transfers) {
+                if (Array.isArray(t.pallets)) {
+                  const tp = t.pallets.find((p) => (p.palletId || p.id) === targetId);
+                  if (tp) {
+                    foundAccepted = tp;
+                    break;
+                  }
+                }
+              }
+            }
+            if (foundAccepted) {
+              setIsPalletScannerOpen(false);
+              setSelectedPalletPassport(foundAccepted.stagedPallet || foundAccepted);
+              return;
+            }
+          }
+          if (resolved?.kind === 'internal_route' && resolved.canonicalHash) {
+            setIsPalletScannerOpen(false);
+            window.location.hash = resolved.canonicalHash;
+            return;
+          }
+          toast.warning(
+            isAr ? `لم يتم العثور على باليتة برقم ${targetId || 'غير معروف'}` : `Pallet ${targetId || ''} not found.`,
+            isAr ? 'غير موجودة' : 'Not Found'
+          );
+        }}
+      />
 
     </div>
   );
