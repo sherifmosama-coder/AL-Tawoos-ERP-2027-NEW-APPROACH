@@ -187,8 +187,8 @@ const DEFAULT_COL_WIDTHS = {
   segment: 130,
   pricing: 135,
   settlement: 110,
-  branches: 105,
-  latestActivity: 115,
+  branches: 155,
+  latestActivity: 120,
   actions: 95
 };
 
@@ -474,7 +474,14 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
   const [columnWidths, setColumnWidths] = useState(() => {
     try {
       const saved = localStorage.getItem('tawoos_client_table_col_widths_v1');
-      if (saved) return { ...DEFAULT_COL_WIDTHS, ...JSON.parse(saved) };
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          ...DEFAULT_COL_WIDTHS,
+          ...parsed,
+          branches: Math.max(Number(parsed?.branches) || 0, DEFAULT_COL_WIDTHS.branches),
+        };
+      }
     } catch (e) {}
     return DEFAULT_COL_WIDTHS;
   });
@@ -3276,22 +3283,22 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                         </td>
 
                         {/* Branches Quick Badge & Workflow Pills */}
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <div className="flex flex-col items-start gap-1">
+                        <td className="py-3 px-3 break-words whitespace-normal min-w-0">
+                          <div className="flex flex-col items-start gap-1 max-w-full">
                             <button
                               onClick={() => setExpandedClientId(isExpanded ? null : client.id)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition cursor-pointer"
+                              className="inline-flex flex-wrap items-center gap-1 px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition cursor-pointer max-w-full text-start"
                             >
-                              <MapPin className="w-3 h-3 text-blue-600" />
-                              <span>
+                              <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
+                              <span className="whitespace-nowrap">
                                 {(client.branches || []).length} {isAr ? 'فرع' : 'branch(es)'}
-                                {(client.branches || []).some((b) => b.isActive === false) && (
-                                  <span className="ms-1 text-[10px] text-amber-700 font-black">
-                                    ({(client.branches || []).filter((b) => b.isActive === false).length} {isAr ? 'متوقف' : 'inactive'})
-                                  </span>
-                                )}
                               </span>
-                              {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                              {(client.branches || []).some((b) => b.isActive === false) && (
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-amber-100/90 text-amber-800 border border-amber-200 text-[10px] font-black whitespace-nowrap">
+                                  {(client.branches || []).filter((b) => b.isActive === false).length} {isAr ? 'متوقف' : 'inactive'}
+                                </span>
+                              )}
+                              {isExpanded ? <ChevronUp className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
                             </button>
                             {(client.requiresOnlineBookingWindow || client.requiresDeliveryAppointment) && (
                               <div className="flex flex-wrap items-center gap-1">
