@@ -29,6 +29,8 @@ import {
   ChevronsUpDown,
   History
 } from 'lucide-react';
+import FolderTabs from './FolderTabs';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import ContractEditorModal from './contracts/ContractEditorModal';
 import InvoiceDiscountEditorModal from './contracts/InvoiceDiscountEditorModal';
 import ContractActionMenu from './contracts/ContractActionMenu';
@@ -96,8 +98,18 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // Navigation & Filters
-  const [subTab, setSubTab] = useState('contracts');
+  // Navigation & Filters (URL-synced subTab)
+  const VALID_CONTRACT_SUBTABS = ['contracts', 'invoice_discounts', 'deductions'];
+  const [subTab, setSubTab] = useState(() => {
+    const s = getScopedHashParams(['client_contracts']).get('subTab');
+    return s && VALID_CONTRACT_SUBTABS.includes(s) ? s : 'contracts';
+  });
+
+  useEffect(() => {
+    syncTabHashParams(['client_contracts'], 'sales', (params) => {
+      params.set('subTab', subTab);
+    });
+  }, [subTab]);
   const [searchQuery, setSearchQuery] = useState('');
   const [clientFilter, setClientFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
@@ -1033,97 +1045,94 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         </div>
       </div>
 
-      {/* Sub-Tabs Navigation + Primary CTA */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => { setSubTab('contracts'); setStatusFilter('all'); }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-              subTab === 'contracts' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Handshake className="w-4 h-4" />
-            <span>{isAr ? 'عقود العملاء' : 'Client Contracts'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${subTab === 'contracts' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
-              {contracts.length}
-            </span>
-          </button>
+      {/* Folder-Style Sub-Tabs + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'تبويبات عقود العملاء والخصومات' : 'Client Contracts & Deductions Subtabs'}
+          activeId={subTab}
+          onChange={(id) => {
+            setSubTab(id);
+            setStatusFilter('all');
+          }}
+          tabs={[
+            {
+              id: 'contracts',
+              icon: Handshake,
+              label: isAr ? 'عقود العملاء' : 'Client Contracts',
+              count: contracts.length,
+            },
+            {
+              id: 'invoice_discounts',
+              icon: Tag,
+              label: isAr ? 'خصومات الفواتير الثابتة' : 'Fixed Invoice Discounts',
+              count: invoiceDiscountSchedules.length,
+            },
+            {
+              id: 'deductions',
+              icon: Receipt,
+              label: isAr ? 'خصومات العقود والتسويات و ETA' : 'Deductions & ETA Ledger',
+              count: allVouchers.length,
+            },
+          ]}
+        />
 
-          <button
-            type="button"
-            onClick={() => { setSubTab('invoice_discounts'); setStatusFilter('all'); }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-              subTab === 'invoice_discounts' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Tag className="w-4 h-4" />
-            <span>{isAr ? 'خصومات الفواتير الثابتة' : 'Fixed Invoice Discounts'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${subTab === 'invoice_discounts' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
-              {invoiceDiscountSchedules.length}
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
+          {/* Separated Workspace Header + Primary CTA */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <span className="text-xs font-extrabold text-slate-600">
+              {subTab === 'contracts'
+                ? (isAr ? 'إدارة العقود السنوية ومعدلات الخصم' : 'Annual Client Contracts & Tier Rates')
+                : subTab === 'invoice_discounts'
+                  ? (isAr ? 'إدارة جداول خصومات الفواتير الثابتة' : 'Fixed On-Invoice Discount Schedules')
+                  : (isAr ? 'متابعة إشعارات الخصم ومطابقة فواتير ETA' : 'Contract Deduction Vouchers & ETA Matching')}
             </span>
-          </button>
 
-          <button
-            type="button"
-            onClick={() => { setSubTab('deductions'); setStatusFilter('all'); }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-              subTab === 'deductions' ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Receipt className="w-4 h-4" />
-            <span>{isAr ? 'خصومات العقود والتسويات و ETA' : 'Deductions & ETA Ledger'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${subTab === 'deductions' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
-              {allVouchers.length}
-            </span>
-          </button>
-        </div>
-
-        {canCreate && (
-          <div className="flex flex-wrap items-center gap-2">
-            {subTab === 'contracts' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRenewSourceContract(null);
-                  setEditingContract(null);
-                  setContractModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'إضافة عقد عميل' : 'New Contract'}</span>
-              </button>
-            )}
-            {subTab === 'invoice_discounts' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRenewSourceSchedule(null);
-                  setEditingSchedule(null);
-                  setDiscountModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'إضافة جدول خصم فاتورة' : 'New Invoice Discount'}</span>
-              </button>
-            )}
-            {subTab === 'deductions' && (
-              <button
-                type="button"
-                onClick={() => { setEditingManual(null); setManualModalOpen(true); }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'إضافة خصم يدوي (X-)' : 'New Manual Deduction (X-)'}</span>
-              </button>
+            {canCreate && (
+              <div className="flex flex-wrap items-center gap-2">
+                {subTab === 'contracts' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenewSourceContract(null);
+                      setEditingContract(null);
+                      setContractModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'إضافة عقد عميل' : 'New Contract'}</span>
+                  </button>
+                )}
+                {subTab === 'invoice_discounts' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenewSourceSchedule(null);
+                      setEditingSchedule(null);
+                      setDiscountModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'إضافة جدول خصم فاتورة' : 'New Invoice Discount'}</span>
+                  </button>
+                )}
+                {subTab === 'deductions' && (
+                  <button
+                    type="button"
+                    onClick={() => { setEditingManual(null); setManualModalOpen(true); }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'إضافة خصم يدوي (X-)' : 'New Manual Deduction (X-)'}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
 
-      {/* Filters Toolbar */}
+          {/* Filters Toolbar */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs flex flex-wrap items-center gap-2.5">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
@@ -1571,6 +1580,8 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       {/* Modals */}
       <ContractEditorModal

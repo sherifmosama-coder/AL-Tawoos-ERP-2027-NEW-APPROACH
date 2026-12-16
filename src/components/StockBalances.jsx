@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import FolderTabs from './FolderTabs';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import { db } from '../firebase';
 import {
@@ -884,53 +885,38 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
         }
       `}</style>
 
-      {/* Top Viewing Mode Switcher Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2.5 sm:p-3 rounded-2xl border border-slate-200 shadow-2xs">
-        <span className="text-xs font-bold text-slate-500 ps-1">
-          {isAr ? 'نمط استعراض الأرصدة والمخزون:' : 'Stock Inventory View Mode:'}
-        </span>
-        <div className="flex items-center p-1 bg-slate-100 rounded-xl text-xs font-extrabold">
-          <button
-            onClick={() => setViewMode('consolidated')}
-            className={`px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-              viewMode === 'consolidated' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5 text-emerald-600" />
-            <span>{isAr ? 'عرض مجمع للأصناف' : 'Consolidated SKUs'}</span>
-          </button>
+      {/* Folder-Style Stock Inventory View Tabs + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'نمط استعراض الأرصدة والمخزون' : 'Stock Inventory View Modes'}
+          activeId={viewMode}
+          onChange={setViewMode}
+          tabs={[
+            {
+              id: 'consolidated',
+              icon: Layers,
+              label: isAr ? 'عرض مجمع للأصناف' : 'Consolidated SKUs',
+            },
+            {
+              id: 'warehouse',
+              icon: Warehouse,
+              label: isAr ? 'مصفوفة حسب المستودع' : 'Warehouse Matrix',
+            },
+            {
+              id: 'lots',
+              icon: Tag,
+              label: isAr ? 'سجل اللوطات والتشغيلات' : 'Active Lots (FIFO)',
+            },
+            {
+              id: 'lifecycle',
+              icon: History,
+              label: isAr ? 'دورة حياة وسجل حركة الخامة' : 'Material Lifecycle & Ledger',
+            },
+          ]}
+        />
 
-          <button
-            onClick={() => setViewMode('warehouse')}
-            className={`px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-              viewMode === 'warehouse' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Warehouse className="h-3.5 w-3.5 text-indigo-600" />
-            <span>{isAr ? 'مصفوفة حسب المستودع' : 'Warehouse Matrix'}</span>
-          </button>
-
-          <button
-            onClick={() => setViewMode('lots')}
-            className={`px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-              viewMode === 'lots' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Tag className="h-3.5 w-3.5 text-purple-600" />
-            <span>{isAr ? 'سجل اللوطات والتشغيلات' : 'Active Lots (FIFO)'}</span>
-          </button>
-
-          <button
-            onClick={() => setViewMode('lifecycle')}
-            className={`px-3.5 py-1.5 rounded-lg transition cursor-pointer flex items-center gap-1.5 ${
-              viewMode === 'lifecycle' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <History className="h-3.5 w-3.5 text-cyan-600" />
-            <span>{isAr ? 'دورة حياة وسجل حركة الخامة' : 'Material Lifecycle & Ledger'}</span>
-          </button>
-        </div>
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
 
       {/* Executive KPI Dashboard Bar & Filter Bar (Only for Subtabs 1, 2, and 3) */}
       {viewMode !== 'lifecycle' && (
@@ -1527,6 +1513,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
           intermediateRecipes={intermediateRecipes}
         />
       )}
+        </div>
+      </div>
 
       {/* INTERACTIVE STOCK CARD (KARDEX POPUP MODAL) */}
       {kardexTarget && (

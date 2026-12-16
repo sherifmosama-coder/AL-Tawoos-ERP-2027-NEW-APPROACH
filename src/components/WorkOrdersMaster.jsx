@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import FolderTabs from './FolderTabs';
 import {
   hasMultiplePackingOptions,
   resolveDisplayPackingOptionLabel,
@@ -9570,102 +9571,52 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         />
       )}
 
-      {/* Top 4-Sub-Tab Navigation Bar */}
-      <div className="w-full max-w-5xl mx-auto my-2">
-        <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('plan')}
-            className={`relative flex-1 min-h-[44px] px-3.5 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center gap-2 select-none border ${
-              activeSubTab === 'plan'
-                ? 'bg-white text-indigo-700 font-extrabold shadow-xs border-slate-200/90'
-                : 'bg-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 font-bold border-transparent'
-            }`}
-          >
-            <Calendar className={`h-4 w-4 ${activeSubTab === 'plan' ? 'text-indigo-600' : 'text-slate-400'}`} />
-            <span className="text-xs sm:text-sm">{isAr ? '١- خطة الإنتاج' : '1. Plan'}</span>
-            {presentOrdersCount > 0 && (
-              <span
-                className={`absolute -top-1.5 -end-1.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-black border shadow-2xs transition-transform ${
-                  activeSubTab === 'plan'
-                    ? 'bg-indigo-600 text-white border-white scale-105'
-                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                }`}
-                title={isAr ? `أوامر تشغيل الحاضر (${effectivePresentDate}): ${presentOrdersCount}` : `Present orders (${effectivePresentDate}): ${presentOrdersCount}`}
-              >
-                {presentOrdersCount}
-              </span>
-            )}
-          </button>
+      {/* Folder-Style 4-Sub-Tab Bar + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'أقسام أوامر التشغيل والإنتاج' : 'Work Orders Subtabs'}
+          activeId={activeSubTab}
+          onChange={setActiveSubTab}
+          tabs={[
+            {
+              id: 'plan',
+              icon: Calendar,
+              label: isAr ? '١- خطة الإنتاج' : '1. Plan',
+              count: presentOrdersCount > 0 ? presentOrdersCount : undefined,
+            },
+            {
+              id: 'today_prod',
+              icon: Boxes,
+              label: isAr ? '٢- تشغيل اليوم والبالتات' : '2. Execution',
+              count: presentOrdersCount > 0 ? presentOrdersCount : undefined,
+            },
+            {
+              id: 'live_tracking',
+              icon: PackageCheck,
+              label: isAr ? '٣- عهدة الصالة وإغلاق الوردية' : '3. Staged & Closure',
+              count:
+                activeStagedFloorPallets.length + activeStagedFloorMaterials.length > 0
+                  ? activeStagedFloorPallets.length + activeStagedFloorMaterials.length
+                  : undefined,
+              badge: isTodayShiftEnded ? (
+                <span
+                  className="px-1.5 py-0.2 bg-rose-50 text-rose-700 border border-rose-200 rounded font-bold text-[10px]"
+                  title={isAr ? 'تم إغلاق وردية اليوم' : 'Shift Ended'}
+                >
+                  ✓ {isAr ? 'مغلقة' : 'Closed'}
+                </span>
+              ) : null,
+            },
+            {
+              id: 'shift_analytics',
+              icon: FileSpreadsheet,
+              label: isAr ? '٤- الجدول الزمني والتقارير' : '4. Timeline & Reports',
+            },
+          ]}
+        />
 
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('today_prod')}
-            className={`relative flex-1 min-h-[44px] px-3.5 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center gap-2 select-none border ${
-              activeSubTab === 'today_prod'
-                ? 'bg-white text-indigo-700 font-extrabold shadow-xs border-slate-200/90'
-                : 'bg-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 font-bold border-transparent'
-            }`}
-          >
-            <Boxes className={`h-4 w-4 ${activeSubTab === 'today_prod' ? 'text-indigo-600' : 'text-slate-400'}`} />
-            <span className="text-xs sm:text-sm">{isAr ? '٢- تشغيل اليوم والبالتات' : '2. Execution'}</span>
-            {presentOrdersCount > 0 && (
-              <span
-                className={`absolute -top-1.5 -end-1.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-black border shadow-2xs transition-transform ${
-                  activeSubTab === 'today_prod'
-                    ? 'bg-indigo-600 text-white border-white scale-105'
-                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                }`}
-                title={isAr ? `أوامر تشغيل الحاضر (${effectivePresentDate}): ${presentOrdersCount}` : `Present orders (${effectivePresentDate}): ${presentOrdersCount}`}
-              >
-                {presentOrdersCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('live_tracking')}
-            className={`relative flex-1 min-h-[44px] px-3.5 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center gap-2 select-none border ${
-              activeSubTab === 'live_tracking'
-                ? 'bg-white text-indigo-700 font-extrabold shadow-xs border-slate-200/90'
-                : 'bg-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 font-bold border-transparent'
-            }`}
-          >
-            <PackageCheck className={`h-4 w-4 ${activeSubTab === 'live_tracking' ? 'text-indigo-600' : 'text-slate-400'}`} />
-            <span className="text-xs sm:text-sm">{isAr ? '٣- عهدة الصالة وإغلاق الوردية' : '3. Staged & Closure'}</span>
-            {(activeStagedFloorPallets.length > 0 || activeStagedFloorMaterials.length > 0) && (
-              <span
-                className={`absolute -top-1.5 -end-1.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-black border shadow-2xs transition-transform ${
-                  activeSubTab === 'live_tracking'
-                    ? 'bg-emerald-600 text-white border-white scale-105'
-                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                }`}
-              >
-                {activeStagedFloorPallets.length + activeStagedFloorMaterials.length}
-              </span>
-            )}
-            {isTodayShiftEnded && (
-              <span className="px-1.5 py-0.2 bg-rose-50 text-rose-700 border border-rose-200 rounded font-bold text-[10px] ms-1" title={isAr ? 'تم إغلاق وردية اليوم' : 'Shift Ended'}>
-                ✓ {isAr ? 'مغلقة' : 'Closed'}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('shift_analytics')}
-            className={`relative flex-1 min-h-[44px] px-3.5 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center gap-2 select-none border ${
-              activeSubTab === 'shift_analytics'
-                ? 'bg-white text-indigo-700 font-extrabold shadow-xs border-slate-200/90'
-                : 'bg-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 font-bold border-transparent'
-            }`}
-          >
-            <FileSpreadsheet className={`h-4 w-4 ${activeSubTab === 'shift_analytics' ? 'text-indigo-600' : 'text-slate-400'}`} />
-            <span className="text-xs sm:text-sm">{isAr ? '٤- الجدول الزمني والتقارير' : '4. Timeline & Reports'}</span>
-          </button>
-        </div>
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
 
       {/* Global Date & Plan Boundaries Bar */}
       <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -12061,6 +12012,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           workOrders={workOrders}
         />
       )}
+        </div>
+      </div>
 
       {/* PALLET PASSPORT INSPECTION MODAL (Sub-Tab 2: Detailed Pop-up) */}
       <PalletPassportInspectionModal

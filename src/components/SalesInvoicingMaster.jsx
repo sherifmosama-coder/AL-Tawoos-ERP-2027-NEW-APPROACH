@@ -48,6 +48,8 @@ import EtaSyncSubtab from './invoicing/EtaSyncSubtab';
 import BatchSerialPlacerModal from './invoicing/BatchSerialPlacerModal';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton';
 import PaymentStatusBadge from './invoicing/PaymentStatusBadge';
+import FolderTabs from './FolderTabs';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture';
 import { formatDateKey } from '../utils/pricingEngine';
@@ -175,7 +177,13 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [loading, setLoading] = useState(true);
 
   // Exact 4 Top Subtabs: 'pending' | 'tax_issued' | 'dn_issued' | 'eta_sync'
-  const [activeSubTab, setActiveSubTab] = useState('pending');
+  const VALID_SUBTABS = ['pending', 'tax_issued', 'dn_issued', 'eta_sync'];
+  const VALID_PENDING_SUBSUBTABS = ['ready_to_invoice', 'pending', 'partial', 'needs_revision', 'all'];
+
+  const [activeSubTab, setActiveSubTab] = useState(() => {
+    const s = getScopedHashParams(['sales_invoicing']).get('subTab');
+    return s && VALID_SUBTABS.includes(s) ? s : 'pending';
+  });
   const isTaxIssuedView = activeSubTab === 'tax_issued';
   const isDnIssuedView = activeSubTab === 'dn_issued';
   const isEtaSyncView = activeSubTab === 'eta_sync';
@@ -200,8 +208,22 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
   const [includeVoided, setIncludeVoided] = useState(false);
   const [copiedSkippedCode, setCopiedSkippedCode] = useState('');
 
-  // Pending Issuance View Filters (Collapsed by default)
-  const [pendingStatusFilter, setPendingStatusFilter] = useState('ready_to_invoice');
+  // Pending Issuance Level-2 Sub-Subtabs ('ready_to_invoice' | 'pending' | 'partial' | 'needs_revision' | 'all')
+  const [pendingStatusFilter, setPendingStatusFilter] = useState(() => {
+    const ss = getScopedHashParams(['sales_invoicing']).get('subSubTab');
+    return ss && VALID_PENDING_SUBSUBTABS.includes(ss) ? ss : 'ready_to_invoice';
+  });
+
+  useEffect(() => {
+    syncTabHashParams(['sales_invoicing'], 'sales', (params) => {
+      params.set('subTab', activeSubTab);
+      if (activeSubTab === 'pending') {
+        params.set('subSubTab', pendingStatusFilter);
+      } else {
+        params.delete('subSubTab');
+      }
+    });
+  }, [activeSubTab, pendingStatusFilter]);
   const [pendingFiltersExpanded, setPendingFiltersExpanded] = useState(false);
   const [pendingDateFrom, setPendingDateFrom] = useState('');
   const [pendingDateTo, setPendingDateTo] = useState('');
@@ -942,123 +964,65 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
 
   return (
     <div className="space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* 1. Top 3 Subtabs (Pending Issuance | Tax Documents Issued | DNs Issued) + Sequence Trackers */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 relative">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('pending')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
-              activeSubTab === 'pending'
-                ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
-                : pendingStatusCounts.needs_revision >= 1
-                  ? 'bg-rose-50 text-rose-900 border-rose-300 hover:bg-rose-100'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <ClipboardList className="w-4 h-4" />
-            <span>{isAr ? 'بانتظار الإصدار' : 'Pending Issuance'}</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                activeSubTab === 'pending'
-                  ? 'bg-white/20 text-white'
-                  : pendingStatusCounts.all > 0
-                    ? 'bg-amber-100 text-amber-900'
-                    : 'bg-slate-200 text-slate-800'
-              }`}
-            >
-              {pendingStatusCounts.all}
-            </span>
-            {pendingStatusCounts.needs_revision >= 1 && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
-                <span>{pendingStatusCounts.needs_revision}</span>
-                <span>{isAr ? 'مراجعة' : 'Revise'}</span>
-              </span>
-            )}
-          </button>
+      {/* 1. Level-1 Folder Tabs + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'أقسام الفوترة والمبيعات' : 'Sales Invoicing Subtabs'}
+          activeId={activeSubTab}
+          onChange={setActiveSubTab}
+          tabs={[
+            {
+              id: 'pending',
+              icon: ClipboardList,
+              label: isAr ? 'بانتظار الإصدار' : 'Pending Issuance',
+              count: pendingStatusCounts.all,
+              badge:
+                pendingStatusCounts.needs_revision >= 1 ? (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black animate-pulse">
+                    <span>{pendingStatusCounts.needs_revision}</span>
+                    <span>{isAr ? 'مراجعة' : 'Revise'}</span>
+                  </span>
+                ) : null,
+            },
+            {
+              id: 'tax_issued',
+              icon: Receipt,
+              label: isAr ? 'المستندات الضريبية الصادرة' : 'Tax Documents Issued',
+              count: issuedSubCounts.tax,
+            },
+            {
+              id: 'dn_issued',
+              icon: FileCheck,
+              label: isAr ? 'إذون التسليم الصادرة' : 'DNs Issued',
+              count: issuedSubCounts.dn,
+            },
+            {
+              id: 'eta_sync',
+              icon: Send,
+              label: isAr ? 'توافق ومزامنة الضرائب (ETA)' : 'ETA Alignment & Sync',
+              count:
+                etaAlignmentCounts.ready + etaAlignmentCounts.invalid > 0
+                  ? etaAlignmentCounts.ready + etaAlignmentCounts.invalid
+                  : undefined,
+              badge: (
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                    companyProfile?.etaEnvironment === ETA_ENVIRONMENTS.PRODUCTION
+                      ? 'bg-emerald-100 text-emerald-900'
+                      : 'bg-sky-100 text-sky-900'
+                  }`}
+                >
+                  {companyProfile?.etaEnvironment === ETA_ENVIRONMENTS.PRODUCTION
+                    ? 'LIVE'
+                    : 'PRE-PROD'}
+                </span>
+              ),
+            },
+          ]}
+        />
 
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('tax_issued')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
-              isTaxIssuedView
-                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <Receipt className="w-4 h-4" />
-            <span>{isAr ? 'المستندات الضريبية الصادرة' : 'Tax Documents Issued'}</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                isTaxIssuedView ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800'
-              }`}
-            >
-              {issuedSubCounts.tax}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('dn_issued')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
-              isDnIssuedView
-                ? 'bg-amber-700 text-white border-amber-800 shadow-xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <FileCheck className="w-4 h-4" />
-            <span>{isAr ? 'إذون التسليم الصادرة' : 'DNs Issued'}</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                isDnIssuedView ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-900'
-              }`}
-            >
-              {issuedSubCounts.dn}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('eta_sync')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
-              isEtaSyncView
-                ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <Send className="w-4 h-4" />
-            <span>{isAr ? 'توافق ومزامنة الضرائب (ETA)' : 'ETA Alignment & Sync'}</span>
-            <span
-              className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                companyProfile?.etaEnvironment === ETA_ENVIRONMENTS.PRODUCTION
-                  ? isEtaSyncView
-                    ? 'bg-white/20 text-white'
-                    : 'bg-emerald-100 text-emerald-900'
-                  : isEtaSyncView
-                    ? 'bg-white/20 text-white'
-                    : 'bg-sky-100 text-sky-900'
-              }`}
-            >
-              {companyProfile?.etaEnvironment === ETA_ENVIRONMENTS.PRODUCTION
-                ? 'LIVE'
-                : 'PRE-PROD'}
-            </span>
-            {etaAlignmentCounts.ready + etaAlignmentCounts.invalid > 0 && (
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                  isEtaSyncView
-                    ? 'bg-white text-emerald-900'
-                    : etaAlignmentCounts.invalid > 0
-                      ? 'bg-rose-100 text-rose-800'
-                      : 'bg-indigo-100 text-indigo-800'
-                }`}
-              >
-                {etaAlignmentCounts.ready + etaAlignmentCounts.invalid}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
 
       {/* ===================================================================== */}
       {/* ISSUED DOCUMENTS VIEWS: TAX DOCUMENTS ISSUED / DNS ISSUED            */}
@@ -2278,54 +2242,33 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
             })}
           </div>
 
-          {/* Actionable Status Quick Pills + Doc Type Mix Filter + Search + Collapsed Filter Bar */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {PENDING_STATUS_FILTERS.map((st) => {
-                  const active = pendingStatusFilter === st.id;
-                  const cnt = pendingStatusCounts[st.id] || 0;
-                  const isUrgentNeedsRev = st.id === 'needs_revision' && cnt >= 1;
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setPendingStatusFilter(st.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                        isUrgentNeedsRev
-                          ? active
-                            ? 'bg-rose-600 text-white border-rose-700 ring-2 ring-rose-400/50 shadow-sm animate-pulse'
-                            : 'bg-rose-100 text-rose-950 border-rose-400 ring-2 ring-rose-300/60 hover:bg-rose-200 animate-pulse'
-                          : active
-                            ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      {isUrgentNeedsRev && (
-                        <span className="relative flex h-2 w-2">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-80" />
-                          <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600" />
-                        </span>
-                      )}
-                      <span>{isAr ? st.labelAr : st.labelEn}</span>
-                      <span
-                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                          active || isUrgentNeedsRev
-                            ? isUrgentNeedsRev && !active
-                              ? 'bg-rose-600 text-white font-black'
-                              : 'bg-white/20 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {cnt}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Mix Both Document Types or Filter by Tax vs Delivery Notes */}
-              <div className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px]">
+          {/* Level-2 Sub-Subtabs (Actionable Pending Views) + Doc Type Mix Filter + Search */}
+          <div>
+            <FolderTabs
+              size="sm"
+              ariaLabel={isAr ? 'حالات بانتظار الإصدار' : 'Pending Issuance Sub-Views'}
+              activeId={pendingStatusFilter}
+              onChange={setPendingStatusFilter}
+              tabs={PENDING_STATUS_FILTERS.map((st) => {
+                const cnt = pendingStatusCounts[st.id] || 0;
+                const isUrgentNeedsRev = st.id === 'needs_revision' && cnt >= 1;
+                return {
+                  id: st.id,
+                  label: isAr ? st.labelAr : st.labelEn,
+                  count: cnt,
+                  badge: isUrgentNeedsRev ? (
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-80" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-600" />
+                    </span>
+                  ) : null,
+                };
+              })}
+            />
+            <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs space-y-3 relative z-10">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {/* Mix Both Document Types or Filter by Tax vs Delivery Notes */}
+                <div className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px]">
                 {[
                   {
                     id: 'all',
@@ -3009,6 +2952,7 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
               })}
             </div>
           )}
+          </div>
         </div>
       )}
 
@@ -3058,6 +3002,8 @@ export default function SalesInvoicingMaster({ currentUser = {}, permissions = n
           }}
         />
       )}
+        </div>
+      </div>
 
       {/* Internal Tax Transformation & <=25k Split/Partial Modal */}
       {transformModalOrder && (

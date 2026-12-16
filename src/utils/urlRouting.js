@@ -18,6 +18,8 @@ export const TAB_ALLOWED_PARAMS = {
   financial_statements: ['subTab', 'subSubTab', 'view', 'highlight'],
   stock: ['subTab', 'highlight'],
   work_orders: ['subTab', 'highlight'],
+  fg_balances: ['subTab', 'highlight'],
+  client_contracts: ['subTab', 'highlight'],
   admin_panel: ['subTab'],
   sales_orders: [
     'orderId',
@@ -33,7 +35,7 @@ export const TAB_ALLOWED_PARAMS = {
   ],
   loading_plan: ['orderId', 'date', 'highlight'],
   truck_dispatch: ['tripId', 'docVersion', 'docNumber', 'openLatestDoc', 'openReturn', 'recordId', 'highlight'],
-  sales_invoicing: ['highlight', 'orderId'],
+  sales_invoicing: ['subTab', 'subSubTab', 'highlight', 'orderId'],
   fg_inward: ['palletId', 'highlight'],
 };
 

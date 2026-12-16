@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
 import FgDailyStocktakePanel from './FgDailyStocktakePanel';
+import FolderTabs from './FolderTabs';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { RowCommentButton } from './comments';
 import { buildFgStockMatrix } from '../utils/fgStockEngine';
 import { canAccessAction, canAccessField } from '../config/appArchitecture';
@@ -134,7 +136,17 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const canViewPrices = canAccessField(permissions, 'fg_balances', 'unitCost', currentUser);
   const canViewTotals = canAccessField(permissions, 'fg_balances', 'totalValue', currentUser);
 
-  const [activeSubTab, setActiveSubTab] = useState('balances'); // 'balances' | 'stocktake'
+  const VALID_FG_SUBTABS = ['balances', 'stocktake'];
+  const [activeSubTab, setActiveSubTab] = useState(() => {
+    const s = getScopedHashParams(['fg_balances']).get('subTab');
+    return s && VALID_FG_SUBTABS.includes(s) ? s : 'balances';
+  }); // 'balances' | 'stocktake'
+
+  useEffect(() => {
+    syncTabHashParams(['fg_balances'], 'production', (params) => {
+      params.set('subTab', activeSubTab);
+    });
+  }, [activeSubTab]);
 
   // Firestore Collections State
   const [finishedProducts, setFinishedProducts] = useState([]);
@@ -527,43 +539,37 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
 
   return (
     <div className="space-y-4 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Subtab Bar: Live Balances SSOT vs Daily Working-Day Stocktake */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2.5 rounded-2xl border border-slate-200 shadow-xs print:hidden">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('balances')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-              activeSubTab === 'balances'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Boxes className="h-4 w-4" />
-            <span>{isAr ? 'أرصدة مخزون المنتج التام' : 'FG Stock Balances'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('stocktake')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-              activeSubTab === 'stocktake'
-                ? 'bg-teal-700 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <ClipboardCheck className="h-4 w-4" />
-            <span>{isAr ? 'الجرد اليومي للمنتج التام (أيام العمل)' : 'Daily Stocktake (Working Days)'}</span>
-            {pendingStocktakeDiscrepancies > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-rose-600 text-white">
-                {pendingStocktakeDiscrepancies} !
-              </span>
-            )}
-          </button>
+      {/* Folder-Style Subtab Bar + Merged Workspace Canvas */}
+      <div>
+        <div className="print:hidden">
+          <FolderTabs
+            size="md"
+            ariaLabel={isAr ? 'تبويبات أرصدة وجرد المنتج التام' : 'FG Stock Balances & Stocktake Subtabs'}
+            activeId={activeSubTab}
+            onChange={setActiveSubTab}
+            tabs={[
+              {
+                id: 'balances',
+                icon: Boxes,
+                label: isAr ? 'أرصدة مخزون المنتج التام' : 'FG Stock Balances',
+              },
+              {
+                id: 'stocktake',
+                icon: ClipboardCheck,
+                label: isAr ? 'الجرد اليومي للمنتج التام (أيام العمل)' : 'Daily Stocktake (Working Days)',
+                badge:
+                  pendingStocktakeDiscrepancies > 0 ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-rose-600 text-white">
+                      {pendingStocktakeDiscrepancies} !
+                    </span>
+                  ) : null,
+              },
+            ]}
+          />
         </div>
-      </div>
 
-      {activeSubTab === 'stocktake' ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
+          {activeSubTab === 'stocktake' ? (
         <FgDailyStocktakePanel
           finishedProducts={finishedProducts}
           categories={categories}
@@ -1654,6 +1660,8 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       )}
         </>
       )}
+        </div>
+      </div>
     </div>
   );
 }
