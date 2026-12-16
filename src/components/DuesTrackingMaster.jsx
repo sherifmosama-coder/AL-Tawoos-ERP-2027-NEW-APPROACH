@@ -40,7 +40,9 @@ import {
   Info,
   Lock,
   ArrowRightLeft,
-  Vault
+  Vault,
+  ChevronUp,
+  ChevronDown
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
 import AdaptiveSelect from './banks/AdaptiveSelect';

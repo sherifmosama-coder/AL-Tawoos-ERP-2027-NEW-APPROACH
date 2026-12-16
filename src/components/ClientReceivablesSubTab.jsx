@@ -21,6 +21,8 @@ import {
   Landmark,
   CheckCircle2,
   Sparkles,
+  ChevronUp,
+  ChevronDown,
 } from 'lucide-react';
 import { useNotification } from '../context/NotificationContext';
 import AdaptiveSelect from './banks/AdaptiveSelect';

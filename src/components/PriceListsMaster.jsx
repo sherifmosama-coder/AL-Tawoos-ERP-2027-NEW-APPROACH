@@ -729,7 +729,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-extrabold text-slate-700">
-                  {isAr ? `قوائم الأسعار (${filteredPriceLists.length})` : `Price Lists (${filteredPriceLists.length})`}
+                  {isAr ? `قوائم الأسعار (${filteredPeriods.length})` : `Price Lists (${filteredPeriods.length})`}
                 </span>
                 {plFilterCount > 0 && (
                   <button
