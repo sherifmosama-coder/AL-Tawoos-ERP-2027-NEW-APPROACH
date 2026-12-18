@@ -114,7 +114,7 @@ import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
 import { parseHashLocation, buildCanonicalHash } from './utils/urlRouting';
 import { syncOneSignalUser } from './utils/oneSignalEngine';
-import PeacockLoader from './components/PeacockLoader';
+import PeacockLoader, { ErpWorkspaceContentSkeleton } from './components/PeacockLoader';
 import AuthActionPage from './components/AuthActionPage';
 import { DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions } from './config/appArchitecture';
 import { getRecordDepartmentIds } from './utils/personnelDirectory';
@@ -1117,6 +1117,9 @@ export default function App() {
     return (
       <PeacockLoader
         fullScreen
+        bootSkeleton
+        isAr={isAr}
+        variant="royal"
         size="xl"
         text={isAr ? 'جاري التحقق من جلسة الدخول...' : 'Checking authentication session...'}
       />
@@ -1746,10 +1749,22 @@ export default function App() {
 
         {/* Viewport */}
         <main className="flex-1 p-2.5 sm:p-4 md:p-8 overflow-x-clip min-w-0">
-          <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-3 sm:p-5 md:p-6 min-h-[500px] flex flex-col justify-start">
+          <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-3 sm:p-5 md:p-6 min-h-[500px] flex flex-col justify-start relative overflow-hidden">
             {isBooting ? (
-              <div className="flex-1 min-h-[400px] flex items-center justify-center">
-                <PeacockLoader size="xl" text={isAr ? 'جاري تحميل بيئة العمل السحابية...' : 'Connecting to Cloud ERP...'} />
+              <div className="relative flex-1 min-h-[460px] flex flex-col">
+                <ErpWorkspaceContentSkeleton />
+                <div className="absolute inset-0 bg-white/55 backdrop-blur-[2px] flex items-center justify-center p-4 z-10 rounded-xl">
+                  <div className="bg-white/92 backdrop-blur-xl border border-brand-200/75 px-9 py-7 sm:px-12 sm:py-8 rounded-3xl shadow-[0_24px_64px_-16px_rgba(1,78,168,0.16)] flex flex-col items-center gap-3 max-w-sm w-full">
+                    <PeacockLoader
+                      variant="royal"
+                      size="xl"
+                      text={isAr ? 'جاري تحميل بيئة العمل السحابية...' : 'Connecting to Cloud ERP...'}
+                    />
+                    <div className="w-32 h-1 rounded-full bg-brand-100 overflow-hidden" aria-hidden="true">
+                      <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#014EA8] via-[#38BDF8] to-[#014EA8] tawoos-boot-slide" />
+                    </div>
+                  </div>
+                </div>
               </div>
             ) : (
               <>
