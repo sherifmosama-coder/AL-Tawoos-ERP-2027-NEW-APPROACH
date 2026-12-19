@@ -609,7 +609,7 @@ export default function RetailSettlementModal({
 
   return (
     <>
-      <div className={`fixed inset-0 ${zIndexClass} bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4`}>
+      <div role="dialog" aria-modal="true" className={`fixed inset-0 ${zIndexClass} bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4`}>
         <div className="bg-white rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[94vh]">
           {/* Header */}
           <div className="px-5 py-4 bg-gradient-to-r from-slate-900 via-cyan-950 to-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
@@ -793,7 +793,7 @@ export default function RetailSettlementModal({
                       <button
                         type="button"
                         onClick={handleConfirmAllSoldPreset}
-                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold rounded-lg transition cursor-pointer shadow-2xs"
+                        className="px-2.5 py-1 bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-extrabold rounded-lg transition cursor-pointer shadow-2xs"
                       >
                         {isAr ? 'تأكيد بيع كامل الحمولة (صفر مرتجع)' : 'Confirm All Sold (0 Returned)'}
                       </button>

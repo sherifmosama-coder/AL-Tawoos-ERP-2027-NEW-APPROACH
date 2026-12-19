@@ -755,7 +755,7 @@ export default function OrderSplitModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-sans">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-sans">
       <div className="bg-white rounded-3xl max-w-6xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] my-4 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-6 py-4 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between shrink-0">
@@ -1083,7 +1083,7 @@ export default function OrderSplitModal({
                                   size="sm"
                                 />
                                 {cStat.isOverweight && (
-                                  <div className="text-[9px] font-bold text-rose-600">
+                                  <div className="text-[10px] font-bold text-rose-600">
                                     {isAr ? '⚠️ حمولة زائدة' : '⚠️ Overweight'}
                                   </div>
                                 )}
@@ -1122,7 +1122,7 @@ export default function OrderSplitModal({
                           {r.targetCartons} {isAr ? 'كرتونة' : 'ctn'}
                         </span>
                         {r.bonusQty > 0 && (
-                          <span className="text-[9px] text-emerald-700 font-bold">
+                          <span className="text-[10px] text-emerald-700 font-bold">
                             ({r.paidQty}+{r.bonusQty}b)
                           </span>
                         )}

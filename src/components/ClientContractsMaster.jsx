@@ -757,7 +757,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                   : 'bg-emerald-50 text-emerald-800 border-emerald-200'
               }`}
             >
-              <span className={`px-1 rounded text-[9px] font-black ${isOpt ? 'bg-violet-200/70' : 'bg-emerald-200/70'}`}>
+              <span className={`px-1 rounded text-[10px] font-black ${isOpt ? 'bg-violet-200/70' : 'bg-emerald-200/70'}`}>
                 {isOpt ? 'OPT' : 'STRICT'}
               </span>
               <span>{r.shortRef}</span>
@@ -1115,7 +1115,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       setEditingSchedule(null);
                       setDiscountModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>{isAr ? 'إضافة جدول خصم فاتورة' : 'New Invoice Discount'}</span>
@@ -1522,7 +1522,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       <tr key={v.voucherCode} className="hover:bg-slate-50/70 align-top">
                         <td className="py-3 px-3">
                           <div className="font-mono font-black text-slate-900">{v.voucherCode}</div>
-                          <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-black border ${
+                          <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-black border ${
                             v.sourceType === 'manual'
                               ? 'bg-violet-50 text-violet-700 border-violet-200'
                               : 'bg-amber-50 text-amber-700 border-amber-200'
@@ -1565,7 +1565,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                         </td>
                         <td className="py-3 px-3 text-end font-mono">
                           <div className="font-black text-slate-900">{Number(v.remainingAmount || 0).toLocaleString()}</div>
-                          <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[9px] font-black border ${statusBadge}`}>
+                          <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${statusBadge}`}>
                             {v.status}
                           </span>
                         </td>

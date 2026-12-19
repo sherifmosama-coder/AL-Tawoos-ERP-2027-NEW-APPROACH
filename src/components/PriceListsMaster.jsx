@@ -928,7 +928,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                 <button
                   type="button"
                   onClick={handleOpenNewPeriod}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{isAr ? 'إضافة فترة أسعار جديدة' : 'New Price Period'}</span>
@@ -1271,7 +1271,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                             <button
                               type="button"
                               onClick={() => handleActivateDraft(period)}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                              className="px-2.5 py-1 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
                               title={isAr ? 'اعتماد وتفعيل المسودة الآن' : 'Activate draft now'}
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1574,7 +1574,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
 
       {/* Delete Confirmation Alert */}
       {deleteConfirmPeriod && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 text-center space-y-3">
             <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-5 h-5" />
@@ -2543,7 +2543,7 @@ function PriceListEditorModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
       <div className="bg-white rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[95vh] animate__animated animate__fadeInUp animate__faster">
         {/* Modal Header */}
         <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between shrink-0">
@@ -2843,7 +2843,7 @@ function PriceListEditorModal({
                 <button
                   type="button"
                   onClick={handleApplyBulkPercent}
-                  className="px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs cursor-pointer"
+                  className="px-2 py-0.5 bg-brand-600 hover:bg-brand-700 text-white rounded font-bold text-xs cursor-pointer"
                 >
                   {isAr ? 'تطبيق %' : 'Apply %'}
                 </button>
@@ -2983,7 +2983,7 @@ function PriceListEditorModal({
                           }`}
                         />
                         {isPromoExceeding && (
-                          <span className="block text-[9px] text-rose-600 font-black mt-0.5 whitespace-nowrap animate-pulse">
+                          <span className="block text-[10px] text-rose-600 font-black mt-0.5 whitespace-nowrap animate-pulse">
                             {isAr ? '⚠️ أعلى من الرسمي!' : '⚠️ Exceeds official!'}
                           </span>
                         )}

@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import AnchoredPortalPopover from './AnchoredPortalPopover';
 import FilterToggleButton from '../FilterToggleButton';
+import PeacockLoader from '../PeacockLoader';
 import SearchableSelect from '../SearchableSelect';
 import { db, functions } from '../../firebase';
 import { openOrArchiveEtaPdf } from '../../utils/etaPdfArchiveClient';
@@ -876,7 +877,11 @@ export default function EtaSyncSubtab({
               title={isAr ? 'مزامنة مع بوابة ETA الآن' : 'Sync with ETA Now'}
               aria-label={isAr ? 'مزامنة مع بوابة ETA الآن' : 'Sync with ETA Now'}
             >
-              <RefreshCw className={`w-4 h-4 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+              {isSyncing ? (
+                <PeacockLoader size="xxs" inline variant="white" />
+              ) : (
+                <RefreshCw className="w-4 h-4 shrink-0" />
+              )}
               <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 group-hover:max-w-[180px] group-hover:ms-1.5 group-hover:opacity-100 group-focus-visible:max-w-[180px] group-focus-visible:ms-1.5 group-focus-visible:opacity-100 transition-all duration-200">
                 {isSyncing
                   ? isAr
@@ -1227,7 +1232,7 @@ export default function EtaSyncSubtab({
                     categoryFilter === tile.id ? 'ring-2 ring-slate-900 shadow-2xs' : 'opacity-90 hover:opacity-100'
                   }`}
                 >
-                  <div className="text-[10.5px] font-bold opacity-80 truncate">{isAr ? tile.labelAr : tile.labelEn}</div>
+                  <div className="text-[11px] font-bold opacity-80 truncate">{isAr ? tile.labelAr : tile.labelEn}</div>
                   <div className="flex items-baseline justify-between gap-1.5 mt-0.5">
                     <span className="font-mono font-black text-sm">{tile.count}</span>
                     <span className="font-mono text-[10px] font-bold opacity-75 truncate">
@@ -1379,17 +1384,17 @@ export default function EtaSyncSubtab({
                                   </span>
                                 )}
                               </div>
-                              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                                 <span className="font-mono font-bold text-slate-500">
                                   {docItem.invoiceDate}
                                 </span>
                                 {docItem.cashSales && (
-                                  <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[9.5px] font-black">
+                                  <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-black">
                                     {isAr ? 'نقدي (Person)' : 'Cash (P)'}
                                   </span>
                                 )}
                                 {docItem.isInternalTaxTransformation && (
-                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 text-[9.5px] font-black">
+                                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black">
                                     <ArrowRightLeft className="w-2.5 h-2.5" />
                                     <span>{isAr ? 'تحويل داخلي' : 'Int. Tax'}</span>
                                   </span>
@@ -1419,7 +1424,7 @@ export default function EtaSyncSubtab({
                                     {clientDisplayName}
                                   </span>
                                   {!docItem.cashSales && branchLabel && (
-                                    <span className="text-[10.5px] font-semibold text-slate-500 shrink-0">
+                                    <span className="text-[11px] font-semibold text-slate-500 shrink-0">
                                       ({branchLabel})
                                     </span>
                                   )}
@@ -1431,7 +1436,7 @@ export default function EtaSyncSubtab({
                                     {clientDisplayName}
                                   </span>
                                   {!docItem.cashSales && branchLabel && (
-                                    <span className="text-[10.5px] font-semibold text-slate-500 shrink-0">
+                                    <span className="text-[11px] font-semibold text-slate-500 shrink-0">
                                       ({branchLabel})
                                     </span>
                                   )}
@@ -1446,7 +1451,7 @@ export default function EtaSyncSubtab({
                                       window.location.hash = `#sales_orders?highlight=${encodeURIComponent(docItem.orderId)}`;
                                     }
                                   }}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-[10.5px] cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-[11px] cursor-pointer"
                                   title={isAr ? 'فتح أمر البيع' : 'Open source Sales Order'}
                                 >
                                   <Hash className="w-2.5 h-2.5" />
@@ -1483,7 +1488,7 @@ export default function EtaSyncSubtab({
                                 </span>
                               </div>
                               {breakdown.subtotal14 > 0 && breakdown.subtotal0 > 0 && (
-                                <div className="text-[9.5px] font-mono text-slate-400">
+                                <div className="text-[10px] font-mono text-slate-400">
                                   14%: {fmtMoney(breakdown.subtotal14)} • 0%: {fmtMoney(breakdown.subtotal0)}
                                 </div>
                               )}
@@ -1513,7 +1518,7 @@ export default function EtaSyncSubtab({
                             <div className="font-mono font-black text-sm text-indigo-950">
                               {fmtMoney(breakdown.grandTotal)}
                             </div>
-                            <div className="text-[9.5px] font-bold text-slate-400">EGP</div>
+                            <div className="text-[10px] font-bold text-slate-400">EGP</div>
                           </td>
 
                           {/* 6. ETA Status & Needs Revision */}
@@ -1530,7 +1535,7 @@ export default function EtaSyncSubtab({
                                     onClick={() =>
                                       setOpenUuidDocId((prev) => (prev === docId ? '' : docId))
                                     }
-                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10.5px] font-black cursor-pointer hover:ring-1 hover:ring-slate-400 transition ${CATEGORY_STYLE[category] || CATEGORY_STYLE.ready}`}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-black cursor-pointer hover:ring-1 hover:ring-slate-400 transition ${CATEGORY_STYLE[category] || CATEGORY_STYLE.ready}`}
                                     title={isAr ? 'اضغط لعرض ونسخ مرجع UUID' : 'Click to view & copy ETA UUID'}
                                   >
                                     <span>{etaStatusLabel}</span>
@@ -1575,7 +1580,7 @@ export default function EtaSyncSubtab({
                                   </AnchoredPortalPopover>
                                 </div>
                               ) : (
-                                <span className={`px-2.5 py-0.5 rounded-full border text-[10.5px] font-black ${CATEGORY_STYLE[category] || CATEGORY_STYLE.ready}`}>
+                                <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-black ${CATEGORY_STYLE[category] || CATEGORY_STYLE.ready}`}>
                                   {etaStatusLabel}
                                 </span>
                               )}
@@ -1634,10 +1639,10 @@ export default function EtaSyncSubtab({
                                   type="button"
                                   disabled={Boolean(pushingDocId)}
                                   onClick={() => handleApproveAndPush(entry)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50 shadow-2xs"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black cursor-pointer disabled:opacity-50 shadow-2xs"
                                 >
                                   {pushingDocId === docId ? (
-                                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                    <PeacockLoader size="xxs" inline variant="white" />
                                   ) : (
                                     <Send className="w-3.5 h-3.5" />
                                   )}
@@ -1948,7 +1953,7 @@ export default function EtaSyncSubtab({
                         <div className={`font-mono font-black ${superseded ? 'text-slate-400' : 'text-slate-900'}`}>
                           #{p.internalId || '—'}
                         </div>
-                        <div className="font-mono text-[10.5px] text-slate-400">
+                        <div className="font-mono text-[11px] text-slate-400">
                           {String(p.dateTimeIssued || '').slice(0, 10)}
                         </div>
                       </td>
@@ -1957,7 +1962,7 @@ export default function EtaSyncSubtab({
                           {p.receiverName || '—'}
                         </div>
                         {p.receiverId && (
-                          <div className="font-mono text-[10.5px] text-slate-400">RIN: {p.receiverId}</div>
+                          <div className="font-mono text-[11px] text-slate-400">RIN: {p.receiverId}</div>
                         )}
                       </td>
                       <td

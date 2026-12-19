@@ -256,6 +256,8 @@ export default function InternalTaxTransformModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4`}
       onClick={onClose}
     >
@@ -284,7 +286,7 @@ export default function InternalTaxTransformModal({
                     ? `تحويل ضريبي داخلي #${order.serial || order.id}`
                     : `Tax Transformation #${order.serial || order.id}`}
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[10.5px] font-bold text-indigo-800">
+                <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[11px] font-bold text-indigo-800">
                   {isAr
                     ? `شامل 14% • حد ${capEgp.toLocaleString()} ج.م`
                     : `14% Incl • ≤${capEgp.toLocaleString()} EGP`}
@@ -577,7 +579,7 @@ export default function InternalTaxTransformModal({
                         >
                           {sliceGrand.toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP
                           {cashSales && (
-                            <span className="text-[10.5px] font-bold text-slate-500 ms-1">
+                            <span className="text-[11px] font-bold text-slate-500 ms-1">
                               / {capEgp.toLocaleString()} ({pct}%)
                             </span>
                           )}

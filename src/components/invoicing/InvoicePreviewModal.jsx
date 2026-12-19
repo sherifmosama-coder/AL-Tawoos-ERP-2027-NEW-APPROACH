@@ -16,6 +16,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { db, functions, openBase64Document } from '../../firebase';
+import PeacockLoader from '../PeacockLoader';
 import { openOrArchiveEtaPdf } from '../../utils/etaPdfArchiveClient';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import {
@@ -499,6 +500,8 @@ export default function InvoicePreviewModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4`}
       onClick={() => !isSaving && onClose?.()}
     >
@@ -611,7 +614,7 @@ export default function InvoicePreviewModal({
               </span>
             )}
             {isCommittedAndLocked && localPrintCount > 0 && (
-              <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-900">
                 <Printer className="w-3 h-3" />
                 <span>
                   {isAr ? `طباعة: ${localPrintCount}` : `Printed: ${localPrintCount}`}
@@ -1048,7 +1051,7 @@ export default function InvoicePreviewModal({
                 }`}
               >
                 {isSaving ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <PeacockLoader size="xxs" inline variant="white" />
                 ) : (
                   <CheckCircle2 className="w-3.5 h-3.5" />
                 )}

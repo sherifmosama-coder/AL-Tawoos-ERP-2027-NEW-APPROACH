@@ -25,7 +25,7 @@ export default function OrderWorkflowChips({
 
   if (!booking && !slot) return null;
 
-  const textSize = compact ? 'text-[9.5px] px-1.5 py-0.5' : 'text-[10px] px-2 py-0.5';
+  const textSize = compact ? 'text-[10px] px-1.5 py-0.5' : 'text-[10px] px-2 py-0.5';
 
   return (
     <div className="flex flex-wrap items-center gap-1">

@@ -1968,7 +1968,7 @@ export function SalesOrderEditorModal({
   };
 
   return (
-    <div className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-sans`}>
+    <div role="dialog" aria-modal="true" className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-sans`}>
       <div className="bg-white rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] my-4 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className={`px-6 py-4 ltr:bg-gradient-to-r rtl:bg-gradient-to-l ${
@@ -2059,7 +2059,7 @@ export function SalesOrderEditorModal({
                   handleVatModeChange('exclusive');
                   setAcknowledgedPlWarning(true);
                 }}
-                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-xs"
+                className="px-3 py-1 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-xs"
               >
                 {isAr ? 'تحويل إلى ضريبي (+14%)' : 'Switch to Taxable'}
               </button>
@@ -2257,7 +2257,7 @@ export function SalesOrderEditorModal({
                     <label className="block text-[11px] font-bold text-slate-700 flex items-center gap-1">
                       <span>{isAr ? 'تاريخ التحميل *' : 'Loading Date *'}</span>
                       {hasActiveAssignment && (
-                        <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded" title={isAr ? 'مُقيد بالشاحنة المخصصة' : 'Locked to truck'}>
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded" title={isAr ? 'مُقيد بالشاحنة المخصصة' : 'Locked to truck'}>
                           <Lock className="w-2.5 h-2.5" />
                           <span>{isAr ? 'مثبت بالشاحنة' : 'Locked'}</span>
                         </span>
@@ -2487,7 +2487,7 @@ export function SalesOrderEditorModal({
                     <button
                       type="button"
                       onClick={() => setClientProfileModalTab('profile')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-extrabold text-[10.5px] shadow-2xs transition cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-extrabold text-[11px] shadow-2xs transition cursor-pointer"
                     >
                       <Building2 className="w-3 h-3 shrink-0" />
                       <span>{isAr ? 'ملف العميل والفرع' : 'Client Profile'}</span>
@@ -2496,7 +2496,7 @@ export function SalesOrderEditorModal({
                       <button
                         type="button"
                         onClick={() => setClientProfileModalTab('orders')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold text-[10.5px] shadow-2xs transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold text-[11px] shadow-2xs transition cursor-pointer"
                       >
                         <History className="w-3 h-3 shrink-0" />
                         <span>{isAr ? 'الطلبات السابقة / تكرار' : 'Past Orders & Duplicate'}</span>
@@ -2515,7 +2515,7 @@ export function SalesOrderEditorModal({
                     <div className="font-bold text-slate-800 whitespace-normal break-words">
                       [{clientOperationalProfile.region}]
                     </div>
-                    <div className="text-slate-600 whitespace-normal break-words leading-relaxed text-[10.5px]">
+                    <div className="text-slate-600 whitespace-normal break-words leading-relaxed text-[11px]">
                       {clientOperationalProfile.address}
                     </div>
                   </div>
@@ -2625,7 +2625,7 @@ export function SalesOrderEditorModal({
                         href={clientWorkflowFlags.bookingPortalUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10.5px] font-bold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold"
                       >
                         <Globe className="w-3 h-3" />
                         <span>{isAr ? 'بوابة الحجز' : 'Booking Portal'}</span>
@@ -2938,7 +2938,7 @@ export function SalesOrderEditorModal({
                     activeClasses = 'bg-teal-600 text-white border-teal-700 shadow-sm ring-2 ring-teal-400/30';
                     inactiveClasses = 'bg-white text-teal-800 border-teal-200 hover:bg-teal-50 hover:border-teal-300';
                   } else if (v.id === 'inclusive') {
-                    activeClasses = 'bg-blue-600 text-white border-blue-700 shadow-sm ring-2 ring-blue-400/30';
+                    activeClasses = 'bg-brand-600 text-white border-brand-700 shadow-sm ring-2 ring-blue-400/30';
                     inactiveClasses = 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50 hover:border-blue-300';
                   } else if (v.id === 'inclusive_wht') {
                     activeClasses = 'bg-indigo-600 text-white border-indigo-700 shadow-sm ring-2 ring-indigo-400/30';
@@ -3204,7 +3204,7 @@ export function SalesOrderEditorModal({
                                           <span className="font-mono text-xs font-black text-slate-900">#{pSerial}</span>
                                           <span className="text-[10px] font-mono text-slate-500">{pastOrd.invoiceDate || '—'}</span>
                                           {pastOrd.branchName && (
-                                            <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold border ${
+                                            <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${
                                               isSameBranch
                                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                                 : 'bg-slate-100 text-slate-600 border-slate-200'
@@ -3213,7 +3213,7 @@ export function SalesOrderEditorModal({
                                             </span>
                                           )}
                                         </div>
-                                        <div className="text-[10.5px] text-slate-500 truncate">
+                                        <div className="text-[11px] text-slate-500 truncate">
                                           {(pastOrd.lines || [])
                                             .slice(0, 3)
                                             .map((ln) => isAr ? (ln.productNameAr || ln.productNameEn) : (ln.productNameEn || ln.productNameAr))
@@ -3224,7 +3224,7 @@ export function SalesOrderEditorModal({
                                       </div>
 
                                       <div className="flex flex-col items-end gap-1 shrink-0">
-                                        <span className="font-mono text-[10.5px] font-black text-indigo-700">
+                                        <span className="font-mono text-[11px] font-black text-indigo-700">
                                           {totalCtn.toLocaleString()} {isAr ? 'كرتونة' : 'ctn'}
                                         </span>
                                         {renderVatAbbrChip(pastOrd.vatMode, pastOrd.orderType, isAr)}
@@ -3496,7 +3496,7 @@ export function SalesOrderEditorModal({
                                     {line.productCode}
                                   </span>
                                   {line.isPrivateLabel && (
-                                    <span className="text-[9px] font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200">
+                                    <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200">
                                       {isAr ? 'علامة خاصة' : 'PL'}
                                     </span>
                                   )}
@@ -3574,7 +3574,7 @@ export function SalesOrderEditorModal({
                                   }`}
                                 />
                                 {isPostDispatch && (adjustmentMode || retQtyLine > 0) && (
-                                  <span className="text-[9px] font-mono text-slate-500">
+                                  <span className="text-[10px] font-mono text-slate-500">
                                     {isAr ? `منصرف: ${dispQty}` : `Disp: ${dispQty}`}
                                     {retQtyLine > 0 && (
                                       <strong className="text-rose-600 ms-1">(-{retQtyLine})</strong>
@@ -3604,7 +3604,7 @@ export function SalesOrderEditorModal({
                                   }`}
                                 />
                                 {isPostDispatch && (adjustmentMode || retBonusLine > 0) && dispBonus > 0 && (
-                                  <span className="text-[9px] font-mono text-slate-500">
+                                  <span className="text-[10px] font-mono text-slate-500">
                                     {dispBonus}
                                     {retBonusLine > 0 && (
                                       <strong className="text-rose-600 ms-1">(-{retBonusLine})</strong>
@@ -3621,7 +3621,7 @@ export function SalesOrderEditorModal({
                                   {Number(line.detectedUnitPrice || 0).toFixed(2)}
                                 </span>
                                 {formData.vatMode.startsWith('inclusive') && line.vatRate !== '0%' && (
-                                  <span className="text-[9px] text-slate-400 font-normal">
+                                  <span className="text-[10px] text-slate-400 font-normal">
                                     {isAr ? 'قبل الضريبة:' : 'Base:'} {Number(line.effectiveBaseUnitPrice || 0).toFixed(2)}
                                   </span>
                                 )}
@@ -3885,7 +3885,7 @@ export function SalesOrderEditorModal({
                     <div>
                       <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mb-1">
                         <span>{isAr ? 'رقم أمر شراء طاووس (PO Tawoos)' : 'PO # Tawoos'}</span>
-                        <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-extrabold">
+                        <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
                           {isAr ? 'طاووس' : 'Own Brand'}
                         </span>
                       </label>
@@ -3903,7 +3903,7 @@ export function SalesOrderEditorModal({
                     <div>
                       <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mb-1">
                         <span>{isAr ? 'رقم أمر شراء العلامة الخاصة (PO Private Label)' : 'PO # Private Label'}</span>
-                        <span className="px-1.5 py-0.2 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-extrabold">
+                        <span className="px-1.5 py-0.2 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-extrabold">
                           {isAr ? 'علامة خاصة' : 'Private Label'}
                         </span>
                       </label>
@@ -4135,7 +4135,7 @@ export function SalesOrderEditorModal({
                                       {isAr ? (lc.productNameAr || lc.productNameEn) : (lc.productNameEn || lc.productNameAr)}
                                     </span>
                                     <span
-                                      className={`px-1.5 py-0.2 rounded text-[9px] font-black shrink-0 ${
+                                      className={`px-1.5 py-0.2 rounded text-[10px] font-black shrink-0 ${
                                         lc.type === 'added'
                                           ? 'bg-emerald-500/20 text-emerald-300'
                                           : lc.type === 'removed'
