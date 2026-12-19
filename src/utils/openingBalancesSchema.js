@@ -22,7 +22,7 @@ export const OPENING_BALANCE_TABS = [
     shortLabelEn: 'Safes',
     glAccounts: ['1020101'],
     supportsMobileQr: true,
-    supportsMultiplier: true,
+    supportsMultiplier: false,
     descriptionAr: 'الأرصدة الافتتاحية لكل خزنة مع تفصيل فئات النقدية الورقية (200 / 100 / 50 / 20 / 10 / 5 / 1 ج.م).',
     descriptionEn: 'Opening balance per safe with exact physical banknote denomination counts (200/100/50/20/10/5/1 EGP).',
     checklistAr: ['إجمالي رصيد كل خزنة', 'تطابق فئات النقدية الورقية', 'ربط كل خزنة بـ 1020101'],

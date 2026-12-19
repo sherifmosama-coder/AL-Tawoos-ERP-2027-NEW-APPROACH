@@ -1,18 +1,21 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../../firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../../firebase';
 import {
   Calendar,
   Settings2,
   Lock,
   CheckCircle2,
-  Calculator,
 } from 'lucide-react';
 import PeacockLoader from '../PeacockLoader';
-import MultiplierCountInput from '../shared/MultiplierCountInput';
 import OpeningAccessControlModal from './OpeningAccessControlModal';
 import OpeningSessionBar from './OpeningSessionBar';
+import OpeningSafesTab from './OpeningSafesTab';
+import OpeningBanksTab from './OpeningBanksTab';
+import OpeningChequesTab from './OpeningChequesTab';
+import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_BALANCE_TABS,
   OPENING_SESSIONS_COLLECTION,
@@ -23,15 +26,13 @@ import {
   ensureOpeningSuspenseAccount,
 } from '../../utils/openingBalancesSchema';
 
+const PHASE_2_TABS = new Set(['safes', 'banks', 'cheques']);
+
 /**
- * Simplified Go-Live Opening Balances Workspace.
+ * Go-Live Opening Balances Workspace (Sidebar-driven `#ob_*` tabs).
  *
- * Navigation lives in the main ERP Sidebar (`#ob_safes` .. `#ob_balance_sheet`),
- * and the tab title/icon/category is already rendered by `TabPageHeaderBanner` in `App.jsx`.
- * This component stays flat and distraction-free:
- *  1. One-line Cutover Equation Strip (Date, DR, CR, Suspense 20105 Δ, Posted count, Access button)
- *  2. One-row Session Bar (Status, Progress, Pause/Resume, Submit, QR, Comments, Approve & Post)
- *  3. Clean tab workspace (GL codes, concise summary, and live MultiplierCountInput preview on count tabs)
+ * - Phase 2 live tabs: `safes` (Cash Safes & Banknotes), `banks` (Banks/Funds/Overdrafts/Loans), `cheques` (PDCs).
+ * - Unbuilt tabs (Phases 3–5) stay clean & uncluttered until implemented.
  */
 export default function OpeningBalancesHub({
   activeDomainId = 'safes',
@@ -41,6 +42,7 @@ export default function OpeningBalancesHub({
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isAdmin = isOpeningAdmin(currentUser);
+  const { showAlert, showConfirm, showToast } = useNotification();
 
   const permittedTabIds = useMemo(
     () => getAssignedOpeningTabs(openingConfig, currentUser),
@@ -50,7 +52,7 @@ export default function OpeningBalancesHub({
   const [sessionsMap, setSessionsMap] = useState({});
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [accessModalOpen, setAccessModalOpen] = useState(false);
-  const [previewCalcState, setPreviewCalcState] = useState({ total: 0, breakdown: null });
+  const [postingTab, setPostingTab] = useState(false);
 
   // Ensure COA account 20105 exists (General Admin only, idempotent)
   useEffect(() => {
@@ -117,6 +119,91 @@ export default function OpeningBalancesHub({
     OPENING_BALANCE_TABS.find((t) => permittedTabIds.includes(t.id)) ||
     null;
   const activeSession = activeTabDef ? sessionsMap[activeTabDef.id] || null : null;
+  const isLocked = activeSession?.status === 'posted_locked';
+  const isPhase2Ready = Boolean(activeTabDef && PHASE_2_TABS.has(activeTabDef.id));
+
+  const handleApproveAndPost = async () => {
+    if (!isAdmin || !activeTabDef || !isPhase2Ready || postingTab) return;
+    const confirmed = await showConfirm({
+      title: isAr ? 'اعتماد وترحيل التبويب' : 'Approve & Post Tab',
+      message: isAr
+        ? `سيتم ترحيل الأرصدة الافتتاحية لتبويب (${activeTabDef.shortLabelAr}) وتحديث الحسابات الفرعية وإنشاء/تحديث القيد الافتتاحي مقابل حساب التسوية ${OPENING_SUSPENSE_ACCOUNT_CODE}. تأكد من حفظ المسودة أولاً. هل تريد المتابعة؟`
+        : `This will post opening balances for (${activeTabDef.shortLabelEn}) to live sub-ledgers and update its Opening JE against Suspense ${OPENING_SUSPENSE_CODE}. Make sure your draft is saved first. Continue?`,
+      confirmLabel: isAr ? 'اعتماد وترحيل الآن' : 'Approve & Post',
+      cancelLabel: isAr ? 'إلغاء' : 'Cancel',
+      variant: 'warning',
+    });
+    if (!confirmed) return;
+
+    setPostingTab(true);
+    try {
+      const fn = httpsCallable(functions, 'financePostOpeningTreasuryTab');
+      const res = await fn({
+        tabId: activeTabDef.id,
+        action: 'post',
+        currentUser: {
+          id: currentUser?.id,
+          uid: currentUser?.uid,
+          name: currentUser?.name,
+          nameAr: currentUser?.nameAr,
+        },
+      });
+      const jeId = res?.data?.jeId || '';
+      showToast(
+        isAr
+          ? `تم اعتماد وترحيل التبويب بنجاح (${jeId})`
+          : `Tab approved & posted successfully (${jeId})`
+      );
+    } catch (err) {
+      console.error('Opening balance post failed:', err);
+      showAlert({
+        title: isAr ? 'تعذر الترحيل' : 'Posting Blocked / Failed',
+        message: err?.message || 'Failed to post opening balances tab.',
+        variant: 'error',
+      });
+    } finally {
+      setPostingTab(false);
+    }
+  };
+
+  const handleUnlockForEdit = async () => {
+    if (!isAdmin || !activeTabDef || !isPhase2Ready || postingTab) return;
+    const confirmed = await showConfirm({
+      title: isAr ? 'فتح التبويب للتعديل' : 'Unlock Tab for Edit',
+      message: isAr
+        ? `هل تريد فتح تبويب (${activeTabDef.shortLabelAr}) لإجراء تعديلات؟ عند إعادة الترحيل سيتم التحقق من عدم المساس بأي حركات لاحقة (مثل فئات مصروفة أو شيكات محصلة).`
+        : `Unlock (${activeTabDef.shortLabelEn}) for admin edits? Re-posting will automatically guard downstream spent notes and cleared cheques.`,
+      confirmLabel: isAr ? 'فتح للتعديل' : 'Unlock',
+      cancelLabel: isAr ? 'إلغاء' : 'Cancel',
+      variant: 'warning',
+    });
+    if (!confirmed) return;
+
+    setPostingTab(true);
+    try {
+      const fn = httpsCallable(functions, 'financePostOpeningTreasuryTab');
+      await fn({
+        tabId: activeTabDef.id,
+        action: 'unlock',
+        currentUser: {
+          id: currentUser?.id,
+          uid: currentUser?.uid,
+          name: currentUser?.name,
+          nameAr: currentUser?.nameAr,
+        },
+      });
+      showToast(isAr ? 'تم فتح التبويب للتعديل' : 'Tab unlocked for editing');
+    } catch (err) {
+      console.error('Opening balance unlock failed:', err);
+      showAlert({
+        title: isAr ? 'خطأ في فتح التبويب' : 'Unlock Failed',
+        message: err?.message || 'Failed to unlock tab.',
+        variant: 'error',
+      });
+    } finally {
+      setPostingTab(false);
+    }
+  };
 
   if (!activeTabDef) {
     return (
@@ -206,7 +293,7 @@ export default function OpeningBalancesHub({
         </div>
       </div>
 
-      {/* 2. Session Tracker Bar */}
+      {/* 2. Session Tracker Bar + Active Tab Body */}
       {loadingSessions ? (
         <div className="py-10 flex items-center justify-center">
           <PeacockLoader
@@ -222,62 +309,72 @@ export default function OpeningBalancesHub({
             session={activeSession}
             currentUser={currentUser}
             isAr={isAr}
-            adminActionDisabled
-            adminActionHintAr={`سيتم تفعيل الترحيل في المرحلة ${activeTabDef.phase}`}
-            adminActionHintEn={`Posting activates in Phase ${activeTabDef.phase}`}
+            onApproveAndPost={isPhase2Ready ? handleApproveAndPost : undefined}
+            onUnlockForEdit={isPhase2Ready ? handleUnlockForEdit : undefined}
+            adminActionDisabled={!isPhase2Ready || postingTab}
+            adminActionHintAr={
+              isPhase2Ready
+                ? 'اعتماد وترحيل هذا التبويب إلى الحسابات الفعلية'
+                : `سيتم تفعيل الترحيل في المرحلة ${activeTabDef.phase}`
+            }
+            adminActionHintEn={
+              isPhase2Ready
+                ? 'Approve and post this tab to live sub-ledgers & GL'
+                : `Posting activates in Phase ${activeTabDef.phase}`
+            }
           />
 
-          {/* 3. Flat, Airy Active Tab Body */}
-          <div className="space-y-4 pt-1">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
-                {isAr ? activeTabDef.descriptionAr : activeTabDef.descriptionEn}
-              </p>
-              <div className="flex flex-wrap items-center gap-1.5">
+          {/* Phase 2 Live Treasury Tabs */}
+          {activeTabDef.id === 'safes' ? (
+            <OpeningSafesTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
+          ) : activeTabDef.id === 'banks' ? (
+            <OpeningBanksTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
+          ) : activeTabDef.id === 'cheques' ? (
+            <OpeningChequesTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
+          ) : (
+            /* Clean, minimal placeholder for unbuilt tabs (Phases 3–5) */
+            <div className="py-12 text-center space-y-2.5">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
                 {activeTabDef.glAccounts.map((code) => (
                   <span
                     key={code}
-                    className="px-2 py-0.5 rounded-md bg-slate-100 font-mono text-[10px] font-bold text-slate-600"
+                    className="px-2 py-0.5 rounded-md bg-slate-100 font-mono text-[10px] font-bold text-slate-500"
                   >
                     GL {code}
                   </span>
                 ))}
               </div>
+              <p className="text-xs text-slate-500 max-w-xl mx-auto">
+                {isAr ? activeTabDef.descriptionAr : activeTabDef.descriptionEn}
+              </p>
+              <p className="text-[11px] font-semibold text-slate-400">
+                {isAr
+                  ? `قيد الإنشاء — سيتم تفعيل الإدخال في المرحلة ${activeTabDef.phase}.`
+                  : `Pending build — entry grid arrives in Phase ${activeTabDef.phase}.`}
+              </p>
             </div>
-
-            {activeTabDef.supportsMultiplier && (
-              <div className="pt-3 border-t border-slate-100 space-y-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-black text-slate-700">
-                  <Calculator className="w-3.5 h-3.5 text-brand-600" />
-                  <span>
-                    {isAr
-                      ? 'حاسبة الجرد التفاعلية (معاينة)'
-                      : 'Multiplier Count Calculator (Preview)'}
-                  </span>
-                </div>
-                <MultiplierCountInput
-                  isAr={isAr}
-                  value={previewCalcState.total}
-                  breakdown={previewCalcState.breakdown}
-                  onChange={setPreviewCalcState}
-                  groupLabelAr={activeTabDef.id === 'safes' ? 'عدد الأوراق' : 'باليت / مجموعة'}
-                  groupLabelEn={activeTabDef.id === 'safes' ? 'Notes' : 'Pallets / Groups'}
-                  unitLabelAr={activeTabDef.id === 'safes' ? 'الفئة (ج.م)' : 'وحدة بالمجموعة'}
-                  unitLabelEn={activeTabDef.id === 'safes' ? 'Denom (EGP)' : 'Units / Group'}
-                  looseLabelAr={activeTabDef.id === 'safes' ? 'فكة' : 'فرط'}
-                  looseLabelEn={activeTabDef.id === 'safes' ? 'Coins' : 'Loose'}
-                  resultUnitLabelAr={activeTabDef.id === 'safes' ? 'ج.م' : 'وحدة'}
-                  resultUnitLabelEn={activeTabDef.id === 'safes' ? 'EGP' : 'units'}
-                />
-              </div>
-            )}
-
-            <div className="py-8 border-t border-dashed border-slate-200 text-center text-xs text-slate-400 font-semibold">
-              {isAr
-                ? `جدول إدخال البيانات وقالب Excel والترحيل الذري لهذا التبويب جاهز للتنفيذ في المرحلة ${activeTabDef.phase}.`
-                : `Entry grid, Excel template, and atomic posting for this tab land in Phase ${activeTabDef.phase}.`}
-            </div>
-          </div>
+          )}
         </>
       )}
 

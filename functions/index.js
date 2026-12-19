@@ -42,6 +42,7 @@ import {
   financeSignOffBankStatement,
   financeSyncOpeningTreasuryGl,
 } from "./finance/bankTransactionsEngine.js";
+import { financePostOpeningTreasuryTab } from "./finance/openingBalancesTreasuryEngine.js";
 import {
   financeSaveGlobalBankOrdering,
   financePostLoanInstallment,
@@ -228,6 +229,7 @@ export {
   salesBackfillDeliveredInvoicesGl,
   financeSyncOpeningFgInventoryGl,
   financeSyncOpeningTreasuryGl,
+  financePostOpeningTreasuryTab,
   financeApplyClientAdvanceToInvoices,
   financeReverseClientAdvanceSettlement,
   financeApplyClientManyToManySettlement,
