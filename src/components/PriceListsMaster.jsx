@@ -52,7 +52,8 @@ import {
   Eye
 } from 'lucide-react';
 import PricingStrategiesModal, { PricingStrategyBadge } from './PricingStrategiesModal';
-import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster';
+import { SEGMENT_ICON_MAP, PRESET_DEFAULT_SEGMENTS } from './ClientSegmentsMaster';
+import { resolveDisplayPackingOptionLabel } from '../utils/packingOptionUtils';
 import SearchableSelect from './SearchableSelect';
 import FilterToggleButton from './FilterToggleButton';
 import PricePeriodAuditModal from './PricePeriodAuditModal';
@@ -142,6 +143,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
   const [products, setProducts] = useState([]);
   const [productCategories, setProductCategories] = useState([]);
   const [clients, setClients] = useState([]);
+  const [segments, setSegments] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filters State
@@ -160,6 +162,110 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
   const [actionsMenuAnchor, setActionsMenuAnchor] = useState(null);
   const [deleteConfirmPeriod, setDeleteConfirmPeriod] = useState(null);
   const [auditModalPeriod, setAuditModalPeriod] = useState(null);
+  const [activePricedItemsPopover, setActivePricedItemsPopover] = useState(null);
+
+  const segmentMap = useMemo(() => {
+    const map = {};
+    (segments.length > 0 ? segments : PRESET_DEFAULT_SEGMENTS).forEach((s) => {
+      if (s?.id) map[s.id] = s;
+    });
+    return map;
+  }, [segments]);
+
+  const productsById = useMemo(() => {
+    const map = {};
+    (products || []).forEach((p) => {
+      if (p?.id) map[p.id] = p;
+    });
+    return map;
+  }, [products]);
+
+  const resolveNonZeroPricedEntries = useMemo(() => {
+    return (period) => {
+      const itemsObj = period?.items || {};
+      const entries = [];
+
+      Object.entries(itemsObj).forEach(([rawKey, rawVal]) => {
+        const numericPrice =
+          typeof rawVal === 'object' && rawVal !== null
+            ? Number(rawVal.pricePerLarge ?? rawVal.price ?? rawVal.unitPrice ?? 0)
+            : Number(rawVal);
+
+        if (!Number.isFinite(numericPrice) || numericPrice <= 0) return;
+
+        // Match direct product ID or composite packing option key (e.g., PRD-001::A / PRD-001__A)
+        let product = productsById[rawKey] || null;
+        let packLabel = '';
+
+        if (!product) {
+          const sepMatch = rawKey.match(/^(.+?)(?:::|__)([^:_]+)$/);
+          if (sepMatch && productsById[sepMatch[1]]) {
+            product = productsById[sepMatch[1]];
+            const suffix = sepMatch[2];
+            const optObj = (product.packagingOptions || []).find(
+              (o) =>
+                String(o?.suffix || '').toUpperCase() === suffix.toUpperCase() ||
+                String(o?.code || '').toUpperCase() === rawKey.toUpperCase() ||
+                String(o?.optionCode || '').toUpperCase() === rawKey.toUpperCase()
+            );
+            packLabel = resolveDisplayPackingOptionLabel({
+              product,
+              suffix: optObj?.suffix || suffix,
+              code: optObj?.code || optObj?.optionCode || rawKey,
+              rawNameAr: optObj?.nameAr || optObj?.labelAr || '',
+              rawNameEn: optObj?.nameEn || optObj?.labelEn || '',
+              isAr,
+            });
+          } else {
+            // Check if rawKey matches any product packagingOption code/sku directly
+            for (const p of products || []) {
+              const matchedOpt = (p.packagingOptions || []).find(
+                (o) => o && (o.optionCode === rawKey || o.code === rawKey || o.sku === rawKey)
+              );
+              if (matchedOpt) {
+                product = p;
+                packLabel = resolveDisplayPackingOptionLabel({
+                  product: p,
+                  suffix: matchedOpt.suffix || '',
+                  code: matchedOpt.code || matchedOpt.optionCode || rawKey,
+                  rawNameAr: matchedOpt.nameAr || matchedOpt.labelAr || '',
+                  rawNameEn: matchedOpt.nameEn || matchedOpt.labelEn || '',
+                  isAr,
+                });
+                break;
+              }
+            }
+          }
+        } else if (typeof rawVal === 'object' && rawVal !== null && (rawVal.packingLabel || rawVal.optionLabel)) {
+          packLabel = String(rawVal.packingLabel || rawVal.optionLabel || '').trim();
+        }
+
+        const productName = product
+          ? isAr
+            ? product.nameAr || product.name || rawKey
+            : product.nameEn || product.nameAr || product.name || rawKey
+          : rawKey;
+
+        const largeUnitLabel = product
+          ? isAr
+            ? product.largeUnitNameAr || product.largeUnitAr || product.largeUnit || ''
+            : product.largeUnitNameEn || product.largeUnitEn || product.largeUnit || ''
+          : '';
+
+        entries.push({
+          key: rawKey,
+          productId: product?.id || rawKey,
+          productName,
+          packLabel,
+          largeUnitLabel,
+          price: numericPrice,
+        });
+      });
+
+      entries.sort((a, b) => String(a.productName).localeCompare(String(b.productName), isAr ? 'ar' : 'en'));
+      return entries;
+    };
+  }, [products, productsById, isAr]);
 
   const activePeriodForMenu = useMemo(() => {
     if (!activeActionsMenuId) return null;
@@ -238,6 +344,45 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
     });
     return () => unsub();
   }, []);
+
+  // 6. Subscribe to Client Segments (for segment icon fallback on special price lists)
+  useEffect(() => {
+    const unsub = onSnapshot(
+      collection(db, 'client_segments'),
+      (snapshot) => {
+        setSegments(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      (err) => console.warn('client_segments listener warning:', err)
+    );
+    return () => unsub();
+  }, []);
+
+  // Close priced-items tooltip popover on outside click, Escape, scroll, or resize
+  useEffect(() => {
+    if (!activePricedItemsPopover) return;
+    const handleOutside = (e) => {
+      if (!e.target.closest('[data-priced-items-popover]') && !e.target.closest('[data-priced-items-trigger]')) {
+        setActivePricedItemsPopover(null);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setActivePricedItemsPopover(null);
+    };
+    const handleScrollOrResize = (e) => {
+      if (e?.target?.closest?.('[data-priced-items-popover]')) return;
+      setActivePricedItemsPopover(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, [activePricedItemsPopover]);
 
   // Close 3-dots actions menu on outside click or scroll/resize
   useEffect(() => {
@@ -894,8 +1039,40 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                   const todayStr = formatDateKey(new Date());
                   const status = computePeriodStatus(period, todayStr);
                   const isSpecial = period.isSpecialPricing || period.strategyId === 'special_pricing';
-                  const pricedCount = Object.keys(period.items || {}).length;
+                  const nonZeroPricedEntries = resolveNonZeroPricedEntries(period);
+                  const pricedCount = nonZeroPricedEntries.length;
                   const periodSerial = resolvePeriodSerial(period, priceLists);
+
+                  // Resolve client logo or segment icon for special price lists
+                  const matchedClient = isSpecial
+                    ? clients.find(
+                        (c) =>
+                          (period.clientId && c.id === period.clientId) ||
+                          (period.clientName &&
+                            (c.tradeNameAr === period.clientName ||
+                              c.tradeNameEn === period.clientName ||
+                              c.name === period.clientName))
+                      ) || null
+                    : null;
+                  const rawSegKey =
+                    matchedClient?.segmentId ||
+                    matchedClient?.segment ||
+                    period?.clientSegmentId ||
+                    period?.segmentId ||
+                    null;
+                  const segObj = rawSegKey
+                    ? segmentMap[rawSegKey] ||
+                      (segments.length > 0 ? segments : PRESET_DEFAULT_SEGMENTS).find(
+                        (s) =>
+                          s.id === rawSegKey ||
+                          s.nameAr === rawSegKey ||
+                          s.nameEn === rawSegKey ||
+                          s.code === rawSegKey
+                      )
+                    : null;
+                  const SegIcon = segObj?.icon && SEGMENT_ICON_MAP[segObj.icon] ? SEGMENT_ICON_MAP[segObj.icon] : Building2;
+                  const segColor = segObj?.color || '#64748b';
+                  const isPricedPopoverOpen = activePricedItemsPopover?.periodId === period.id;
 
                   return (
                     <tr key={period.id} className="hover:bg-slate-50/70 transition">
@@ -945,7 +1122,33 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                         {isSpecial ? (
                           <div className="flex flex-col gap-1">
                             <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                              <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                              <span
+                                className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 shadow-2xs overflow-hidden"
+                                style={{
+                                  backgroundColor: matchedClient?.logo ? '#ffffff' : `${segColor}18`,
+                                  color: segColor,
+                                  border: `1px solid ${matchedClient?.logo ? '#e2e8f0' : `${segColor}35`}`,
+                                }}
+                                title={
+                                  matchedClient?.logo
+                                    ? period.clientName || matchedClient.tradeNameAr || ''
+                                    : segObj
+                                      ? isAr
+                                        ? segObj.nameAr
+                                        : segObj.nameEn
+                                      : ''
+                                }
+                              >
+                                {matchedClient?.logo ? (
+                                  <img
+                                    src={matchedClient.logo}
+                                    alt=""
+                                    className="w-full h-full object-contain p-0.5 rounded-md"
+                                  />
+                                ) : (
+                                  <SegIcon className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                              </span>
                               <span>{period.clientName || period.clientId || 'عميل محدد'}</span>
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
@@ -1000,12 +1203,31 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                         </div>
                       </td>
 
-                      {/* Priced Items Count */}
+                      {/* Priced Items Count (Clickable Chip -> Non-Zero Priced Items Tooltip) */}
                       <td className="py-3.5 px-4 whitespace-nowrap text-xs">
-                        <span className="inline-flex items-center gap-1 font-bold text-slate-700">
-                          <Boxes className="w-3.5 h-3.5 text-slate-400" />
+                        <button
+                          type="button"
+                          data-priced-items-trigger="true"
+                          aria-expanded={isPricedPopoverOpen}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setActivePricedItemsPopover((prev) =>
+                              prev?.periodId === period.id ? null : { periodId: period.id, rect }
+                            );
+                          }}
+                          title={isAr ? 'انقر لعرض الأصناف المسعرة (> 0)' : 'Click to view non-zero priced items'}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold border transition cursor-pointer ${
+                            isPricedPopoverOpen
+                              ? 'bg-brand-50 text-brand-700 border-brand-300 ring-2 ring-brand-100'
+                              : pricedCount > 0
+                                ? 'bg-slate-50 hover:bg-brand-50 text-slate-700 hover:text-brand-700 border-slate-200 hover:border-brand-200'
+                                : 'bg-slate-50 text-slate-400 border-slate-200/80'
+                          }`}
+                        >
+                          <Boxes className={`w-3.5 h-3.5 shrink-0 ${isPricedPopoverOpen ? 'text-brand-600' : 'text-slate-400'}`} />
                           <span>{pricedCount} {isAr ? 'صنف' : 'items'}</span>
-                        </span>
+                        </button>
                       </td>
 
                       {/* Status */}
@@ -1203,6 +1425,101 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
         })(),
         document.body
       )}
+
+      {/* Priced Items Interactive Tooltip / Popover (Portal) */}
+      {activePricedItemsPopover && (() => {
+        const targetPeriod = priceLists.find((p) => p.id === activePricedItemsPopover.periodId);
+        if (!targetPeriod) return null;
+        const pricedEntries = resolveNonZeroPricedEntries(targetPeriod);
+        const rect = activePricedItemsPopover.rect;
+        const popoverWidth = Math.min(340, window.innerWidth - 24);
+        const estimatedHeight = Math.min(340, 68 + Math.max(1, pricedEntries.length) * 44);
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const openAbove = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+        const top = openAbove
+          ? Math.max(12, rect.top - estimatedHeight - 8)
+          : Math.min(window.innerHeight - estimatedHeight - 12, rect.bottom + 8);
+        const rawLeft = isAr ? rect.right - popoverWidth : rect.left;
+        const left = Math.max(12, Math.min(window.innerWidth - popoverWidth - 12, rawLeft));
+        const serialLabel = resolvePeriodSerial(targetPeriod, priceLists);
+
+        return createPortal(
+          <div
+            data-priced-items-popover="true"
+            dir={isAr ? 'rtl' : 'ltr'}
+            role="dialog"
+            aria-label={isAr ? 'الأصناف المسعرة' : 'Priced Items'}
+            style={{ top, left, width: popoverWidth }}
+            className="fixed z-[95] bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden text-xs"
+          >
+            <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Boxes className="w-4 h-4 text-brand-600 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-extrabold text-slate-900 truncate">
+                    {isAr ? `الأصناف المسعرة (#${serialLabel})` : `Priced Items (#${serialLabel})`}
+                  </div>
+                  <div className="text-[10px] text-slate-500 font-semibold truncate">
+                    {targetPeriod.clientName || (isAr ? 'السعر للوحدة الكبرى' : 'Price per large unit')}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 font-mono text-[10px] font-black">
+                  {pricedEntries.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActivePricedItemsPopover(null)}
+                  aria-label={isAr ? 'إغلاق' : 'Close'}
+                  className="p-1 rounded-lg hover:bg-slate-200/70 text-slate-500 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {pricedEntries.length === 0 ? (
+              <div className="p-4 text-center text-slate-400 font-semibold">
+                {isAr ? 'لا توجد أصناف بسعر أكبر من صفر' : 'No non-zero priced items'}
+              </div>
+            ) : (
+              <div className="max-h-[260px] overflow-y-auto divide-y divide-slate-100">
+                {pricedEntries.map((entry) => (
+                  <div
+                    key={entry.key}
+                    className="px-3.5 py-2 flex items-center justify-between gap-3 hover:bg-slate-50/70"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-800 truncate">{entry.productName}</div>
+                      {entry.packLabel && (
+                        <span className="inline-flex items-center mt-0.5 px-1.5 py-0.2 rounded bg-brand-50 text-brand-700 border border-brand-100 text-[10px] font-bold">
+                          {entry.packLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-end shrink-0 font-mono">
+                      <div className="font-black text-slate-900">
+                        {entry.price.toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}{' '}
+                        <span className="text-[10px] font-bold text-brand-600">{isAr ? 'ج.م' : 'EGP'}</span>
+                      </div>
+                      {entry.largeUnitLabel && (
+                        <div className="text-[10px] text-slate-400 font-semibold">
+                          / {entry.largeUnitLabel}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>,
+          document.body
+        );
+      })()}
 
       {/* Strategies Manager Modal */}
       <PricingStrategiesModal
