@@ -13,6 +13,7 @@ import {
 import MobileDeepLinkQrButton from '../MobileDeepLinkQrButton';
 import { RowCommentButton } from '../comments';
 import PeacockLoader from '../PeacockLoader';
+import OpeningTabAttachmentsButton from './OpeningTabAttachmentsButton';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_SESSIONS_COLLECTION,
@@ -209,6 +210,13 @@ export default function OpeningSessionBar({
             titleEn={`Open ${tab.shortLabelEn} on mobile`}
           />
         )}
+
+        <OpeningTabAttachmentsButton
+          tab={tab}
+          currentUser={currentUser}
+          isAr={isAr}
+          isLocked={isLocked}
+        />
 
         <RowCommentButton
           docId={`OB-SESSION-${tab.id}`}

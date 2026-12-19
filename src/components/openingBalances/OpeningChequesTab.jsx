@@ -71,7 +71,7 @@ export default function OpeningChequesTab({ tab, openingConfig, currentUser, isA
       (snap) => {
         const loaded = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((r) => !r.isDeleted)
+          .filter((r) => r.recordKind !== 'tab_attachment' && !r.isDeleted)
           .sort((a, b) => String(a.chequeDueDate || '').localeCompare(String(b.chequeDueDate || '')));
         setSavedIds(new Set(loaded.map((r) => r.id)));
         if (!dirty) {

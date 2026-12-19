@@ -1,0 +1,578 @@
+import React, { useEffect, useState, useMemo, useRef } from 'react';
+import {
+  collection,
+  doc,
+  getDocs,
+  onSnapshot,
+  query,
+  where,
+  writeBatch,
+  serverTimestamp,
+} from 'firebase/firestore';
+import { db } from '../../firebase';
+import { Download, Upload, Save, Search, PackageCheck } from 'lucide-react';
+import PeacockLoader from '../PeacockLoader';
+import MultiplierCountInput from '../shared/MultiplierCountInput';
+import { RowCommentButton } from '../comments';
+import { useNotification } from '../../context/NotificationContext';
+import { resolveDisplayPackingOptionLabel } from '../../utils/packingOptionUtils';
+import { formatBreakdownSummary } from '../../utils/multiplierCountHelpers';
+import {
+  OPENING_RECORDS_COLLECTION,
+  OPENING_SESSIONS_COLLECTION,
+} from '../../utils/openingBalancesSchema';
+import {
+  flattenFinishedGoodsOptions,
+  computeFgOptionValue,
+  summarizeFgRecords,
+  isOpeningDataRecord,
+  roundQty,
+} from '../../utils/openingBalancesInventoryHelpers';
+import {
+  exportFgOpeningTemplate,
+  parseFgOpeningImport,
+} from '../../utils/openingBalancesExcel';
+
+/**
+ * Opening Balances — Finished Goods & All Packaging Options (`ob_finished_goods`, GL `1020203`).
+ * Uses `MultiplierCountInput` (e.g. `10 pallets × 70 ctns + 5 loose`), saving breakdown pairs for audit.
+ */
+export default function OpeningFinishedGoodsTab({ tab, currentUser, isAr = true, isLocked = false }) {
+  const { showAlert, showToast } = useNotification();
+  const fileInputRef = useRef(null);
+
+  const [products, setProducts] = useState([]);
+  const [warehouses, setWarehouses] = useState([]);
+  const [savedByKey, setSavedByKey] = useState({});
+  const [draftsByKey, setDraftsByKey] = useState({});
+  const [dirtyKeys, setDirtyKeys] = useState(new Set());
+  const [searchTerm, setSearchTerm] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const actorId = currentUser?.uid || currentUser?.id || 'unknown';
+  const actorName = isAr
+    ? currentUser?.nameAr || currentUser?.name || actorId
+    : currentUser?.name || currentUser?.nameAr || actorId;
+
+  const productsByCode = useMemo(() => {
+    const m = {};
+    products.forEach((p) => {
+      m[p.code || p.id] = p;
+    });
+    return m;
+  }, [products]);
+
+  const defaultFgWh = useMemo(() => {
+    const fg = warehouses.find(
+      (w) =>
+        String(w.nameEn || w.nameAr || w.code || '').toLowerCase().includes('fg') ||
+        String(w.nameAr || '').includes('تام')
+    );
+    return fg?.code || fg?.id || warehouses[0]?.code || warehouses[0]?.id || '';
+  }, [warehouses]);
+
+  const flattenedOpts = useMemo(
+    () => flattenFinishedGoodsOptions(products, defaultFgWh),
+    [products, defaultFgWh]
+  );
+
+  useEffect(() => {
+    Promise.all([
+      getDocs(collection(db, 'finished_products')).catch(() => ({ docs: [] })),
+      getDocs(collection(db, 'warehouses')).catch(() => ({ docs: [] })),
+    ]).then(([pSnap, wSnap]) => {
+      setProducts(pSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() })));
+      setWarehouses(wSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((w) => !w.isDeleted));
+    });
+  }, []);
+
+  useEffect(() => {
+    const recQuery = query(
+      collection(db, OPENING_RECORDS_COLLECTION),
+      where('tabId', '==', 'finished_goods')
+    );
+    const unsub = onSnapshot(
+      recQuery,
+      (snap) => {
+        const map = {};
+        snap.docs.forEach((d) => {
+          const data = d.data() || {};
+          if (!isOpeningDataRecord(data)) return;
+          const k = data.optionKey || `${data.productCode}::${data.suffix || 'A'}`;
+          map[k] = { id: d.id, ...data };
+        });
+        setSavedByKey(map);
+        setLoading(false);
+      },
+      (err) => {
+        console.warn('Could not load FG opening records:', err?.message);
+        setLoading(false);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    setDraftsByKey((prev) => {
+      const next = { ...prev };
+      flattenedOpts.forEach((opt) => {
+        if (dirtyKeys.has(opt.optionKey)) return;
+        const rec = savedByKey[opt.optionKey];
+        next[opt.optionKey] = {
+          warehouse: rec?.warehouse || opt.defaultWarehouse || defaultFgWh,
+          batchNo: rec?.batchNo || '',
+          qtyLarge: Number(rec?.qtyLarge) > 0 ? String(rec.qtyLarge) : '',
+          costPerLarge:
+            Number(rec?.costPerLarge) > 0
+              ? String(rec.costPerLarge)
+              : opt.defaultCostPerLarge > 0
+              ? String(opt.defaultCostPerLarge)
+              : '',
+          countBreakdown: rec?.countBreakdown || null,
+          notes: rec?.notes || '',
+        };
+      });
+      return next;
+    });
+  }, [flattenedOpts, savedByKey, dirtyKeys, defaultFgWh]);
+
+  const effectiveByKey = useMemo(() => {
+    const out = {};
+    flattenedOpts.forEach((opt) => {
+      const d = draftsByKey[opt.optionKey];
+      if (!d) return;
+      out[opt.optionKey] = {
+        ...opt,
+        ...d,
+        qtyLarge: Number(d.qtyLarge) || 0,
+        costPerLarge: Number(d.costPerLarge) || 0,
+      };
+    });
+    return out;
+  }, [flattenedOpts, draftsByKey]);
+
+  const summary = useMemo(
+    () => summarizeFgRecords(flattenedOpts, effectiveByKey),
+    [flattenedOpts, effectiveByKey]
+  );
+
+  const filteredOpts = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return flattenedOpts;
+    return flattenedOpts.filter((o) =>
+      `${o.productCode} ${o.optionCode} ${o.nameAr} ${o.nameEn} ${o.optionNameAr} ${o.optionNameEn}`.toLowerCase().includes(q)
+    );
+  }, [flattenedOpts, searchTerm]);
+
+  const updateDraft = (optionKey, patch) => {
+    if (isLocked) return;
+    setDraftsByKey((prev) => ({
+      ...prev,
+      [optionKey]: { ...(prev[optionKey] || {}), ...patch },
+    }));
+    setDirtyKeys((prev) => new Set(prev).add(optionKey));
+  };
+
+  const handleSaveDraft = async () => {
+    if (isLocked) return;
+    setSaving(true);
+    try {
+      const ops = [];
+      for (const opt of flattenedOpts) {
+        const d = draftsByKey[opt.optionKey];
+        if (!d) continue;
+        const qtyLarge = roundQty(Math.max(0, Number(d.qtyLarge) || 0));
+        const qtySmall = roundQty(qtyLarge * opt.packagingRatio);
+        const costPerLarge = Math.max(0, Number(d.costPerLarge) || 0);
+        const isDirty = dirtyKeys.has(opt.optionKey);
+        const existing = savedByKey[opt.optionKey];
+        if (!isDirty && !existing && qtyLarge === 0) continue;
+
+        const safeKey = opt.optionKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+        const recId = `OBREC-finished_goods-${safeKey}`;
+        ops.push((b) =>
+          b.set(
+            doc(db, OPENING_RECORDS_COLLECTION, recId),
+            {
+              tabId: 'finished_goods',
+              entityId: safeKey,
+              optionKey: opt.optionKey,
+              productId: opt.productId,
+              productCode: opt.productCode,
+              suffix: opt.suffix,
+              optionCode: opt.optionCode,
+              nameAr: opt.nameAr,
+              nameEn: opt.nameEn,
+              largeUnitName: opt.largeUnitName,
+              smallUnit: opt.smallUnit,
+              packagingRatio: opt.packagingRatio,
+              warehouse: d.warehouse || defaultFgWh,
+              batchNo: String(d.batchNo || '').trim(),
+              qtyLarge,
+              qtySmall,
+              costPerLarge,
+              totalValueEgp: computeFgOptionValue(qtyLarge, costPerLarge),
+              countBreakdown: d.countBreakdown || null,
+              notes: String(d.notes || '').trim(),
+              isDeleted: false,
+              ...(existing
+                ? {}
+                : { createdBy: actorId, createdByName: actorName, createdAt: serverTimestamp() }),
+              updatedBy: actorId,
+              updatedByName: actorName,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          )
+        );
+      }
+
+      for (let i = 0; i < ops.length; i += 350) {
+        const batch = writeBatch(db);
+        ops.slice(i, i + 350).forEach((fn) => fn(batch));
+        await batch.commit();
+      }
+
+      const sessionBatch = writeBatch(db);
+      sessionBatch.set(
+        doc(db, OPENING_SESSIONS_COLLECTION, 'finished_goods'),
+        {
+          tabId: 'finished_goods',
+          status: 'in_progress',
+          totalItems: summary.totalItems,
+          completedItems: summary.completedItems,
+          totalDebitEgp: summary.totalDebitEgp,
+          totalCreditEgp: 0,
+          netSuspenseDeltaEgp: summary.totalDebitEgp,
+          lastActiveUserId: actorId,
+          lastActiveUserName: actorName,
+          lastSavedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await sessionBatch.commit();
+
+      setDirtyKeys(new Set());
+      showToast(isAr ? 'تم حفظ مسودة أرصدة المنتج التام بنجاح' : 'Finished goods opening draft saved');
+    } catch (err) {
+      console.error('Failed to save FG opening:', err);
+      showAlert({ title: isAr ? 'خطأ في الحفظ' : 'Save Error', message: err?.message, variant: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleExportTemplate = async () => {
+    try {
+      const exportRows = flattenedOpts.map((opt) => ({
+        ...opt,
+        ...(draftsByKey[opt.optionKey] || {}),
+      }));
+      await exportFgOpeningTemplate(exportRows, isAr);
+      showToast(isAr ? 'تم تحميل قالب Excel للمنتج التام' : 'FG Excel template downloaded');
+    } catch (err) {
+      showAlert({ title: isAr ? 'خطأ في التصدير' : 'Export Error', message: err?.message, variant: 'error' });
+    }
+  };
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || isLocked) return;
+    try {
+      const { updates, matched, skipped } = await parseFgOpeningImport(file, flattenedOpts);
+      if (matched === 0) {
+        showAlert({
+          title: isAr ? 'لا توجد صفوف مطابقة' : 'No Matching Rows',
+          message: isAr ? 'تأكد من تطابق option_key أو option_code.' : 'Check option_key or option_code columns.',
+          variant: 'warning',
+        });
+        return;
+      }
+      setDraftsByKey((prev) => {
+        const next = { ...prev };
+        Object.entries(updates).forEach(([k, val]) => {
+          next[k] = { ...(next[k] || {}), ...val, countBreakdown: null };
+        });
+        return next;
+      });
+      setDirtyKeys((prev) => {
+        const next = new Set(prev);
+        Object.keys(updates).forEach((k) => next.add(k));
+        return next;
+      });
+      showToast(
+        isAr
+          ? `تم استيراد ${matched} خيار تعبئة (تجاهل ${skipped}) — اضغط حفظ المسودة.`
+          : `Imported ${matched} pack option(s) (${skipped} skipped) — click Save Draft.`
+      );
+    } catch (err) {
+      showAlert({ title: isAr ? 'خطأ في الاستيراد' : 'Import Error', message: err?.message, variant: 'error' });
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="py-10 flex items-center justify-center">
+        <PeacockLoader size="md" variant="royal" text={isAr ? 'جاري تحميل المنتجات التامة...' : 'Loading finished goods...'} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder={isAr ? 'بحث بالمنتج أو خيار التعبئة...' : 'Search product or packing option...'}
+            className="h-8 ps-8 pe-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-800 focus:border-brand-600 outline-none w-56"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportTemplate}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{isAr ? 'قالب Excel' : 'Excel Template'}</span>
+          </button>
+
+          {!isLocked && (
+            <>
+              <input ref={fileInputRef} type="file" accept=".xlsx" className="hidden" onChange={handleImportFile} />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{isAr ? 'استيراد Excel' : 'Import Excel'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSaveDraft}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer"
+              >
+                {saving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="w-3.5 h-3.5" />}
+                <span>
+                  {isAr ? 'حفظ المسودة' : 'Save Draft'}
+                  {dirtyKeys.size > 0 ? ` (${dirtyKeys.size})` : ''}
+                </span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {filteredOpts.length === 0 ? (
+        <div className="py-10 text-center text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-xl">
+          <PackageCheck className="w-6 h-6 mx-auto mb-2 opacity-50" />
+          {isAr ? 'لا توجد منتجات تامة مطابقة.' : 'No matching finished goods found.'}
+        </div>
+      ) : (
+        <div className="overflow-x-auto border border-slate-200 rounded-xl">
+          <table className="w-full text-[11px] border-collapse">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="py-2 px-3 text-start font-black min-w-[220px]">{isAr ? 'المنتج / خيار التعبئة' : 'Product / Packing Option'}</th>
+                <th className="py-2 px-2 text-start font-black min-w-[120px]">{isAr ? 'المستودع' : 'Warehouse'}</th>
+                <th className="py-2 px-2 text-start font-black min-w-[105px]">{isAr ? 'التشغيلة' : 'Batch'}</th>
+                <th className="py-2 px-2 text-center font-black min-w-[155px]">{isAr ? 'الكمية (بالوحدة الكبرى)' : 'Qty (Large Unit)'}</th>
+                <th className="py-2 px-2 text-center font-black min-w-[100px]">{isAr ? 'تكلفة الوحدة الكبرى' : 'Cost / Large'}</th>
+                <th className="py-2 px-3 text-end font-black min-w-[115px]">{isAr ? 'القيمة (ج.م)' : 'Value (EGP)'}</th>
+                <th className="py-2 px-2 text-start font-black min-w-[130px]">{isAr ? 'ملاحظات' : 'Notes'}</th>
+                <th className="py-2 px-2 text-center w-12" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredOpts.map((opt) => {
+                const d = draftsByKey[opt.optionKey] || {};
+                const qtyLarge = Number(d.qtyLarge) || 0;
+                const val = computeFgOptionValue(qtyLarge, d.costPerLarge);
+                const formula = formatBreakdownSummary(d.countBreakdown, { isAr });
+                const packLabel = opt.hasMultiOptions
+                  ? resolveDisplayPackingOptionLabel({
+                      product: productsByCode[opt.productCode] || null,
+                      suffix: opt.suffix,
+                      code: opt.optionCode,
+                      rawNameAr: opt.optionNameAr,
+                      rawNameEn: opt.optionNameEn,
+                      isAr,
+                      fallbackMultiCount: 2,
+                    })
+                  : '';
+                const safeKey = opt.optionKey.replace(/[^a-zA-Z0-9_-]/g, '_');
+                const recId = `OBREC-finished_goods-${safeKey}`;
+
+                return (
+                  <tr
+                    key={opt.optionKey}
+                    className={dirtyKeys.has(opt.optionKey) ? 'bg-amber-50/40' : 'hover:bg-slate-50/60'}
+                  >
+                    <td className="py-2 px-3">
+                      <div className="font-black text-slate-900 truncate max-w-[230px]">
+                        {isAr ? opt.nameAr : opt.nameEn}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-400">
+                        <span>{opt.optionCode}</span>
+                        {packLabel && (
+                          <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-sans font-bold">
+                            {packLabel}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="py-1.5 px-2">
+                      <select
+                        disabled={isLocked}
+                        value={d.warehouse || defaultFgWh}
+                        onChange={(e) => updateDraft(opt.optionKey, { warehouse: e.target.value })}
+                        className="w-full h-8 px-1.5 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-800 focus:border-brand-600 outline-none disabled:bg-slate-100"
+                      >
+                        {warehouses.map((w) => (
+                          <option key={w.id} value={w.code || w.id}>
+                            {isAr ? w.nameAr || w.code || w.id : w.nameEn || w.code || w.id}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+
+                    <td className="py-1.5 px-2">
+                      <input
+                        type="text"
+                        disabled={isLocked}
+                        value={d.batchNo || ''}
+                        onChange={(e) => updateDraft(opt.optionKey, { batchNo: e.target.value })}
+                        placeholder="OB-FG-01"
+                        className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white font-mono text-xs text-slate-800 placeholder:text-slate-300 focus:border-brand-600 outline-none disabled:bg-slate-100"
+                      />
+                    </td>
+
+                    <td className="py-1.5 px-2">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="any"
+                          disabled={isLocked}
+                          placeholder="0"
+                          value={d.qtyLarge ?? ''}
+                          onChange={(e) =>
+                            updateDraft(opt.optionKey, {
+                              qtyLarge: e.target.value === '' ? '' : String(Math.max(0, Number(e.target.value) || 0)),
+                              countBreakdown: null,
+                            })
+                          }
+                          className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-center font-mono text-xs font-black text-slate-900 placeholder:text-slate-300 focus:border-brand-600 outline-none disabled:bg-slate-100"
+                        />
+                        <MultiplierCountInput
+                          compact
+                          isAr={isAr}
+                          disabled={isLocked}
+                          value={d.qtyLarge ?? ''}
+                          breakdown={d.countBreakdown || null}
+                          onChange={({ total, breakdown }) =>
+                            updateDraft(opt.optionKey, {
+                              qtyLarge: breakdown ? String(total) : '',
+                              countBreakdown: breakdown || null,
+                            })
+                          }
+                          defaultUnitsPerGroup={opt.cartonsPerPallet || ''}
+                          groupLabelAr="باليت / مجموعة"
+                          groupLabelEn="Pallets / Groups"
+                          unitLabelAr={opt.largeUnitName}
+                          unitLabelEn={opt.largeUnitName}
+                          looseLabelAr="فرط إضافي"
+                          looseLabelEn="Loose"
+                          resultUnitLabelAr={opt.largeUnitName}
+                          resultUnitLabelEn={opt.largeUnitName}
+                          itemSubtitle={`${opt.optionCode} — ${isAr ? opt.nameAr : opt.nameEn}`}
+                        />
+                      </div>
+                      {formula ? (
+                        <div className="text-[10px] font-mono text-brand-700 mt-0.5 truncate max-w-[165px]">
+                          {formula}
+                        </div>
+                      ) : qtyLarge > 0 && opt.packagingRatio > 1 ? (
+                        <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                          = {roundQty(qtyLarge * opt.packagingRatio).toLocaleString()} {opt.smallUnit}
+                        </div>
+                      ) : null}
+                    </td>
+
+                    <td className="py-1.5 px-2">
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        disabled={isLocked}
+                        placeholder="0"
+                        value={d.costPerLarge ?? ''}
+                        onChange={(e) =>
+                          updateDraft(opt.optionKey, {
+                            costPerLarge: e.target.value === '' ? '' : String(Math.max(0, Number(e.target.value) || 0)),
+                          })
+                        }
+                        className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-center font-mono text-xs font-bold text-slate-900 placeholder:text-slate-300 focus:border-brand-600 outline-none disabled:bg-slate-100"
+                      />
+                    </td>
+
+                    <td className="py-2 px-3 text-end font-mono font-black text-slate-900 tabular-nums whitespace-nowrap">
+                      {val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+
+                    <td className="py-1.5 px-2">
+                      <input
+                        type="text"
+                        disabled={isLocked}
+                        value={d.notes || ''}
+                        onChange={(e) => updateDraft(opt.optionKey, { notes: e.target.value })}
+                        placeholder={isAr ? 'ملاحظة...' : 'Note...'}
+                        className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 placeholder:text-slate-300 focus:border-brand-600 outline-none disabled:bg-slate-100"
+                      />
+                    </td>
+
+                    <td className="py-1.5 px-2 text-center">
+                      <RowCommentButton
+                        docId={recId}
+                        docNumber={`FG • ${opt.optionCode}`}
+                        tab={tab?.routeTabId || 'ob_finished_goods'}
+                        module="opening_balances"
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot className="bg-slate-900 text-white text-xs font-black">
+              <tr>
+                <td colSpan={5} className="py-2.5 px-3 text-start">
+                  {isAr
+                    ? `الخيارات المرصودة: ${summary.completedItems}/${summary.totalItems} • إجمالي الوحدات الكبرى: ${summary.totalLargeQty.toLocaleString()}`
+                    : `Counted Options: ${summary.completedItems}/${summary.totalItems} • Total Large Units: ${summary.totalLargeQty.toLocaleString()}`}
+                </td>
+                <td className="py-2.5 px-3 text-end font-mono tabular-nums">
+                  {summary.totalDebitEgp.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} EGP
+                </td>
+                <td colSpan={2} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

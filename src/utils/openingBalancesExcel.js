@@ -219,3 +219,172 @@ export async function parseChequesOpeningImport(file, { banks = [], clients = []
 
   return imported;
 }
+
+// =========================================================================
+// PHASE 3: INVENTORY TEMPLATES (Raw Lots, WIP Liquids, Finished Goods)
+// =========================================================================
+
+export async function exportRawOpeningTemplate(rows = [], isAr = true) {
+  const sheetRows = rows.map((r) => ({
+    variant_key: r.variantKey || '',
+    item_code: r.itemCode || '',
+    variant_code: r.variantCode || '',
+    item_name: isAr ? r.nameAr || r.nameEn || '' : r.nameEn || r.nameAr || '',
+    warehouse: r.warehouse || 'WH-01',
+    batch_no: r.batchNo || '',
+    expiry_date: r.expiryDate || '',
+    qty_small: r.qtySmall === '' ? 0 : Number(r.qtySmall) || 0,
+    unit_cost_egp: r.unitCost === '' ? 0 : Number(r.unitCost) || 0,
+    notes: r.notes || '',
+  }));
+
+  await exportSheetsToXlsx({
+    fileName: 'Opening_Balances_Raw_Materials.xlsx',
+    sheets: [{ name: 'Raw_Opening', rows: sheetRows, rtl: isAr }],
+  });
+}
+
+export async function parseRawOpeningImport(file, flattenedVars = []) {
+  const buf = await file.arrayBuffer();
+  const rows = await readXlsxBufferToRows(buf);
+  const byKey = {};
+  const byCode = {};
+  flattenedVars.forEach((v) => {
+    byKey[v.variantKey] = v;
+    byCode[v.variantCode] = v;
+  });
+
+  const imported = [];
+  let skipped = 0;
+  for (const r of rows) {
+    const key = String(r.variant_key || '').trim();
+    const vCode = String(r.variant_code || '').trim();
+    const meta = byKey[key] || byCode[vCode];
+    if (!meta) {
+      skipped += 1;
+      continue;
+    }
+    const qtySmall = Math.max(0, Number(r.qty_small) || 0);
+    const unitCost = Math.max(0, Number(r.unit_cost_egp) || 0);
+    if (qtySmall === 0 && unitCost === 0 && !String(r.notes || '').trim()) continue;
+    imported.push({
+      ...meta,
+      warehouse: String(r.warehouse || meta.defaultWarehouse || 'WH-01').trim(),
+      batchNo: String(r.batch_no || '').trim(),
+      expiryDate: String(r.expiry_date || '').slice(0, 10),
+      qtySmall: qtySmall > 0 ? qtySmall : '',
+      unitCost: unitCost > 0 ? unitCost : '',
+      notes: String(r.notes || '').trim(),
+    });
+  }
+  return { imported, skipped };
+}
+
+export async function exportWipOpeningTemplate(rows = [], isAr = true) {
+  const sheetRows =
+    rows.length > 0
+      ? rows.map((r) => ({
+          entry_type: r.entryType || 'vessel',
+          tank_number: r.tankNumber || '',
+          material_code: r.materialCode || '',
+          material_name: r.materialNameAr || '',
+          batch_ref: r.batchNo || '',
+          volume_liters: r.volumeLiters === '' ? 0 : Number(r.volumeLiters) || 0,
+          unit_cost_egp: r.unitCost === '' ? 0 : Number(r.unitCost) || 0,
+          notes: r.notes || '',
+        }))
+      : [
+          {
+            entry_type: 'vessel',
+            tank_number: '1',
+            material_code: '',
+            material_name: '',
+            batch_ref: 'OB-WIP-01',
+            volume_liters: 0,
+            unit_cost_egp: 0,
+            notes: '',
+          },
+        ];
+
+  await exportSheetsToXlsx({
+    fileName: 'Opening_Balances_WIP_Liquids.xlsx',
+    sheets: [{ name: 'WIP_Opening', rows: sheetRows, rtl: isAr }],
+  });
+}
+
+export async function parseWipOpeningImport(file) {
+  const buf = await file.arrayBuffer();
+  const rows = await readXlsxBufferToRows(buf);
+  const imported = [];
+  for (const r of rows) {
+    const rawType = String(r.entry_type || 'vessel').toLowerCase().trim();
+    const entryType = ['vessel', 'tank', 'staged'].includes(rawType) ? rawType : 'vessel';
+    const matCode = String(r.material_code || '').trim();
+    const vol = Math.max(0, Number(r.volume_liters) || 0);
+    if (!matCode && vol === 0) continue;
+    imported.push({
+      entryType,
+      tankNumber: String(r.tank_number || '').trim(),
+      materialCode: matCode,
+      materialNameAr: String(r.material_name || matCode).trim(),
+      batchNo: String(r.batch_ref || '').trim(),
+      volumeLiters: vol > 0 ? vol : '',
+      unitCost: Math.max(0, Number(r.unit_cost_egp) || 0) || '',
+      notes: String(r.notes || '').trim(),
+    });
+  }
+  return imported;
+}
+
+export async function exportFgOpeningTemplate(rows = [], isAr = true) {
+  const sheetRows = rows.map((r) => ({
+    option_key: r.optionKey || '',
+    product_code: r.productCode || '',
+    option_code: r.optionCode || '',
+    product_name: isAr ? r.nameAr || r.nameEn || '' : r.nameEn || r.nameAr || '',
+    pack_label: isAr ? r.optionNameAr || r.largeUnitName || '' : r.optionNameEn || r.largeUnitName || '',
+    warehouse: r.warehouse || '',
+    batch_no: r.batchNo || '',
+    qty_large: r.qtyLarge === '' ? 0 : Number(r.qtyLarge) || 0,
+    cost_per_large_egp: r.costPerLarge === '' ? 0 : Number(r.costPerLarge) || 0,
+    notes: r.notes || '',
+  }));
+
+  await exportSheetsToXlsx({
+    fileName: 'Opening_Balances_Finished_Goods.xlsx',
+    sheets: [{ name: 'FG_Opening', rows: sheetRows, rtl: isAr }],
+  });
+}
+
+export async function parseFgOpeningImport(file, flattenedOpts = []) {
+  const buf = await file.arrayBuffer();
+  const rows = await readXlsxBufferToRows(buf);
+  const byKey = {};
+  const byCode = {};
+  flattenedOpts.forEach((o) => {
+    byKey[o.optionKey] = o;
+    byCode[o.optionCode] = o;
+  });
+
+  const updates = {};
+  let matched = 0;
+  let skipped = 0;
+  for (const r of rows) {
+    const meta = byKey[String(r.option_key || '').trim()] || byCode[String(r.option_code || '').trim()];
+    if (!meta) {
+      skipped += 1;
+      continue;
+    }
+    const qtyLarge = Math.max(0, Number(r.qty_large) || 0);
+    const costPerLarge = Math.max(0, Number(r.cost_per_large_egp) || 0);
+    updates[meta.optionKey] = {
+      warehouse: String(r.warehouse || meta.defaultWarehouse || '').trim(),
+      batchNo: String(r.batch_no || '').trim(),
+      qtyLarge: qtyLarge > 0 ? String(qtyLarge) : '',
+      costPerLarge: costPerLarge > 0 ? String(costPerLarge) : '',
+      notes: String(r.notes || '').trim(),
+    };
+    matched += 1;
+  }
+  return { updates, matched, skipped };
+}

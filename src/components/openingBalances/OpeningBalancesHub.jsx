@@ -15,6 +15,9 @@ import OpeningSessionBar from './OpeningSessionBar';
 import OpeningSafesTab from './OpeningSafesTab';
 import OpeningBanksTab from './OpeningBanksTab';
 import OpeningChequesTab from './OpeningChequesTab';
+import OpeningRawMaterialsTab from './OpeningRawMaterialsTab';
+import OpeningWipLiquidsTab from './OpeningWipLiquidsTab';
+import OpeningFinishedGoodsTab from './OpeningFinishedGoodsTab';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_BALANCE_TABS,
@@ -27,6 +30,8 @@ import {
 } from '../../utils/openingBalancesSchema';
 
 const PHASE_2_TABS = new Set(['safes', 'banks', 'cheques']);
+const PHASE_3_TABS = new Set(['raw_materials', 'wip_liquids', 'finished_goods']);
+const LIVE_TABS = new Set([...PHASE_2_TABS, ...PHASE_3_TABS]);
 
 /**
  * Go-Live Opening Balances Workspace (Sidebar-driven `#ob_*` tabs).
@@ -121,14 +126,16 @@ export default function OpeningBalancesHub({
   const activeSession = activeTabDef ? sessionsMap[activeTabDef.id] || null : null;
   const isLocked = activeSession?.status === 'posted_locked';
   const isPhase2Ready = Boolean(activeTabDef && PHASE_2_TABS.has(activeTabDef.id));
+  const isTabLive = Boolean(activeTabDef && LIVE_TABS.has(activeTabDef.id));
+  const postingFnName = isPhase2Ready ? 'financePostOpeningTreasuryTab' : 'inventoryPostOpeningStockTab';
 
   const handleApproveAndPost = async () => {
-    if (!isAdmin || !activeTabDef || !isPhase2Ready || postingTab) return;
+    if (!isAdmin || !activeTabDef || !isTabLive || postingTab) return;
     const confirmed = await showConfirm({
       title: isAr ? 'اعتماد وترحيل التبويب' : 'Approve & Post Tab',
       message: isAr
         ? `سيتم ترحيل الأرصدة الافتتاحية لتبويب (${activeTabDef.shortLabelAr}) وتحديث الحسابات الفرعية وإنشاء/تحديث القيد الافتتاحي مقابل حساب التسوية ${OPENING_SUSPENSE_ACCOUNT_CODE}. تأكد من حفظ المسودة أولاً. هل تريد المتابعة؟`
-        : `This will post opening balances for (${activeTabDef.shortLabelEn}) to live sub-ledgers and update its Opening JE against Suspense ${OPENING_SUSPENSE_CODE}. Make sure your draft is saved first. Continue?`,
+        : `This will post opening balances for (${activeTabDef.shortLabelEn}) to live sub-ledgers and update its Opening JE against Suspense ${OPENING_SUSPENSE_ACCOUNT_CODE}. Make sure your draft is saved first. Continue?`,
       confirmLabel: isAr ? 'اعتماد وترحيل الآن' : 'Approve & Post',
       cancelLabel: isAr ? 'إلغاء' : 'Cancel',
       variant: 'warning',
@@ -137,7 +144,7 @@ export default function OpeningBalancesHub({
 
     setPostingTab(true);
     try {
-      const fn = httpsCallable(functions, 'financePostOpeningTreasuryTab');
+      const fn = httpsCallable(functions, postingFnName);
       const res = await fn({
         tabId: activeTabDef.id,
         action: 'post',
@@ -167,7 +174,7 @@ export default function OpeningBalancesHub({
   };
 
   const handleUnlockForEdit = async () => {
-    if (!isAdmin || !activeTabDef || !isPhase2Ready || postingTab) return;
+    if (!isAdmin || !activeTabDef || !isTabLive || postingTab) return;
     const confirmed = await showConfirm({
       title: isAr ? 'فتح التبويب للتعديل' : 'Unlock Tab for Edit',
       message: isAr
@@ -181,7 +188,7 @@ export default function OpeningBalancesHub({
 
     setPostingTab(true);
     try {
-      const fn = httpsCallable(functions, 'financePostOpeningTreasuryTab');
+      const fn = httpsCallable(functions, postingFnName);
       await fn({
         tabId: activeTabDef.id,
         action: 'unlock',
@@ -309,16 +316,16 @@ export default function OpeningBalancesHub({
             session={activeSession}
             currentUser={currentUser}
             isAr={isAr}
-            onApproveAndPost={isPhase2Ready ? handleApproveAndPost : undefined}
-            onUnlockForEdit={isPhase2Ready ? handleUnlockForEdit : undefined}
-            adminActionDisabled={!isPhase2Ready || postingTab}
+            onApproveAndPost={isTabLive ? handleApproveAndPost : undefined}
+            onUnlockForEdit={isTabLive ? handleUnlockForEdit : undefined}
+            adminActionDisabled={!isTabLive || postingTab}
             adminActionHintAr={
-              isPhase2Ready
+              isTabLive
                 ? 'اعتماد وترحيل هذا التبويب إلى الحسابات الفعلية'
                 : `سيتم تفعيل الترحيل في المرحلة ${activeTabDef.phase}`
             }
             adminActionHintEn={
-              isPhase2Ready
+              isTabLive
                 ? 'Approve and post this tab to live sub-ledgers & GL'
                 : `Posting activates in Phase ${activeTabDef.phase}`
             }
@@ -352,8 +359,35 @@ export default function OpeningBalancesHub({
               isAr={isAr}
               isLocked={isLocked}
             />
+          ) : activeTabDef.id === 'raw_materials' ? (
+            <OpeningRawMaterialsTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
+          ) : activeTabDef.id === 'wip_liquids' ? (
+            <OpeningWipLiquidsTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
+          ) : activeTabDef.id === 'finished_goods' ? (
+            <OpeningFinishedGoodsTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
           ) : (
-            /* Clean, minimal placeholder for unbuilt tabs (Phases 3–5) */
+            /* Clean, minimal placeholder for unbuilt tabs (Phases 4–5) */
             <div className="py-12 text-center space-y-2.5">
               <div className="flex flex-wrap items-center justify-center gap-1.5">
                 {activeTabDef.glAccounts.map((code) => (

@@ -272,7 +272,9 @@ export const financePostOpeningTreasuryTab = onCall(
       ? String(configData.cutoverDate)
       : getCairoTodayIso();
     const links = linksSnap.exists ? linksSnap.data() || {} : {};
-    const records = recsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const records = recsSnap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((r) => r.recordKind !== "tab_attachment");
     const jeId = JE_ID_BY_TAB[tabId];
     const jeRef = db.collection("journal_entries").doc(jeId);
 
