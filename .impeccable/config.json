@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "tajawal",
+        "createdAt": "2026-12-19T18:51:49.542Z",
+        "reason": "Intentional pre-existing font for printable A4 invoice/DN templates"
+      }
+    ]
+  }
+}
