@@ -402,7 +402,8 @@ export default function FacilitiesAndFundsConfigSection({
                   type="number"
                   step="0.01"
                   disabled={!canEditConfig}
-                  value={draft.baseRate ?? 0}
+                  value={draft.baseRate ? draft.baseRate : ''}
+                  placeholder="0"
                   onChange={(e) => setDraft((p) => ({ ...p, baseRate: e.target.value }))}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-mono font-bold"
                 />
@@ -415,7 +416,8 @@ export default function FacilitiesAndFundsConfigSection({
                   type="number"
                   step="0.01"
                   disabled={!canEditConfig}
-                  value={draft.marginRate ?? 0}
+                  value={draft.marginRate ? draft.marginRate : ''}
+                  placeholder="0"
                   onChange={(e) => setDraft((p) => ({ ...p, marginRate: e.target.value }))}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-mono font-bold"
                 />

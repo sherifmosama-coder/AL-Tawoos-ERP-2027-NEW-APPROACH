@@ -972,7 +972,7 @@ export default function BankChequesWorkspace({
               <button
                 type="button"
                 onClick={() => openIssueModal()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer shadow-xs"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-brand-600 hover:bg-brand-700 text-white transition cursor-pointer shadow-xs"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{isAr ? 'إصدار وطباعة شيك جديد' : 'Issue & Print Cheque'}</span>
@@ -1674,9 +1674,10 @@ export default function BankChequesWorkspace({
                     <input
                       type="number"
                       step="0.5"
-                      value={templateDraft.offsetXMm ?? 0}
+                      value={templateDraft.offsetXMm ? templateDraft.offsetXMm : ''}
+                      placeholder="0"
                       onChange={(e) =>
-                        setTemplateDraft((p) => ({ ...p, offsetXMm: Number(e.target.value) || 0 }))
+                        setTemplateDraft((p) => ({ ...p, offsetXMm: e.target.value === '' ? 0 : Number(e.target.value) }))
                       }
                       className="w-full text-xs font-mono border border-slate-200 rounded-lg px-2 py-1"
                     />
@@ -1686,9 +1687,10 @@ export default function BankChequesWorkspace({
                     <input
                       type="number"
                       step="0.5"
-                      value={templateDraft.offsetYMm ?? 0}
+                      value={templateDraft.offsetYMm ? templateDraft.offsetYMm : ''}
+                      placeholder="0"
                       onChange={(e) =>
-                        setTemplateDraft((p) => ({ ...p, offsetYMm: Number(e.target.value) || 0 }))
+                        setTemplateDraft((p) => ({ ...p, offsetYMm: e.target.value === '' ? 0 : Number(e.target.value) }))
                       }
                       className="w-full text-xs font-mono border border-slate-200 rounded-lg px-2 py-1"
                     />
@@ -1736,7 +1738,8 @@ export default function BankChequesWorkspace({
                         <input
                           type="number"
                           step="0.02"
-                          value={f.xIn ?? 0}
+                          value={f.xIn ? f.xIn : ''}
+                          placeholder="0"
                           onChange={(e) => updateTemplateField(fKey, 'xIn', e.target.value)}
                           title="X (in)"
                           className="col-span-2 font-mono border border-slate-200 rounded px-1 py-1 bg-white"
@@ -1928,7 +1931,7 @@ export default function BankChequesWorkspace({
                     className="no-print-guide absolute inset-0 pointer-events-none"
                     style={{
                       backgroundImage:
-                        'linear-gradient(to right, rgba(99,102,241,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(99,102,241,0.08) 1px, transparent 1px)',
+                        'linear-gradient(to right, rgba(1,78,168,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(1,78,168,0.08) 1px, transparent 1px)',
                       backgroundSize: '0.4in 0.312in',
                     }}
                   />

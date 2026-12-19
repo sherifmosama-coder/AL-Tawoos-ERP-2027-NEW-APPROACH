@@ -3221,19 +3221,22 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 <button
                   type="submit"
                   disabled={isSavingPayment || modalChronologicalRows.length === 0}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
                 >
-                  {isSavingPayment
-                    ? isAr
-                      ? 'جاري الحفظ...'
-                      : 'Saving...'
-                    : isAr
-                    ? `اعتماد وتسجيل الدفعة (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
-                        minimumFractionDigits: 2
-                      })} ج.م)`
-                    : `Confirm Payment (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
-                        minimumFractionDigits: 2
-                      })} EGP)`}
+                  {isSavingPayment && <PeacockLoader size="xxs" inline variant="white" />}
+                  <span>
+                    {isSavingPayment
+                      ? isAr
+                        ? 'جاري الحفظ...'
+                        : 'Saving...'
+                      : isAr
+                      ? `اعتماد وتسجيل الدفعة (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
+                          minimumFractionDigits: 2
+                        })} ج.م)`
+                      : `Confirm Payment (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
+                          minimumFractionDigits: 2
+                        })} EGP)`}
+                  </span>
                 </button>
               </div>
             </form>

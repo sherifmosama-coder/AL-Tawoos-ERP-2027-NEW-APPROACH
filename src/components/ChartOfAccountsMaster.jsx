@@ -453,6 +453,8 @@ export default function ChartOfAccountsMaster({
   // Search & Filtering
   const [isTreeFiltersOpen, setIsTreeFiltersOpen] = useState(false);
   const [isJournalFiltersOpen, setIsJournalFiltersOpen] = useState(false);
+  const [isCoaToolsMenuOpen, setIsCoaToolsMenuOpen] = useState(false);
+  const [isGlMaintMenuOpen, setIsGlMaintMenuOpen] = useState(false);
   const [isTbFiltersOpen, setIsTbFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('all'); // 'all' | 'main' | 'sub'
@@ -2551,67 +2553,120 @@ export default function ChartOfAccountsMaster({
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={handleDownloadTemplate}
-                      title={isAr ? 'تحميل شجرة الحسابات المرفوعة مسبقاً (١٢٧ حساب) مملوءة بالكامل وفق الهيكل الجديد (١٦ عمود)' : 'Download 127-Account Sheet in New 16-Column Structure'}
-                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-xs transition cursor-pointer shadow-2xs"
-                    >
-                      <Download className="h-3.5 w-3.5 text-indigo-700" />
-                      <span>{isAr ? 'تحميل الشيت المحدث (١٢٧ حساب - CSV)' : 'Download Updated 127-Account CSV'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleExportCurrentCOA}
-                      title={isAr ? 'تصدير شجرة الحسابات الحالية المسجلة بالنظام بالهيكل الجديد (١٦ عمود)' : 'Export Current Live COA'}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer shadow-2xs"
-                    >
-                      <FileSpreadsheet className="h-3.5 w-3.5 text-slate-600" />
-                      <span>{isAr ? 'تصدير الشجرة الحالية' : 'Export Live COA'}</span>
-                    </button>
-
-                    {isGeneralAdmin && (
+                    <div className="relative">
                       <button
                         type="button"
-                        onClick={handleSyncMissingSystemAccounts}
-                        disabled={isSyncingMissingCoa}
-                        title={isAr ? 'فحص وإضافة الحسابات القياسية الناقصة فقط دون تعديل أي حساب موجود' : 'Detect & add missing standard accounts without overwriting existing accounts'}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-900 font-bold text-xs transition cursor-pointer shadow-2xs disabled:opacity-50"
+                        onClick={() => setIsCoaToolsMenuOpen((v) => !v)}
+                        aria-expanded={isCoaToolsMenuOpen}
+                        aria-haspopup="menu"
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer shadow-2xs"
                       >
-                        <RefreshCw className={`h-3.5 w-3.5 text-blue-700 ${isSyncingMissingCoa ? 'animate-spin' : ''}`} />
-                        <span>{isAr ? 'مزامنة الحسابات الناقصة بالدليل' : 'Sync Missing System Accounts'}</span>
+                        <Sliders className="h-3.5 w-3.5 text-brand-600" />
+                        <span>{isAr ? 'أدوات واستيراد / تصدير' : 'Tools & Import/Export'}</span>
+                        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                       </button>
-                    )}
 
-                    {isGeneralAdmin && (
-                      <button
-                        type="button"
-                        onClick={handlePreviewPreconfigured127}
-                        title={isAr ? 'معاينة وتطبيق الهيكلة المحدثة للـ ١٢٧ حساب مباشرة على قاعدة البيانات' : 'Preview & Sync Updated 127 Accounts'}
-                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs transition cursor-pointer shadow-2xs"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5 text-amber-700" />
-                        <span>{isAr ? 'تطبيق الهيكلة المحدثة (١٢٧ حساب)' : 'Sync 127 Standard Accounts'}</span>
-                      </button>
-                    )}
+                      {isCoaToolsMenuOpen && (
+                        <>
+                          <div
+                            className="fixed inset-0 z-30"
+                            onClick={() => setIsCoaToolsMenuOpen(false)}
+                          />
+                          <div
+                            role="menu"
+                            className="absolute end-0 top-full mt-1.5 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 z-40 space-y-0.5 text-xs"
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setIsCoaToolsMenuOpen(false);
+                                handleExportCurrentCOA();
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-bold cursor-pointer text-start"
+                            >
+                              <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                              <span>{isAr ? 'تصدير الشجرة الحالية' : 'Export Live COA'}</span>
+                            </button>
 
-                    <label className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs transition cursor-pointer shadow-2xs">
-                      <Upload className="h-3.5 w-3.5 text-emerald-700" />
-                      <span>{isAr ? 'استيراد CSV' : 'Import CSV'}</span>
-                      <input
-                        type="file"
-                        accept=".csv,text/csv"
-                        onChange={handleFileChange}
-                        className="hidden"
-                      />
-                    </label>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setIsCoaToolsMenuOpen(false);
+                                handleDownloadTemplate();
+                              }}
+                              title={isAr ? 'تحميل نموذج شجرة الحسابات القياسي (CSV)' : 'Download Standard COA Template (CSV)'}
+                              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-bold cursor-pointer text-start"
+                            >
+                              <Download className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                              <span>{isAr ? 'تحميل نموذج الدليل (CSV)' : 'Download Standard Template'}</span>
+                            </button>
+
+                            <label
+                              role="menuitem"
+                              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-bold cursor-pointer text-start"
+                            >
+                              <Upload className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                              <span>{isAr ? 'استيراد CSV' : 'Import CSV'}</span>
+                              <input
+                                type="file"
+                                accept=".csv,text/csv"
+                                onChange={(e) => {
+                                  setIsCoaToolsMenuOpen(false);
+                                  handleFileChange(e);
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+
+                            {isGeneralAdmin && (
+                              <>
+                                <div className="my-1 border-t border-slate-100" />
+                                <div className="px-3 py-1 text-[10px] font-extrabold text-slate-400">
+                                  {isAr ? 'أدوات صيانة الإدارة العامة' : 'Admin Maintenance'}
+                                </div>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={isSyncingMissingCoa}
+                                  onClick={() => {
+                                    setIsCoaToolsMenuOpen(false);
+                                    handleSyncMissingSystemAccounts();
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-brand-50 text-brand-800 font-bold cursor-pointer text-start disabled:opacity-50"
+                                >
+                                  {isSyncingMissingCoa ? (
+                                    <PeacockLoader size="xxs" inline variant="royal" />
+                                  ) : (
+                                    <RefreshCw className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                                  )}
+                                  <span>{isAr ? 'مزامنة الحسابات الناقصة' : 'Sync Missing Accounts'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setIsCoaToolsMenuOpen(false);
+                                    handlePreviewPreconfigured127();
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold cursor-pointer text-start"
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                  <span>{isAr ? 'مزامنة الدليل القياسي' : 'Sync Standard Chart'}</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
 
                     {isGeneralAdmin && (
                       <button
                         type="button"
                         onClick={() => handleOpenCreate()}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer shadow-xs"
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs transition cursor-pointer shadow-xs"
                       >
                         <PlusCircle className="h-3.5 w-3.5" />
                         <span>{isAr ? '+ حساب جديد' : '+ New Account'}</span>
@@ -2684,7 +2739,7 @@ export default function ChartOfAccountsMaster({
                           type="button"
                           onClick={() => setFilterStatement('income_statement')}
                           className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
-                            filterStatement === 'income_statement' ? 'bg-emerald-700 text-white' : 'bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50'
+                            filterStatement === 'income_statement' ? 'bg-brand-600 text-white' : 'bg-white border border-brand-200 text-brand-800 hover:bg-brand-50'
                           }`}
                         >
                           {isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)'}
@@ -3130,63 +3185,90 @@ export default function ChartOfAccountsMaster({
                 </div>
 
                 {isGeneralAdmin && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
                     <button
                       type="button"
-                      onClick={handleSyncOpeningTreasuryGl}
-                      disabled={isSyncingOpeningTreasuryGl}
-                      title={
-                        isAr
-                          ? 'مزامنة الأرصدة الافتتاحية للخزائن والبنوك والتسهيلات مع الأستاذ العام (إدارة عامة فقط)'
-                          : `Sync Opening Treasury GL (${accountingLinks?.cashSafesAccount?.primaryCode || '1020101'} & ${accountingLinks?.corporateBanksAccount?.primaryCode || '1020103'})`
-                      }
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                      onClick={() => setIsGlMaintMenuOpen((v) => !v)}
+                      aria-expanded={isGlMaintMenuOpen}
+                      aria-haspopup="menu"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
                     >
-                      <Database className={`h-3.5 w-3.5 text-sky-600 ${isSyncingOpeningTreasuryGl ? 'animate-spin' : ''}`} />
-                      <span>
-                        {isSyncingOpeningTreasuryGl
-                          ? (isAr ? 'جاري المزامنة...' : 'Syncing Treasury...')
-                          : (isAr ? 'مزامنة الخزائن والبنوك الافتتاحية' : 'Sync Opening Treasury GL')}
-                      </span>
+                      {isSyncingOpeningTreasuryGl || isSyncingOpeningFgGl || isBackfillingSalesGl ? (
+                        <PeacockLoader size="xxs" inline variant="royal" />
+                      ) : (
+                        <Database className="h-3.5 w-3.5 text-brand-600" />
+                      )}
+                      <span>{isAr ? 'صيانة الأستاذ العام' : 'GL Maintenance'}</span>
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={handleSyncOpeningFgGl}
-                      disabled={isSyncingOpeningFgGl}
-                      title={
-                        isAr
-                          ? 'مزامنة قيد الرصيد الافتتاحي والباليتات التاريخية لمخزون الإنتاج التام 1020203 (إدارة عامة فقط)'
-                          : 'Sync Opening FG Inventory GL 1020203 (General Admin only)'
-                      }
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
-                    >
-                      <Database className={`h-3.5 w-3.5 text-emerald-600 ${isSyncingOpeningFgGl ? 'animate-spin' : ''}`} />
-                      <span>
-                        {isSyncingOpeningFgGl
-                          ? (isAr ? 'جاري المزامنة...' : 'Syncing Opening FG...')
-                          : (isAr ? 'مزامنة رصيد مخزون التام الافتتاحي' : 'Sync Opening FG GL')}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleBackfillDeliveredSalesGl}
-                      disabled={isBackfillingSalesGl}
-                      title={
-                        isAr
-                          ? 'ترحيل القيود التاريخية للفواتير المُسلّمة إلى الأستاذ العام (إدارة عامة فقط)'
-                          : 'Backfill historical delivered sales invoices to GL (General Admin only)'
-                      }
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
-                    >
-                      <Database className={`h-3.5 w-3.5 text-indigo-600 ${isBackfillingSalesGl ? 'animate-spin' : ''}`} />
-                      <span>
-                        {isBackfillingSalesGl
-                          ? (isAr ? 'جاري الترحيل...' : 'Backfilling GL...')
-                          : (isAr ? 'ترحيل قيود المبيعات المُسلّمة' : 'Backfill Delivered GL')}
-                      </span>
-                    </button>
+                    {isGlMaintMenuOpen && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-30"
+                          onClick={() => setIsGlMaintMenuOpen(false)}
+                        />
+                        <div
+                          role="menu"
+                          className="absolute end-0 top-full mt-1.5 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 z-40 space-y-0.5 text-xs"
+                        >
+                          <div className="px-3 py-1 text-[10px] font-extrabold text-amber-700 bg-amber-50 rounded-lg mb-1">
+                            {isAr ? 'أدوات ترحيل ومزامنة للإدارة العامة فقط' : 'Admin-only ledger sync tools'}
+                          </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={isSyncingOpeningTreasuryGl}
+                            onClick={() => {
+                              setIsGlMaintMenuOpen(false);
+                              handleSyncOpeningTreasuryGl();
+                            }}
+                            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold cursor-pointer text-start disabled:opacity-50"
+                          >
+                            {isSyncingOpeningTreasuryGl ? (
+                              <PeacockLoader size="xxs" inline variant="royal" />
+                            ) : (
+                              <Database className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                            )}
+                            <span>{isAr ? 'مزامنة الخزائن والبنوك الافتتاحية' : 'Sync Opening Treasury GL'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={isSyncingOpeningFgGl}
+                            onClick={() => {
+                              setIsGlMaintMenuOpen(false);
+                              handleSyncOpeningFgGl();
+                            }}
+                            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold cursor-pointer text-start disabled:opacity-50"
+                          >
+                            {isSyncingOpeningFgGl ? (
+                              <PeacockLoader size="xxs" inline variant="royal" />
+                            ) : (
+                              <Database className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                            )}
+                            <span>{isAr ? 'مزامنة رصيد مخزون التام الافتتاحي' : 'Sync Opening FG GL'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={isBackfillingSalesGl}
+                            onClick={() => {
+                              setIsGlMaintMenuOpen(false);
+                              handleBackfillDeliveredSalesGl();
+                            }}
+                            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold cursor-pointer text-start disabled:opacity-50"
+                          >
+                            {isBackfillingSalesGl ? (
+                              <PeacockLoader size="xxs" inline variant="royal" />
+                            ) : (
+                              <Database className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                            )}
+                            <span>{isAr ? 'ترحيل قيود المبيعات المُسلّمة' : 'Backfill Delivered GL'}</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -3205,9 +3287,9 @@ export default function ChartOfAccountsMaster({
                 <button
                   type="button"
                   onClick={() => setIsManualEntryModalOpen(true)}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition cursor-pointer shadow-xs active:scale-95"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs transition cursor-pointer shadow-xs"
                 >
-                  <PlusCircle className="h-4 w-4 text-emerald-400" />
+                  <PlusCircle className="h-4 w-4" />
                   <span>{isAr ? '+ قيد تسوية وتصحيح يدوي' : '+ Manual Adjustment'}</span>
                 </button>
               </div>
@@ -4612,7 +4694,7 @@ export default function ChartOfAccountsMaster({
                   type="button"
                   disabled={isSavingLinks}
                   onClick={handleSaveAccountingLinks}
-                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md transition cursor-pointer disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-md transition cursor-pointer disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" />
                   <span>{isSavingLinks ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ وتفعيل التعيينات ✓' : 'Save Mappings ✓')}</span>
@@ -4857,7 +4939,7 @@ export default function ChartOfAccountsMaster({
                 type="button"
                 disabled={isSavingLinks}
                 onClick={handleSaveAccountingLinks}
-                className="flex items-center gap-1.5 px-6 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-1.5 px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-black text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
                 <span>{isSavingLinks ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ وتفعيل التعيينات' : 'Save Mappings')}</span>
@@ -5203,7 +5285,7 @@ export default function ChartOfAccountsMaster({
                 type="button"
                 disabled={isImporting || importPreview.accounts.length === 0}
                 onClick={handleConfirmImport}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-xs cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-xs cursor-pointer disabled:opacity-50"
               >
                 {isImporting ? (isAr ? 'جاري الاستيراد...' : 'Importing...') : (isAr ? `تأكيد استيراد وتحديث (${importPreview.accounts.length}) حساب ✓` : `Confirm Import (${importPreview.accounts.length}) Accounts ✓`)}
               </button>
@@ -5329,10 +5411,10 @@ export default function ChartOfAccountsMaster({
                       <label className="block font-bold text-slate-700 mb-1">{isAr ? 'ترتيب العرض:' : 'Display Order:'}</label>
                       <input
                         type="number"
-                        value={accountModal.displayOrder || 0}
-                        onChange={(e) => setAccountModal((prev) => ({ ...prev, displayOrder: Number(e.target.value) || 0 }))}
-                        placeholder="10"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                        value={accountModal.displayOrder ? accountModal.displayOrder : ''}
+                        onChange={(e) => setAccountModal((prev) => ({ ...prev, displayOrder: e.target.value === '' ? '' : Number(e.target.value) }))}
+                        placeholder="0"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold focus:ring-2 focus:ring-brand-500 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -5602,7 +5684,7 @@ export default function ChartOfAccountsMaster({
                   <button type="button" onClick={() => setAccountModal((prev) => ({ ...prev, isOpen: false }))} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-bold cursor-pointer">
                     {isAr ? 'إلغاء' : 'Cancel'}
                   </button>
-                  <button type="submit" className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-md cursor-pointer">
+                  <button type="submit" className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-md cursor-pointer">
                     {accountModal.isEdit ? (isAr ? 'حفظ تعديلات الحساب ✓' : 'Update Account ✓') : (isAr ? 'إنشاء وتفعيل الحساب ✓' : 'Create Account ✓')}
                   </button>
                 </div>

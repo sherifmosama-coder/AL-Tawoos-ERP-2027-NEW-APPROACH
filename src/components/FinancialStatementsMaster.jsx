@@ -1638,23 +1638,23 @@ export default function FinancialStatementsMaster({
             {
               id: 'income_statement',
               icon: TrendingUp,
-              label: isAr ? '١. قائمة الدخل (الأرباح والخسائر)' : '1. Income Statement (P&L)',
+              label: isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)',
             },
             {
               id: 'balance_sheet',
               icon: Scale,
-              label: isAr ? '٢. الميزانية العمومية الرأسية (المركز المالي)' : '2. Vertical Balance Sheet',
+              label: isAr ? 'الميزانية العمومية الرأسية (المركز المالي)' : 'Vertical Balance Sheet',
               dotClass: balanceSheetData.isBalanced ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-amber-500 ring-2 ring-amber-200',
             },
             {
               id: 'cash_flow',
               icon: ArrowDownUp,
-              label: isAr ? '٣. قائمة التدفقات النقدية' : '3. Statement of Cash Flows',
+              label: isAr ? 'قائمة التدفقات النقدية' : 'Statement of Cash Flows',
             },
             {
               id: 'cost_centers',
               icon: PieChart,
-              label: isAr ? '٤. أداء مراكز التكلفة' : '4. Cost Centers & Segments',
+              label: isAr ? 'أداء مراكز التكلفة' : 'Cost Centers & Segments',
             },
           ]}
         />
@@ -1676,7 +1676,7 @@ export default function FinancialStatementsMaster({
                 <span className="text-xl sm:text-2xl font-black font-mono text-slate-900">
                   {formatCurrency(incomeStatementData.totalRevenue)}
                 </span>
-                <span className="text-xs text-slate-400 font-bold">EGP</span>
+                <span className="text-xs text-slate-400 font-bold">{isAr ? 'ج.م' : 'EGP'}</span>
               </div>
 
             </div>
@@ -1692,7 +1692,7 @@ export default function FinancialStatementsMaster({
                 <span className="text-xl sm:text-2xl font-black font-mono text-amber-600">
                   {formatCurrency(incomeStatementData.totalCogs)}
                 </span>
-                <span className="text-xs text-slate-400 font-bold">EGP</span>
+                <span className="text-xs text-slate-400 font-bold">{isAr ? 'ج.م' : 'EGP'}</span>
               </div>
 
             </div>

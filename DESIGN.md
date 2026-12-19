@@ -45,6 +45,11 @@ typography:
     fontSize: "0.6875rem"
     fontWeight: 700
     lineHeight: 1.3
+  chip:
+    fontFamily: "Cairo, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+    fontSize: "0.625rem"
+    fontWeight: 800
+    lineHeight: 1.25
   mono:
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
     fontSize: "0.75rem"
@@ -143,7 +148,8 @@ Cool slate neutrals anchor the operational workspace while Al Tawoos Royal Blue 
 - **Headline** (`900`, `1.125rem–1.25rem`, `line-height: 1.25`): Page titles and modal headers.
 - **Title** (`800`, `0.875rem`, `line-height: 1.35`): Section headings, table primary entity names, and active tab labels.
 - **Body** (`600–700`, `0.75rem–0.875rem`, `line-height: 1.45`): Table rows, form fields, and operational descriptions.
-- **Label / Chip** (`700–800`, `0.625rem–0.75rem`, `line-height: 1.3`): Compact status badges, column headers (uppercase in LTR), and metadata tags.
+- **Label** (`700–800`, `0.6875rem` / `11px`, `line-height: 1.3`): Column headers (uppercase in LTR), form labels, and secondary metadata tags.
+- **Chip** (`800`, `0.625rem` / `10px`, `line-height: 1.25`): Compact status badges, workflow pills, count tags, and dense ERP table metadata chips.
 
 ## Layout
 - **2-Row Sticky Top Header (`TopNavbar.jsx`)**:

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import PeacockLoader from '../PeacockLoader';
 import {
   Landmark,
   Percent,
@@ -433,9 +434,9 @@ export default function BankFacilitiesWorkspace({
       fundingAccountId: loanPushFundingId || '',
       status: 'not_yet',
       valueDate: row?.dueDate || getCairoTodayIsoClient(),
-      principalAmount: String(row ? row.principalAmount : 0),
-      interestAmount: String(row ? row.interestAmount : 0),
-      feeAmount: String(row ? row.adminFeeAmount : 0),
+      principalAmount: row && Number(row.principalAmount) > 0 ? String(row.principalAmount) : '',
+      interestAmount: row && Number(row.interestAmount) > 0 ? String(row.interestAmount) : '',
+      feeAmount: row && Number(row.adminFeeAmount) > 0 ? String(row.adminFeeAmount) : '',
       refNumber: '',
       description: row
         ? isAr
@@ -1588,7 +1589,11 @@ export default function BankFacilitiesWorkspace({
                           onClick={() => handleManualFetchNavOnline(activeFund.id)}
                           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer disabled:opacity-50"
                         >
-                          <RefreshCw className={`h-3.5 w-3.5 ${isFetchingNav ? 'animate-spin' : ''}`} />
+                          {isFetchingNav ? (
+                            <PeacockLoader size="xxs" inline variant="royal" />
+                          ) : (
+                            <RefreshCw className="h-3.5 w-3.5" />
+                          )}
                           <span>{isAr ? 'فحص السعر أونلاين (11 ص)' : 'Check NAV Online'}</span>
                         </button>
                         <button
@@ -1875,6 +1880,7 @@ export default function BankFacilitiesWorkspace({
                   type="number"
                   step="0.01"
                   value={loanPayModal.principalAmount}
+                  placeholder="0"
                   onChange={(e) => setLoanPayModal((p) => ({ ...p, principalAmount: e.target.value }))}
                   className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold"
                 />
@@ -1887,6 +1893,7 @@ export default function BankFacilitiesWorkspace({
                   type="number"
                   step="0.01"
                   value={loanPayModal.interestAmount}
+                  placeholder="0"
                   onChange={(e) => setLoanPayModal((p) => ({ ...p, interestAmount: e.target.value }))}
                   className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold"
                 />
@@ -1899,6 +1906,7 @@ export default function BankFacilitiesWorkspace({
                   type="number"
                   step="0.01"
                   value={loanPayModal.feeAmount}
+                  placeholder="0"
                   onChange={(e) => setLoanPayModal((p) => ({ ...p, feeAmount: e.target.value }))}
                   className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold"
                 />

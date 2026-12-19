@@ -193,8 +193,7 @@ export default function BankBrandingSection({
           return (
             <div
               key={code}
-              style={{ borderTopColor: brand.primaryColor }}
-              className="bg-white border border-slate-200 border-t-4 rounded-2xl p-4 space-y-3.5 shadow-2xs"
+              className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3.5 shadow-2xs"
             >
               {/* Live Preview Header */}
               <div
@@ -409,7 +408,7 @@ export default function BankBrandingSection({
                     type="button"
                     disabled={!isDirty || savingCode === code}
                     onClick={() => handleSaveBrand(code)}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
                   >
                     <Check className="h-3.5 w-3.5" />
                     <span>{savingCode === code ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ الهوية' : 'Save Theme')}</span>

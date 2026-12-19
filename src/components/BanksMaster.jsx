@@ -43,6 +43,7 @@ import FilterToggleButton from './FilterToggleButton';
 import BankAccountStatementsModal from './banks/BankAccountStatementsModal';
 import BankFacilitiesWorkspace from './banks/BankFacilitiesWorkspace';
 import BankChequesWorkspace from './banks/BankChequesWorkspace';
+import PeacockLoader from './PeacockLoader';
 import AdaptiveSelect from './banks/AdaptiveSelect';
 import { useNotification } from '../context/NotificationContext';
 
@@ -677,9 +678,13 @@ export default function BanksMaster({
                               type="button"
                               disabled={isSavingOrder}
                               onClick={handleSaveGlobalOrder}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
                             >
-                              <Save className="h-3.5 w-3.5" />
+                              {isSavingOrder ? (
+                                <PeacockLoader size="xxs" inline variant="white" />
+                              ) : (
+                                <Save className="h-3.5 w-3.5" />
+                              )}
                               <span>
                                 {isSavingOrder
                                   ? isAr ? 'جاري الحفظ...' : 'Saving...'
@@ -841,12 +846,11 @@ export default function BanksMaster({
                           }
                         : undefined
                     }
-                    style={{ borderTopColor: brand.primaryColor }}
-                    className={`bg-white border border-t-4 rounded-3xl p-4 shadow-2xs transition flex flex-col justify-between space-y-3.5 ${
+                    className={`bg-white border rounded-3xl p-4 shadow-2xs transition flex flex-col justify-between space-y-3.5 ${
                       isReorderMode
                         ? cardIndex === 0
-                          ? 'border-emerald-400 ring-2 ring-emerald-200 cursor-grab'
-                          : 'border-indigo-300 hover:shadow-md cursor-grab'
+                          ? 'border-brand-400 ring-2 ring-brand-200 cursor-grab'
+                          : 'border-brand-200 hover:shadow-md cursor-grab'
                         : 'border-slate-200 hover:shadow-md'
                     }`}
                   >

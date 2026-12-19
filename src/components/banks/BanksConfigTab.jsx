@@ -442,7 +442,7 @@ export default function BanksConfigTab({
                 <button
                   type="button"
                   onClick={onNavigateToBankMaster}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   <span>{isAr ? 'إدارة الحسابات في البيانات الأساسية' : 'Manage in Master Data'}</span>
@@ -453,7 +453,7 @@ export default function BanksConfigTab({
                 <button
                   type="button"
                   onClick={() => setSeedModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-bold shadow-2xs transition cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>{isAr ? 'استيراد وتأسيس ٢٥ حساباً (BANKS 25-26)' : 'Seed 25 Accounts (BANKS 25-26)'}</span>
@@ -552,7 +552,7 @@ export default function BanksConfigTab({
                                 type="button"
                                 disabled={!isDirty || savingAccountId === bank.id}
                                 onClick={() => handleSaveOpeningBalance(bank)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-35 text-white text-[11px] font-bold transition cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-35 text-white text-[11px] font-bold transition cursor-pointer"
                               >
                                 <Save className="h-3.5 w-3.5" />
                                 <span>{isAr ? 'حفظ' : 'Save'}</span>
@@ -744,38 +744,36 @@ export default function BanksConfigTab({
           </div>
 
           {/* Live 3-Date & Fee Simulator */}
-          <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="bg-slate-50 border border-slate-200 text-slate-900 rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <Calculator className="h-4 w-4 text-emerald-400 shrink-0" />
-              <h4 className="text-xs sm:text-sm font-black">
+              <Calculator className="h-4 w-4 text-brand-600 shrink-0" />
+              <h4 className="text-xs sm:text-sm font-black text-slate-900">
                 {isAr ? 'محاكي اختبار العمولة وتاريخ الاستحقاق المتوقع (3 Dates & Rule Tester)' : 'Live Fee & Expected Value Date Simulator'}
               </h4>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'الحساب:' : 'Account:'}</label>
-                <div className="text-slate-900">
-                  <AdaptiveSelect
-                    options={banksList.map((b) => ({
-                      value: b.id,
-                      label: getAccountDisplayName(b, isAr),
-                      sublabel: resolveBankInstitutionLabel(inferBankGroup(b), bankConfig, isAr),
-                    }))}
-                    value={simAccount?.id || ''}
-                    onChange={(val) => setSimAccountId(val)}
-                    placeholder={isAr ? 'اختر الحساب...' : 'Select account...'}
-                    isAr={isAr}
-                    className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
-                  />
-                </div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'الحساب:' : 'Account:'}</label>
+                <AdaptiveSelect
+                  options={banksList.map((b) => ({
+                    value: b.id,
+                    label: getAccountDisplayName(b, isAr),
+                    sublabel: resolveBankInstitutionLabel(inferBankGroup(b), bankConfig, isAr),
+                  }))}
+                  value={simAccount?.id || ''}
+                  onChange={(val) => setSimAccountId(val)}
+                  placeholder={isAr ? 'اختر الحساب...' : 'Select account...'}
+                  isAr={isAr}
+                  className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900"
+                />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'نوع الحركة:' : 'Tranx Type:'}</label>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'نوع الحركة:' : 'Tranx Type:'}</label>
                 <select
                   value={simTranxType}
                   onChange={(e) => setSimTranxType(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
+                  className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 >
                   {BANK_TRANX_TYPES.map((t) => (
                     <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
@@ -783,66 +781,65 @@ export default function BanksConfigTab({
                 </select>
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'بنك الطرف الآخر:' : 'Counterparty Bank:'}</label>
-                <div className="text-slate-900">
-                  <AdaptiveSelect
-                    options={[
-                      { value: '', label: isAr ? 'نفس البنك / بدون' : 'Same Bank / None' },
-                      ...counterpartyBanks.map((c) => ({
-                        value: c.code,
-                        label: isAr ? (c.nameAr || c.nameEn || c.code) : (c.nameEn || c.nameAr || c.code),
-                        sublabel: c.code,
-                      })),
-                    ]}
-                    value={simCounterparty}
-                    onChange={(val) => setSimCounterparty(val)}
-                    placeholder={isAr ? 'نفس البنك / بدون' : 'Same Bank / None'}
-                    isAr={isAr}
-                    className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
-                  />
-                </div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'بنك الطرف الآخر:' : 'Counterparty Bank:'}</label>
+                <AdaptiveSelect
+                  options={[
+                    { value: '', label: isAr ? 'نفس البنك / بدون' : 'Same Bank / None' },
+                    ...counterpartyBanks.map((c) => ({
+                      value: c.code,
+                      label: isAr ? (c.nameAr || c.nameEn || c.code) : (c.nameEn || c.nameAr || c.code),
+                      sublabel: c.code,
+                    })),
+                  ]}
+                  value={simCounterparty}
+                  onChange={(val) => setSimCounterparty(val)}
+                  placeholder={isAr ? 'نفس البنك / بدون' : 'Same Bank / None'}
+                  isAr={isAr}
+                  className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900"
+                />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'المبلغ:' : 'Amount:'}</label>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'المبلغ:' : 'Amount:'}</label>
                 <input
                   type="number"
                   value={simAmount}
                   onChange={(e) => setSimAmount(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-mono font-bold text-white"
+                  placeholder="0"
+                  className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'تاريخ التنفيذ (Posting):' : 'Posting Date:'}</label>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'تاريخ التنفيذ (Posting):' : 'Posting Date:'}</label>
                 <input
                   type="date"
                   value={simPostingDate}
                   onChange={(e) => setSimPostingDate(e.target.value)}
-                  className="w-full px-2 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-mono text-white"
+                  className="w-full px-2 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono text-slate-900 focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 />
               </div>
             </div>
 
             {simResult && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-800 text-xs">
-                <div className="bg-slate-800/70 p-2.5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">{isAr ? 'العمولة البنكية المحسوبة' : 'Computed Bank Fee'}</span>
-                  <span className="text-sm font-mono font-black text-amber-400">
-                    {simResult.feeAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-200 text-xs">
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'العمولة البنكية المحسوبة' : 'Computed Bank Fee'}</span>
+                  <span className="text-sm font-mono font-black text-amber-700">
+                    {simResult.feeAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'}
                   </span>
                 </div>
-                <div className="bg-slate-800/70 p-2.5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">{isAr ? 'أيام التسوية' : 'Clearing Offset'}</span>
-                  <span className="text-sm font-mono font-black text-sky-400">
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'أيام التسوية' : 'Clearing Offset'}</span>
+                  <span className="text-sm font-mono font-black text-brand-700">
                     +{simResult.clearingDays} {simResult.dayMode === 'working_days' ? (isAr ? 'أيام عمل' : 'work days') : (isAr ? 'يوم تقويمي' : 'cal days')}
                   </span>
                 </div>
-                <div className="bg-slate-800/70 p-2.5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">{isAr ? 'تاريخ التفعيل المتوقع (Expected)' : 'Expected Value Date'}</span>
-                  <span className="text-sm font-mono font-black text-emerald-400">{simResult.expectedValueDate}</span>
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'تاريخ التفعيل المتوقع (Expected)' : 'Expected Value Date'}</span>
+                  <span className="text-sm font-mono font-black text-emerald-700">{simResult.expectedValueDate}</span>
                 </div>
-                <div className="bg-slate-800/70 p-2.5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">{isAr ? 'مصدر القاعدة المطبق' : 'Matched Rule Level'}</span>
-                  <span className="text-xs font-mono font-bold text-slate-200">{simResult.ruleSource}</span>
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'مصدر القاعدة المطبق' : 'Matched Rule Level'}</span>
+                  <span className="text-xs font-mono font-bold text-slate-800">{simResult.ruleSource}</span>
                 </div>
               </div>
             )}

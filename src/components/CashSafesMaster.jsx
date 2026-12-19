@@ -936,66 +936,63 @@ export default function CashSafesMaster({
       {/* VIEW 1: Active Safe Dashboard & Ledger */}
       {activeMainTab === 'safes' && activeSafe && (
         <div className="space-y-6">
-          {/* 1. Safe Hero Balance & Quick Actions Bar — Visually Themed to the Selected Safe */}
-          <div className={`${safeTheme.heroGradient} rounded-3xl p-6 sm:p-7 text-white shadow-xl relative overflow-hidden transition-all duration-300`}>
-            {/* Background Aesthetic Watermark & Glowing Orb */}
-            <div className={`absolute ${isAr ? 'left-6' : 'right-6'} top-1/2 -translate-y-1/2 opacity-10 pointer-events-none transition-colors`}>
-              <Vault className={`h-64 w-64 ${safeTheme.watermarkColor}`} />
-            </div>
-            <div className={`absolute -right-20 -bottom-20 w-80 h-80 rounded-full blur-3xl pointer-events-none bg-gradient-to-tr ${safeTheme.heroOrb}`} />
-
+          {/* 1. Safe Hero Balance & Quick Actions Bar — Calm White Royal Ledger Surface */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs relative overflow-hidden">
             <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               {/* Balance & Safe Identity */}
-              <div>
-                <div className="flex flex-wrap items-center gap-2 text-slate-300 text-xs mb-1.5 font-medium">
-                  <span className="font-extrabold text-white text-sm">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-slate-500 text-xs mb-1.5 font-medium">
+                  <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-brand-50 text-brand-600 border border-brand-200/70 shrink-0">
+                    <Vault className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="font-extrabold text-slate-900 text-sm">
                     {isAr ? activeSafe.nameAr : (activeSafe.nameEn || activeSafe.nameAr)}
                   </span>
-                  <span>•</span>
-                  <span className={`font-mono text-xs px-2 py-0.5 rounded-md border ${safeTheme.tagBadge}`}>
+                  <span className="text-slate-300">•</span>
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
                     {activeSafe.id}
                   </span>
-                  <span>•</span>
-                  <span className="text-slate-300">
+                  <span className="text-slate-300">•</span>
+                  <span className="text-slate-500">
                     {isAr ? 'أمين الخزينة:' : 'Vault Custodian:'}{' '}
-                    <strong className="text-white font-bold">{custodianName}</strong>
+                    <strong className="text-slate-800 font-bold">{custodianName}</strong>
                   </span>
                 </div>
 
-                  <div className="flex items-center gap-3 my-2">
-                    <span className="text-4xl md:text-5xl font-black font-mono tracking-tight text-white drop-shadow-sm">
-                      {currentSafeBal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                    <span className={`text-base sm:text-lg font-black ${safeTheme.accentText}`}>
-                      {isAr ? 'جنيه مصري (EGP)' : 'Egyptian Pound (EGP)'}
-                    </span>
-                    <RowCommentButton
-                      docId={activeSafe.id}
-                      docNumber={isAr ? activeSafe.nameAr : (activeSafe.nameEn || activeSafe.nameAr)}
-                      tab="cash_safes"
-                      module="finance"
-                    />
-                  </div>
+                <div className="flex flex-wrap items-center gap-3 my-2">
+                  <span className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-slate-900">
+                    {currentSafeBal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-sm sm:text-base font-black text-brand-600">
+                    {isAr ? 'جنيه مصري (EGP)' : 'Egyptian Pound (EGP)'}
+                  </span>
+                  <RowCommentButton
+                    docId={activeSafe.id}
+                    docNumber={isAr ? activeSafe.nameAr : (activeSafe.nameEn || activeSafe.nameAr)}
+                    tab="cash_safes"
+                    module="finance"
+                  />
+                </div>
 
                 {/* Safety Ceiling Limit Progress Bar */}
                 <div className="mt-3.5 max-w-md">
-                  <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
                     <span>{isAr ? 'نسبة الإشغال من حد الأمان:' : 'Safety Limit Utilization:'}</span>
-                    <span className="font-mono font-bold text-white">
+                    <span className="font-mono font-bold text-slate-800">
                       {limitPercentage}% ({currentSafeBal.toLocaleString()} / {maxLimit.toLocaleString()} {isAr ? 'ج.م' : 'EGP'})
                     </span>
                   </div>
-                  <div className="w-full bg-slate-800/90 rounded-full h-2 overflow-hidden border border-white/10">
+                  <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden border border-slate-200/80">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
-                        isOverLimit ? 'bg-rose-500' : isNearLimit ? 'bg-amber-400' : safeTheme.progressBar
+                        isOverLimit ? 'bg-rose-500' : isNearLimit ? 'bg-amber-500' : 'bg-brand-600'
                       }`}
                       style={{ width: `${limitPercentage}%` }}
                     />
                   </div>
                   {isOverLimit && (
-                    <span className="text-[11px] text-rose-300 font-bold mt-1.5 flex items-center gap-1.5 bg-rose-950/50 px-2 py-1 rounded-lg border border-rose-800/40">
-                      <AlertTriangle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                    <span className="text-[11px] text-rose-700 font-bold mt-1.5 flex items-center gap-1.5 bg-rose-50 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                      <AlertTriangle className="h-3.5 w-3.5 text-rose-600 shrink-0" />
                       <span>
                         {isAr
                           ? 'تنبيه: تجاوزت النقدية بالخزينة حد الأمان الأقصى! يرجى توريد الفائض للبنك.'
@@ -1006,63 +1003,57 @@ export default function CashSafesMaster({
                 </div>
               </div>
 
-              {/* Action Triggers: Primary Prominent Inflow/Outflow + Smaller Secondary Operations Beneath */}
+              {/* Action Triggers: Primary Brand Blue & Soft Semantic Operations */}
               <div className="flex flex-col gap-2 shrink-0">
-                {/* 1. Primary Prominent Buttons */}
                 <div className="grid grid-cols-2 gap-2.5">
-                  {/* Disbursement Button */}
                   <button
                     type="button"
                     onClick={() => setVoucherModal({ isOpen: true, initialType: 'disbursement' })}
-                    className="flex items-center justify-center p-3 bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white rounded-2xl font-black text-xs sm:text-sm transition cursor-pointer shadow-lg shadow-rose-950/40 hover:shadow-rose-600/40 gap-2 border border-rose-400/30 active:scale-98"
+                    className="flex items-center justify-center py-2.5 px-4 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl font-black text-xs sm:text-sm transition cursor-pointer gap-2 border border-rose-200 shadow-2xs"
                   >
-                    <ArrowUpRight className="h-5 w-5 shrink-0" />
+                    <ArrowUpRight className="h-4 w-4 shrink-0" />
                     <span>{isAr ? '+ سند صرف نقدية' : '+ Disbursement'}</span>
                   </button>
 
-                  {/* Cash Receipt Button */}
                   <button
                     type="button"
                     onClick={() => setVoucherModal({ isOpen: true, initialType: 'collection' })}
-                    className="flex items-center justify-center p-3 bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white rounded-2xl font-black text-xs sm:text-sm transition cursor-pointer shadow-lg shadow-emerald-950/40 hover:shadow-emerald-600/40 gap-2 border border-emerald-400/30 active:scale-98"
+                    className="flex items-center justify-center py-2.5 px-4 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-black text-xs sm:text-sm transition cursor-pointer gap-2 border border-brand-600 shadow-xs"
                   >
-                    <ArrowDownLeft className="h-5 w-5 shrink-0" />
+                    <ArrowDownLeft className="h-4 w-4 shrink-0" />
                     <span>{isAr ? '+ سند تحصيل نقدية' : '+ Cash Receipt'}</span>
                   </button>
                 </div>
 
-                {/* 2. Secondary Non-Prominent Internal Operations (Beneath primary buttons, smaller in size) */}
-                <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
-                  {/* Inter-Safe Transfer */}
+                {/* Secondary Internal Operations */}
+                <div className="flex items-center gap-1.5 pt-1.5 border-t border-slate-100">
                   <button
                     type="button"
                     onClick={() => setIsTransferModalOpen(true)}
-                    className="flex-1 flex items-center justify-center py-1.5 px-2 bg-slate-800/80 hover:bg-slate-700/90 text-slate-200 hover:text-white rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-700 hover:border-slate-500 shadow-xs"
+                    className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
                     title={isAr ? 'تحويل نقدية بين الخزائن' : 'Inter-Safe Cash Transfer'}
                   >
-                    <ArrowLeftRight className="h-3.5 w-3.5 text-blue-400 shrink-0" />
+                    <ArrowLeftRight className="h-3.5 w-3.5 text-brand-600 shrink-0" />
                     <span className="truncate">{isAr ? 'تحويل بين الخزائن' : 'Safe Transfer'}</span>
                   </button>
 
-                  {/* Change Exchange */}
                   <button
                     type="button"
                     onClick={() => setIsChangeModalOpen(true)}
-                    className="flex-1 flex items-center justify-center py-1.5 px-2 bg-slate-800/80 hover:bg-slate-700/90 text-slate-200 hover:text-white rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-700 hover:border-slate-500 shadow-xs"
+                    className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
                     title={isAr ? 'عملية فكة وتظبيط فئات' : 'Change Exchange'}
                   >
-                    <Coins className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                    <Coins className="h-3.5 w-3.5 text-amber-600 shrink-0" />
                     <span className="truncate">{isAr ? 'فكة وتظبيط' : 'Change Notes'}</span>
                   </button>
 
-                  {/* Physical Count & Adjust */}
                   <button
                     type="button"
                     onClick={() => setIsAuditModalOpen(true)}
-                    className="flex-1 flex items-center justify-center py-1.5 px-2 bg-slate-800/80 hover:bg-slate-700/90 text-slate-200 hover:text-white rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-700 hover:border-slate-500 shadow-xs"
+                    className="flex-1 flex items-center justify-center py-1.5 px-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-[11px] transition cursor-pointer gap-1.5 border border-slate-200"
                     title={isAr ? 'جرد فعلي وتظبيط رصيد الخزينة' : 'Audit & Reconcile'}
                   >
-                    <Scale className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+                    <Scale className="h-3.5 w-3.5 text-slate-600 shrink-0" />
                     <span className="truncate">{isAr ? 'جرد وتظبيط' : 'Reconcile'}</span>
                   </button>
                 </div>
@@ -1165,7 +1156,7 @@ export default function CashSafesMaster({
                             isSubmitting: false
                           })
                         }
-                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <CheckCircle2 className="h-4 w-4" />
                         <span>{isAr ? 'تأكيد واستلام النقدية' : 'Confirm & Receive'}</span>
@@ -2414,7 +2405,7 @@ export default function CashSafesMaster({
                   type="button"
                   disabled={transferHandshakeModal.isSubmitting}
                   onClick={handleExecuteConfirmTransfer}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-extrabold text-xs shadow-md transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   <span>{transferHandshakeModal.isSubmitting ? (isAr ? 'جاري التأكيد...' : 'Confirming...') : (isAr ? 'تأكيد واستلام النقدية' : 'Confirm & Receive')}</span>

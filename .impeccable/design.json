@@ -35,7 +35,8 @@
       "headline": { "displayName": "Headline", "purpose": "Page titles and modal headers." },
       "title": { "displayName": "Title", "purpose": "Section headers, active tabs, and primary entity names." },
       "body": { "displayName": "Body", "purpose": "Table cells, forms, and operational UI copy." },
-      "label": { "displayName": "Label", "purpose": "Status chips, column headers, and metadata badges." },
+      "label": { "displayName": "Label", "purpose": "Column headers, form labels, and secondary metadata tags." },
+      "chip": { "displayName": "Chip", "purpose": "Compact status badges, workflow pills, count tags, and dense ERP metadata chips (10px)." },
       "mono": { "displayName": "Mono", "purpose": "IDs, invoice serials, dates, booking refs, and currency." }
     },
     "shadows": [

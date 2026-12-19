@@ -66,7 +66,7 @@ export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId =
       expectedValueDate: seedTx.expectedValueDate || seedTx.postingDate || today,
       valueDate: seedTx.valueDate || '',
       status: seedTx.status || 'draft',
-      feeAmount: String(seedTx.feeAmount ?? 0),
+      feeAmount: Number(seedTx.feeAmount) > 0 ? String(seedTx.feeAmount) : '',
       feeRuleSource: seedTx.feeRuleSource || 'manual',
       feeManuallyEdited: Boolean(seedTx.id || seedTx.feeManuallyEdited),
       expectedManuallyEdited: Boolean(seedTx.id || seedTx.expectedManuallyEdited),
@@ -108,7 +108,7 @@ export function buildInitialDraft(seedTx = null, banksList = [], defaultBankId =
     expectedValueDate: today,
     valueDate: '',
     status: 'draft',
-    feeAmount: '0',
+    feeAmount: '',
     feeRuleSource: 'bank_default',
     feeManuallyEdited: false,
     expectedManuallyEdited: false,
@@ -550,6 +550,7 @@ export default function BankJournalInlineRow({
               step="0.01"
               min="0"
               value={draft.feeAmount}
+              placeholder="0"
               onChange={(e) => setDraft((p) => ({ ...p, feeAmount: e.target.value, feeManuallyEdited: true, feeRuleSource: 'manual' }))}
               className="w-full px-1.5 py-0.5 bg-purple-50/70 border border-purple-200 rounded text-[11px] font-mono font-bold text-purple-900 text-end"
             />
@@ -564,7 +565,7 @@ export default function BankJournalInlineRow({
             type="button"
             disabled={!canSave}
             onClick={submitInline}
-            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-2xs cursor-pointer disabled:opacity-40"
+            className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-extrabold shadow-2xs cursor-pointer disabled:opacity-40"
           >
             {isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Check className="h-3.5 w-3.5" />}
             <span>{isAr ? 'حفظ' : 'Save'}</span>

@@ -746,6 +746,9 @@ export default function BankTransactionModal({
     >
       <div
         dir={isAr ? 'rtl' : 'ltr'}
+        role="dialog"
+        aria-modal="true"
+        aria-label={mode === 'edit' ? (isAr ? 'تعديل الحركة البنكية' : 'Edit Bank Transaction') : (isAr ? 'تسجيل قيد وحركة بنكية' : 'Record Corporate Bank Transaction')}
         className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[93vh] flex flex-col overflow-hidden"
       >
         {/* Modal Header */}
@@ -770,6 +773,7 @@ export default function BankTransactionModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label={isAr ? 'إغلاق' : 'Close'}
             className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
           >
             <X className="h-5 w-5" />
@@ -804,7 +808,7 @@ export default function BankTransactionModal({
               {/* 1A: Branded Bank Name / Group Selector */}
               <div>
                 <label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">
-                  {isAr ? 'المؤسسة المصرفية (البنك):' : '1. Bank Institution (Group):'} *
+                  {isAr ? 'المؤسسة المصرفية (البنك):' : 'Bank Institution (Group):'} *
                 </label>
                 {bankGroups.length <= 8 ? (
                   <div className="flex flex-wrap items-center gap-2">
@@ -930,7 +934,7 @@ export default function BankTransactionModal({
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1">
                 <div className="md:col-span-7">
                   <label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">
-                    {isAr ? 'نوع الحركة البنكية:' : '3. Transaction Type:'} *
+                    {isAr ? 'نوع الحركة البنكية:' : 'Transaction Type:'} *
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {BANK_BASE_TRANX_CATEGORIES.map((cat) => {
@@ -955,7 +959,7 @@ export default function BankTransactionModal({
 
                 <div className="md:col-span-5">
                   <label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">
-                    {isAr ? 'اتجاه التدفق النقدي:' : '4. Direction:'}
+                    {isAr ? 'اتجاه التدفق النقدي:' : 'Direction:'}
                   </label>
                   {baseCat.allowDirectionToggle ? (
                     <div className="grid grid-cols-2 gap-2">
@@ -1770,6 +1774,20 @@ export default function BankTransactionModal({
                   <span>{isAr ? 'حفظ وطباعة السند' : 'Save & Print Voucher'}</span>
                 </button>
               )}
+              {(() => {
+                let blockReason = '';
+                if (!form.bankAccountId) blockReason = isAr ? 'اختر الحساب البنكي أولاً' : 'Select a bank account';
+                else if (!(Number(form.amount) > 0)) blockReason = isAr ? 'أدخل مبلغاً أكبر من صفر' : 'Enter amount > 0';
+                else if (needsRefForPromotion) blockReason = isAr ? 'أدخل رقم المرجع / الشيك' : 'Add reference / cheque #';
+                else if (form.isOwnTransfer && !form.toOwnAccountId) blockReason = isAr ? 'اختر الحساب المحوّل إليه' : 'Select target own account';
+                else if (form.status === 'done' && !form.valueDate) blockReason = isAr ? 'حدد تاريخ الاستحقاق الفعلي' : 'Set value date for Done';
+                else if (form.status === 'done' && hasFutureDoneValueDate) blockReason = isAr ? 'تاريخ التنفيذ الفعلي لا يكون مستقبلياً' : 'Value date cannot be in future';
+                return blockReason ? (
+                  <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                    {blockReason}
+                  </span>
+                ) : null;
+              })()}
               <button
                 type="submit"
                 onClick={() => {
@@ -1784,7 +1802,7 @@ export default function BankTransactionModal({
                   (form.isOwnTransfer && !form.toOwnAccountId) ||
                   (form.status === 'done' && (!form.valueDate || hasFutureDoneValueDate))
                 }
-                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-extrabold text-xs shadow-xs cursor-pointer disabled:opacity-50"
               >
                 {isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="h-4 w-4" />}
                 <span>{mode === 'edit' ? (isAr ? 'حفظ التعديلات' : 'Save Changes') : (isAr ? 'ترحيل الحركة' : 'Post Transaction')}</span>
