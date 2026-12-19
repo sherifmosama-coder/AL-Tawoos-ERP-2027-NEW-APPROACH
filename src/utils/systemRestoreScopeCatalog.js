@@ -65,6 +65,8 @@ export const OPERATIONAL_COLLECTIONS_COMPLETE = [
   'truck_dispatches',
   'dispatch_documents',
   'sales_invoices',
+  'opening_balance_sessions',
+  'opening_balance_records',
   'aggregates',
   'record_comments',
   'user_actions_queue',

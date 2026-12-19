@@ -188,6 +188,7 @@ export function buildPartnerStatementData({
         const st = String(grn.status || '').toLowerCase();
         const isCancelled = st === 'cancelled' || st === 'rejected';
         const isReversed = Boolean(grn.isReversed) || st === 'reversed';
+        if (grn.isOpeningBalance || grn.docType === 'opening_balance_bill') return; // Represented by JE-OB-SUPPLIERS (prevent 2x double-count)
         const isApproved = st === 'approved';
         if (!isApproved && !isCancelled && !isReversed) return; // skip drafts / pending inspection
         if (jeCoveredGrnIds.has(grn.id)) return; // Prevent double-counting with JE-${grn.id}
@@ -389,7 +390,9 @@ export function buildPartnerStatementData({
 
       let typeLabel = isRev ? (isAr ? 'قيد عكسي وتسوية' : 'Reversal Journal') : (isAr ? 'قيد تسوية ومشتريات' : 'Journal Entry');
       if (!isRev) {
-        if (isGrnJe) typeLabel = isAr ? 'إذن استلام بضاعة' : 'Goods Receipt';
+        if (je.originType === 'opening_balance' || String(je.id || '').startsWith('JE-OB-')) {
+          typeLabel = isAr ? 'رصيد افتتاحي' : 'Opening Balance';
+        } else if (isGrnJe) typeLabel = isAr ? 'إذن استلام بضاعة' : 'Goods Receipt';
         else if (isRtnJe) typeLabel = isAr ? 'مرتجع بضاعة' : 'Goods Return';
         else if (je.sourceDocType === 'bank_transaction') {
           typeLabel = matchedGlCodes.has(supAdvCode)
@@ -618,7 +621,9 @@ export function buildPartnerStatementData({
         ? (isAr ? 'قيد عكسي' : 'Reversal Journal')
         : (isAr ? 'قيد يومية ومبيعات' : 'Sales Journal');
       if (!isRev) {
-        if (je.sourceDocType === 'sales_invoice') {
+        if (je.originType === 'opening_balance' || String(je.id || '').startsWith('JE-OB-')) {
+          resolvedTypeLabel = isAr ? 'رصيد افتتاحي' : 'Opening Balance';
+        } else if (je.sourceDocType === 'sales_invoice') {
           resolvedTypeLabel =
             je.docType === 'DeliveryNote'
               ? (isAr ? 'إذن تسليم مبيعات' : 'Sales Delivery Note')

@@ -710,7 +710,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         allocatedSoFar = round2(allocatedSoFar + rawTrancheAmount);
 
         const trancheId = `${grn.id}-T${idx + 1}`;
-        const dueDate = computeDueDate(sourceDate, tranche.baseDate, tranche.days);
+        const explicitObDue =
+          grn.isOpeningBalance && (grn.explicitDueDate || grn.dueDate)
+            ? String(grn.explicitDueDate || grn.dueDate).slice(0, 10)
+            : '';
+        const dueDate = explicitObDue || computeDueDate(sourceDate, tranche.baseDate, tranche.days);
         const settlement = settlementsMap[trancheId];
         const directPaidAmount = round2(settlement?.paidAmount || 0);
 
@@ -749,7 +753,8 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         records.push({
           id: trancheId,
           docId: grn.id,
-          docType: isReturn ? 'return' : 'receipt',
+          docType: isReturn ? 'return' : grn.docType === 'opening_balance_bill' ? 'opening_balance_bill' : 'receipt',
+          isOpeningBalance: Boolean(grn.isOpeningBalance),
           isAdHocUnpaidPo: false,
           poId: grn.poId || '',
           supplierId: grn.supplierId,

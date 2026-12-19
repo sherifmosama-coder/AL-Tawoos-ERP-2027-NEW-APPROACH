@@ -213,7 +213,11 @@ export default function ClientReceivablesSubTab({
           payoutDayRule: ''
         };
 
-        const dueInfo = computeInvoiceDueDate(invoiceDate, fallbackContract);
+        const computedDueInfo = computeInvoiceDueDate(invoiceDate, fallbackContract);
+        const explicitOpeningDue = d.isOpeningBalance && d.dueDate ? normalizeDateStr(d.dueDate) : '';
+        const dueInfo = explicitOpeningDue
+          ? { ...computedDueInfo, dueDate: explicitOpeningDue }
+          : computedDueInfo;
         let daysDelta = null;
         let dueBucket = 'as_sold';
 

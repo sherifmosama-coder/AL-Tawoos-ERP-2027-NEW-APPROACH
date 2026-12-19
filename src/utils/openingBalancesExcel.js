@@ -388,3 +388,300 @@ export async function parseFgOpeningImport(file, flattenedOpts = []) {
   }
   return { updates, matched, skipped };
 }
+
+// =========================================================================
+// PHASE 4: PARTNERS & STAFF TEMPLATES (Clients, Suppliers, Staff Custodies)
+// =========================================================================
+
+export async function exportClientsOpeningTemplate(rows = [], isAr = true) {
+  const sheetRows =
+    rows.length > 0
+      ? rows.map((r) => ({
+          type: r.recordKind === 'client_advance' ? 'ADVANCE' : 'INVOICE',
+          client_id: r.clientId || '',
+          client_name: r.clientName || '',
+          doc_type: r.recordKind === 'client_advance' ? '' : r.docType || 'Tawoos',
+          serial_or_ref: r.recordKind === 'client_advance' ? r.referenceNo || '' : r.serialNo || '',
+          issue_date: r.recordKind === 'client_advance' ? r.receivedDate || '' : r.invoiceDate || '',
+          due_date: r.recordKind === 'client_advance' ? '' : r.dueDate || '',
+          original_total: r.recordKind === 'client_advance' ? '' : Number(r.originalTotal) || 0,
+          pre_cutover_paid: r.recordKind === 'client_advance' ? '' : Number(r.preCutoverPaid) || 0,
+          remaining_or_amount:
+            r.recordKind === 'client_advance' ? Number(r.amount) || 0 : Number(r.remainingAmount) || 0,
+          notes: r.notes || '',
+        }))
+      : [
+          {
+            type: 'INVOICE',
+            client_id: '',
+            client_name: '',
+            doc_type: 'Tawoos',
+            serial_or_ref: 'INV-0001',
+            issue_date: '2025-12-01',
+            due_date: '2025-12-31',
+            original_total: 0,
+            pre_cutover_paid: 0,
+            remaining_or_amount: 0,
+            notes: '',
+          },
+        ];
+
+  await exportSheetsToXlsx({
+    fileName: 'Opening_Balances_Clients.xlsx',
+    sheets: [{ name: 'Clients_Opening', rows: sheetRows, rtl: isAr }],
+  });
+}
+
+export async function parseClientsOpeningImport(file, clients = []) {
+  const buf = await file.arrayBuffer();
+  const rows = await readXlsxBufferToRows(buf);
+  const byKey = {};
+  (clients || []).forEach((c) => {
+    if (c.id) byKey[c.id] = c;
+    if (c.code) byKey[c.code] = c;
+  });
+
+  const imported = [];
+  for (const r of rows) {
+    const rawType = String(r.type || 'INVOICE').toUpperCase().trim();
+    const isAdv = rawType === 'ADVANCE' || rawType === 'ADV';
+    const key = String(r.client_id || '').trim();
+    const cli = byKey[key];
+    const amt = Math.max(0, Number(r.remaining_or_amount) || 0);
+    const orig = Math.max(0, Number(r.original_total) || 0);
+    if (!key && amt === 0 && orig === 0) continue;
+
+    if (isAdv) {
+      imported.push({
+        recordKind: 'client_advance',
+        clientId: cli?.id || key,
+        clientName: cli?.nameAr || cli?.name || String(r.client_name || '').trim(),
+        referenceNo: String(r.serial_or_ref || '').trim(),
+        receivedDate: String(r.issue_date || '').slice(0, 10),
+        amount: amt > 0 ? amt : '',
+        notes: String(r.notes || '').trim(),
+      });
+    } else {
+      const paid = Math.max(0, Number(r.pre_cutover_paid) || 0);
+      const rem = orig > 0 ? Math.max(0, orig - paid) : amt;
+      imported.push({
+        recordKind: 'client_invoice',
+        clientId: cli?.id || key,
+        clientName: cli?.nameAr || cli?.name || String(r.client_name || '').trim(),
+        branchName: '',
+        docType: ['Tawoos', 'DeliveryNote', 'PL'].includes(String(r.doc_type || '').trim())
+          ? String(r.doc_type).trim()
+          : 'Tawoos',
+        serialNo: String(r.serial_or_ref || '').trim(),
+        invoiceDate: String(r.issue_date || '').slice(0, 10),
+        dueDate: String(r.due_date || r.issue_date || '').slice(0, 10),
+        originalTotal: orig > 0 ? orig : '',
+        preCutoverPaid: paid > 0 ? paid : '',
+        remainingAmount: rem > 0 ? rem : '',
+        notes: String(r.notes || '').trim(),
+      });
+    }
+  }
+  return imported;
+}
+
+export async function exportSuppliersOpeningTemplate(rows = [], isAr = true) {
+  const sheetRows =
+    rows.length > 0
+      ? rows.map((r) => ({
+          type: r.recordKind === 'supplier_advance' ? 'ADVANCE' : 'BILL',
+          supplier_id: r.supplierId || '',
+          supplier_name: r.supplierName || '',
+          ap_gl_code: r.recordKind === 'supplier_advance' ? '1020407' : r.payableGlCode || '2020101',
+          bill_or_ref: r.recordKind === 'supplier_advance' ? r.referenceNo || '' : r.billNumber || '',
+          bill_date: r.recordKind === 'supplier_advance' ? r.paidDate || '' : r.billDate || '',
+          due_date: r.recordKind === 'supplier_advance' ? '' : r.dueDate || '',
+          tax_official: r.isTaxOfficial ? 'YES' : 'NO',
+          original_total: r.recordKind === 'supplier_advance' ? '' : Number(r.originalTotal) || 0,
+          pre_cutover_paid: r.recordKind === 'supplier_advance' ? '' : Number(r.preCutoverPaid) || 0,
+          remaining_or_amount:
+            r.recordKind === 'supplier_advance' ? Number(r.amount) || 0 : Number(r.remainingAmount) || 0,
+          notes: r.notes || '',
+        }))
+      : [
+          {
+            type: 'BILL',
+            supplier_id: '',
+            supplier_name: '',
+            ap_gl_code: '2020101',
+            bill_or_ref: 'BILL-0001',
+            bill_date: '2025-12-01',
+            due_date: '2025-12-31',
+            tax_official: 'NO',
+            original_total: 0,
+            pre_cutover_paid: 0,
+            remaining_or_amount: 0,
+            notes: '',
+          },
+        ];
+
+  await exportSheetsToXlsx({
+    fileName: 'Opening_Balances_Suppliers.xlsx',
+    sheets: [{ name: 'Suppliers_Opening', rows: sheetRows, rtl: isAr }],
+  });
+}
+
+export async function parseSuppliersOpeningImport(file, suppliers = []) {
+  const buf = await file.arrayBuffer();
+  const rows = await readXlsxBufferToRows(buf);
+  const byKey = {};
+  (suppliers || []).forEach((s) => {
+    if (s.id) byKey[s.id] = s;
+    if (s.code) byKey[s.code] = s;
+  });
+
+  const imported = [];
+  for (const r of rows) {
+    const rawType = String(r.type || 'BILL').toUpperCase().trim();
+    const isAdv = rawType === 'ADVANCE' || rawType === 'ADV';
+    const key = String(r.supplier_id || '').trim();
+    const sup = byKey[key];
+    const amt = Math.max(0, Number(r.remaining_or_amount) || 0);
+    const orig = Math.max(0, Number(r.original_total) || 0);
+    if (!key && amt === 0 && orig === 0) continue;
+
+    if (isAdv) {
+      imported.push({
+        recordKind: 'supplier_advance',
+        supplierId: sup?.id || key,
+        supplierName: sup?.nameAr || sup?.name || String(r.supplier_name || '').trim(),
+        referenceNo: String(r.bill_or_ref || '').trim(),
+        paidDate: String(r.bill_date || '').slice(0, 10),
+        amount: amt > 0 ? amt : '',
+        notes: String(r.notes || '').trim(),
+      });
+    } else {
+      const paid = Math.max(0, Number(r.pre_cutover_paid) || 0);
+      const rem = orig > 0 ? Math.max(0, orig - paid) : amt;
+      const gl = String(r.ap_gl_code || '').trim() === '2020102' ? '2020102' : '2020101';
+      imported.push({
+        recordKind: 'supplier_bill',
+        supplierId: sup?.id || key,
+        supplierName: sup?.nameAr || sup?.name || String(r.supplier_name || '').trim(),
+        payableGlCode: gl,
+        billNumber: String(r.bill_or_ref || '').trim(),
+        billDate: String(r.bill_date || '').slice(0, 10),
+        dueDate: String(r.due_date || r.bill_date || '').slice(0, 10),
+        isTaxOfficial: ['YES', 'TRUE', '1', 'نعم'].includes(String(r.tax_official || '').toUpperCase().trim()),
+        originalTotal: orig > 0 ? orig : '',
+        preCutoverPaid: paid > 0 ? paid : '',
+        remainingAmount: rem > 0 ? rem : '',
+        notes: String(r.notes || '').trim(),
+      });
+    }
+  }
+  return imported;
+}
+
+export async function exportStaffOpeningTemplate(rows = [], isAr = true) {
+  const sheetRows =
+    rows.length > 0
+      ? rows.map((r) => ({
+          type: r.recordKind === 'staff_loan' ? 'LOAN' : 'CUSTODY',
+          worker_id: r.workerId || '',
+          worker_name: r.workerName || '',
+          issue_date: r.issuedDate || '',
+          reference_no: r.referenceNo || '',
+          amount_egp: Number(r.amount) || 0,
+          notes: r.notes || '',
+        }))
+      : [
+          {
+            type: 'CUSTODY',
+            worker_id: '',
+            worker_name: '',
+            issue_date: '2025-12-15',
+            reference_no: 'CUST-001',
+            amount_egp: 0,
+            notes: '',
+          },
+        ];
+
+  await exportSheetsToXlsx({
+    fileName: 'Opening_Balances_Staff_Custodies.xlsx',
+    sheets: [{ name: 'Staff_Opening', rows: sheetRows, rtl: isAr }],
+  });
+}
+
+export async function parseStaffOpeningImport(file, workers = []) {
+  const buf = await file.arrayBuffer();
+  const rows = await readXlsxBufferToRows(buf);
+  const byKey = {};
+  (workers || []).forEach((w) => {
+    if (w.id) byKey[w.id] = w;
+    if (w.code) byKey[w.code] = w;
+  });
+
+  const imported = [];
+  for (const r of rows) {
+    const rawType = String(r.type || 'CUSTODY').toUpperCase().trim();
+    const isLoan = rawType === 'LOAN' || rawType === 'ADVANCE';
+    const key = String(r.worker_id || '').trim();
+    const w = byKey[key];
+    const amt = Math.max(0, Number(r.amount_egp) || 0);
+    if (!key && amt === 0) continue;
+
+    imported.push({
+      recordKind: isLoan ? 'staff_loan' : 'staff_custody',
+      workerId: w?.id || key,
+      workerName: w?.nameAr || w?.name || String(r.worker_name || '').trim(),
+      issuedDate: String(r.issue_date || '').slice(0, 10),
+      referenceNo: String(r.reference_no || '').trim(),
+      amount: amt > 0 ? amt : '',
+      notes: String(r.notes || '').trim(),
+    });
+  }
+  return imported;
+}
+
+// =========================================================================
+// PHASE 5: BALANCE SHEET & EQUITY TEMPLATE
+// =========================================================================
+
+export async function exportBalanceSheetOpeningTemplate(rows = [], isAr = true) {
+  const sheetRows = (rows || []).map((r) => ({
+    account_code: r.accountCode || '',
+    account_name: isAr ? r.nameAr || r.nameEn || '' : r.nameEn || r.nameAr || '',
+    group: r.groupId || 'custom',
+    debit_egp: r.debit === '' ? 0 : Number(r.debit) || 0,
+    credit_egp: r.credit === '' ? 0 : Number(r.credit) || 0,
+    notes: r.notes || '',
+  }));
+
+  await exportSheetsToXlsx({
+    fileName: 'Opening_Balances_Balance_Sheet.xlsx',
+    sheets: [{ name: 'Balance_Sheet', rows: sheetRows, rtl: isAr }],
+  });
+}
+
+export async function parseBalanceSheetOpeningImport(file) {
+  const buf = await file.arrayBuffer();
+  const rows = await readXlsxBufferToRows(buf);
+  const updates = {};
+  let matched = 0;
+
+  for (const r of rows) {
+    const code = String(r.account_code || '').trim();
+    if (!code || code === '20105') continue;
+    const debit = Math.max(0, Number(r.debit_egp) || 0);
+    const credit = Math.max(0, Number(r.credit_egp) || 0);
+    if (debit > 0 && credit > 0) continue; // invalid row with both DR and CR
+    updates[code] = {
+      accountCode: code,
+      nameAr: String(r.account_name || code).trim(),
+      nameEn: String(r.account_name || code).trim(),
+      groupId: String(r.group || 'custom').trim(),
+      debit: debit > 0 ? String(debit) : '',
+      credit: credit > 0 ? String(credit) : '',
+      notes: String(r.notes || '').trim(),
+    };
+    matched += 1;
+  }
+
+  return { updates, matched };
+}

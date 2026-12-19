@@ -18,6 +18,10 @@ import OpeningChequesTab from './OpeningChequesTab';
 import OpeningRawMaterialsTab from './OpeningRawMaterialsTab';
 import OpeningWipLiquidsTab from './OpeningWipLiquidsTab';
 import OpeningFinishedGoodsTab from './OpeningFinishedGoodsTab';
+import OpeningClientsTab from './OpeningClientsTab';
+import OpeningSuppliersTab from './OpeningSuppliersTab';
+import OpeningStaffCustodiesTab from './OpeningStaffCustodiesTab';
+import OpeningBalanceSheetTab from './OpeningBalanceSheetTab';
 import { useNotification } from '../../context/NotificationContext';
 import {
   OPENING_BALANCE_TABS,
@@ -31,13 +35,18 @@ import {
 
 const PHASE_2_TABS = new Set(['safes', 'banks', 'cheques']);
 const PHASE_3_TABS = new Set(['raw_materials', 'wip_liquids', 'finished_goods']);
-const LIVE_TABS = new Set([...PHASE_2_TABS, ...PHASE_3_TABS]);
+const PHASE_4_TABS = new Set(['clients', 'suppliers', 'staff_custodies']);
+const PHASE_5_TABS = new Set(['balance_sheet']);
+const LIVE_TABS = new Set([...PHASE_2_TABS, ...PHASE_3_TABS, ...PHASE_4_TABS, ...PHASE_5_TABS]);
 
 /**
  * Go-Live Opening Balances Workspace (Sidebar-driven `#ob_*` tabs).
  *
- * - Phase 2 live tabs: `safes` (Cash Safes & Banknotes), `banks` (Banks/Funds/Overdrafts/Loans), `cheques` (PDCs).
- * - Unbuilt tabs (Phases 3–5) stay clean & uncluttered until implemented.
+ * All 10 domain tabs are live across Phases 2–5:
+ *  - Treasury (`safes`, `banks`, `cheques`)
+ *  - Inventory (`raw_materials`, `wip_liquids`, `finished_goods`)
+ *  - Partners & Staff (`clients`, `suppliers`, `staff_custodies`)
+ *  - Closing (`balance_sheet` — PPE, Equity, Serial Counters, 20105 Reconciliation & Global Lock)
  */
 export default function OpeningBalancesHub({
   activeDomainId = 'safes',
@@ -58,6 +67,7 @@ export default function OpeningBalancesHub({
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [accessModalOpen, setAccessModalOpen] = useState(false);
   const [postingTab, setPostingTab] = useState(false);
+  const [lockBusy, setLockBusy] = useState(false);
 
   // Ensure COA account 20105 exists (General Admin only, idempotent)
   useEffect(() => {
@@ -124,10 +134,100 @@ export default function OpeningBalancesHub({
     OPENING_BALANCE_TABS.find((t) => permittedTabIds.includes(t.id)) ||
     null;
   const activeSession = activeTabDef ? sessionsMap[activeTabDef.id] || null : null;
-  const isLocked = activeSession?.status === 'posted_locked';
-  const isPhase2Ready = Boolean(activeTabDef && PHASE_2_TABS.has(activeTabDef.id));
+  const isGloballyLocked = Boolean(openingConfig?.isGloballyLocked);
+  const isLocked = isGloballyLocked || activeSession?.status === 'posted_locked';
   const isTabLive = Boolean(activeTabDef && LIVE_TABS.has(activeTabDef.id));
-  const postingFnName = isPhase2Ready ? 'financePostOpeningTreasuryTab' : 'inventoryPostOpeningStockTab';
+  const postingFnName = activeTabDef
+    ? PHASE_2_TABS.has(activeTabDef.id)
+      ? 'financePostOpeningTreasuryTab'
+      : PHASE_3_TABS.has(activeTabDef.id)
+      ? 'inventoryPostOpeningStockTab'
+      : PHASE_4_TABS.has(activeTabDef.id)
+      ? 'financePostOpeningPartnersTab'
+      : 'financePostOpeningBalanceSheetTab'
+    : '';
+
+  const handleCutoverLockAction = async (action, reconciliation = null) => {
+    if (!isAdmin || lockBusy) return;
+    if (action === 'lock_cutover') {
+      const hasVariance = reconciliation && !reconciliation.isZeroBalanced;
+      const confirmed = await showConfirm({
+        title: isAr ? 'إقفال فترة القطع نهائياً' : 'Complete Cutover & Lock Hub',
+        message: hasVariance
+          ? isAr
+            ? `تنبيه: حساب التسوية ${OPENING_SUSPENSE_ACCOUNT_CODE} ليس صفراً حالياً (${reconciliation.suspense20105Balance} EGP). سيؤدي الإقفال إلى إيقاف صلاحيات التفويض وقفل كافة التبويبات. هل تريد المتابعة رغماً عن الفرق؟`
+            : `Warning: Suspense ${OPENING_SUSPENSE_ACCOUNT_CODE} is not zero (${reconciliation.suspense20105Balance} EGP). Locking disables delegated access and locks all 10 tabs. Force lock anyway?`
+          : isAr
+          ? 'سيتم قفل جميع تبويبات الأرصدة الافتتاحية العشرة وإيقاف صلاحية التفويض تلقائياً لباقي المستخدمين. هل تريد المتابعة؟'
+          : 'This will lock all 10 Opening Balances tabs and automatically disable delegated access for non-admin users. Continue?',
+        confirmLabel: isAr ? 'إقفال نهائي' : 'Lock Cutover',
+        cancelLabel: isAr ? 'إلغاء' : 'Cancel',
+        variant: hasVariance ? 'danger' : 'warning',
+      });
+      if (!confirmed) return;
+
+      setLockBusy(true);
+      try {
+        const fn = httpsCallable(functions, 'financePostOpeningBalanceSheetTab');
+        await fn({
+          action: 'lock_cutover',
+          forceLockWithVariance: Boolean(hasVariance),
+          currentUser: {
+            id: currentUser?.id,
+            uid: currentUser?.uid,
+            name: currentUser?.name,
+            nameAr: currentUser?.nameAr,
+          },
+        });
+        showToast(isAr ? 'تم إقفال الأرصدة الافتتاحية وإيقاف التفويض' : 'Cutover locked & delegated access disabled');
+      } catch (err) {
+        showAlert({
+          title: isAr ? 'تعذر الإقفال' : 'Lock Failed',
+          message: err?.message || 'Failed to lock cutover.',
+          variant: 'error',
+        });
+      } finally {
+        setLockBusy(false);
+      }
+      return;
+    }
+
+    if (action === 'reopen_cutover') {
+      const confirmed = await showConfirm({
+        title: isAr ? 'إعادة فتح فترة القطع' : 'Reopen Cutover Hub',
+        message: isAr
+          ? 'هل تريد إعادة فتح وحدة الأرصدة الافتتاحية للسماح بتعديلات الإدارة العامة؟ (تبقى صلاحيات التفويض مغلقة حتى تفعلها يدوياً).'
+          : 'Reopen the Opening Balances Hub for General Admin edits? (Delegated access remains disabled unless re-enabled manually).',
+        confirmLabel: isAr ? 'إعادة فتح' : 'Reopen',
+        cancelLabel: isAr ? 'إلغاء' : 'Cancel',
+        variant: 'warning',
+      });
+      if (!confirmed) return;
+
+      setLockBusy(true);
+      try {
+        const fn = httpsCallable(functions, 'financePostOpeningBalanceSheetTab');
+        await fn({
+          action: 'reopen_cutover',
+          currentUser: {
+            id: currentUser?.id,
+            uid: currentUser?.uid,
+            name: currentUser?.name,
+            nameAr: currentUser?.nameAr,
+          },
+        });
+        showToast(isAr ? 'تمت إعادة فتح فترة القطع بنجاح' : 'Cutover hub reopened');
+      } catch (err) {
+        showAlert({
+          title: isAr ? 'تعذر إعادة الفتح' : 'Reopen Failed',
+          message: err?.message || 'Failed to reopen cutover.',
+          variant: 'error',
+        });
+      } finally {
+        setLockBusy(false);
+      }
+    }
+  };
 
   const handleApproveAndPost = async () => {
     if (!isAdmin || !activeTabDef || !isTabLive || postingTab) return;
@@ -316,9 +416,9 @@ export default function OpeningBalancesHub({
             session={activeSession}
             currentUser={currentUser}
             isAr={isAr}
-            onApproveAndPost={isTabLive ? handleApproveAndPost : undefined}
-            onUnlockForEdit={isTabLive ? handleUnlockForEdit : undefined}
-            adminActionDisabled={!isTabLive || postingTab}
+            onApproveAndPost={isTabLive && !isGloballyLocked ? handleApproveAndPost : undefined}
+            onUnlockForEdit={isTabLive && !isGloballyLocked ? handleUnlockForEdit : undefined}
+            adminActionDisabled={!isTabLive || postingTab || isGloballyLocked}
             adminActionHintAr={
               isTabLive
                 ? 'اعتماد وترحيل هذا التبويب إلى الحسابات الفعلية'
@@ -386,28 +486,47 @@ export default function OpeningBalancesHub({
               isAr={isAr}
               isLocked={isLocked}
             />
+          ) : activeTabDef.id === 'clients' ? (
+            <OpeningClientsTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
+          ) : activeTabDef.id === 'suppliers' ? (
+            <OpeningSuppliersTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
+          ) : activeTabDef.id === 'staff_custodies' ? (
+            <OpeningStaffCustodiesTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={isLocked}
+            />
           ) : (
-            /* Clean, minimal placeholder for unbuilt tabs (Phases 4–5) */
-            <div className="py-12 text-center space-y-2.5">
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                {activeTabDef.glAccounts.map((code) => (
-                  <span
-                    key={code}
-                    className="px-2 py-0.5 rounded-md bg-slate-100 font-mono text-[10px] font-bold text-slate-500"
-                  >
-                    GL {code}
-                  </span>
-                ))}
-              </div>
-              <p className="text-xs text-slate-500 max-w-xl mx-auto">
-                {isAr ? activeTabDef.descriptionAr : activeTabDef.descriptionEn}
-              </p>
-              <p className="text-[11px] font-semibold text-slate-400">
-                {isAr
-                  ? `قيد الإنشاء — سيتم تفعيل الإدخال في المرحلة ${activeTabDef.phase}.`
-                  : `Pending build — entry grid arrives in Phase ${activeTabDef.phase}.`}
-              </p>
-            </div>
+            <OpeningBalanceSheetTab
+              tab={activeTabDef}
+              session={activeSession}
+              openingConfig={openingConfig}
+              sessionsMap={sessionsMap}
+              currentUser={currentUser}
+              isAr={isAr}
+              isLocked={activeSession?.status === 'posted_locked'}
+              isGloballyLocked={isGloballyLocked}
+              isAdmin={isAdmin}
+              onCutoverLockAction={handleCutoverLockAction}
+              lockBusy={lockBusy}
+            />
           )}
         </>
       )}

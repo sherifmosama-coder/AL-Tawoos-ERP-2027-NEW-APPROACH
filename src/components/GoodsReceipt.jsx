@@ -333,7 +333,13 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const availableFilterSuppliers = useMemo(() => {
     const matchingReceipts = receipts.filter((r) => {
       // Exclude internal stock counts and opening balances
-      if (r.docType === 'inventory_reconciliation' || r.isDirectAdjustment || r.docType === 'opening_balance') return false;
+      if (
+        r.docType === 'inventory_reconciliation' ||
+        r.isDirectAdjustment ||
+        r.docType === 'opening_balance' ||
+        r.docType === 'opening_balance_bill' ||
+        r.isOpeningBalance
+      ) return false;
 
       const isReturn = r.docType === 'return' || r.id?.startsWith('RTN');
       const matchDocType =

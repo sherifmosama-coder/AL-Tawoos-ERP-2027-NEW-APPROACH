@@ -280,6 +280,9 @@ export const COLLECTION_DISPLAY_NAMES = {
   price_lists: { ar: 'قوائم الأسعار وفترات التسعير', en: 'Price Lists & Periods' },
   pricing_strategies: { ar: 'استراتيجيات التسعير المخصصة', en: 'Pricing Strategies' },
   client_contracts: { ar: 'عقود وخصومات العملاء', en: 'Client Contracts & Discounts' },
+  sales_invoices: { ar: 'فواتير المبيعات وأذون التسليم', en: 'Sales Invoices & Delivery Notes' },
+  opening_balance_sessions: { ar: 'جلسات الأرصدة الافتتاحية', en: 'Opening Balance Sessions' },
+  opening_balance_records: { ar: 'سجلات ومرفقات الأرصدة الافتتاحية', en: 'Opening Balance Records & Attachments' },
   record_comments: { ar: 'التعليقات والمهام التشغيلية على السجلات', en: 'Record Comments & Tasks' },
   user_actions_queue: { ar: 'طابور المهام والاعتمادات المعلقة', en: 'Pending User Actions Queue' },
   system_notifications: { ar: 'سجل التنبيهات والإشعارات', en: 'System Notifications' },
@@ -954,8 +957,8 @@ export const PURGE_TARGETS_CATALOG = [
     category: 'operational',
     labelAr: 'الأرصدة الافتتاحية المخزنية والمالية فقط (Opening Stock & Financial Balances)',
     labelEn: 'Opening Stock & Financial Opening Balances Only',
-    collectionsLabel: 'stock_ledger (OB-*) + journal_entries (JE-OB-*) + items.openingQtySmall',
-    primaryCollections: [],
+    collectionsLabel: 'opening_balance_* + stock_ledger (OB-*) + journal_entries (JE-OB-*) + OB sub-ledgers (preserves opening_balances_config)',
+    primaryCollections: ['opening_balance_sessions', 'opening_balance_records'],
     relatedCascades: [
       {
         collection: 'stock_ledger',
@@ -976,13 +979,49 @@ export const PURGE_TARGETS_CATALOG = [
           String(docId || d.id || '').startsWith('JE-OB-') ||
           String(d.referenceNumber || '').startsWith('OB-'),
       },
+      {
+        collection: 'sales_invoices',
+        labelAr: 'فواتير العملاء الافتتاحية (sales_invoices: isOpeningBalance)',
+        labelEn: 'Opening pre-ERP client invoices (sales_invoices)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'client_advances',
+        labelAr: 'الدفعات المقدمة الافتتاحية للعملاء (client_advances)',
+        labelEn: 'Opening customer advances (client_advances)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'goods_receipts',
+        labelAr: 'فواتير الموردين الافتتاحية (goods_receipts: opening_balance_bill)',
+        labelEn: 'Opening pre-ERP supplier bills (goods_receipts)',
+        predicate: (d) => d.docType === 'opening_balance_bill' || Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'bank_transactions',
+        labelAr: 'شيكات الأرصدة الافتتاحية الآجلة (bank_transactions: OB-CHQ-*)',
+        labelEn: 'Opening post-dated cheques (bank_transactions)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'custodies_and_advances',
+        labelAr: 'العهد والسلف الافتتاحية للموظفين (custodies_and_advances)',
+        labelEn: 'Opening staff custodies & loans (custodies_and_advances)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'liquid_tanks',
+        labelAr: 'أرصدة السوائل الافتتاحية تحت التشغيل (liquid_tanks)',
+        labelEn: 'Opening WIP liquid tanks (liquid_tanks)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
     ],
     recalculate: {
       clearOpeningFieldsOnItems: true,
       recalcItemsStock: true,
     },
-    descAr: 'يمسح حركات الأرصدة الافتتاحية فقط من كارت الصنف (stock_ledger) وقيود اليومية الافتتاحية، ويصفر حقول الرصيد الافتتاحي في كارت الأصناف مع إعادة احتساب المخزون الفعلي من باقي الحركات.',
-    descEn: 'Selectively removes only Opening Stock movements from stock_ledger and Opening Balance journal entries, clearing opening balance fields on Item Master variations and recalculating stock from remaining movements.',
+    descAr: 'يمسح جميع جلسات وسجلات الأرصدة الافتتاحية، وحركات المخزون الافتتاحية، وقيود JE-OB-*، والفواتير/الشيكات/العهد الافتتاحية مع الحفاظ التام (100%) على إعدادات وتفويضات الأرصدة الافتتاحية (opening_balances_config).',
+    descEn: 'Wipes Opening Balances sessions/records, OB-* stock movements, JE-OB-* journal entries, and opening sub-ledger entries while 100% preserving system_config/opening_balances_config.',
   },
   {
     key: 'all_inventory_movements',
