@@ -73,7 +73,9 @@ export default function LandingPage({
   onToggleLanguage = () => {},
   onOpenAdminPanel = () => {},
   onUpdateDefaultTab = () => {},
-  onOpenQrScanner = null
+  onOpenQrScanner = null,
+  canSeeOpeningBalances = false,
+  openingBalancesConfig = null,
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -212,7 +214,34 @@ export default function LandingPage({
       status: 'upcoming',
       permissionModuleKey: 'hr',
       tabs: []
-    }
+    },
+    ...(canSeeOpeningBalances
+      ? [
+          {
+            id: 'opening_balances',
+            defaultTab: 'opening_balances',
+            titleAr: openingBalancesConfig?.delegatedAccessEnabled
+              ? 'الأرصدة الافتتاحية (مفتوح للتفويض)'
+              : 'الأرصدة الافتتاحية (الإدارة العامة فقط)',
+            titleEn: openingBalancesConfig?.delegatedAccessEnabled
+              ? 'Opening Balances Hub (Cutover Open)'
+              : 'Opening Balances Hub (Admin Only)',
+            icon: Scale,
+            color: 'blue',
+            status: 'active',
+            permissionModuleKey: 'opening_balances',
+            tabs: [
+              {
+                id: 'opening_balances',
+                moduleKey: 'opening_balances',
+                labelAr: 'مركز الأرصدة الافتتاحية (Go-Live)',
+                labelEn: 'Go-Live Opening Balances Hub',
+                icon: Scale,
+              },
+            ],
+          },
+        ]
+      : []),
   ];
 
   const getColorClasses = (color) => {
@@ -274,6 +303,7 @@ export default function LandingPage({
       })
       .filter((tab) => {
         if (isGeneralAdmin) return true;
+        if (card.id === 'opening_balances') return canSeeOpeningBalances;
         const key = tab.moduleKey || tab.id;
         return effectivePermissions?.modules?.[key] !== false;
       })

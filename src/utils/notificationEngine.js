@@ -183,6 +183,9 @@ export function resolveModuleAndTab(targetModule, targetTab) {
   } else if (tab === 'dues_tracking' || tab === 'dues') {
     mod = 'finance';
     tab = 'dues_tracking';
+  } else if (tab === 'opening_balances' || mod === 'opening_balances') {
+    mod = 'opening_balances';
+    tab = 'opening_balances';
   } else if (tab === 'sales_orders' || (tab === 'orders' && targetModule === 'sales')) {
     mod = 'sales';
     tab = 'sales_orders';

@@ -87,7 +87,8 @@ export default function TopNavbar({
   onSignOut = null,
   effectivePermissions = null,
   onToggleLanguage = null,
-  headerAlerts = null
+  headerAlerts = null,
+  canSeeOpeningBalances = false,
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -434,16 +435,39 @@ export default function TopNavbar({
       status: 'upcoming',
       tabs: []
     },
+    ...(canSeeOpeningBalances
+      ? [
+          {
+            id: 'opening_balances',
+            labelAr: 'الأرصدة الافتتاحية',
+            labelEn: 'Opening Balances',
+            icon: Scale,
+            defaultTab: 'opening_balances',
+            status: 'active',
+            tabs: [
+              {
+                id: 'opening_balances',
+                moduleKey: 'opening_balances',
+                labelAr: 'مركز الأرصدة الافتتاحية',
+                labelEn: 'Opening Balances Hub',
+                icon: Scale,
+              },
+            ],
+          },
+        ]
+      : []),
   ];
 
   const isTabPermitted = (tab) => {
     if (isGeneralAdmin) return true;
+    if (tab.id === 'opening_balances') return canSeeOpeningBalances;
     if (!effectivePermissions?.modules) return true;
     const key = tab.moduleKey || tab.id;
     return effectivePermissions.modules[key] !== false;
   };
 
   const isModulePermitted = (mod) => {
+    if (mod.id === 'opening_balances') return canSeeOpeningBalances;
     if (isGeneralAdmin) return true;
     if (currentUser?.allowedModules && currentUser.allowedModules.length > 0) {
       if (!currentUser.allowedModules.includes(mod.id)) return false;

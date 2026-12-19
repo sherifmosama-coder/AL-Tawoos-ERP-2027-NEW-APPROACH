@@ -42,6 +42,8 @@ import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import FilterToggleButton from './FilterToggleButton';
 import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
 import PeacockLoader from './PeacockLoader';
+import MultiplierCountInput from './shared/MultiplierCountInput';
+import { formatBreakdownSummary } from '../utils/multiplierCountHelpers';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -389,12 +391,14 @@ export default function FgDailyStocktakePanel({
           cartons: existingLine.actualCartons ?? 0,
           looseUnits: existingLine.actualLooseUnits ?? 0,
           notes: existingLine.notes || '',
+          countBreakdown: existingLine.countBreakdown || null,
         };
       } else {
         nextFromServer[k] = {
           cartons: '',
           looseUnits: '',
           notes: existingLine?.notes || '',
+          countBreakdown: existingLine?.countBreakdown || null,
         };
       }
     });
@@ -489,6 +493,7 @@ export default function FgDailyStocktakePanel({
         isDiscrepant,
         varianceValue,
         notes: draft.notes || '',
+        countBreakdown: draft.countBreakdown || null,
         optionArtworkName,
         dayBreakdown: liveBase.dayBreakdown || null,
       };
@@ -554,8 +559,22 @@ export default function FgDailyStocktakePanel({
     setDraftInputs((prev) => ({
       ...prev,
       [lineKey]: {
-        ...(prev[lineKey] || { cartons: '', looseUnits: '', notes: '' }),
+        ...(prev[lineKey] || { cartons: '', looseUnits: '', notes: '', countBreakdown: null }),
         [field]: field === 'notes' ? val : val === '' ? '' : Math.max(0, Number(val) || 0),
+        ...(field === 'cartons' ? { countBreakdown: null } : {}),
+      },
+    }));
+  };
+
+  const applyLineMultiplierCount = (lineKey, { total, breakdown }) => {
+    if (!canEditCounts) return;
+    dirtyLineKeysRef.current.add(lineKey);
+    setDraftInputs((prev) => ({
+      ...prev,
+      [lineKey]: {
+        ...(prev[lineKey] || { cartons: '', looseUnits: '', notes: '', countBreakdown: null }),
+        cartons: breakdown ? total : '',
+        countBreakdown: breakdown || null,
       },
     }));
   };
@@ -621,6 +640,7 @@ export default function FgDailyStocktakePanel({
         cartons: '',
         looseUnits: '',
         notes: draftInputs[r.lineKey]?.notes || '',
+        countBreakdown: null,
       };
     });
     setDraftInputs(next);
@@ -1573,7 +1593,35 @@ export default function FgDailyStocktakePanel({
                           >
                             <Plus className="h-4 w-4" />
                           </button>
+                          <MultiplierCountInput
+                            compact
+                            isAr={isAr}
+                            disabled={!canEditCounts}
+                            value={isApproved ? row.actualCartons ?? '' : draftInputs[row.lineKey]?.cartons ?? ''}
+                            breakdown={isApproved ? row.countBreakdown || null : draftInputs[row.lineKey]?.countBreakdown || null}
+                            onChange={(res) => applyLineMultiplierCount(row.lineKey, res)}
+                            groupLabelAr="باليت / مجموعة"
+                            groupLabelEn="Pallets / Groups"
+                            unitLabelAr={row.largeUnitName}
+                            unitLabelEn={row.largeUnitName}
+                            looseLabelAr="فرط إضافي"
+                            looseLabelEn="Loose"
+                            resultUnitLabelAr={row.largeUnitName}
+                            resultUnitLabelEn={row.largeUnitName}
+                            itemSubtitle={`${row.skuCode} — ${isAr ? row.skuNameAr : row.skuNameEn}`}
+                            defaultUnitsPerGroup={productsByCode[row.skuCode]?.cartonsPerPallet || ''}
+                            triggerClassName={`w-11 h-11 rounded-xl border flex items-center justify-center cursor-pointer shrink-0 transition ${
+                              (isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown)
+                                ? 'bg-brand-50 border-brand-300 text-brand-700 hover:bg-brand-100'
+                                : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-600'
+                            } disabled:opacity-40 disabled:cursor-not-allowed`}
+                          />
                         </div>
+                        {formatBreakdownSummary(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown, { isAr }) && (
+                          <div className="text-[10px] font-mono font-bold text-brand-700 bg-brand-50 border border-brand-200 rounded-md px-2 py-0.5 inline-block mt-1">
+                            {formatBreakdownSummary(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown, { isAr })}
+                          </div>
+                        )}
                       </div>
 
                       {row.packagingRatio > 1 && (
@@ -1840,7 +1888,32 @@ export default function FgDailyStocktakePanel({
                               <CopyCheck className="h-3.5 w-3.5" />
                             </button>
                           )}
+                          <div className="mb-3">
+                            <MultiplierCountInput
+                              compact
+                              isAr={isAr}
+                              disabled={!canEditCounts}
+                              value={isApproved ? row.actualCartons ?? '' : draftInputs[row.lineKey]?.cartons ?? ''}
+                              breakdown={isApproved ? row.countBreakdown || null : draftInputs[row.lineKey]?.countBreakdown || null}
+                              onChange={(res) => applyLineMultiplierCount(row.lineKey, res)}
+                              groupLabelAr="باليت / مجموعة"
+                              groupLabelEn="Pallets / Groups"
+                              unitLabelAr={row.largeUnitName}
+                              unitLabelEn={row.largeUnitName}
+                              looseLabelAr="فرط إضافي"
+                              looseLabelEn="Loose"
+                              resultUnitLabelAr={row.largeUnitName}
+                              resultUnitLabelEn={row.largeUnitName}
+                              itemSubtitle={`${row.skuCode} — ${isAr ? row.skuNameAr : row.skuNameEn}`}
+                              defaultUnitsPerGroup={productsByCode[row.skuCode]?.cartonsPerPallet || ''}
+                            />
+                          </div>
                         </div>
+                        {formatBreakdownSummary(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown, { isAr }) && (
+                          <div className="text-[10px] font-mono font-bold text-brand-700 bg-brand-50 border border-brand-200 rounded px-1.5 py-0.5 inline-block mt-0.5">
+                            {formatBreakdownSummary(isApproved ? row.countBreakdown : draftInputs[row.lineKey]?.countBreakdown, { isAr })}
+                          </div>
+                        )}
                         {actSmart && actSmart.hasRemainder && (
                           <div className="text-[10px] font-mono text-teal-800 font-bold mt-0.5">
                             = {Number(row.actualSmallQty || 0).toLocaleString()} {row.smallUnit}

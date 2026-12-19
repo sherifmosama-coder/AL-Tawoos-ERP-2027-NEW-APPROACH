@@ -88,6 +88,7 @@ export const UPLOADED_CHART_OF_ACCOUNTS_ROWS = [
   ['20104', 'جاري الشركاء', "Partners' Current Accounts", '3', 'main', '201', 'balance_sheet', 'equity', 'add', 'credit', 'financing', 'equity', 'FALSE', '50', '', ''],
   ['2010401', 'جاري الشريك 1', 'Partner 1 Current Account', '4', 'main', '20104', 'balance_sheet', 'equity', 'add', 'credit', 'financing', 'equity', 'FALSE', '51', '', ''],
   ['2010402', 'جاري الشريك 2', 'Partner 2 Current Account', '4', 'main', '20104', 'balance_sheet', 'equity', 'add', 'credit', 'financing', 'equity', 'FALSE', '52', '', ''],
+  ['20105', 'تسوية الأرصدة الافتتاحية', 'Opening Balance Equity / Suspense', '3', 'sub', '201', 'balance_sheet', 'equity', 'add', 'credit', 'financing', 'equity', 'FALSE', '52.5', 'حساب تسوية مؤقت لترحيل الأرصدة الافتتاحية على مراحل؛ يجب أن يصفّر إلى 0.00 بعد اكتمال القيد الافتتاحي', 'Temporary balancing account for staged opening balance posting; reconciles to 0.00 once all opening balance tabs are posted'],
 
   // 202 - Current Liabilities (الالتزامات المتداولة)
   ['202', 'الالتزامات المتداولة', 'Current Liabilities', '2', 'main', '2', 'balance_sheet', 'current_liability', 'add', 'credit', 'operating', 'liability', 'FALSE', '53', 'الالتزامات والمستحقات قصيرة الأجل', 'Short-term obligations and payables'],

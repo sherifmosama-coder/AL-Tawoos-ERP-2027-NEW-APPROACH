@@ -35,6 +35,7 @@ const DEFAULT_MODULE_BY_TAB = {
   sales_invoicing: 'sales',
   price_lists: 'sales',
   client_contracts: 'sales',
+  opening_balances: 'opening_balances',
 };
 
 function isRecognizedErpHostname(hostname, currentOrigin) {

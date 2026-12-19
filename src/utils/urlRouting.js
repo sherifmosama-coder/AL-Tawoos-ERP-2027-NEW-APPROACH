@@ -37,6 +37,7 @@ export const TAB_ALLOWED_PARAMS = {
   truck_dispatch: ['tripId', 'docVersion', 'docNumber', 'openLatestDoc', 'openReturn', 'recordId', 'highlight'],
   sales_invoicing: ['subTab', 'subSubTab', 'highlight', 'orderId'],
   fg_inward: ['palletId', 'mobileGate', 'highlight'],
+  opening_balances: ['subTab', 'recordId', 'highlight', 'mobileCount'],
 };
 
 const DEFAULT_ALLOWED_PARAMS = ['highlight'];

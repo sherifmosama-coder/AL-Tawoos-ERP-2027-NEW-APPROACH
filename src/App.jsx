@@ -52,6 +52,11 @@ import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
 import TopNavbar from './components/TopNavbar';
 import QrScannerModal from './components/QrScannerModal';
+import OpeningBalancesHub from './components/openingBalances/OpeningBalancesHub';
+import {
+  canAccessOpeningBalancesModule,
+  OPENING_CONFIG_DOC_PATH,
+} from './utils/openingBalancesSchema';
 import TabPageHeaderBanner from './components/TabPageHeaderBanner';
 import {
   getStoredTabConfigs,
@@ -417,6 +422,7 @@ export default function App() {
   const [cloudPermissions, setCloudPermissions] = useState({});
   const [cloudDeptPermissions, setCloudDeptPermissions] = useState({});
   const [departmentsList, setDepartmentsList] = useState([]);
+  const [openingBalancesConfig, setOpeningBalancesConfig] = useState(null);
   const [isBooting, setIsBooting] = useState(true);
 
   // Tab Customization (Icons, Labels Ar/En, Watercolor Glows) State & Sync
@@ -778,10 +784,23 @@ export default function App() {
       setTabAppearanceMap(syncedConfigs);
     });
 
+    // 4. Subscribe to Opening Balances Access & Delegation Config (fail-closed if unreadable)
+    const [obConfigCol, obConfigDoc] = OPENING_CONFIG_DOC_PATH;
+    const unsubOpeningConfig = onSnapshot(
+      doc(db, obConfigCol, obConfigDoc),
+      (snap) => {
+        setOpeningBalancesConfig(snap.exists() ? snap.data() : null);
+      },
+      () => {
+        setOpeningBalancesConfig(null);
+      }
+    );
+
     return () => {
       unsubUsers();
       unsubPerms();
       unsubDepts();
+      unsubOpeningConfig();
       if (typeof unsubTabAppearance === 'function') unsubTabAppearance();
     };
   }, [authState.status]);
@@ -884,9 +903,22 @@ export default function App() {
     });
   }, [currentUser, departmentsList, cloudDeptPermissions, cloudPermissions]);
 
+  const canSeeOpeningBalances = useMemo(
+    () => canAccessOpeningBalancesModule(openingBalancesConfig, currentUser),
+    [openingBalancesConfig, currentUser]
+  );
+
   // Auto-redirect if active tab is restricted for the current user
   useEffect(() => {
     if (activeTab === 'landing') return;
+
+    if (activeTab === 'opening_balances' || activeModule === 'opening_balances') {
+      if (!canSeeOpeningBalances) {
+        setActiveModule('landing');
+        setActiveTab('landing');
+      }
+      return;
+    }
 
     if (activeTab === 'admin_panel') {
       if (!currentUser.isGeneralAdmin && currentUser.role !== 'general_admin') {
@@ -905,7 +937,7 @@ export default function App() {
     if (!isTabPermitted) {
       handleSelectModule(activeModule);
     }
-  }, [currentUser, effectivePermissions, activeTab, activeModule]);
+  }, [currentUser, effectivePermissions, activeTab, activeModule, canSeeOpeningBalances]);
 
   const isAr = i18n.language === 'ar';
 
@@ -970,7 +1002,10 @@ export default function App() {
     ],
     hr: [
       { id: 'employees', labelAr: 'سجل العاملين', labelEn: 'Employees Directory', icon: Users, moduleKey: 'employees' },
-    ]
+    ],
+    opening_balances: [
+      { id: 'opening_balances', labelAr: 'مركز الأرصدة الافتتاحية', labelEn: 'Opening Balances Hub', icon: Scale, moduleKey: 'opening_balances' },
+    ],
   };
 
   // Derive nav items dynamically for the active module with dynamic tab appearance & custom order sequence
@@ -994,6 +1029,7 @@ export default function App() {
 
   const navItems = currentModuleNavItems
     .filter((item) => {
+      if (item.id === 'opening_balances') return canSeeOpeningBalances;
       if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
       return effectivePermissions.modules[item.moduleKey] !== false;
     })
@@ -1029,6 +1065,7 @@ export default function App() {
         };
       })
       .filter((item) => {
+        if (item.id === 'opening_balances') return canSeeOpeningBalances;
         if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
         return effectivePermissions.modules[item.moduleKey] !== false;
       })
@@ -1168,6 +1205,7 @@ export default function App() {
         effectivePermissions={effectivePermissions}
         onToggleLanguage={toggleLanguage}
         headerAlerts={headerAlerts}
+        canSeeOpeningBalances={canSeeOpeningBalances}
       />
 
       {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (
@@ -1810,6 +1848,8 @@ export default function App() {
                     }}
                     onUpdateDefaultTab={handleUpdateUserDefaultTab}
                     onOpenQrScanner={() => setIsQrScannerOpen(true)}
+                    canSeeOpeningBalances={canSeeOpeningBalances}
+                    openingBalancesConfig={openingBalancesConfig}
                   />
                 )}
 
@@ -2128,6 +2168,14 @@ export default function App() {
                 permissions={effectivePermissions}
                 onNavigateToBankMaster={() => handleSelectModule('master_data', 'bank_accounts')}
                 isAr={isAr}
+              />
+            )}
+
+            {/* Go-Live Opening Balances Hub (#opening_balances — Admin / Delegated Only) */}
+            {activeTab === 'opening_balances' && canSeeOpeningBalances && (
+              <OpeningBalancesHub
+                currentUser={currentUser}
+                openingConfig={openingBalancesConfig}
               />
             )}
 

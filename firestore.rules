@@ -52,11 +52,27 @@ rules_version = '2';
 //    - `system_config/ledger_security`: Strictly server-only (`allow read, write: if false;`).
 //      Passcode verification and rotation run via Cloud Functions storing salted scrypt hashes
 //      in `system_secrets/ledger_security`.
-//    - All other docs (`docId != 'ledger_security'`): Read by active ERP users (`isSignedIn()`).
+//    - `system_config/opening_balances_config`: Readable by active ERP users (`isSignedIn()`)
+//      so clients can evaluate `delegatedAccessEnabled` and `tabAssignments[tabId]`;
+//      create/update/delete strictly General Admin only (excluded from wildcard rule).
+//    - All other docs (`docId != 'ledger_security'` and `docId != 'opening_balances_config'`):
+//      Read by active ERP users (`isSignedIn()`).
 //      Write by General Admin, OR active ERP users ONLY for non-privileged operational
 //      config documents (explicitly excluding 'permissions', 'app_architecture',
-//      'notifications_config', 'ledger_security', 'company_profile',
-//      'dispatch_doc_counter', 'return_doc_counter', and 'smtp_config').
+//      'notifications_config', 'ledger_security', 'opening_balances_config',
+//      'company_profile', 'tab_appearance', 'dispatch_doc_counter', 'return_doc_counter',
+//      and 'smtp_config').
+//
+// 5d. opening_balance_sessions/{tabId} & opening_balance_records/{recordId}
+//    - Go-Live Opening Balances Hub staging collections.
+//    - Access: General Admin (full access), OR active ERP users listed in
+//      `system_config/opening_balances_config.tabAssignments[tabId]` (matching either
+//      `request.auth.uid` or `request.auth.token.erpUserId`) while
+//      `delegatedAccessEnabled == true`.
+//    - Delegated users cannot set/modify approval or posting fields (`approvedBy`,
+//      `approvedByName`, `approvedAt`, `postedJeId`, `postedVersion`), cannot set
+//      `status == 'posted_locked'`, cannot mutate/delete records or sessions once
+//      the tab's session status is `'posted_locked'`, and cannot delete session docs.
 //
 // 5b. system_counters/{counterId}
 //    - Access: General Admin read-only; all client writes denied (Cloud Functions only).
@@ -376,12 +392,119 @@ service cloud.firestore {
         'app_architecture',
         'notifications_config',
         'ledger_security',
+        'opening_balances_config',
         'company_profile',
         'tab_appearance',
         'dispatch_doc_counter',
         'return_doc_counter',
         'smtp_config'
       ];
+    }
+
+    function isDelegatedInOpeningConfig(cfg, tabId) {
+      return cfg is map &&
+        'delegatedAccessEnabled' in cfg &&
+        cfg.delegatedAccessEnabled == true &&
+        'tabAssignments' in cfg &&
+        cfg.tabAssignments is map &&
+        tabId in cfg.tabAssignments &&
+        cfg.tabAssignments[tabId] is list &&
+        (
+          request.auth.uid in cfg.tabAssignments[tabId] ||
+          ('erpUserId' in request.auth.token &&
+            request.auth.token.erpUserId is string &&
+            request.auth.token.erpUserId in cfg.tabAssignments[tabId])
+        );
+    }
+
+    function isDelegatedForOpeningTab(tabId) {
+      let cfgPath = /databases/$(database)/documents/system_config/opening_balances_config;
+      return isSignedIn() &&
+        tabId is string &&
+        tabId.size() > 0 &&
+        tabId.size() <= 100 &&
+        exists(cfgPath) &&
+        isDelegatedInOpeningConfig(get(cfgPath).data, tabId);
+    }
+
+    function isOpeningTabSessionUnlocked(tabId) {
+      let sessionPath = /databases/$(database)/documents/opening_balance_sessions/$(tabId);
+      return !exists(sessionPath) ||
+        !('status' in get(sessionPath).data) ||
+        get(sessionPath).data.status != 'posted_locked';
+    }
+
+    function hasNoOpeningApprovalFields(data) {
+      return !('approvedBy' in data) &&
+        !('approvedByName' in data) &&
+        !('approvedAt' in data) &&
+        !('postedJeId' in data) &&
+        !('postedVersion' in data);
+    }
+
+    function isValidOpeningBalancesConfig(data) {
+      return data is map &&
+        data.keys().size() <= 40 &&
+        isValidOptionalBool(data, 'delegatedAccessEnabled') &&
+        isValidOptionalMap(data, 'tabAssignments', 50) &&
+        isValidOptionalStringOrNull(data, 'cutoverDate', 0, 40) &&
+        isValidOptionalStringOrNull(data, 'notes', 0, 2000) &&
+        isValidOptionalStringOrNull(data, 'updatedBy', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'updatedByName', 0, 200) &&
+        isValidOptionalTimestampOrIso(data, 'createdAt') &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidOpeningBalanceSession(data, tabId) {
+      return data is map &&
+        data.keys().size() <= 60 &&
+        (!('tabId' in data) || (data.tabId is string && data.tabId == tabId)) &&
+        isValidOptionalStringOrNull(data, 'id', 1, 128) &&
+        isValidOptionalStringOrNull(data, 'status', 1, 50) &&
+        isValidOptionalStringOrNull(data, 'notes', 0, 20000) &&
+        isValidOptionalStringOrNull(data, 'rejectionReason', 0, 5000) &&
+        isValidOptionalStringOrNull(data, 'reviewNote', 0, 5000) &&
+        isValidOptionalStringOrNull(data, 'submittedBy', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'submittedByName', 0, 200) &&
+        isValidOptionalTimestampOrIso(data, 'submittedAt') &&
+        isValidOptionalStringOrNull(data, 'approvedBy', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'approvedByName', 0, 200) &&
+        isValidOptionalTimestampOrIso(data, 'approvedAt') &&
+        isValidOptionalStringOrNull(data, 'postedJeId', 0, 200) &&
+        isValidOptionalStringOrNumberOrNull(data, 'postedVersion', 50) &&
+        isValidOptionalNumber(data, 'totalDebit') &&
+        isValidOptionalNumber(data, 'totalCredit') &&
+        isValidOptionalNumber(data, 'recordCount') &&
+        isValidOptionalStringOrNull(data, 'updatedBy', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'updatedByName', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'createdBy', 0, 200) &&
+        isValidOptionalTimestampOrIso(data, 'createdAt') &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidOpeningBalanceRecord(data) {
+      return data is map &&
+        data.keys().size() <= 100 &&
+        'tabId' in data && data.tabId is string && data.tabId.size() > 0 && data.tabId.size() <= 100 &&
+        isValidOptionalStringOrNumberOrNull(data, 'id', 250) &&
+        isValidOptionalStringOrNull(data, 'name', 0, 500) &&
+        isValidOptionalStringOrNull(data, 'nameAr', 0, 500) &&
+        isValidOptionalStringOrNull(data, 'nameEn', 0, 500) &&
+        isValidOptionalStringOrNumberOrNull(data, 'code', 150) &&
+        isValidOptionalStringOrNull(data, 'status', 0, 100) &&
+        isValidOptionalStringOrNull(data, 'notes', 0, 20000) &&
+        isValidOptionalStringOrNull(data, 'description', 0, 20000) &&
+        isValidOptionalStringOrNull(data, 'currency', 0, 20) &&
+        isValidOptionalNumber(data, 'amount') &&
+        isValidOptionalNumber(data, 'balance') &&
+        isValidOptionalNumber(data, 'debit') &&
+        isValidOptionalNumber(data, 'credit') &&
+        isValidOptionalNumber(data, 'quantity') &&
+        isValidOptionalNumber(data, 'unitCost') &&
+        isValidOptionalStringOrNull(data, 'createdBy', 0, 200) &&
+        isValidOptionalStringOrNull(data, 'updatedBy', 0, 200) &&
+        isValidOptionalTimestampOrIso(data, 'createdAt') &&
+        isValidOptionalTimestampOrIso(data, 'updatedAt');
     }
 
     function isValidCommentThread(data) {
@@ -643,15 +766,85 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /system_config/opening_balances_config {
+      allow read: if isSignedIn();
+      allow create, update: if isGeneralAdmin() && isValidOpeningBalancesConfig(request.resource.data);
+      allow delete: if isGeneralAdmin();
+    }
+
     match /system_config/{docId} {
       allow read: if isSignedIn() && docId != 'ledger_security';
       allow create, update: if docId != 'ledger_security' &&
+        docId != 'opening_balances_config' &&
         (isGeneralAdmin() ||
         (isSignedIn() && !isPrivilegedSystemConfigDoc(docId))) &&
         isValidSystemConfig(request.resource.data);
       allow delete: if docId != 'ledger_security' &&
+        docId != 'opening_balances_config' &&
         (isGeneralAdmin() ||
         (isSignedIn() && !isPrivilegedSystemConfigDoc(docId)));
+    }
+
+    // ===============================================================
+    // 3b. Go-Live Opening Balances Hub
+    // ===============================================================
+
+    match /opening_balance_sessions/{tabId} {
+      allow read: if isGeneralAdmin() || isDelegatedForOpeningTab(tabId);
+      allow create: if isValidOpeningBalanceSession(request.resource.data, tabId) && (
+        isGeneralAdmin() ||
+        (
+          isDelegatedForOpeningTab(tabId) &&
+          (!('status' in request.resource.data) || request.resource.data.status != 'posted_locked') &&
+          hasNoOpeningApprovalFields(request.resource.data)
+        )
+      );
+      allow update: if isValidOpeningBalanceSession(request.resource.data, tabId) && (
+        isGeneralAdmin() ||
+        (
+          isDelegatedForOpeningTab(tabId) &&
+          (!('status' in resource.data) || resource.data.status != 'posted_locked') &&
+          (!('status' in request.resource.data) || request.resource.data.status != 'posted_locked') &&
+          areImmutableFieldsUnchanged([
+            'approvedBy',
+            'approvedByName',
+            'approvedAt',
+            'postedJeId',
+            'postedVersion'
+          ])
+        )
+      );
+      allow delete: if isGeneralAdmin();
+    }
+
+    match /opening_balance_records/{recordId} {
+      allow read: if isGeneralAdmin() || (
+        'tabId' in resource.data &&
+        isDelegatedForOpeningTab(resource.data.tabId)
+      );
+      allow create: if isValidOpeningBalanceRecord(request.resource.data) && (
+        isGeneralAdmin() ||
+        (
+          isDelegatedForOpeningTab(request.resource.data.tabId) &&
+          isOpeningTabSessionUnlocked(request.resource.data.tabId)
+        )
+      );
+      allow update: if isValidOpeningBalanceRecord(request.resource.data) && (
+        isGeneralAdmin() ||
+        (
+          'tabId' in resource.data &&
+          resource.data.tabId is string &&
+          request.resource.data.tabId == resource.data.tabId &&
+          isDelegatedForOpeningTab(resource.data.tabId) &&
+          isOpeningTabSessionUnlocked(resource.data.tabId)
+        )
+      );
+      allow delete: if isGeneralAdmin() || (
+        'tabId' in resource.data &&
+        resource.data.tabId is string &&
+        isDelegatedForOpeningTab(resource.data.tabId) &&
+        isOpeningTabSessionUnlocked(resource.data.tabId)
+      );
     }
 
     match /system_counters/{counterId} {

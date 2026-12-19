@@ -63,6 +63,25 @@ function normalizeLine(raw = {}) {
   const skuCode = String(raw.skuCode || "").trim();
   const optionSuffix = String(raw.optionSuffix || "A").trim().toUpperCase();
 
+  const rawBreakdown =
+    raw.countBreakdown && typeof raw.countBreakdown === "object" ? raw.countBreakdown : null;
+  const countBreakdown = rawBreakdown
+    ? {
+        pairs: Array.isArray(rawBreakdown.pairs)
+          ? rawBreakdown.pairs
+              .slice(0, 50)
+              .map((p) => ({
+                count: Math.max(0, Number(p?.count || 0)),
+                unitsPerGroup: Math.max(0, Number(p?.unitsPerGroup || 0)),
+                note: String(p?.note || "").trim().slice(0, 120),
+              }))
+              .filter((p) => p.count > 0 || p.unitsPerGroup > 0 || p.note)
+          : [],
+        looseQty: Math.max(0, Number(rawBreakdown.looseQty || 0)),
+        total: Math.max(0, Number(rawBreakdown.total || 0)),
+      }
+    : null;
+
   return {
     lineKey: String(raw.lineKey || `${skuCode}::${optionSuffix}`),
     skuCode,
@@ -92,6 +111,9 @@ function normalizeLine(raw = {}) {
     avgCostPerSmall,
     varianceValue,
     notes: String(raw.notes || "").trim(),
+    ...(countBreakdown && (countBreakdown.pairs.length > 0 || countBreakdown.looseQty > 0)
+      ? { countBreakdown }
+      : {}),
   };
 }
 
