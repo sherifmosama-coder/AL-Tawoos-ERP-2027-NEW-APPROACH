@@ -13,6 +13,7 @@ export const OPENING_RECORDS_COLLECTION = 'opening_balance_records';
 export const OPENING_BALANCE_TABS = [
   {
     id: 'safes',
+    routeTabId: 'ob_safes',
     phase: 2,
     group: 'treasury',
     labelAr: 'الخزائن النقدية وفئات العملة',
@@ -29,6 +30,7 @@ export const OPENING_BALANCE_TABS = [
   },
   {
     id: 'banks',
+    routeTabId: 'ob_banks',
     phase: 2,
     group: 'treasury',
     labelAr: 'البنوك والصناديق والتسهيلات والقروض',
@@ -45,6 +47,7 @@ export const OPENING_BALANCE_TABS = [
   },
   {
     id: 'cheques',
+    routeTabId: 'ob_cheques',
     phase: 2,
     group: 'treasury',
     labelAr: 'الشيكات تحت التحصيل / الدفع (PDCs)',
@@ -61,6 +64,7 @@ export const OPENING_BALANCE_TABS = [
   },
   {
     id: 'raw_materials',
+    routeTabId: 'ob_raw_materials',
     phase: 3,
     group: 'inventory',
     labelAr: 'المواد الخام والتعبئة والتشغيلات',
@@ -77,6 +81,7 @@ export const OPENING_BALANCE_TABS = [
   },
   {
     id: 'wip_liquids',
+    routeTabId: 'ob_wip_liquids',
     phase: 3,
     group: 'inventory',
     labelAr: 'تحت التشغيل والسوائل بالتانكات',
@@ -93,6 +98,7 @@ export const OPENING_BALANCE_TABS = [
   },
   {
     id: 'finished_goods',
+    routeTabId: 'ob_finished_goods',
     phase: 3,
     group: 'inventory',
     labelAr: 'المنتج التام وكافة خيارات التعبئة',
@@ -109,6 +115,7 @@ export const OPENING_BALANCE_TABS = [
   },
   {
     id: 'clients',
+    routeTabId: 'ob_clients',
     phase: 4,
     group: 'partners',
     labelAr: 'العملاء والفواتير المفتوحة قبل النظام',
@@ -125,6 +132,7 @@ export const OPENING_BALANCE_TABS = [
   },
   {
     id: 'suppliers',
+    routeTabId: 'ob_suppliers',
     phase: 4,
     group: 'partners',
     labelAr: 'الموردون والفواتير المستحقة قبل النظام',
@@ -141,6 +149,7 @@ export const OPENING_BALANCE_TABS = [
   },
   {
     id: 'staff_custodies',
+    routeTabId: 'ob_staff_custodies',
     phase: 4,
     group: 'partners',
     labelAr: 'عهد وسلف الموظفين',
@@ -157,6 +166,7 @@ export const OPENING_BALANCE_TABS = [
   },
   {
     id: 'balance_sheet',
+    routeTabId: 'ob_balance_sheet',
     phase: 5,
     group: 'closing',
     labelAr: 'الأصول الثابتة وحقوق الملكية والتسلسلات',
@@ -174,6 +184,31 @@ export const OPENING_BALANCE_TABS = [
 ];
 
 export const OPENING_TAB_IDS = OPENING_BALANCE_TABS.map((t) => t.id);
+export const OPENING_ROUTE_TAB_IDS = OPENING_BALANCE_TABS.map((t) => t.routeTabId);
+
+export function toOpeningRouteTabId(domainId) {
+  const clean = String(domainId || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('ob_')) return OPENING_ROUTE_TAB_IDS.includes(clean) ? clean : '';
+  const candidate = `ob_${clean}`;
+  return OPENING_ROUTE_TAB_IDS.includes(candidate) ? candidate : '';
+}
+
+export function fromOpeningRouteTabId(routeTabId) {
+  const clean = String(routeTabId || '').trim();
+  if (!clean) return null;
+  if (OPENING_TAB_IDS.includes(clean)) return clean;
+  if (clean.startsWith('ob_')) {
+    const stripped = clean.slice(3);
+    return OPENING_TAB_IDS.includes(stripped) ? stripped : null;
+  }
+  return null;
+}
+
+export function isOpeningRouteTab(tabId) {
+  const clean = String(tabId || '').trim();
+  return clean === 'opening_balances' || OPENING_ROUTE_TAB_IDS.includes(clean);
+}
 
 export const OPENING_SESSION_STATUSES = {
   draft: {

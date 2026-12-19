@@ -48,8 +48,10 @@ import {
   ArrowDown,
   GripVertical,
   RotateCcw,
-  QrCode
+  QrCode,
+  Wallet
 } from 'lucide-react';
+import { OPENING_BALANCE_TABS, toOpeningRouteTabId } from '../utils/openingBalancesSchema';
 import {
   getStoredTabConfigs,
   getStoredModuleOrder,
@@ -75,6 +77,7 @@ export default function LandingPage({
   onUpdateDefaultTab = () => {},
   onOpenQrScanner = null,
   canSeeOpeningBalances = false,
+  assignedOpeningDomainIds = [],
   openingBalancesConfig = null,
 }) {
   const { i18n } = useTranslation();
@@ -216,31 +219,42 @@ export default function LandingPage({
       tabs: []
     },
     ...(canSeeOpeningBalances
-      ? [
-          {
-            id: 'opening_balances',
-            defaultTab: 'opening_balances',
-            titleAr: openingBalancesConfig?.delegatedAccessEnabled
-              ? 'الأرصدة الافتتاحية (مفتوح للتفويض)'
-              : 'الأرصدة الافتتاحية (الإدارة العامة فقط)',
-            titleEn: openingBalancesConfig?.delegatedAccessEnabled
-              ? 'Opening Balances Hub (Cutover Open)'
-              : 'Opening Balances Hub (Admin Only)',
-            icon: Scale,
-            color: 'blue',
-            status: 'active',
-            permissionModuleKey: 'opening_balances',
-            tabs: [
-              {
-                id: 'opening_balances',
-                moduleKey: 'opening_balances',
-                labelAr: 'مركز الأرصدة الافتتاحية (Go-Live)',
-                labelEn: 'Go-Live Opening Balances Hub',
-                icon: Scale,
-              },
-            ],
-          },
-        ]
+      ? (() => {
+          const obIcons = {
+            safes: Coins,
+            banks: Landmark,
+            cheques: Receipt,
+            raw_materials: Boxes,
+            wip_liquids: FlaskConical,
+            finished_goods: PackageCheck,
+            clients: Users,
+            suppliers: Building2,
+            staff_custodies: Wallet,
+            balance_sheet: Scale,
+          };
+          const permittedObTabs = OPENING_BALANCE_TABS.filter((t) =>
+            assignedOpeningDomainIds.includes(t.id)
+          ).map((t) => ({
+            id: toOpeningRouteTabId(t.id),
+            moduleKey: 'opening_balances',
+            labelAr: t.shortLabelAr,
+            labelEn: t.shortLabelEn,
+            icon: obIcons[t.id] || Scale,
+          }));
+          return [
+            {
+              id: 'opening_balances',
+              defaultTab: permittedObTabs[0]?.id || 'ob_safes',
+              titleAr: 'الأرصدة الافتتاحية',
+              titleEn: 'Opening Balances',
+              icon: Scale,
+              color: 'blue',
+              status: 'active',
+              permissionModuleKey: 'opening_balances',
+              tabs: permittedObTabs,
+            },
+          ];
+        })()
       : []),
   ];
 

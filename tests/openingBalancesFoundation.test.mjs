@@ -11,6 +11,10 @@ import {
 import {
   OPENING_SUSPENSE_ACCOUNT_CODE,
   OPENING_BALANCE_TABS,
+  OPENING_ROUTE_TAB_IDS,
+  toOpeningRouteTabId,
+  fromOpeningRouteTabId,
+  isOpeningRouteTab,
   getAssignedOpeningTabs,
   canAccessOpeningBalancesModule,
   computeOpeningHubRollup,
@@ -130,7 +134,30 @@ test('openingBalancesSchema: computeOpeningHubRollup computes DR, CR, and Suspen
   assert.equal(partial.isBalanced, false);
 });
 
-test('routing: #opening_balances hash and QR deep-link round-trip cleanly', () => {
+test('routing: #ob_* sidebar tabs and legacy #opening_balances hash round-trip cleanly', () => {
+  assert.equal(OPENING_ROUTE_TAB_IDS.length, OPENING_BALANCE_TABS.length);
+  assert.equal(toOpeningRouteTabId('finished_goods'), 'ob_finished_goods');
+  assert.equal(toOpeningRouteTabId('ob_safes'), 'ob_safes');
+  assert.equal(toOpeningRouteTabId('unknown_tab'), '');
+  assert.equal(fromOpeningRouteTabId('ob_finished_goods'), 'finished_goods');
+  assert.equal(fromOpeningRouteTabId('safes'), 'safes');
+  assert.equal(fromOpeningRouteTabId('ob_nope'), null);
+  assert.equal(isOpeningRouteTab('ob_safes'), true);
+  assert.equal(isOpeningRouteTab('opening_balances'), true);
+  assert.equal(isOpeningRouteTab('cash_safes'), false);
+
+  const obParams = new URLSearchParams({ mobileCount: '1' });
+  const obHash = buildCanonicalHash('ob_finished_goods', 'opening_balances', obParams);
+  assert.equal(obHash, '#ob_finished_goods?module=opening_balances&mobileCount=1');
+
+  const obQr = resolveScannedQrRoute(
+    `https://al-tawoos-erp.web.app/${obHash}`,
+    'https://al-tawoos-erp.web.app'
+  );
+  assert.equal(obQr.kind, 'internal_route');
+  assert.equal(obQr.tabId, 'ob_finished_goods');
+  assert.equal(obQr.moduleId, 'opening_balances');
+
   const params = new URLSearchParams({ subTab: 'finished_goods', mobileCount: '1' });
   const hash = buildCanonicalHash('opening_balances', 'opening_balances', params);
   assert.equal(hash, '#opening_balances?module=opening_balances&subTab=finished_goods&mobileCount=1');

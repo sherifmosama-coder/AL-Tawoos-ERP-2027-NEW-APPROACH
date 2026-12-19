@@ -18,10 +18,11 @@ import {
   OPENING_SESSIONS_COLLECTION,
   OPENING_SESSION_STATUSES,
   isOpeningAdmin,
+  toOpeningRouteTabId,
 } from '../../utils/openingBalancesSchema';
 
 function formatTimestamp(ts, isAr) {
-  if (!ts) return isAr ? 'لم يُحفظ بعد' : 'Not saved yet';
+  if (!ts) return isAr ? 'لم يُحفظ بعد' : 'Unsaved';
   try {
     const date = typeof ts?.toDate === 'function' ? ts.toDate() : new Date(ts);
     if (Number.isNaN(date.getTime())) return '—';
@@ -37,7 +38,7 @@ function formatTimestamp(ts, isAr) {
 }
 
 /**
- * Persistent Session Tracker & Collaboration Bar displayed at the top of every Opening Balances tab.
+ * Single-row Session Tracker & Action Bar for each Opening Balances sidebar tab.
  */
 export default function OpeningSessionBar({
   tab,
@@ -68,9 +69,10 @@ export default function OpeningSessionBar({
     ? currentUser?.nameAr || currentUser?.name || actorId
     : currentUser?.name || currentUser?.nameAr || actorId;
 
+  const routeTabId = toOpeningRouteTabId(tab?.id);
   const mobileQrUrl =
-    tab?.supportsMobileQr && typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}#opening_balances?module=opening_balances&subTab=${tab.id}&mobileCount=1`
+    tab?.supportsMobileQr && routeTabId && typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}#${routeTabId}?module=opening_balances&mobileCount=1`
       : '';
 
   const updateSession = async (patch, successMsgAr, successMsgEn) => {
@@ -106,14 +108,14 @@ export default function OpeningSessionBar({
     if (isPaused) {
       updateSession(
         { isPaused: false, status: statusKey === 'draft' ? 'in_progress' : statusKey },
-        'تم استئناف جلسة العمل',
+        'تم استئناف الجلسة',
         'Session resumed'
       );
     } else {
       updateSession(
         { isPaused: true, status: statusKey === 'draft' ? 'in_progress' : statusKey },
-        'تم إيقاف الجلسة مؤقتاً وحفظ التقدم',
-        'Session paused — progress saved'
+        'تم إيقاف الجلسة مؤقتاً',
+        'Session paused'
       );
     }
   };
@@ -122,60 +124,55 @@ export default function OpeningSessionBar({
     if (isLocked) return;
     updateSession(
       { status: 'ready_for_review', isPaused: false },
-      'تم إرسال التبويب لمراجعة واعتماد المدير العام',
-      'Tab marked Ready for General Admin Review'
+      'تم إرسال التبويب لمراجعة المدير العام',
+      'Marked ready for review'
     );
   };
 
   return (
-    <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
-      {/* Left: Status, Progress, Last Actor & Timestamp */}
+    <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 px-3.5 rounded-xl bg-slate-50 border border-slate-200">
+      {/* Start: Status + Progress + Last Activity */}
       <div className="flex flex-wrap items-center gap-3 min-w-0">
         <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-black whitespace-nowrap ${statusMeta.badgeCls}`}
+          className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[11px] font-black whitespace-nowrap ${statusMeta.badgeCls}`}
         >
           {isAr ? statusMeta.labelAr : statusMeta.labelEn}
         </span>
 
-        {isPaused && !isLocked && (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black">
-            <Pause className="w-3 h-3" />
-            {isAr ? 'موقوفة مؤقتاً' : 'Paused'}
-          </span>
-        )}
-
-        <div className="flex items-center gap-2 min-w-[140px]">
-          <div className="w-24 h-2 rounded-full bg-slate-200 overflow-hidden shrink-0">
+        <div className="flex items-center gap-2">
+          <div className="w-20 h-1.5 rounded-full bg-slate-200 overflow-hidden shrink-0">
             <div
               className="h-full bg-brand-600 rounded-full transition-all duration-300"
               style={{ width: `${pct}%` }}
             />
           </div>
           <span className="font-mono text-[11px] font-black text-slate-700 whitespace-nowrap tabular-nums">
-            {completed} / {total || '—'}
+            {completed}/{total || '—'}
           </span>
         </div>
 
-        <div className="flex items-center gap-3 text-[10px] font-semibold text-slate-500">
-          <span className="inline-flex items-center gap-1 whitespace-nowrap">
-            <User className="w-3 h-3 text-slate-400" />
-            {session?.lastActiveUserName || (isAr ? 'لا يوجد نشاط بعد' : 'No activity yet')}
-          </span>
-          <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono">
-            <Clock className="w-3 h-3 text-slate-400" />
-            {formatTimestamp(session?.lastSavedAt, isAr)}
-          </span>
-        </div>
+        <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 whitespace-nowrap">
+          <User className="w-3 h-3 text-slate-400" />
+          {session?.lastActiveUserName || '—'}
+        </span>
+        <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-slate-500 whitespace-nowrap">
+          <Clock className="w-3 h-3 text-slate-400" />
+          {formatTimestamp(session?.lastSavedAt, isAr)}
+        </span>
       </div>
 
-      {/* Right: Session Controls, Mobile QR, Comments, Admin Approval Slot */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* End: Actions */}
+      <div className="flex flex-wrap items-center gap-1.5">
         {!isLocked && (
           <button
             type="button"
             disabled={busy}
             onClick={handleTogglePause}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-bold text-slate-700 transition cursor-pointer disabled:opacity-50"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${
+              isPaused
+                ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+            }`}
           >
             {busy ? (
               <PeacockLoader size="xxs" inline />
@@ -195,10 +192,10 @@ export default function OpeningSessionBar({
             type="button"
             disabled={busy}
             onClick={handleMarkReady}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-[11px] font-black text-sky-800 transition cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[11px] font-black text-sky-800 transition cursor-pointer disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>{isAr ? 'جاهز للمراجعة' : 'Ready for Review'}</span>
+            <span>{isAr ? 'للمراجعة' : 'Submit'}</span>
           </button>
         )}
 
@@ -206,17 +203,17 @@ export default function OpeningSessionBar({
           <MobileDeepLinkQrButton
             targetUrl={mobileQrUrl}
             isAr={isAr}
-            buttonLabelAr="QR للجرد"
-            buttonLabelEn="Count QR"
-            titleAr={`امسح لفتح تبويب (${tab.shortLabelAr}) على الموبايل`}
-            titleEn={`Scan to open ${tab.shortLabelEn} on mobile`}
+            buttonLabelAr="QR"
+            buttonLabelEn="QR"
+            titleAr={`فتح (${tab.shortLabelAr}) على الموبايل`}
+            titleEn={`Open ${tab.shortLabelEn} on mobile`}
           />
         )}
 
         <RowCommentButton
           docId={`OB-SESSION-${tab.id}`}
           docNumber={`${isAr ? 'أرصدة افتتاحية' : 'Opening'} • ${isAr ? tab.shortLabelAr : tab.shortLabelEn}`}
-          tab="opening_balances"
+          tab={routeTabId || 'opening_balances'}
           module="opening_balances"
         />
 
@@ -229,7 +226,7 @@ export default function OpeningSessionBar({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-300 bg-violet-50 hover:bg-violet-100 text-[11px] font-black text-violet-800 transition cursor-pointer disabled:opacity-50"
             >
               <Unlock className="w-3.5 h-3.5" />
-              <span>{isAr ? 'فتح للتعديل' : 'Unlock to Edit'}</span>
+              <span>{isAr ? 'فتح للتعديل' : 'Unlock'}</span>
             </button>
           ) : (
             <button
@@ -237,10 +234,10 @@ export default function OpeningSessionBar({
               disabled={adminActionDisabled || !onApproveAndPost}
               onClick={onApproveAndPost}
               title={isAr ? adminActionHintAr : adminActionHintEn}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-[11px] font-black transition cursor-pointer disabled:cursor-not-allowed shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:bg-slate-200 disabled:text-slate-600 text-white text-[11px] font-black transition cursor-pointer disabled:cursor-not-allowed"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{isAr ? 'اعتماد وترحيل التبويب' : 'Approve & Post Tab'}</span>
+              <span>{isAr ? 'اعتماد وترحيل' : 'Approve & Post'}</span>
             </button>
           ))}
       </div>

@@ -1300,6 +1300,130 @@ export const DEFAULT_TABS_CONFIG = {
     categoryAr: 'المبيعات والتوزيع',
     categoryEn: 'Sales & Distribution'
   },
+  // ==========================================
+  // GO-LIVE: OPENING BALANCES HUB (ADMIN / DELEGATED)
+  // ==========================================
+  opening_balances: {
+    id: 'opening_balances',
+    moduleKey: 'opening_balances',
+    order: 0,
+    labelAr: 'مركز الأرصدة الافتتاحية',
+    labelEn: 'Opening Balances Hub',
+    iconName: 'Scale',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_safes: {
+    id: 'ob_safes',
+    moduleKey: 'opening_balances',
+    order: 1,
+    labelAr: 'الخزائن النقدية وفئات العملة',
+    labelEn: 'Cash Safes & Banknotes',
+    iconName: 'Coins',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_banks: {
+    id: 'ob_banks',
+    moduleKey: 'opening_balances',
+    order: 2,
+    labelAr: 'البنوك والصناديق والتسهيلات والقروض',
+    labelEn: 'Banks, Funds, Overdrafts & Loans',
+    iconName: 'Landmark',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_cheques: {
+    id: 'ob_cheques',
+    moduleKey: 'opening_balances',
+    order: 3,
+    labelAr: 'الشيكات تحت التحصيل / الدفع (PDCs)',
+    labelEn: 'Cheques in Transit (PDCs)',
+    iconName: 'Receipt',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_raw_materials: {
+    id: 'ob_raw_materials',
+    moduleKey: 'opening_balances',
+    order: 4,
+    labelAr: 'المواد الخام والتعبئة والتشغيلات',
+    labelEn: 'Raw Materials & Lots',
+    iconName: 'Boxes',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_wip_liquids: {
+    id: 'ob_wip_liquids',
+    moduleKey: 'opening_balances',
+    order: 5,
+    labelAr: 'تحت التشغيل والسوائل بالتانكات',
+    labelEn: 'WIP & Bulk Liquids',
+    iconName: 'FlaskConical',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_finished_goods: {
+    id: 'ob_finished_goods',
+    moduleKey: 'opening_balances',
+    order: 6,
+    labelAr: 'المنتج التام وكافة خيارات التعبئة',
+    labelEn: 'Finished Goods & All Packs',
+    iconName: 'PackageCheck',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_clients: {
+    id: 'ob_clients',
+    moduleKey: 'opening_balances',
+    order: 7,
+    labelAr: 'العملاء والفواتير المفتوحة',
+    labelEn: 'Clients & Open Invoices',
+    iconName: 'Users',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_suppliers: {
+    id: 'ob_suppliers',
+    moduleKey: 'opening_balances',
+    order: 8,
+    labelAr: 'الموردون والفواتير المستحقة',
+    labelEn: 'Suppliers & Open Bills',
+    iconName: 'Building2',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_staff_custodies: {
+    id: 'ob_staff_custodies',
+    moduleKey: 'opening_balances',
+    order: 9,
+    labelAr: 'عهد وسلف الموظفين',
+    labelEn: 'Staff Custodies & Loans',
+    iconName: 'Wallet',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
+  ob_balance_sheet: {
+    id: 'ob_balance_sheet',
+    moduleKey: 'opening_balances',
+    order: 10,
+    labelAr: 'الأصول الثابتة وحقوق الملكية والتسلسلات',
+    labelEn: 'Balance Sheet, Equity & Serials',
+    iconName: 'Scale',
+    color: '#014EA8',
+    categoryAr: 'الأرصدة الافتتاحية',
+    categoryEn: 'Opening Balances'
+  },
   admin_panel: {
     id: 'admin_panel',
     moduleKey: 'settings',

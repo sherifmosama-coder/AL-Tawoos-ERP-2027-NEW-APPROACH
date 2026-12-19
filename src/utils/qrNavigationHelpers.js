@@ -36,6 +36,16 @@ const DEFAULT_MODULE_BY_TAB = {
   price_lists: 'sales',
   client_contracts: 'sales',
   opening_balances: 'opening_balances',
+  ob_safes: 'opening_balances',
+  ob_banks: 'opening_balances',
+  ob_cheques: 'opening_balances',
+  ob_raw_materials: 'opening_balances',
+  ob_wip_liquids: 'opening_balances',
+  ob_finished_goods: 'opening_balances',
+  ob_clients: 'opening_balances',
+  ob_suppliers: 'opening_balances',
+  ob_staff_custodies: 'opening_balances',
+  ob_balance_sheet: 'opening_balances',
 };
 
 function isRecognizedErpHostname(hostname, currentOrigin) {

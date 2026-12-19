@@ -46,7 +46,8 @@ import {
   Truck,
   Handshake,
   LogOut,
-  Gauge
+  Gauge,
+  Wallet
 } from 'lucide-react';
 import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
@@ -55,6 +56,10 @@ import QrScannerModal from './components/QrScannerModal';
 import OpeningBalancesHub from './components/openingBalances/OpeningBalancesHub';
 import {
   canAccessOpeningBalancesModule,
+  getAssignedOpeningTabs,
+  fromOpeningRouteTabId,
+  toOpeningRouteTabId,
+  isOpeningRouteTab,
   OPENING_CONFIG_DOC_PATH,
 } from './utils/openingBalancesSchema';
 import TabPageHeaderBanner from './components/TabPageHeaderBanner';
@@ -903,6 +908,14 @@ export default function App() {
     });
   }, [currentUser, departmentsList, cloudDeptPermissions, cloudPermissions]);
 
+  const assignedOpeningDomainIds = useMemo(
+    () => getAssignedOpeningTabs(openingBalancesConfig, currentUser),
+    [openingBalancesConfig, currentUser]
+  );
+  const assignedOpeningRouteTabIds = useMemo(
+    () => assignedOpeningDomainIds.map(toOpeningRouteTabId).filter(Boolean),
+    [assignedOpeningDomainIds]
+  );
   const canSeeOpeningBalances = useMemo(
     () => canAccessOpeningBalancesModule(openingBalancesConfig, currentUser),
     [openingBalancesConfig, currentUser]
@@ -912,10 +925,26 @@ export default function App() {
   useEffect(() => {
     if (activeTab === 'landing') return;
 
-    if (activeTab === 'opening_balances' || activeModule === 'opening_balances') {
-      if (!canSeeOpeningBalances) {
+    if (isOpeningRouteTab(activeTab) || activeModule === 'opening_balances') {
+      if (!canSeeOpeningBalances || assignedOpeningRouteTabIds.length === 0) {
         setActiveModule('landing');
         setActiveTab('landing');
+        return;
+      }
+      if (activeTab === 'opening_balances') {
+        const parsed = parseHashLocation();
+        const subDomain = fromOpeningRouteTabId(parsed.params.get('subTab'));
+        const targetRouteTab =
+          subDomain && assignedOpeningDomainIds.includes(subDomain)
+            ? toOpeningRouteTabId(subDomain)
+            : assignedOpeningRouteTabIds[0];
+        setActiveModule('opening_balances');
+        setActiveTab(targetRouteTab);
+        return;
+      }
+      if (!assignedOpeningRouteTabIds.includes(activeTab)) {
+        setActiveModule('opening_balances');
+        setActiveTab(assignedOpeningRouteTabIds[0]);
       }
       return;
     }
@@ -1004,7 +1033,16 @@ export default function App() {
       { id: 'employees', labelAr: 'سجل العاملين', labelEn: 'Employees Directory', icon: Users, moduleKey: 'employees' },
     ],
     opening_balances: [
-      { id: 'opening_balances', labelAr: 'مركز الأرصدة الافتتاحية', labelEn: 'Opening Balances Hub', icon: Scale, moduleKey: 'opening_balances' },
+      { id: 'ob_safes', labelAr: 'الخزائن', labelEn: 'Safes', icon: Coins, moduleKey: 'ob_safes' },
+      { id: 'ob_banks', labelAr: 'البنوك والقروض', labelEn: 'Banks & Loans', icon: Landmark, moduleKey: 'ob_banks' },
+      { id: 'ob_cheques', labelAr: 'الشيكات', labelEn: 'Cheques', icon: Receipt, moduleKey: 'ob_cheques' },
+      { id: 'ob_raw_materials', labelAr: 'الخامات', labelEn: 'Raw Materials', icon: Boxes, moduleKey: 'ob_raw_materials' },
+      { id: 'ob_wip_liquids', labelAr: 'السوائل (WIP)', labelEn: 'WIP & Liquids', icon: FlaskConical, moduleKey: 'ob_wip_liquids' },
+      { id: 'ob_finished_goods', labelAr: 'المنتج التام', labelEn: 'Finished Goods', icon: PackageCheck, moduleKey: 'ob_finished_goods' },
+      { id: 'ob_clients', labelAr: 'العملاء', labelEn: 'Clients', icon: Users, moduleKey: 'ob_clients' },
+      { id: 'ob_suppliers', labelAr: 'الموردون', labelEn: 'Suppliers', icon: Building2, moduleKey: 'ob_suppliers' },
+      { id: 'ob_staff_custodies', labelAr: 'العهد والسلف', labelEn: 'Custodies', icon: Wallet, moduleKey: 'ob_staff_custodies' },
+      { id: 'ob_balance_sheet', labelAr: 'الميزانية والإقفال', labelEn: 'BS & Closing', icon: Scale, moduleKey: 'ob_balance_sheet' },
     ],
   };
 
@@ -1029,7 +1067,9 @@ export default function App() {
 
   const navItems = currentModuleNavItems
     .filter((item) => {
-      if (item.id === 'opening_balances') return canSeeOpeningBalances;
+      if (isOpeningRouteTab(item.id)) {
+        return canSeeOpeningBalances && assignedOpeningRouteTabIds.includes(item.id);
+      }
       if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
       return effectivePermissions.modules[item.moduleKey] !== false;
     })
@@ -1065,7 +1105,9 @@ export default function App() {
         };
       })
       .filter((item) => {
-        if (item.id === 'opening_balances') return canSeeOpeningBalances;
+        if (isOpeningRouteTab(item.id)) {
+          return canSeeOpeningBalances && assignedOpeningRouteTabIds.includes(item.id);
+        }
         if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
         return effectivePermissions.modules[item.moduleKey] !== false;
       })
@@ -1083,6 +1125,8 @@ export default function App() {
         ? 'orders'
         : resolvedModule === 'finance'
         ? 'cash_safes'
+        : resolvedModule === 'opening_balances'
+        ? (assignedOpeningRouteTabIds[0] || 'ob_safes')
         : 'dashboard';
     const isFallbackPermitted = permittedNav.some((t) => t.id === defaultFallback);
 
@@ -1206,6 +1250,7 @@ export default function App() {
         onToggleLanguage={toggleLanguage}
         headerAlerts={headerAlerts}
         canSeeOpeningBalances={canSeeOpeningBalances}
+        assignedOpeningDomainIds={assignedOpeningDomainIds}
       />
 
       {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (
@@ -1823,7 +1868,8 @@ export default function App() {
                         ...(MODULE_NAV_DEFINITIONS.purchases || []),
                         ...(MODULE_NAV_DEFINITIONS.production || []),
                         ...(MODULE_NAV_DEFINITIONS.finance || []),
-                        ...(MODULE_NAV_DEFINITIONS.sales || [])
+                        ...(MODULE_NAV_DEFINITIONS.sales || []),
+                        ...(MODULE_NAV_DEFINITIONS.opening_balances || []),
                       ];
                       const item = allNavItems.find((n) => n.id === tabId);
                       handleOpenScopedMatrix('tab', item?.moduleKey || tabId);
@@ -1849,6 +1895,7 @@ export default function App() {
                     onUpdateDefaultTab={handleUpdateUserDefaultTab}
                     onOpenQrScanner={() => setIsQrScannerOpen(true)}
                     canSeeOpeningBalances={canSeeOpeningBalances}
+                    assignedOpeningDomainIds={assignedOpeningDomainIds}
                     openingBalancesConfig={openingBalancesConfig}
                   />
                 )}
@@ -2171,9 +2218,10 @@ export default function App() {
               />
             )}
 
-            {/* Go-Live Opening Balances Hub (#opening_balances — Admin / Delegated Only) */}
-            {activeTab === 'opening_balances' && canSeeOpeningBalances && (
+            {/* Go-Live Opening Balances Hub (#ob_* sidebar tabs — Admin / Delegated Only) */}
+            {canSeeOpeningBalances && isOpeningRouteTab(activeTab) && fromOpeningRouteTabId(activeTab) && (
               <OpeningBalancesHub
+                activeDomainId={fromOpeningRouteTabId(activeTab)}
                 currentUser={currentUser}
                 openingConfig={openingBalancesConfig}
               />

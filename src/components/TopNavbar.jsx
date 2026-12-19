@@ -20,6 +20,7 @@ import {
   Layers,
   CheckCircle2,
   Scale,
+  Wallet,
   FileText,
   Workflow,
   AlertOctagon,
@@ -69,6 +70,7 @@ import {
   reconcilePendingActions,
   playNotificationSound
 } from '../utils/notificationEngine';
+import { OPENING_BALANCE_TABS, toOpeningRouteTabId } from '../utils/openingBalancesSchema';
 import { optInOneSignalPush, syncOneSignalDevicesWithFirestore } from '../utils/oneSignalEngine';
 
 // =========================================================================
@@ -89,6 +91,7 @@ export default function TopNavbar({
   onToggleLanguage = null,
   headerAlerts = null,
   canSeeOpeningBalances = false,
+  assignedOpeningDomainIds = [],
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -436,31 +439,48 @@ export default function TopNavbar({
       tabs: []
     },
     ...(canSeeOpeningBalances
-      ? [
-          {
-            id: 'opening_balances',
-            labelAr: 'الأرصدة الافتتاحية',
-            labelEn: 'Opening Balances',
-            icon: Scale,
-            defaultTab: 'opening_balances',
-            status: 'active',
-            tabs: [
-              {
-                id: 'opening_balances',
-                moduleKey: 'opening_balances',
-                labelAr: 'مركز الأرصدة الافتتاحية',
-                labelEn: 'Opening Balances Hub',
-                icon: Scale,
-              },
-            ],
-          },
-        ]
+      ? (() => {
+          const obIcons = {
+            safes: Coins,
+            banks: Landmark,
+            cheques: Receipt,
+            raw_materials: Boxes,
+            wip_liquids: FlaskConical,
+            finished_goods: PackageCheck,
+            clients: Users,
+            suppliers: Building2,
+            staff_custodies: Wallet,
+            balance_sheet: Scale,
+          };
+          const permittedObTabs = OPENING_BALANCE_TABS.filter((t) =>
+            assignedOpeningDomainIds.includes(t.id)
+          ).map((t) => ({
+            id: toOpeningRouteTabId(t.id),
+            moduleKey: 'opening_balances',
+            labelAr: t.shortLabelAr,
+            labelEn: t.shortLabelEn,
+            icon: obIcons[t.id] || Scale,
+          }));
+          return [
+            {
+              id: 'opening_balances',
+              labelAr: 'الأرصدة الافتتاحية',
+              labelEn: 'Opening Balances',
+              icon: Scale,
+              defaultTab: permittedObTabs[0]?.id || 'ob_safes',
+              status: 'active',
+              tabs: permittedObTabs,
+            },
+          ];
+        })()
       : []),
   ];
 
   const isTabPermitted = (tab) => {
+    if (tab.id === 'opening_balances' || String(tab.id).startsWith('ob_')) {
+      return canSeeOpeningBalances && (tab.id === 'opening_balances' || assignedOpeningDomainIds.some((d) => toOpeningRouteTabId(d) === tab.id));
+    }
     if (isGeneralAdmin) return true;
-    if (tab.id === 'opening_balances') return canSeeOpeningBalances;
     if (!effectivePermissions?.modules) return true;
     const key = tab.moduleKey || tab.id;
     return effectivePermissions.modules[key] !== false;

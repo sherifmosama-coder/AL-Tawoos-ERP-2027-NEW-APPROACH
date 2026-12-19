@@ -38,6 +38,16 @@ export const TAB_ALLOWED_PARAMS = {
   sales_invoicing: ['subTab', 'subSubTab', 'highlight', 'orderId'],
   fg_inward: ['palletId', 'mobileGate', 'highlight'],
   opening_balances: ['subTab', 'recordId', 'highlight', 'mobileCount'],
+  ob_safes: ['recordId', 'highlight', 'mobileCount'],
+  ob_banks: ['recordId', 'highlight', 'mobileCount'],
+  ob_cheques: ['recordId', 'highlight', 'mobileCount'],
+  ob_raw_materials: ['recordId', 'highlight', 'mobileCount'],
+  ob_wip_liquids: ['recordId', 'highlight', 'mobileCount'],
+  ob_finished_goods: ['recordId', 'highlight', 'mobileCount'],
+  ob_clients: ['recordId', 'highlight', 'mobileCount'],
+  ob_suppliers: ['recordId', 'highlight', 'mobileCount'],
+  ob_staff_custodies: ['recordId', 'highlight', 'mobileCount'],
+  ob_balance_sheet: ['recordId', 'highlight', 'mobileCount'],
 };
 
 const DEFAULT_ALLOWED_PARAMS = ['highlight'];
