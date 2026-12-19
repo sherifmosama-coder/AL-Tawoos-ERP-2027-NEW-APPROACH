@@ -1363,15 +1363,33 @@ export function buildInvoiceDocumentModel({
     client?.tradeNameEn || client?.nameEn || client?.name || order.clientName || '—';
   const rawBranchName =
     matchedBranch?.nameAr || matchedBranch?.name || order.branchName || '';
-  const rawAddress =
-    matchedBranch?.address || order.shippingAddress || client?.address || '';
+  const rawRegion = String(
+    matchedBranch?.region || order.region || client?.region || ''
+  ).trim();
+  const rawAddress = String(
+    matchedBranch?.address || order.shippingAddress || order.deliveryAddress || client?.address || ''
+  ).trim();
+  const rawContactPerson = String(
+    matchedBranch?.contactPerson || order.contactPerson || client?.contactPerson || ''
+  ).trim();
+  const rawPhone = String(
+    matchedBranch?.phone ||
+      (Array.isArray(matchedBranch?.phones) ? matchedBranch.phones[0] : '') ||
+      order.contactPhone ||
+      client?.phone ||
+      (Array.isArray(client?.phones) ? client.phones[0] : '') ||
+      ''
+  ).trim();
 
   const buyer = effectiveCashSales
     ? {
         nameAr: 'بيع نقدي',
         nameEn: 'Cash Sales',
         branchName: '',
+        region: '',
         address: '',
+        contactPerson: '',
+        phone: '',
         taxCard: '',
         commercialRegister: '',
         isCashSalesMasked: true,
@@ -1380,7 +1398,10 @@ export function buildInvoiceDocumentModel({
         nameAr: rawBuyerNameAr,
         nameEn: rawBuyerNameEn,
         branchName: rawBranchName,
+        region: rawRegion,
         address: rawAddress,
+        contactPerson: rawContactPerson,
+        phone: rawPhone,
         taxCard: rawClientTaxCard,
         commercialRegister: String(
           client?.commercialRegister || client?.crNumber || ''

@@ -111,3 +111,33 @@ test('Tax Invoice printout renders trimmed % on manual/contract/promo rows and d
   assert.match(html, /net-after-discount-val">90\.00</);
   assert.match(html, /net-after-discount-val">900\.00</);
 });
+
+test('DN Buyer box displays compact Region — Address and Contact • Phone while Tax Invoice omits Contact/Phone', () => {
+  const buyer = {
+    nameAr: 'عميل تجريبي',
+    branchName: 'الفرع الرئيسي',
+    region: 'فيصل',
+    address: 'ش الثلاثيني',
+    contactPerson: 'ا/ عيد',
+    phone: '01006700017',
+    taxCard: '123-456-789',
+  };
+
+  const dnHtml = renderInvoiceDocumentHtml(
+    { docType: 'DeliveryNote', serialNo: '1043', buyer, lines: [], totals: {} },
+    {},
+    { lang: 'ar' }
+  );
+  assert.match(dnHtml, /فيصل — ش الثلاثيني/);
+  assert.match(dnHtml, /المسؤول:<\/span> ا\/ عيد/);
+  assert.match(dnHtml, /01006700017/);
+
+  const taxHtml = renderInvoiceDocumentHtml(
+    { docType: 'Tawoos', serialNo: '5011', buyer, lines: [], totals: {} },
+    {},
+    { lang: 'ar' }
+  );
+  assert.doesNotMatch(taxHtml, /المسؤول:/);
+  assert.doesNotMatch(taxHtml, /01006700017/);
+  assert.match(taxHtml, /123-456-789/);
+});

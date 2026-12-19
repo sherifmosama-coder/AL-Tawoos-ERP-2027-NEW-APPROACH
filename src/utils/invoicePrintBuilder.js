@@ -222,6 +222,8 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     crNum: isAr ? 'السجل التجاري' : 'Commercial Reg #',
     branch: isAr ? 'الفرع' : 'Branch',
     address: isAr ? 'العنوان' : 'Address',
+    contact: isAr ? 'المسؤول' : 'Contact',
+    phone: isAr ? 'الهاتف' : 'Phone',
     item: isAr ? 'الصنف / الوصف' : 'Product / Description',
     barcode: isAr ? 'الباركود' : 'Barcode',
     unit: isAr ? 'الوحدة' : 'Unit',
@@ -910,7 +912,26 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
         <div class="info-card-body">
           <div class="val" style="font-size:13px; margin-bottom:4px;">${escapeHtml(buyerName)}</div>
           ${buyer.branchName ? `<div><span class="lbl">${labels.branch}:</span> ${escapeHtml(buyer.branchName)}</div>` : ''}
-          ${buyer.address ? `<div><span class="lbl">${labels.address}:</span> ${escapeHtml(buyer.address)}</div>` : ''}
+          ${
+            isDN
+              ? (() => {
+                  const locText = [buyer.region, buyer.address].filter(Boolean).join(' — ');
+                  const contactParts = [];
+                  if (buyer.contactPerson) {
+                    contactParts.push(`<span class="lbl">${labels.contact}:</span> ${escapeHtml(buyer.contactPerson)}`);
+                  }
+                  if (buyer.phone) {
+                    contactParts.push(`<span class="lbl">${labels.phone}:</span> <span class="val ltr-num">${escapeHtml(buyer.phone)}</span>`);
+                  }
+                  return `
+                    ${locText ? `<div><span class="lbl">${labels.address}:</span> ${escapeHtml(locText)}</div>` : ''}
+                    ${contactParts.length > 0 ? `<div>${contactParts.join(' &bull; ')}</div>` : ''}
+                  `;
+                })()
+              : buyer.address
+                ? `<div><span class="lbl">${labels.address}:</span> ${escapeHtml(buyer.address)}</div>`
+                : ''
+          }
           ${!isDN && buyer.taxCard ? `<div><span class="lbl">${labels.taxReg}:</span> <span class="val ltr-num">${escapeHtml(buyer.taxCard)}</span></div>` : ''}
           ${!isDN && buyer.commercialRegister ? `<div><span class="lbl">${labels.crNum}:</span> <span class="val ltr-num">${escapeHtml(buyer.commercialRegister)}</span></div>` : ''}
         </div>
