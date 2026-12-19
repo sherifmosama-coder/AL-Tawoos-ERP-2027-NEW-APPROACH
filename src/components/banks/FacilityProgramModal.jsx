@@ -317,7 +317,7 @@ export default function FacilityProgramModal({
               <button
                 type="button"
                 onClick={handleNewFromScratch}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{isAr ? 'من الصفر' : 'From Scratch'}</span>
@@ -600,6 +600,7 @@ export default function FacilityProgramModal({
                 </label>
                 <input
                   type="number"
+                  placeholder="0"
                   min="1"
                   value={draft.defaultTenorMonths ?? 12}
                   onChange={(e) => {
@@ -649,6 +650,7 @@ export default function FacilityProgramModal({
                 </label>
                 <input
                   type="number"
+                  placeholder="0"
                   min="1"
                   max="31"
                   value={draft.monthlyPaymentDay ?? (draft.facilityType === 'overdraft' ? 28 : 1)}
@@ -703,7 +705,7 @@ export default function FacilityProgramModal({
                 type="button"
                 disabled={isSaving}
                 onClick={handleSaveAndAssign}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
               >
                 <Landmark className="h-3.5 w-3.5" />
                 <Check className="h-3.5 w-3.5" />

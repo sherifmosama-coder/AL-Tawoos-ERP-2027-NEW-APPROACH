@@ -745,7 +745,7 @@ export default function NotificationControlCenter({ currentUser }) {
                           <p className="font-extrabold text-slate-900 flex items-center gap-1.5">
                             <span>{isAr ? (user.nameAr || user.name) : user.name}</span>
                             {isCurrent && (
-                              <span className="px-1.5 py-0.2 bg-emerald-500 text-white rounded text-[9px] font-black">
+                              <span className="px-1.5 py-0.2 bg-emerald-500 text-white rounded text-[10px] font-black">
                                 {isAr ? 'أنت' : 'You'}
                               </span>
                             )}

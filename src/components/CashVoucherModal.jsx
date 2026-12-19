@@ -1198,7 +1198,7 @@ export default function CashVoucherModal({
   if (!isOpen || !safe) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-3xl overflow-hidden my-auto max-h-[92vh] flex flex-col ${isAr ? 'text-right' : 'text-left'}`}>
         
         {/* Modal Header: Inheriting Safe Color Code with Distinct Direction Indicator */}
@@ -1351,6 +1351,7 @@ export default function CashVoucherModal({
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     step="0.01"
                     min="0.01"
                     value={exchangeRate}
@@ -1457,7 +1458,7 @@ export default function CashVoucherModal({
 
                       <div className="flex items-center justify-between text-[10px] mt-0.5">
                         {isNegative ? (
-                          <span className="px-1.5 py-0.2 rounded font-black text-[9px] bg-amber-200 text-amber-900">
+                          <span className="px-1.5 py-0.2 rounded font-black text-[10px] bg-amber-200 text-amber-900">
                             {isAr ? 'فكة مرتدة' : 'Change'}
                           </span>
                         ) : (
@@ -1753,7 +1754,7 @@ export default function CashVoucherModal({
                                   : 'No unpaid invoices/DNs found for this client (you may proceed on account or switch to Advance Payment).')}
                           </p>
                         ) : (
-                          <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                          <div className="max-h-52 overflow-y-auto space-y-1.5 pe-1">
                             {filteredClientInvoices.map((inv) => {
                               const isSelected = selectedClientInvoices[inv.id] !== undefined;
                               const isDN = inv.docType === DOC_TYPES.DELIVERY_NOTE;
@@ -1804,7 +1805,7 @@ export default function CashVoucherModal({
                                       </span>
                                       {inv.dueDate && (
                                         <span
-                                          className={`px-1.5 py-0.2 rounded text-[9.5px] font-mono font-bold border ${
+                                          className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold border ${
                                             inv.isOverdue
                                               ? 'bg-rose-50 text-rose-700 border-rose-200'
                                               : 'bg-sky-50 text-sky-700 border-sky-200'
@@ -1825,7 +1826,7 @@ export default function CashVoucherModal({
                                         </strong>
                                       </div>
                                       {inv.paidAmount > 0 && (
-                                        <div className="text-[9.5px] text-emerald-700 font-mono">
+                                        <div className="text-[10px] text-emerald-700 font-mono">
                                           {isAr ? 'مدفوع:' : 'Paid:'} {inv.paidAmount.toLocaleString()} / {inv.grandTotal.toLocaleString()}
                                         </div>
                                       )}
@@ -1833,6 +1834,7 @@ export default function CashVoucherModal({
                                     {isSelected && (
                                       <input
                                         type="number"
+                                        placeholder="0"
                                         step="0.01"
                                         min="0.01"
                                         max={inv.remainingAmount}
@@ -1904,6 +1906,7 @@ export default function CashVoucherModal({
                                         <div className="flex items-center gap-1">
                                           <input
                                             type="number"
+                                            placeholder="0"
                                             step="0.01"
                                             value={enteredVal}
                                             onChange={(e) =>
@@ -1915,7 +1918,7 @@ export default function CashVoucherModal({
                                             className="w-24 px-2 py-1 text-end font-mono font-bold border border-violet-300 rounded-lg bg-white text-violet-900"
                                           />
                                           {Math.abs(variance) >= 0.01 && (
-                                            <span className="text-[9px] font-bold text-rose-600 font-mono">
+                                            <span className="text-[10px] font-bold text-rose-600 font-mono">
                                               ({variance > 0 ? `+${variance}` : variance})
                                             </span>
                                           )}
@@ -2106,6 +2109,7 @@ export default function CashVoucherModal({
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     value={vatRate}
                     onChange={(e) => setVatRate(e.target.value)}
                     className="w-full px-2.5 py-1.5 border border-purple-200 rounded-lg text-xs font-mono bg-white"
@@ -2120,6 +2124,7 @@ export default function CashVoucherModal({
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     value={withholdingRate}
                     onChange={(e) => setWithholdingRate(e.target.value)}
                     className="w-full px-2.5 py-1.5 border border-purple-200 rounded-lg text-xs font-mono bg-white"
@@ -2271,7 +2276,7 @@ export default function CashVoucherModal({
 
         {/* Two-Step Draft Prompt Modal when Banknotes Unaligned / Insufficient on Outflow */}
         {draftPrompt.step > 0 && (
-          <div className="fixed inset-0 z-60 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-60 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
             <div
               dir={isAr ? 'rtl' : 'ltr'}
               className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
@@ -2321,7 +2326,7 @@ export default function CashVoucherModal({
                     <button
                       type="button"
                       onClick={() => setDraftPrompt((p) => ({ ...p, step: 2 }))}
-                      className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold cursor-pointer shadow-sm"
+                      className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-extrabold cursor-pointer shadow-sm"
                     >
                       {isAr ? 'نعم، حفظ كمسودة' : 'Yes, Save as Draft'}
                     </button>
@@ -2427,7 +2432,7 @@ export default function CashVoucherModal({
 
         {/* Quick Add Account Modal */}
         {quickAccountModal.isOpen && (
-          <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
             <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden my-auto max-h-[90vh] flex flex-col ${isAr ? 'text-right' : 'text-left'}`}>
               <div className="bg-slate-900 px-5 py-3.5 text-white flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2">

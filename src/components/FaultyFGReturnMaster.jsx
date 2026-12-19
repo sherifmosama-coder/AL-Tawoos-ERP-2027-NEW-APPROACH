@@ -1425,7 +1425,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <button
                     type="button"
                     onClick={() => setStatusFilter('received_on_floor')}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'received_on_floor' ? 'bg-blue-600 text-white shadow-xs' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'received_on_floor' ? 'bg-brand-600 text-white shadow-xs' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
                   >
                     {isAr ? `في عهدة الصالة (${metrics.onFloor})` : `On Floor (${metrics.onFloor})`}
                   </button>
@@ -1753,7 +1753,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                                 setResolutionNotes('');
                                 setShowResolveModal(true);
                               }}
-                              className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold shadow-xs transition cursor-pointer"
+                              className="px-2 py-1 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-[11px] font-bold shadow-xs transition cursor-pointer"
                               title={isAr ? 'توثيق المعالجة (تشغيل أو تخريد)' : 'Resolve: Rework or Scrap'}
                             >
                               {isAr ? 'تسجيل المعالجة' : 'Resolve'}
@@ -1774,7 +1774,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 4. MODAL: CREATE NEW RETURN VOUCHER (MULTI-PRODUCT STAGING)               */}
       {/* ========================================================================= */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
             <div className={`p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between ${editingVoucher ? 'bg-blue-50/80' : 'bg-slate-50/80'}`}>
@@ -2287,7 +2287,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className={`px-5 py-2 text-white rounded-xl font-bold shadow-xs hover:shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50 ${editingVoucher ? 'bg-blue-600 hover:bg-blue-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+                    className={`px-5 py-2 text-white rounded-xl font-bold shadow-xs hover:shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50 ${editingVoucher ? 'bg-brand-600 hover:bg-brand-700' : 'bg-rose-600 hover:bg-rose-700'}`}
                   >
                     {isSubmitting ? (
                       <span>{isAr ? 'جاري الحفظ...' : 'Saving...'}</span>
@@ -2309,7 +2309,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 5. MODAL: THERMAL ROLLED LABEL PRINTING & PAGE SETUP                      */}
       {/* ========================================================================= */}
       {showPrintModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden text-xs">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between">
@@ -2377,6 +2377,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       <label className="block text-slate-700 font-bold mb-1">{isAr ? 'العرض (mm)' : 'Width (mm)'}</label>
                       <input
                         type="number"
+                        placeholder="0"
                         min="20"
                         max="120"
                         value={thermalConfig.widthMm}
@@ -2389,6 +2390,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       <label className="block text-slate-700 font-bold mb-1">{isAr ? 'الارتفاع (mm)' : 'Height (mm)'}</label>
                       <input
                         type="number"
+                        placeholder="0"
                         min="20"
                         max="150"
                         value={thermalConfig.heightMm}
@@ -2413,6 +2415,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       <label className="block text-slate-700 font-bold mb-1">{isAr ? 'فاصل الحساس (Gap)' : 'Sensor Gap'}</label>
                       <input
                         type="number"
+                        placeholder="0"
                         min="0"
                         max="10"
                         step="0.5"
@@ -2713,7 +2716,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 7. MODAL: CONFIRM FLOOR RECEIPT (HANDSHAKE)                               */}
       {/* ========================================================================= */}
       {showConfirmModal && activeVoucher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden text-xs">
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-amber-50/80 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -2817,7 +2820,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 8. MODAL: RESOLVE RETURN (REWORK / SCRAP)                                 */}
       {/* ========================================================================= */}
       {showResolveModal && activeVoucher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden text-xs">
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-blue-50/80 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -2899,7 +2902,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   type="button"
                   onClick={handleResolveVoucher}
                   disabled={isResolving}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
                   <span>{isResolving ? (isAr ? 'جاري الإغلاق...' : 'Closing...') : (isAr ? 'إغلاق وتوثيق الإجراء' : 'Close Voucher')}</span>
@@ -2914,7 +2917,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 9. MODAL: FULL VOUCHER DETAILS VIEW                                       */}
       {/* ========================================================================= */}
       {showDetailsModal && activeVoucher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden text-xs">
             {/* Header */}
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between">

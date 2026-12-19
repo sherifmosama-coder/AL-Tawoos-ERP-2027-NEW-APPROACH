@@ -244,7 +244,7 @@ export default function FacilitiesAndFundsConfigSection({
             <button
               type="button"
               onClick={handleNewFromScratch}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>{isAr ? 'برنامج جديد من الصفر' : 'New From Scratch'}</span>
@@ -508,6 +508,7 @@ export default function FacilitiesAndFundsConfigSection({
                 </label>
                 <input
                   type="number"
+                  placeholder="0"
                   min="1"
                   disabled={!canEditConfig}
                   value={draft.defaultTenorMonths ?? 12}
@@ -559,6 +560,7 @@ export default function FacilitiesAndFundsConfigSection({
                 </label>
                 <input
                   type="number"
+                  placeholder="0"
                   min="1"
                   max="31"
                   disabled={!canEditConfig}

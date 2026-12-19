@@ -1105,7 +1105,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                             </span>
                           )}
                           {sku.reorderLevel > 0 && (
-                            <div className="text-[9px] font-mono text-slate-400 mt-0.5">
+                            <div className="text-[10px] font-mono text-slate-400 mt-0.5">
                               Min: {fmtNum(sku.reorderLevel, 0)}
                             </div>
                           )}
@@ -1367,17 +1367,17 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                     <div className="font-mono font-extrabold text-slate-800 truncate flex items-center gap-1.5">
                                                       <span>{pal.palletId}</span>
                                                       {pal.isReturnPallet && (
-                                                        <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                                        <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
                                                           {isAr ? 'مرتجع' : 'RET'}
                                                         </span>
                                                       )}
                                                       {pal.lotType === 'opening' && (
-                                                        <span className="px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
+                                                        <span className="px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                                                           OB
                                                         </span>
                                                       )}
                                                       {pal.lotType === 'stocktake' && (
-                                                        <span className="px-1 py-0.5 rounded bg-teal-100 text-teal-800 text-[9px] font-bold">
+                                                        <span className="px-1 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">
                                                           {isAr ? 'جرد' : 'ST'}
                                                         </span>
                                                       )}
@@ -1387,7 +1387,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                       {pal.batchRangeDisplay ? `Batch: ${pal.batchRangeDisplay}` : pal.acceptedAt || '—'}
                                                     </div>
                                                     {Number(pal.costPerLarge || 0) > 0 && (
-                                                      <div className="text-[9px] font-mono font-bold text-indigo-700">
+                                                      <div className="text-[10px] font-mono font-bold text-indigo-700">
                                                         {fmtNum(pal.costPerLarge, 2)} {isAr ? `ج.م/${sku.largeUnitName}` : `EGP/${sku.largeUnitName}`}
                                                       </div>
                                                     )}
@@ -1396,7 +1396,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                     <div className={`font-extrabold ${isDepleted ? 'text-slate-400' : 'text-emerald-700'}`}>
                                                       {fmtNum(remLarge)} / {fmtNum(pal.qtyLarge)} {sku.largeUnitName}
                                                     </div>
-                                                    <div className="text-[9px] text-slate-500">
+                                                    <div className="text-[10px] text-slate-500">
                                                       {fmtNum(pal.qtySmall, 0)} {sku.smallUnit}
                                                       {Number(pal.dispatchedQtyLarge || 0) > 0 && (
                                                         <span className="ms-1 text-amber-700">
@@ -1470,6 +1470,8 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       {/* IMAGE PREVIEW LIGHTBOX */}
       {imagePreview && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setImagePreview(null)}
         >
@@ -1503,7 +1505,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
 
       {/* KARDEX MOVEMENT LEDGER MODAL */}
       {kardexTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 print:static print:bg-white print:p-0">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 print:static print:bg-white print:p-0">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden print:shadow-none print:border-none print:max-h-none">
             {/* Modal Header */}
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 print:bg-white print:text-slate-900 print:border-b-2 print:border-slate-900">

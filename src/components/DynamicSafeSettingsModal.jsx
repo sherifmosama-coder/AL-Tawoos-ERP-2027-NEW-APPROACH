@@ -16,7 +16,7 @@ import { doc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase.js';
 
 const SAFE_COLORS = [
-  { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-blue-600', ringClass: 'ring-blue-500' },
+  { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-brand-600', ringClass: 'ring-blue-500' },
   { id: 'emerald', nameAr: 'أخضر زمردي', nameEn: 'Emerald Green', bgClass: 'bg-emerald-600', ringClass: 'ring-emerald-500' },
   { id: 'amber', nameAr: 'كهرماني ذهبي', nameEn: 'Golden Amber', bgClass: 'bg-amber-600', ringClass: 'ring-amber-500' },
   { id: 'purple', nameAr: 'بنفسجي ملكي', nameEn: 'Imperial Purple', bgClass: 'bg-purple-600', ringClass: 'ring-purple-500' },
@@ -135,7 +135,7 @@ export default function DynamicSafeSettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden transition-all my-auto max-h-[92vh] flex flex-col text-start">
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
@@ -252,6 +252,7 @@ export default function DynamicSafeSettingsModal({
                           </label>
                           <input
                             type="number"
+                            placeholder="0"
                             min="0"
                             step="any"
                             defaultValue={safe.maxSafetyLimit || 100000}

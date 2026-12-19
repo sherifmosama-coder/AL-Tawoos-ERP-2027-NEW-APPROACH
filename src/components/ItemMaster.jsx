@@ -1663,7 +1663,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
       {/* 2-Step Wizard Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             {/* Sticky Modal Header & Step Indicator */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex flex-wrap items-center justify-between gap-3 pb-3 mb-5 border-b border-slate-100">
@@ -2259,7 +2259,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                               title={isAr ? p.labelAr : p.labelEn}
                                             >
                                               <span className="w-5 h-5 rounded-full border border-black/10 shadow-2xs" style={{ backgroundColor: p.color }} />
-                                              <span className="text-[9px] font-bold text-slate-600 truncate max-w-full">
+                                              <span className="text-[10px] font-bold text-slate-600 truncate max-w-full">
                                                 {isAr ? p.labelAr.split(' ')[0] : p.labelEn.split(' ')[0]}
                                               </span>
                                             </button>
@@ -2540,7 +2540,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                               {/* Optional Batch & Expiry */}
                               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-emerald-100">
                                 <div>
-                                  <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                     {isAr ? 'رقم تشغيلة / لوط المورد (اختياري):' : 'Batch / Lot # (Optional):'}
                                   </label>
                                   <input
@@ -2552,7 +2552,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                   />
                                 </div>
                                 <div>
-                                  <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                     {isAr ? 'تاريخ الإنتاج (اختياري):' : 'Production Date:'}
                                   </label>
                                   <input
@@ -2563,7 +2563,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                   />
                                 </div>
                                 <div>
-                                  <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                     {isAr ? 'تاريخ الصلاحية (اختياري):' : 'Expiry Date:'}
                                   </label>
                                   <input
@@ -2679,7 +2679,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
       {/* DYNAMIC CATEGORY MANAGEMENT MODAL (GENERAL ADMIN ONLY) */}
       {showCategoryModal && isGeneralAdmin && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-5">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2779,6 +2779,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     required
                     disabled={Boolean(editingCatId)}
                     value={catFormData.id}
@@ -2851,6 +2852,8 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       {/* High-Resolution Image Lightbox Popover */}
       {imagePreviewModal && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-[99999] animate-in fade-in duration-150"
           onClick={() => setImagePreviewModal(null)}
         >

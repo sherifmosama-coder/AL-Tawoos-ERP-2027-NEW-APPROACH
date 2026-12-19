@@ -1569,7 +1569,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
       {/* PO Creation / Edit / Inspection Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             {/* Sticky Header */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
@@ -1825,6 +1825,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                               </label>
                               <input
                                 type="number"
+                                placeholder="0"
                                 step={line.allowFractions ? "0.001" : "1"}
                                 min={line.allowFractions ? "0.001" : "1"}
                                 disabled={isReadOnly}
@@ -2063,7 +2064,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                     <button
                       type="button"
                       onClick={() => handleSavePo('keep')}
-                      className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-bold cursor-pointer shadow-xs"
+                      className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-sm font-bold cursor-pointer shadow-xs"
                     >
                       {isAr ? `حفظ التعديلات (${formatVersionTag(getNextMajorVersion(editingPo?.version))})` : `Save Changes (${formatVersionTag(getNextMajorVersion(editingPo?.version))})`}
                     </button>
@@ -2105,7 +2106,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
       {/* General Admin Specs Decision Confirmation Dialog (High Z-Index Overlay) */}
       {specDecisionModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-[80] animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-[80] animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border-2 border-amber-300 space-y-4">
             <div className="flex items-center gap-2.5 text-amber-950 border-b border-amber-100 pb-3">
               <div className="p-2 bg-amber-100 rounded-xl text-amber-700">
@@ -2177,7 +2178,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
       {/* Localized Audit Trail & History Modal */}
       {auditPoData && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -2224,7 +2225,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
       {/* Ink-Friendly Clean Printable PO Modal */}
       {printPoData && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full p-8 shadow-2xl border border-slate-200 max-h-[95vh] overflow-y-auto">
             {/* Print Controls */}
             <div className="flex justify-between items-center pb-4 mb-6 border-b border-slate-200 no-print-area">

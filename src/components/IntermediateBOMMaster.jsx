@@ -1341,6 +1341,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                                 <div className="flex items-center justify-center gap-1">
                                                   <input
                                                     type="number"
+                                                    placeholder="0"
                                                     step="0.001"
                                                     min="0.001"
                                                     disabled={!canEdit}
@@ -1454,7 +1455,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
 
       {/* CREATE & EDIT INTERMEDIATE FORMULA MODAL */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4 my-6">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -1558,6 +1559,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                     <label className="block font-bold text-slate-700 mb-1">{isAr ? 'حجم التشغيلة *' : 'Batch Yield *'}</label>
                     <input
                       type="number"
+                      placeholder="0"
                       step="0.001"
                       min="0.001"
                       required
@@ -1595,7 +1597,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                         <span className="text-[10px] text-slate-400 font-normal">{isAr ? 'يلزم اعتماد المعمل قبل تشغيل طلمبة الرفع' : 'Gate lifting until QA passed'}</span>
                       </div>
                     </div>
-                    <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700 font-bold">
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700 font-bold">
                       {formData.needsQA ? 'QA Active' : 'QA Bypassed'}
                     </span>
                   </label>
@@ -1615,7 +1617,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                         <span className="text-[10px] text-slate-400 font-normal">{isAr ? 'تتبع برقم تانك تسلسلي وصورة للتانك' : 'Serial & photo tracking'}</span>
                       </div>
                     </div>
-                    <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-white border border-blue-200 text-blue-700 font-bold">
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-blue-200 text-blue-700 font-bold">
                       {formData.needsTankSerial ? 'Serialized' : 'Batch / Count'}
                     </span>
                   </label>
@@ -1810,6 +1812,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                             </label>
                             <input
                               type="number"
+                              placeholder="0"
                               step="0.001"
                               min="0.001"
                               required

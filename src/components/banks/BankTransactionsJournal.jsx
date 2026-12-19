@@ -598,7 +598,7 @@ export default function BankTransactionsJournal({
                     <button
                       type="button"
                       onClick={() => setFullModalState({ isOpen: true, mode: 'create', seed: null })}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>{isAr ? '+ قيد بنكي كامل' : '+ Full Entry'}</span>
@@ -931,7 +931,7 @@ export default function BankTransactionsJournal({
                             -{formatMoney(creditVal)}
                           </span>
                         )}
-                        <span className="text-[9px] font-mono text-slate-400 block">{tx.currency || 'EGP'}</span>
+                        <span className="text-[10px] font-mono text-slate-400 block">{tx.currency || 'EGP'}</span>
                       </td>
 
                       {/* Col 4: Description (excluding target) */}
@@ -942,12 +942,12 @@ export default function BankTransactionsJournal({
                         {(isFeeRow || isMirror) && (
                           <div className="flex flex-wrap items-center gap-1 mt-0.5">
                             {isFeeRow && (
-                              <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-purple-100 text-purple-800">
+                              <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-purple-100 text-purple-800">
                                 {isAr ? 'عمولة .2' : 'Fee .2'}
                               </span>
                             )}
                             {isMirror && (
-                              <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-cyan-100 text-cyan-800">
+                              <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-cyan-100 text-cyan-800">
                                 {isAr ? 'مقابل .3' : 'Mirror .3'}
                               </span>
                             )}
@@ -1281,7 +1281,7 @@ export default function BankTransactionsJournal({
 
       {/* Cancel / Reverse Reason Modal */}
       {reverseModal.tx && createPortal(
-        <div className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-xs">
           <form
             dir={isAr ? 'rtl' : 'ltr'}
             onSubmit={handleConfirmReverse}

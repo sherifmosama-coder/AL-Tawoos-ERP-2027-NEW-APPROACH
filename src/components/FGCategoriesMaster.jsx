@@ -360,7 +360,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
 
       {/* Add / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-extrabold text-sm text-slate-900">
@@ -397,6 +397,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     value={formData.sortOrder}
                     onChange={(e) => setFormData({ ...formData, sortOrder: e.target.value })}
                     required

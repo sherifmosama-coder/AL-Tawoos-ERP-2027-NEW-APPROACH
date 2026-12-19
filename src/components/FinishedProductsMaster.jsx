@@ -900,7 +900,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                 <button
                   type="button"
                   onClick={handleOpenCreate}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>{isAr ? 'تعريف منتج تام جديد' : 'Add New Product'}</span>
@@ -1329,7 +1329,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
       {/* DYNAMIC CATEGORY MANAGEMENT MODAL (GENERAL ADMIN ONLY) */}
       {showCategoryModal && isGeneralAdmin && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -1432,6 +1432,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="1"
                     required
                     value={catFormData.sortOrder}
@@ -1500,7 +1501,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
       {/* CREATE & EDIT PRODUCT MODAL */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4 my-6">
             {/* Modal Header */}
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
@@ -1778,6 +1779,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                     <label className="block font-extrabold text-blue-950 mb-1">{isAr ? 'معدل الشدة الافتراضي *' : 'Pack Ratio *'}</label>
                     <input
                       type="number"
+                      placeholder="0"
                       min="1"
                       required
                       value={formData.packagingRatio}
@@ -2094,6 +2096,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'الشدة المخصصة:' : 'Option Pack Ratio:'}</label>
                             <input
                               type="number"
+                              placeholder="0"
                               min="1"
                               value={opt.packagingRatio}
                               onChange={(e) => handlePackagingOptionChange(optIdx, 'packagingRatio', Number(e.target.value))}
@@ -2109,7 +2112,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                               <Boxes className="h-3.5 w-3.5 text-emerald-700" />
                               <span>{isAr ? 'تسجيل رصيد افتتاحي أولي (Opening Stock - اختياري):' : 'Initial Opening Stock (Optional):'}</span>
                             </span>
-                            <span className="text-[9px] font-bold text-emerald-800 bg-white px-2 py-0.2 rounded border border-emerald-200 font-mono">
+                            <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.2 rounded border border-emerald-200 font-mono">
                               OB FG Auto-Ingest
                             </span>
                           </div>
@@ -2183,7 +2186,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                           {/* Batch, Opening Cost & Auto-Populated Expiry Date */}
                           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1 border-t border-emerald-100">
                             <div>
-                              <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                 {isAr ? `تكلفة ${formData.largeUnitName} الافتتاحية (ج.م):` : `Opening Cost / ${formData.largeUnitName || 'Case'} (EGP):`}
                               </label>
                               <input
@@ -2199,14 +2202,14 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                 className="w-full p-1 border border-emerald-300 rounded bg-white text-xs font-mono font-bold text-emerald-950"
                               />
                               {Number(opt.openingQtyLarge || 0) > 0 && Number(opt.openingCostPerLarge || 0) > 0 && (
-                                <div className="text-[8px] font-mono font-bold text-emerald-800 mt-0.5">
+                                <div className="text-[10px] font-mono font-bold text-emerald-800 mt-0.5">
                                   {isAr ? 'الإجمالي:' : 'Total:'} {(Number(opt.openingQtyLarge) * Number(opt.openingCostPerLarge)).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
                                 </div>
                               )}
                             </div>
 
                             <div>
-                              <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                 {isAr ? 'رقم التشغيلة / اللوط (اختياري):' : 'Batch / Lot # (Optional):'}
                               </label>
                               <input
@@ -2219,7 +2222,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
 
                             <div>
-                              <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                 {isAr ? 'تاريخ الإنتاج:' : 'Production Date:'}
                               </label>
                               <input
@@ -2231,10 +2234,10 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
 
                             <div>
-                              <label className="block text-[9px] font-bold text-slate-500 mb-0.5 flex items-center justify-between">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5 flex items-center justify-between">
                                 <span>{isAr ? 'تاريخ الصلاحية (تلقائي):' : 'Expiry Date (Auto):'}</span>
                                 {opt.openingExpDate && (
-                                  <span className="text-[8px] font-bold text-emerald-800 bg-emerald-100 px-1 rounded">
+                                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1 rounded">
                                     +{formData.shelfLifeMonths}m
                                   </span>
                                 )}
@@ -2324,7 +2327,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   <span>{editingProductCode ? (isAr ? 'حفظ التعديلات' : 'Update Product') : (isAr ? 'حفظ وتكويد المنتج' : 'Save Product')}</span>
@@ -2338,6 +2341,8 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       {/* High-Resolution In-App Image Preview Lightbox / Popover */}
       {imagePreviewModal && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-[99999] animate-in fade-in duration-150"
           onClick={() => setImagePreviewModal(null)}
         >

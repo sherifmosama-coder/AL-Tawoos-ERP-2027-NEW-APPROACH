@@ -92,6 +92,8 @@ export default function GlobalCommentsDrawer() {
     <div className={`fixed inset-0 z-9999 flex ${isAr ? 'justify-start' : 'justify-end'} animate-in fade-in duration-200`}>
       {/* Backdrop */}
       <div
+        role="dialog"
+        aria-modal="true"
         className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
         onClick={() => setIsDrawerOpen(false)}
       />

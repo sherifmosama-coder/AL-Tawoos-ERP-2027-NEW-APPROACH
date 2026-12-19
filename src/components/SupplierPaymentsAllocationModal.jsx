@@ -341,7 +341,7 @@ export default function SupplierPaymentsAllocationModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-6xl w-full max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
@@ -562,7 +562,7 @@ export default function SupplierPaymentsAllocationModal({
                                       {src.ref}
                                     </span>
                                     {src.isInAdvanceGl && (
-                                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-bold">
+                                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-bold">
                                         {isAr ? 'مقدمة 1020407' : 'Adv 1020407'}
                                       </span>
                                     )}

@@ -471,6 +471,8 @@ export default function ClientManyToManySettlementModal({
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       dir={isAr ? 'rtl' : 'ltr'}
     >
@@ -762,6 +764,7 @@ export default function ClientManyToManySettlementModal({
                             {isChecked && (
                               <input
                                 type="number"
+                                placeholder="0"
                                 step="0.01"
                                 min="0"
                                 max={tx.availableAmount}
@@ -820,6 +823,7 @@ export default function ClientManyToManySettlementModal({
                             {isChecked && (
                               <input
                                 type="number"
+                                placeholder="0"
                                 step="0.01"
                                 min="0"
                                 max={v.availableAmount}
@@ -869,6 +873,7 @@ export default function ClientManyToManySettlementModal({
                             {isChecked && (
                               <input
                                 type="number"
+                                placeholder="0"
                                 step="0.01"
                                 min="0"
                                 max={avail}
@@ -924,6 +929,7 @@ export default function ClientManyToManySettlementModal({
                             {isChecked && (
                               <input
                                 type="number"
+                                placeholder="0"
                                 step="0.01"
                                 min="0"
                                 max={avail}
@@ -954,7 +960,7 @@ export default function ClientManyToManySettlementModal({
                         <div key={v.id} className="flex items-center justify-between text-[11px] bg-white/80 px-2.5 py-1.5 rounded-lg border border-amber-200/80">
                           <div>
                             <span className="font-mono font-bold text-slate-800">{v.id}</span>
-                            <span className="ms-2 px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                            <span className="ms-2 px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
                               {isAr ? 'بانتظار اعتماد الخزينة' : 'pending_approval'}
                             </span>
                           </div>
@@ -978,7 +984,7 @@ export default function ClientManyToManySettlementModal({
                           <div>
                             <span className="font-mono font-bold text-slate-800">{t.id}</span>
                             {t.chequeSerial && <span className="text-slate-500 ms-1.5">#{t.chequeSerial}</span>}
-                            <span className="ms-2 px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                            <span className="ms-2 px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
                               {t.status}
                             </span>
                           </div>
@@ -1079,7 +1085,7 @@ export default function ClientManyToManySettlementModal({
                                 <td className="py-2.5 px-2 text-center font-mono">
                                   <div className="text-[11px] font-bold text-slate-700">{inv.dueDate || '—'}</div>
                                   {inv.daysDelta !== null && inv.daysDelta < 0 && (
-                                    <span className="inline-block px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[9px] font-black">
+                                    <span className="inline-block px-1.5 py-0.2 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-black">
                                       {isAr ? `متأخر ${Math.abs(inv.daysDelta)} ي` : `${Math.abs(inv.daysDelta)}d overdue`}
                                     </span>
                                   )}
@@ -1091,6 +1097,7 @@ export default function ClientManyToManySettlementModal({
                                   {isChecked ? (
                                     <input
                                       type="number"
+                                      placeholder="0"
                                       step="0.01"
                                       min="0"
                                       max={inv.remainingAmount}

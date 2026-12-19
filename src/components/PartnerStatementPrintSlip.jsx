@@ -238,7 +238,7 @@ export default function PartnerStatementPrintSlip({
               <span>•</span>
               <span className="font-sans">{companyProfile.taxDistrict}</span>
             </div>
-            <p className="text-[9px] text-slate-500">{companyProfile.registeredAddress}</p>
+            <p className="text-[10px] text-slate-500">{companyProfile.registeredAddress}</p>
           </div>
 
           <div className="flex items-center gap-3">
@@ -249,7 +249,7 @@ export default function PartnerStatementPrintSlip({
                   alt="QR"
                   className="w-16 h-16 border border-slate-300 rounded p-0.5 bg-white"
                 />
-                <span className="text-[8.5px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
+                <span className="text-[10px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
               </div>
             )}
             <div className="text-end text-[10px] text-slate-500 space-y-0.5 font-mono shrink-0">
@@ -293,7 +293,7 @@ export default function PartnerStatementPrintSlip({
               <FileText className="h-3.5 w-3.5 text-indigo-700" />
               <span>{isAr ? 'المستندات الضريبية:' : 'Tax Docs:'}</span>
             </div>
-            <div className="flex items-center gap-2.5 font-mono text-[9px]">
+            <div className="flex items-center gap-2.5 font-mono text-[10px]">
               <span className="bg-white px-2 py-0.5 rounded border border-slate-300 text-slate-900">
                 {isAr ? 'فواتير:' : 'Invoices:'} <strong className="font-bold text-indigo-900">{taxSummary.invoicesCount}</strong> ({formatEGP(taxSummary.invoicesTotal)} {isAr ? 'ج.م' : 'EGP'})
               </span>
@@ -374,7 +374,7 @@ export default function PartnerStatementPrintSlip({
                           }`}>
                             #{tx.taxDocNumber}
                           </div>
-                          <div className="text-[8px] text-slate-600 font-bold">
+                          <div className="text-[10px] text-slate-600 font-bold">
                             {tx.taxDocType === 'credit_note'
                               ? (isAr ? 'إشعار دائن (خصم)' : 'Credit Note')
                               : tx.taxDocType === 'debit_note'
@@ -385,25 +385,25 @@ export default function PartnerStatementPrintSlip({
                             )}
                           </div>
                           {tx.taxDocDate && tx.taxDocDate !== tx.date && (
-                            <div className="text-[8px] text-slate-400 font-mono">
+                            <div className="text-[10px] text-slate-400 font-mono">
                               {tx.taxDocDate}
                             </div>
                           )}
                         </div>
                       ) : (
-                        <span className="text-slate-400 text-[9px] italic font-sans">
+                        <span className="text-slate-400 text-[10px] italic font-sans">
                           {isAr ? 'مستند داخلي' : 'Internal'}
                         </span>
                       )}
                     </td>
                     <td className="py-1.5 px-1.5 font-bold whitespace-nowrap">
                       {tx.typeLabel}
-                      {isRev && <span className="text-[8px] text-rose-600 font-bold ms-1 no-underline">({isAr ? 'ملغي' : 'Void'})</span>}
+                      {isRev && <span className="text-[10px] text-rose-600 font-bold ms-1 no-underline">({isAr ? 'ملغي' : 'Void'})</span>}
                     </td>
                     <td className="py-1.5 px-1.5 font-mono text-slate-700 whitespace-nowrap">
-                      <div className="font-bold text-[9px]">{tx.docNo}</div>
+                      <div className="font-bold text-[10px]">{tx.docNo}</div>
                       {tx.reference && tx.reference !== '—' && tx.reference !== tx.docNo && (
-                        <div className="text-[8px] text-slate-400">{tx.reference}</div>
+                        <div className="text-[10px] text-slate-400">{tx.reference}</div>
                       )}
                     </td>
                     <td className="py-1.5 px-1.5 text-slate-800 break-words max-w-[200px]">
@@ -459,7 +459,7 @@ export default function PartnerStatementPrintSlip({
           <div>
             <span className="text-slate-500 block mb-6">{isAr ? 'المحاسب' : 'Accountant'}</span>
             <div className="border-b border-dotted border-slate-400 w-3/4 mx-auto" />
-            <span className="text-[9px] text-slate-400 mt-1 block">
+            <span className="text-[10px] text-slate-400 mt-1 block">
               {currentUser?.name || currentUser?.nameAr || '—'}
             </span>
           </div>

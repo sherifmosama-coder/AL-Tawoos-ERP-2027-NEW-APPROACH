@@ -551,6 +551,8 @@ export default function TopNavbar({
               <>
                 {/* Mobile Backdrop */}
                 <div
+                  role="dialog"
+                  aria-modal="true"
                   className="fixed inset-0 bg-slate-900/25 backdrop-blur-2xs z-60 sm:hidden animate-in fade-in duration-150"
                   onClick={() => setOpenDropdown(null)}
                 />
@@ -692,6 +694,8 @@ export default function TopNavbar({
               <>
                 {/* Mobile Backdrop */}
                 <div
+                  role="dialog"
+                  aria-modal="true"
                   className="fixed inset-0 bg-slate-900/25 backdrop-blur-2xs z-60 sm:hidden animate-in fade-in duration-150"
                   onClick={() => setOpenDropdown(null)}
                 />
@@ -826,7 +830,7 @@ export default function TopNavbar({
                               setTimeout(() => setDeviceLinkFeedback(null), 4000);
                             }
                           }}
-                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold shrink-0 transition cursor-pointer shadow-xs flex items-center gap-1 disabled:opacity-50"
+                          className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-[10px] font-bold shrink-0 transition cursor-pointer shadow-xs flex items-center gap-1 disabled:opacity-50"
                         >
                           {isLinkingDevice ? <PeacockLoader size="xxs" inline variant="white" /> : null}
                           <span>{isLinkingDevice ? (isAr ? 'جاري الربط...' : 'Linking...') : (isAr ? 'ربط الآن' : 'Link Now')}</span>
@@ -1040,7 +1044,7 @@ export default function TopNavbar({
                   <ModIcon className={`h-3.5 w-3.5 shrink-0 ${isCurrent ? 'text-white' : isUpcoming ? 'text-slate-300' : 'text-brand-600'}`} />
                   <span>{isAr ? mod.labelAr : mod.labelEn}</span>
                   {isUpcoming && (
-                    <span className="text-[9px] font-semibold opacity-75">
+                    <span className="text-[10px] font-semibold opacity-75">
                       ({isAr ? 'قريباً' : 'Soon'})
                     </span>
                   )}
@@ -1120,7 +1124,7 @@ export default function TopNavbar({
 
       {/* iOS Safari Home Screen PWA Guide Modal */}
       {showIosGuideModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-100 flex items-center justify-center p-4 animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-100 flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 text-start animate-in zoom-in-95 duration-150 relative">
             <button
               type="button"
@@ -1197,7 +1201,7 @@ export default function TopNavbar({
 
       {/* General Permission Notice Modal (HTTPS / Denied) */}
       {permissionNoticeModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-100 flex items-center justify-center p-4 animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-100 flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 text-start animate-in zoom-in-95 duration-150 relative">
             <button
               type="button"

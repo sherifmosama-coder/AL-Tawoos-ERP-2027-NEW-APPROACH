@@ -495,7 +495,7 @@ export default function OpeningStockSeederModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div className="relative w-full max-w-6xl bg-white border border-slate-200 rounded-3xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
         {/* Modal Header */}
         <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-slate-50/70">
@@ -671,6 +671,7 @@ export default function OpeningStockSeederModal({
                     <div className="flex items-center gap-2">
                       <input
                         type="number"
+                        placeholder="0"
                         min="1"
                         value={fixedQty}
                         onChange={(e) => setFixedQty(Math.max(1, Number(e.target.value)))}
@@ -686,6 +687,7 @@ export default function OpeningStockSeederModal({
                         <span className="text-[10px] text-slate-400 font-bold block mb-1">{isAr ? 'الحد الأدنى (Min):' : 'Min:'}</span>
                         <input
                           type="number"
+                          placeholder="0"
                           min="1"
                           value={randomMinQty}
                           onChange={(e) => setRandomMinQty(Number(e.target.value))}
@@ -696,6 +698,7 @@ export default function OpeningStockSeederModal({
                         <span className="text-[10px] text-slate-400 font-bold block mb-1">{isAr ? 'الحد الأقصى (Max):' : 'Max:'}</span>
                         <input
                           type="number"
+                          placeholder="0"
                           min="1"
                           value={randomMaxQty}
                           onChange={(e) => setRandomMaxQty(Number(e.target.value))}
@@ -740,6 +743,7 @@ export default function OpeningStockSeederModal({
                     <div className="flex items-center gap-2">
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         min="0.01"
                         value={fixedPrice}
@@ -965,6 +969,7 @@ export default function OpeningStockSeederModal({
                           <td className="p-2">
                             <input
                               type="number"
+                              placeholder="0"
                               min="0"
                               value={r.qty}
                               onChange={(e) => handleMatrixCellChange(r.itemCode, r.suffix, 'qty', Math.max(0, Number(e.target.value)))}
@@ -987,6 +992,7 @@ export default function OpeningStockSeederModal({
                           <td className="p-2">
                             <input
                               type="number"
+                              placeholder="0"
                               step="0.01"
                               min="0"
                               value={r.unitCost}

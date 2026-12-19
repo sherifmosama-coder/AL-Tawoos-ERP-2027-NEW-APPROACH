@@ -280,7 +280,7 @@ export default function InterSafeTransferModal({
   const targetTheme = SAFE_THEMES[targetSafe?.color] || SAFE_THEMES.emerald;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <div
         className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden my-auto ${
           isAr ? 'text-right' : 'text-left'
@@ -567,7 +567,7 @@ export default function InterSafeTransferModal({
           <button
             type="submit"
             disabled={isSubmitting || isUploading || !isBanknoteBalanced || !isOverallSufficient || numAmount <= 0}
-            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-extrabold shadow-md hover:shadow-blue-600/30 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            className="px-5 py-2.5 bg-brand-600 hover:bg-blue-500 text-white rounded-xl font-extrabold shadow-md hover:shadow-blue-600/30 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {isSubmitting ? (
               <span>{isAr ? 'جاري ترحيل التحويل...' : 'Dispatching Transfer...'}</span>

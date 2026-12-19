@@ -534,7 +534,7 @@ export default function BankStatementUploadModal({
           <button
             type="submit"
             disabled={isSaving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-xs font-extrabold text-white shadow-xs transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-xs font-extrabold text-white shadow-xs transition cursor-pointer"
           >
             <Upload className="h-3.5 w-3.5" />
             <span>

@@ -2091,7 +2091,7 @@ export default function CustodiesAdvancesMaster({
 
                             {/* Type Badge */}
                             <td className="py-3 px-3 text-center">
-                              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-bold ${
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
                                 isCustody
                                   ? 'bg-amber-100 text-amber-900 border border-amber-200'
                                   : 'bg-purple-100 text-purple-900 border border-purple-200'
@@ -2135,7 +2135,7 @@ export default function CustodiesAdvancesMaster({
                             {/* Remaining Amount */}
                             <td className="py-3 px-3 text-end font-mono font-black text-xs">
                               {isSettled ? (
-                                <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 text-[10.5px] font-bold">
+                                <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 text-[11px] font-bold">
                                   0.00 {isAr ? 'ج.م (مسوى)' : 'EGP (Settled)'}
                                 </span>
                               ) : (
@@ -2854,7 +2854,7 @@ export default function CustodiesAdvancesMaster({
       {/* 4. ISSUE MODAL (CUSTODY OR ADVANCE)                                       */}
       {/* ========================================================================= */}
       {issueModal.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className={`px-6 py-4 text-white flex items-center justify-between shrink-0 ${
               issueModal.type === 'custody_issue' ? 'bg-gradient-to-r from-amber-600 to-amber-700' : 'bg-gradient-to-r from-purple-600 to-purple-700'
@@ -3055,7 +3055,7 @@ export default function CustodiesAdvancesMaster({
                                 : 'border-slate-200 bg-white text-slate-900 focus:ring-1 focus:ring-slate-900'
                             }`}
                           />
-                          <div className="flex items-center justify-between text-[9px] text-slate-400 mt-0.5 font-mono">
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5 font-mono">
                             <span>{isNegative ? (isAr ? 'فكة مرتدة' : 'Change') : `${isAr ? 'متاح:' : 'Avail:'} ${avail}`}</span>
                             <span className={`font-bold ${isNegative ? 'text-amber-800' : 'text-slate-600'}`}>
                               {(numCount * denom).toLocaleString()}
@@ -3325,7 +3325,7 @@ export default function CustodiesAdvancesMaster({
       {/* 5. CUSTODY SETTLEMENT MODAL (تسوية عهدة: توريد نقدي أو بنود فواتير متعددة)   */}
       {/* ========================================================================= */}
       {custodySettleModal.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             {/* Header */}
             <div className="bg-gradient-to-r from-amber-600 to-amber-700 px-6 py-4 text-white flex items-center justify-between shrink-0">
@@ -3621,7 +3621,7 @@ export default function CustodiesAdvancesMaster({
                                     : 'border-slate-200 bg-white text-slate-900 focus:ring-1 focus:ring-slate-900'
                                 }`}
                               />
-                              <div className="flex items-center justify-between text-[9px] text-slate-400 mt-0.5 font-mono">
+                              <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5 font-mono">
                                 <span>{isNegative ? `${isAr ? 'فكة متاحة:' : 'Avail chg:'} ${availInSafe}` : (isAr ? 'مستلم' : 'Inflow')}</span>
                                 <span className={`font-bold ${isNegative ? 'text-amber-800' : 'text-slate-600'}`}>
                                   {(numCount * denom).toLocaleString()}
@@ -3918,7 +3918,7 @@ export default function CustodiesAdvancesMaster({
       {/* 6. ADVANCE SETTLEMENT MODAL (سداد نقدي / خصم راتب شهر / تقسيط مجدول)       */}
       {/* ========================================================================= */}
       {advanceSettleModal.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             {/* Header */}
             <div className="bg-gradient-to-r from-purple-600 to-purple-700 px-6 py-4 text-white flex items-center justify-between shrink-0">
@@ -4237,7 +4237,7 @@ export default function CustodiesAdvancesMaster({
                                     : 'border-slate-200 bg-white text-slate-900 focus:ring-1 focus:ring-slate-900'
                                 }`}
                               />
-                              <div className="flex items-center justify-between text-[9px] text-slate-400 mt-0.5 font-mono">
+                              <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5 font-mono">
                                 <span>{isNegative ? `${isAr ? 'فكة متاحة:' : 'Avail chg:'} ${availInSafe}` : (isAr ? 'مستلم' : 'Inflow')}</span>
                                 <span className={`font-bold ${isNegative ? 'text-amber-800' : 'text-slate-600'}`}>
                                   {(numCount * denom).toLocaleString()}
@@ -4291,6 +4291,7 @@ export default function CustodiesAdvancesMaster({
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="any"
                         min="1"
                         max={advanceOutstandingBalance || undefined}
@@ -4593,7 +4594,7 @@ export default function CustodiesAdvancesMaster({
       {/* 7. STATEMENT OF CUSTODY HISTORY MODAL                                     */}
       {/* ========================================================================= */}
       {selectedRecord && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div>

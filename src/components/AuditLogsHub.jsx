@@ -172,7 +172,11 @@ export default function AuditLogsHub({ isAr = false }) {
             disabled={rebuilding}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-black transition cursor-pointer shadow-sm"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${rebuilding ? 'animate-spin' : ''}`} />
+            {rebuilding ? (
+              <PeacockLoader size="xxs" inline variant="white" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
             <span>
               {rebuilding
                 ? (isAr ? 'جاري التحديث...' : 'Rebuilding...')

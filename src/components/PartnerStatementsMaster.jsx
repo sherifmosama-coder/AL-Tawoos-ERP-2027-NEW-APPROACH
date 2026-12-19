@@ -1001,7 +1001,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
                           : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
                       }`}
                     >
-                      <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] font-bold ${
+                      <div className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[10px] font-bold ${
                         showReversed ? 'bg-rose-600 text-white' : 'bg-slate-300 text-slate-600'
                       }`}>
                         {showReversed ? '✓' : ''}
@@ -1642,7 +1642,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
                                 </span>
 
                                 {tx.etaPortalRegistered && (
-                                  <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold" title={isAr ? 'موثقة ومسجلة بمنظومة الفاتورة الإلكترونية ETA' : 'Verified on ETA'}>
+                                  <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold" title={isAr ? 'موثقة ومسجلة بمنظومة الفاتورة الإلكترونية ETA' : 'Verified on ETA'}>
                                     ✓ ETA
                                   </span>
                                 )}

@@ -2796,7 +2796,7 @@ export default function ChartOfAccountsMaster({
                           <td className="py-3 px-3 font-mono font-bold text-slate-900">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span>{acc.code || acc.id}</span>
-                              <span className={`px-1.5 py-0.2 rounded text-[9px] font-black border ${
+                              <span className={`px-1.5 py-0.2 rounded text-[10px] font-black border ${
                                 accLevel === 1 ? 'bg-slate-900 text-white border-slate-900'
                                 : accLevel === 2 ? 'bg-blue-100 text-blue-900 border-blue-200'
                                 : accLevel === 3 ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
@@ -2837,11 +2837,11 @@ export default function ChartOfAccountsMaster({
                                   {isBalanceSheet ? (isAr ? 'المركز المالي' : 'Balance Sheet') : (isAr ? 'قائمة الدخل' : 'Income Statement')}
                                 </span>
                                 {isSectionHeader ? (
-                                  <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                                  <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
                                     {isAr ? 'عنوان تجميعي' : 'Section Header'}
                                   </span>
                                 ) : (
-                                  <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-black border ${
+                                  <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-black border ${
                                     isContra
                                       ? 'bg-rose-50 text-rose-700 border-rose-200'
                                       : 'bg-emerald-50/70 text-emerald-800 border-emerald-200'
@@ -2878,7 +2878,7 @@ export default function ChartOfAccountsMaster({
                                 {isAr ? subTypeConfig?.labelAr : (subTypeConfig?.labelEn || acc.subType)}
                               </div>
                               {acc.requiresCostCenter && (
-                                <span className="inline-block text-[9px] bg-purple-50 text-purple-700 px-1 rounded font-bold border border-purple-200">
+                                <span className="inline-block text-[10px] bg-purple-50 text-purple-700 px-1 rounded font-bold border border-purple-200">
                                   {isAr ? 'مركز تكلفة' : 'Cost Center'}
                                 </span>
                               )}
@@ -3095,7 +3095,7 @@ export default function ChartOfAccountsMaster({
                             >
                               {sub.netBalance.toLocaleString()} ج.م
                             </span>
-                            <span className="text-[9px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
+                            <span className="text-[10px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
                               <span>{isAr ? 'تفاصيل الحركات' : 'Transactions'}</span>
                               <ExternalLink className="h-2.5 w-2.5" />
                             </span>
@@ -3459,13 +3459,13 @@ export default function ChartOfAccountsMaster({
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span>{entry.entryNumber || entry.id}</span>
                                 {isReversed && (
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] bg-rose-100 text-rose-800 font-bold">
+                                  <span className="px-1.5 py-0.2 rounded text-[10px] bg-rose-100 text-rose-800 font-bold">
                                     {isAr ? 'ملغي' : 'Reversed'}
                                   </span>
                                 )}
                                 {activeLedgerMode === LEDGER_MODES.MASTER && !isTransactionTaxOfficial(entry) && (
                                   <span
-                                    className="px-1.5 py-0.2 rounded text-[9px] bg-slate-100 text-slate-600 border border-slate-300 font-bold"
+                                    className="px-1.5 py-0.2 rounded text-[10px] bg-slate-100 text-slate-600 border border-slate-300 font-bold"
                                     title={isAr ? 'قيد تشغيلي' : 'Operational entry'}
                                   >
                                     {isAr ? 'تشغيلي' : 'Ops'}
@@ -3832,7 +3832,7 @@ export default function ChartOfAccountsMaster({
                             >
                               {sub.netBalance.toLocaleString()} ج.م
                             </span>
-                            <span className="text-[9px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
+                            <span className="text-[10px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
                               <span>{isAr ? 'تفاصيل الحركات' : 'Transactions'}</span>
                               <ExternalLink className="h-2.5 w-2.5" />
                             </span>
@@ -4330,7 +4330,7 @@ export default function ChartOfAccountsMaster({
                                 {row.code}
                               </span>
                               <span
-                                className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
                                   isL1
                                     ? 'bg-slate-100 text-slate-800 border border-slate-300'
                                     : isL2
@@ -4623,7 +4623,7 @@ export default function ChartOfAccountsMaster({
                             >
                               {sub.netBalance.toLocaleString()} ج.م
                             </span>
-                            <span className="text-[9px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
+                            <span className="text-[10px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
                               <span>{isAr ? 'تفاصيل الحركات' : 'Transactions'}</span>
                               <ExternalLink className="h-2.5 w-2.5" />
                             </span>
@@ -4774,7 +4774,7 @@ export default function ChartOfAccountsMaster({
                     </div>
 
                     {/* Tag Badges for Linked Accounts */}
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pe-1">
                       {linkedCodes.length === 0 && (
                         <div className="p-3 rounded-xl border border-dashed border-amber-300 bg-amber-50/50 text-center">
                           <p className="text-[11px] text-amber-900 font-bold">
@@ -4820,7 +4820,7 @@ export default function ChartOfAccountsMaster({
                               <span className="font-mono text-[11px] font-black text-slate-900">{code}</span>
                               <span className="truncate text-[11px] text-slate-700 font-sans">{acc?.nameAr || code}</span>
                               {isPrimary && (
-                                <span className="text-[9px] bg-amber-200/70 text-amber-900 px-1 py-0.2 rounded font-black shrink-0">
+                                <span className="text-[10px] bg-amber-200/70 text-amber-900 px-1 py-0.2 rounded font-black shrink-0">
                                   {isAr ? 'الافتراضي' : 'Default'}
                                 </span>
                               )}
@@ -4955,7 +4955,7 @@ export default function ChartOfAccountsMaster({
       {/* DYNAMIC AUXILIARY SUB-LEDGER DRILL-DOWN MODAL                             */}
       {/* ========================================================================= */}
       {subLedgerModal.isOpen && (
-        <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl overflow-hidden max-h-[92vh] flex flex-col my-auto animate-in fade-in">
             {/* Modal Header */}
             <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-6 py-4 text-white flex items-center justify-between shrink-0 shadow-md">
@@ -5199,7 +5199,7 @@ export default function ChartOfAccountsMaster({
       {/* CSV IMPORT PREVIEW MODAL                                                  */}
       {/* ========================================================================= */}
       {importPreview && (
-        <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden my-auto">
             <div className="bg-slate-900 px-5 py-3.5 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
@@ -5305,7 +5305,7 @@ export default function ChartOfAccountsMaster({
         const isContraEffect = accountModal.statementEffect === 'deduct';
 
         return (
-          <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
             <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
               <div className="bg-slate-900 px-5 py-4 text-white flex items-center justify-between shrink-0 shadow-md">
                 <div className="flex items-center gap-2.5">
@@ -5651,7 +5651,7 @@ export default function ChartOfAccountsMaster({
                         />
                         <div>
                           <span className="font-bold text-slate-800 block text-[11px]">{isAr ? 'يتطلب مركز تكلفة' : 'Requires Cost Center'}</span>
-                          <span className="text-[9px] text-slate-500 block">{isAr ? 'لمصروفات المصنع والتشغيل' : 'For factory & OPEX'}</span>
+                          <span className="text-[10px] text-slate-500 block">{isAr ? 'لمصروفات المصنع والتشغيل' : 'For factory & OPEX'}</span>
                         </div>
                       </label>
                     </div>
@@ -5710,6 +5710,8 @@ export default function ChartOfAccountsMaster({
 
         return (
           <div
+            role="dialog"
+            aria-modal="true"
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-2xs p-2 sm:p-4 overflow-y-auto animate-in fade-in duration-150"
             onClick={() => setActiveAttachmentPopover(null)}
           >
@@ -5770,7 +5772,7 @@ export default function ChartOfAccountsMaster({
                       >
                         <div className="space-y-1">
                           <div className="flex items-center justify-between">
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-white text-slate-700 border border-slate-200">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-white text-slate-700 border border-slate-200">
                               {docItem.badgeAr}
                             </span>
                             {docItem.icon === 'book' && <BookOpen className="h-4 w-4 text-purple-600" />}
@@ -5913,7 +5915,7 @@ export default function ChartOfAccountsMaster({
 
       {/* Journal Reversal Confirmation Modal */}
       {reversalModal.isOpen && reversalModal.entry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl border border-rose-200 w-full max-w-lg overflow-hidden flex flex-col my-auto max-h-[92vh]">
             {/* Header */}
             <div className="p-4 bg-linear-to-r from-rose-600 to-rose-700 text-white flex items-center justify-between shrink-0">

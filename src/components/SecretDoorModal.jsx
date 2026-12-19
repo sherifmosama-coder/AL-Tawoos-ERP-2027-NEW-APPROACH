@@ -94,7 +94,7 @@ export default function SecretDoorModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in overflow-y-auto">
       <div className="bg-slate-900 border border-slate-700/80 rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden text-slate-100 flex flex-col my-auto">
         {/* Header */}
         <div className="p-4 bg-slate-900 border-b border-slate-800 flex items-center justify-between">

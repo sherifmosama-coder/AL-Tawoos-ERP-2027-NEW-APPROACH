@@ -320,7 +320,7 @@ export default function BankJournalInlineRow({
             }`}
           />
           {needsRefForPromotion && (
-            <span className="text-[9px] font-extrabold text-rose-600 block">
+            <span className="text-[10px] font-extrabold text-rose-600 block">
               {isAr ? 'المرجع/الشيك مطلوب لإخراج المسودة' : 'Ref/Cheque # required to finalize'}
             </span>
           )}
@@ -412,7 +412,7 @@ export default function BankJournalInlineRow({
         <div className="space-y-1.5 min-w-[270px]">
           <div className="grid grid-cols-3 gap-1">
             <div title={isAr ? 'تاريخ التسجيل والإدخال بالبنك (Posting Date)' : 'Initiation / Posting Date'}>
-              <span className="text-[9px] font-bold text-slate-400 block">{isAr ? 'التسجيل' : 'Post'}</span>
+              <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'التسجيل' : 'Post'}</span>
               <input
                 type="date"
                 value={draft.postingDate}
@@ -421,7 +421,7 @@ export default function BankJournalInlineRow({
               />
             </div>
             <div title={isAr ? 'تاريخ القيمة المتوقع حسب قواعد البنك' : 'Expected Value Date (from bank rules)'}>
-              <span className="text-[9px] font-bold text-amber-700 block">{isAr ? 'المتوقع' : 'Expected'}</span>
+              <span className="text-[10px] font-bold text-amber-700 block">{isAr ? 'المتوقع' : 'Expected'}</span>
               <input
                 type="date"
                 value={draft.expectedValueDate}
@@ -430,7 +430,7 @@ export default function BankJournalInlineRow({
               />
             </div>
             <div title={isAr ? 'التاريخ المدون على المستند / الشيك' : 'Date written on the document / cheque'}>
-              <span className="text-[9px] font-bold text-indigo-700 block">{isAr ? 'المستند' : 'Doc Date'}</span>
+              <span className="text-[10px] font-bold text-indigo-700 block">{isAr ? 'المستند' : 'Doc Date'}</span>
               <input
                 type="date"
                 value={draft.documentDate}
@@ -472,7 +472,7 @@ export default function BankJournalInlineRow({
                   }`}
                 />
                 {hasFutureDoneValueDate && (
-                  <span className="text-[9px] font-extrabold text-rose-600 block">
+                  <span className="text-[10px] font-extrabold text-rose-600 block">
                     {isAr ? 'التاريخ مستقبلي' : 'Future date!'}
                   </span>
                 )}

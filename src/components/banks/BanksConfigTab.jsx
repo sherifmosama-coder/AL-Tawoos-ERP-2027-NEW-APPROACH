@@ -511,7 +511,7 @@ export default function BanksConfigTab({
                               {isAr ? natureMeta.labelAr : natureMeta.labelEn}
                             </span>
                             {bank.isCps && (
-                              <span className="ms-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-black">
+                              <span className="ms-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black">
                                 CPS
                               </span>
                             )}
@@ -520,6 +520,7 @@ export default function BanksConfigTab({
                           <td className="p-3">
                             <input
                               type="number"
+                              placeholder="0"
                               step="0.01"
                               disabled={!canEditConfig}
                               value={obVal}
@@ -666,7 +667,7 @@ export default function BanksConfigTab({
                             setIsAddingBankGroup(false);
                             showToast(isAr ? `تمت إضافة مؤسسة ${clean} ✓` : `Bank group ${clean} added ✓`);
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold cursor-pointer"
                         >
                           {isAr ? 'حفظ' : 'Add'}
                         </button>
@@ -901,7 +902,7 @@ export default function BanksConfigTab({
                   <button
                     type="submit"
                     disabled={isSavingBooks}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
                     <span>{isAr ? 'إضافة الدفتر' : 'Add Book'}</span>
@@ -1024,7 +1025,7 @@ export default function BanksConfigTab({
                 <button
                   type="submit"
                   disabled={isSavingCp}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>{isAr ? 'إضافة بنك' : 'Add Bank'}</span>

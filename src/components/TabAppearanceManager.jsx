@@ -332,7 +332,7 @@ export default function TabAppearanceManager({
                       title={isAr ? 'انقر لتغيير أيقونة التبويب' : 'Click to change tab icon'}
                     >
                       <Icon className="h-5 w-5 drop-shadow-xs" />
-                      <div className="absolute inset-0 rounded-xl bg-black/40 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition text-[9px] font-bold">
+                      <div className="absolute inset-0 rounded-xl bg-black/40 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition text-[10px] font-bold">
                         {isAr ? 'تغيير' : 'Edit'}
                       </div>
                     </button>
@@ -517,7 +517,7 @@ export default function TabAppearanceManager({
                           {isAr ? tab.labelAr : tab.labelEn}
                         </span>
                         <span
-                          className="ms-auto text-[9px] font-bold px-1.5 py-0.5 rounded border"
+                          className="ms-auto text-[10px] font-bold px-1.5 py-0.5 rounded border"
                           style={{
                             backgroundColor: `rgba(${r}, ${g}, ${b}, 0.08)`,
                             borderColor: `rgba(${r}, ${g}, ${b}, 0.2)`,
@@ -541,13 +541,13 @@ export default function TabAppearanceManager({
                       >
                         <Icon className="h-3.5 w-3.5 shrink-0" style={{ color }} />
                         <span className="truncate">{isAr ? tab.labelAr : tab.labelEn}</span>
-                        <span className="text-[9px] ms-auto opacity-75 font-mono">{isAr ? 'نشط' : 'Active'}</span>
+                        <span className="text-[10px] ms-auto opacity-75 font-mono">{isAr ? 'نشط' : 'Active'}</span>
                       </div>
 
                       <div className="flex-1 flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-slate-600 bg-slate-50 border border-slate-200">
                         <Icon className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                         <span className="truncate">{isAr ? tab.labelAr : tab.labelEn}</span>
-                        <span className="text-[9px] ms-auto text-slate-400 font-mono">{isAr ? 'عادي' : 'Idle'}</span>
+                        <span className="text-[10px] ms-auto text-slate-400 font-mono">{isAr ? 'عادي' : 'Idle'}</span>
                       </div>
                     </div>
                   </div>
@@ -560,7 +560,7 @@ export default function TabAppearanceManager({
 
       {/* Modern Icon Picker Modal */}
       {iconPickerTargetTab && (
-        <div className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] shadow-2xl flex flex-col border border-slate-200 overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
@@ -635,7 +635,7 @@ export default function TabAppearanceManager({
                           title={iconName}
                         >
                           <IconComp className="h-5 w-5 group-hover:scale-110 transition-transform" />
-                          <span className="text-[9px] font-mono text-slate-500 truncate w-full text-center group-hover:text-indigo-600">
+                          <span className="text-[10px] font-mono text-slate-500 truncate w-full text-center group-hover:text-indigo-600">
                             {iconName}
                           </span>
                         </button>

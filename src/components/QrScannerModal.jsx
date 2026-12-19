@@ -275,13 +275,15 @@ export default function QrScannerModal({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[140] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
     >
       <div className="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[92dvh]">
         {/* Header */}
         <div className="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="p-2 rounded-xl bg-blue-600/20 border border-blue-400/30 text-blue-300 shrink-0">
+            <div className="p-2 rounded-xl bg-brand-600/20 border border-blue-400/30 text-blue-300 shrink-0">
               <QrCode className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -365,7 +367,7 @@ export default function QrScannerModal({
                         href={scanResult.resolved.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-bold"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
                         <span>{isAr ? 'فتح الرابط الخارجي' : 'Open External Link'}</span>
@@ -470,7 +472,7 @@ export default function QrScannerModal({
               />
               <button
                 type="submit"
-                className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <span>{isAr ? 'فتح' : 'Go'}</span>
                 <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />

@@ -1859,7 +1859,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
             <button
               type="button"
               onClick={handleOpenRegister}
-              className="flex-1 sm:flex-initial px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-extrabold transition shadow-md shadow-blue-600/30 flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1 sm:flex-initial px-4 py-2 bg-brand-600 hover:bg-blue-500 text-white rounded-xl text-xs font-extrabold transition shadow-md shadow-blue-600/30 flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Plus className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'تسجيل تانك جديد' : 'Register Tank'}</span>
@@ -2010,7 +2010,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
               <span className="text-[10px] text-slate-500 italic">{isAr ? 'لا توجد خامات' : 'None'}</span>
             ) : (
               Object.entries(periodAnalytics.itemCountsMap).map(([name, count]) => (
-                <span key={name} className="px-1.5 py-0.2 rounded bg-[#1c2233] text-blue-300 border border-blue-500/30 text-[9px] font-bold font-mono">
+                <span key={name} className="px-1.5 py-0.2 rounded bg-[#1c2233] text-blue-300 border border-blue-500/30 text-[10px] font-bold font-mono">
                   {name}: {count}
                 </span>
               ))
@@ -2025,7 +2025,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
               <BarChart3 className="h-3.5 w-3.5 text-indigo-400" />
               <span>{isAr ? 'متوسط التركيز:' : 'Avg Concentration:'}</span>
             </span>
-            <span className="font-mono text-[9px] text-slate-500">
+            <span className="font-mono text-[10px] text-slate-500">
               {periodAnalytics.analyzedCount} {isAr ? 'مفحوص' : 'tested'}
             </span>
           </div>
@@ -2137,7 +2137,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                           />
                         </div>
                       ) : (
-                        <div className="w-11 h-11 rounded-2xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
+                        <div className="w-11 h-11 rounded-2xl bg-brand-600/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
                           <FlaskConical className="h-6 w-6" />
                         </div>
                       )}
@@ -2157,7 +2157,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                     </div>
 
                     <div className="text-end space-y-1">
-                      <span className="px-3.5 py-1 bg-blue-600 text-white rounded-xl font-black text-sm shadow-md shadow-blue-600/20 inline-block">
+                      <span className="px-3.5 py-1 bg-brand-600 text-white rounded-xl font-black text-sm shadow-md shadow-blue-600/20 inline-block">
                         {tank.shortName}
                       </span>
                       {tank.prepCode && (
@@ -2253,7 +2253,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                           <Boxes className="h-3 w-3 text-cyan-400" />
                           <span>{isAr ? 'الخامات الأولية المستهلكة (R-Materials LOTs):' : 'Consumed R-Materials LOTs:'}</span>
                         </span>
-                        <span className="text-[9px] px-1.5 py-0.2 bg-cyan-950/80 text-cyan-300 rounded border border-cyan-800/50 font-mono font-bold">
+                        <span className="text-[10px] px-1.5 py-0.2 bg-cyan-950/80 text-cyan-300 rounded border border-cyan-800/50 font-mono font-bold">
                           {tank.rMaterialLots.length} {isAr ? 'خامات' : 'items'}
                         </span>
                       </div>
@@ -2269,7 +2269,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                               {r.lotNumber || '—'}
                             </span>
                             {r.qtySmallUnits > 0 && (
-                              <span className="text-slate-400 font-sans text-[9px]">
+                              <span className="text-slate-400 font-sans text-[10px]">
                                 ({Number(r.qtySmallUnits).toLocaleString()} {r.smallUnit || 'كجم'})
                               </span>
                             )}
@@ -2390,7 +2390,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                           type="button"
                           disabled={!canPauseResumePump}
                           onClick={() => handlePumpAction(tank, 'resume')}
-                          className="py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black transition shadow-md shadow-blue-600/20 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                          className="py-3 bg-brand-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black transition shadow-md shadow-blue-600/20 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
                         >
                           <Play className="h-4 w-4 text-white shrink-0" />
                           <span>{isAr ? 'استئناف الرفع' : 'Resume'}</span>
@@ -2413,7 +2413,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                         type="button"
                         disabled={!isQAPassed || !canStartPump}
                         onClick={() => handlePumpAction(tank, 'start')}
-                        className="w-full py-3.5 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black transition shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
+                        className="w-full py-3.5 bg-brand-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black transition shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
                       >
                         <Play className="h-5 w-5 shrink-0" />
                         <span>{isAr ? 'بدء الرفع (تشغيل الطلمبة)' : 'Start Lifting Pump'}</span>
@@ -2437,12 +2437,12 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 1. DARK THEME TANK REGISTRATION & EDIT MODAL                              */}
       {/* ========================================================================= */}
       {showRegisterModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-600/20 text-blue-400 border border-blue-500/30 rounded-xl">
+                <div className="p-2 bg-brand-600/20 text-blue-400 border border-blue-500/30 rounded-xl">
                   {editingTank ? <Edit3 className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
                 </div>
                 <div>
@@ -2488,7 +2488,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                         }}
                         className={`py-3 px-1 rounded-xl text-xs font-extrabold transition-all cursor-pointer text-center truncate ${
                           isSelected
-                            ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400 scale-102'
+                            ? 'bg-brand-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400 scale-102'
                             : 'bg-[#1c2233] text-slate-300 hover:bg-[#252c3d] border border-slate-700/60'
                         }`}
                       >
@@ -2517,7 +2517,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                           onClick={() => setSelectedPrepCode(rec.prepCode)}
                           className={`py-2.5 px-1 rounded-xl text-xs font-extrabold transition-all cursor-pointer text-center ${
                             isSelected
-                              ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400 scale-102'
+                              ? 'bg-brand-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400 scale-102'
                               : 'bg-[#1c2233] text-slate-300 hover:bg-[#252c3d] border border-slate-700/60'
                           }`}
                         >
@@ -2671,7 +2671,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 2. SHIFT HANDOVER MODAL (تسليم الوردية ومطابقة ملصق السيريال)              */}
       {/* ========================================================================= */}
       {showHandoverModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
@@ -2819,11 +2819,11 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 3. TANK AUDIT TRAIL TIMELINE MODAL                                        */}
       {/* ========================================================================= */}
       {showAuditModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[85vh] flex flex-col justify-between overflow-hidden">
             <div className="flex justify-between items-center pb-2 border-b border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="p-2 bg-blue-600/20 text-blue-400 border border-blue-500/30 rounded-xl">
+                <div className="p-2 bg-brand-600/20 text-blue-400 border border-blue-500/30 rounded-xl">
                   <History className="h-5 w-5" />
                 </div>
                 <div>
@@ -2852,7 +2852,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                     <Boxes className="h-3.5 w-3.5 text-cyan-400" />
                     <span>{isAr ? 'الخامات الأولية المكونة للتشغيلة (R-Materials):' : 'Formulating Raw Materials:'}</span>
                   </span>
-                  <span className="text-[9px] px-1.5 py-0.2 bg-cyan-950/80 text-cyan-300 rounded border border-cyan-800/50 font-mono font-bold">
+                  <span className="text-[10px] px-1.5 py-0.2 bg-cyan-950/80 text-cyan-300 rounded border border-cyan-800/50 font-mono font-bold">
                     {showAuditModal.rMaterialLots.length} {isAr ? 'خامات' : 'items'}
                   </span>
                 </div>
@@ -2867,7 +2867,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                         {r.lotNumber || '—'}
                       </span>
                       {r.qtySmallUnits > 0 && (
-                        <span className="text-slate-400 font-sans text-[9px]">
+                        <span className="text-slate-400 font-sans text-[10px]">
                           ({Number(r.qtySmallUnits).toLocaleString()} {r.smallUnit || 'كجم'})
                         </span>
                       )}
@@ -2921,12 +2921,12 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 4. COMPREHENSIVE CONFIGURATOR MODAL (SERIAL, M-ITEMS & RECIPES ORDER)     */}
       {/* ========================================================================= */}
       {showConfigModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-600/20 text-blue-400 border border-blue-500/30 rounded-xl shrink-0">
+                <div className="p-2 bg-brand-600/20 text-blue-400 border border-blue-500/30 rounded-xl shrink-0">
                   <Settings2 className="h-5 w-5" />
                 </div>
                 <div>
@@ -3042,7 +3042,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                         onClick={() => setConfigSelectedMItemCode(item.code)}
                         className={`py-1.5 px-1 rounded-xl text-[11px] font-bold transition text-center truncate ${
                           isSelected
-                            ? 'bg-blue-600 text-white border border-blue-400 shadow-sm'
+                            ? 'bg-brand-600 text-white border border-blue-400 shadow-sm'
                             : 'bg-[#131722] text-slate-400 hover:text-white border border-slate-700'
                         }`}
                       >
@@ -3090,7 +3090,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                                   {isAr ? `طريقة: ${rec.prepCode || rec.nameAr}` : `Prep: ${rec.prepCode || rec.nameAr}`}
                                 </span>
                                 {rec.prepCode && (
-                                  <span className="font-mono text-[9px] text-blue-400 bg-blue-950/60 px-1.5 py-0.2 rounded border border-blue-500/30 font-bold">
+                                  <span className="font-mono text-[10px] text-blue-400 bg-blue-950/60 px-1.5 py-0.2 rounded border border-blue-500/30 font-bold">
                                     {rec.prepCode}
                                   </span>
                                 )}
@@ -3138,7 +3138,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow-md shadow-blue-600/30 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 bg-brand-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow-md shadow-blue-600/30 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
                   <span>{isAr ? 'حفظ وضبط الترتيب والسيريال' : 'Save Configuration'}</span>
@@ -3153,7 +3153,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 5. QA ANALYSIS MODAL                                                      */}
       {/* ========================================================================= */}
       {showQAModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-800 pb-2.5">
               <div className="flex items-center gap-2">
@@ -3195,7 +3195,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                 <div>
                   <label className="block font-bold text-slate-300 mb-1 flex items-center justify-between">
                     <span>{isAr ? 'الأكسدة (اختياري):' : 'Oxidation (Opt):'}</span>
-                    <span className="text-[9px] text-slate-400 font-mono">500-1500</span>
+                    <span className="text-[10px] text-slate-400 font-mono">500-1500</span>
                   </label>
                   <input
                     type="text"
@@ -3302,7 +3302,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 6. R-ITEMS STOCK BALANCES MODAL (SOURCE WH VS COMPANY TOTAL)              */}
       {/* ========================================================================= */}
       {showRStockModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-3xl w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
@@ -3407,6 +3407,8 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* ========================================================================= */}
       {imagePreviewModal && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4 z-[99999] animate-in fade-in duration-150"
           onClick={() => setImagePreviewModal(null)}
         >
@@ -3459,7 +3461,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
       {/* 1. ADMIN DEPENDENCY BLOCKER MODAL (Strict LIFO Cascade) */}
       {adminDependencyModal.open && adminDependencyModal.tank && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-rose-500/40 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
@@ -3506,7 +3508,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                 </div>
 
                 {/* Vessel Level */}
-                <div className="flex items-center gap-2 pl-3 rtl:pr-3 text-slate-500">
+                <div className="flex items-center gap-2 ps-3 rtl:pe-3 text-slate-500">
                   <CornerDownRight className="h-3.5 w-3.5" />
                   <div className="flex-1 flex items-center gap-2 p-2 bg-[#131722] rounded-xl border border-slate-800 text-slate-300">
                     <span className="px-1.5 py-0.5 bg-indigo-950/80 text-indigo-300 border border-indigo-800/50 rounded text-[10px] font-bold font-sans">
@@ -3518,7 +3520,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
                 {/* Pallet Blocker Rows */}
                 {(adminDependencyModal.blockers || []).map((b, bIdx) => (
-                  <div key={bIdx} className="flex items-center gap-2 pl-6 rtl:pr-6 text-rose-400">
+                  <div key={bIdx} className="flex items-center gap-2 ps-6 rtl:pe-6 text-rose-400">
                     <CornerDownRight className="h-3.5 w-3.5" />
                     <div className="flex-1 p-2 bg-rose-950/30 rounded-xl border border-rose-800/40 text-rose-200 font-sans text-xs">
                       <div className="font-bold flex items-center justify-between">
@@ -3573,7 +3575,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
       {/* 2. ADMIN TANK REVERSAL CONFIRMATION MODAL */}
       {adminReversalModal.open && adminReversalModal.tank && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-purple-500/40 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">

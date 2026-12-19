@@ -20,7 +20,7 @@ export default function SplitDocChip({
 }) {
   return (
     <div
-      className={`inline-flex items-stretch rounded border font-mono text-[9.5px] font-black overflow-hidden transition ${className}`}
+      className={`inline-flex items-stretch rounded border font-mono text-[10px] font-black overflow-hidden transition ${className}`}
     >
       <button
         type="button"

@@ -356,6 +356,8 @@ export default function ContractAuditModal({
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       dir={isAr ? 'rtl' : 'ltr'}
     >

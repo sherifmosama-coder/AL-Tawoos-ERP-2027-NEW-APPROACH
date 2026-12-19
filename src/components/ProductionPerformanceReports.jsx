@@ -834,7 +834,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
               </svg>
               <div className="absolute flex flex-col items-center justify-center text-center">
                 <span className="font-mono font-black text-lg text-slate-900">{donutData.prodPct}%</span>
-                <span className="text-[9px] text-slate-400 font-semibold">{isAr ? 'إنتاج' : 'Prod'}</span>
+                <span className="text-[10px] text-slate-400 font-semibold">{isAr ? 'إنتاج' : 'Prod'}</span>
               </div>
             </div>
 

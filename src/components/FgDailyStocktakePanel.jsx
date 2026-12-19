@@ -846,7 +846,7 @@ export default function FgDailyStocktakePanel({
 <style>
   @page { size: A4 portrait; margin: 12mm; }
   * { box-sizing: border-box; }
-  body { position: relative; font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, Arial, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; font-size: 11px; }
+  body { position: relative; font-family: 'Cairo', system-ui, -apple-system, 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; font-size: 11px; }
   .watermark {
     position: fixed;
     top: 42%;
@@ -1515,7 +1515,7 @@ export default function FgDailyStocktakePanel({
                         <span className="text-slate-500">{isAr ? 'المتوقع:' : 'Expected:'}</span>
                         <span className="font-mono font-black text-slate-900">{expSmart.text}</span>
                         {dayMovCount > 0 ? (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[9px] font-mono font-black">
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono font-black">
                             <ArrowLeftRight className="h-2.5 w-2.5" />
                             {dayMovCount}
                           </span>
@@ -1528,7 +1528,7 @@ export default function FgDailyStocktakePanel({
                         <button
                           type="button"
                           onClick={() => handleAutofillRow(row)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-2xs transition cursor-pointer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-2xs transition cursor-pointer"
                         >
                           <Check className="h-3.5 w-3.5" />
                           <span>{isAr ? 'مطابق للمتوقع' : 'Matches Expected'}</span>
@@ -1661,7 +1661,7 @@ export default function FgDailyStocktakePanel({
                 className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs font-black shadow-md transition cursor-pointer disabled:opacity-50 ${
                   stats.discrepancyCount > 0 || stats.uncountedCount > 0
                     ? 'bg-amber-600 hover:bg-amber-500'
-                    : 'bg-blue-600 hover:bg-blue-500'
+                    : 'bg-brand-600 hover:bg-blue-500'
                 }`}
               >
                 {isSaving ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="h-4 w-4" />}
@@ -1779,7 +1779,7 @@ export default function FgDailyStocktakePanel({
                         >
                           <span className="font-mono font-black">{expSmart.text}</span>
                           {dayMovCount > 0 ? (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[9px] font-mono font-black">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono font-black">
                               <ArrowLeftRight className="h-2.5 w-2.5" />
                               {dayMovCount}
                             </span>
@@ -1805,7 +1805,7 @@ export default function FgDailyStocktakePanel({
                               onChange={(e) => updateLineDraft(row.lineKey, 'cartons', e.target.value)}
                               className="w-22 px-2 py-1 border border-slate-300 rounded-lg text-center font-mono font-black text-slate-900 placeholder:text-slate-300 placeholder:font-semibold bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
                             />
-                            <span className="text-[9px] text-slate-500 font-bold mt-0.5">{row.largeUnitName}</span>
+                            <span className="text-[10px] text-slate-500 font-bold mt-0.5">{row.largeUnitName}</span>
                           </div>
 
                           {row.packagingRatio > 1 && (
@@ -1824,7 +1824,7 @@ export default function FgDailyStocktakePanel({
                                   onChange={(e) => updateLineDraft(row.lineKey, 'looseUnits', e.target.value)}
                                   className="w-14 px-1.5 py-1 border border-slate-300 rounded-lg text-center font-mono text-[11px] font-bold text-slate-900 placeholder:text-slate-300 placeholder:font-semibold bg-white focus:border-teal-600 outline-none disabled:bg-slate-100"
                                 />
-                                <span className="text-[9px] text-slate-400 font-bold mt-0.5">{row.smallUnit}</span>
+                                <span className="text-[10px] text-slate-400 font-bold mt-0.5">{row.smallUnit}</span>
                               </div>
                             </>
                           )}
@@ -2070,7 +2070,7 @@ export default function FgDailyStocktakePanel({
 
       {/* Admin Approve Inconsistencies Confirmation Modal */}
       {approveConfirmOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
             <div className="px-5 py-4 bg-indigo-900 text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2140,7 +2140,7 @@ export default function FgDailyStocktakePanel({
 
       {/* Reopen Approved Stocktake Modal */}
       {reopenConfirmOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
             <div className="px-5 py-3.5 bg-amber-600 text-white flex items-center justify-between">
               <h4 className="font-black text-sm">{isAr ? 'إعادة فتح محضر الجرد المعتمد' : 'Reopen Approved Stocktake'}</h4>
@@ -2185,7 +2185,7 @@ export default function FgDailyStocktakePanel({
 
       {/* Popup-Blocked Fallback Print View */}
       {fallbackPrintOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
             <div className="px-5 py-3 bg-slate-900 text-white flex items-center justify-between">
               <span className="font-bold text-xs">{isAr ? 'معاينة التقرير المبسط' : 'Simple PDF Preview'}</span>

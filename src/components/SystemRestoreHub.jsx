@@ -778,6 +778,7 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                 </label>
                 <input
                   type="number"
+                  placeholder="0"
                   min={2000}
                   step={1000}
                   value={configDraft.maxDailyReadBudget}
@@ -983,13 +984,13 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {renderKindBadge(pt)}
                           {pt.pinned && (
-                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-900 inline-flex items-center gap-0.5">
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 inline-flex items-center gap-0.5">
                               <Pin className="h-2.5 w-2.5" />
                               <span>{isAr ? 'مثبت' : 'Pinned'}</span>
                             </span>
                           )}
                           {pt.source === 'cloud_function' && (
-                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-slate-100 text-slate-700">
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-slate-100 text-slate-700">
                               Cloud 24/7
                             </span>
                           )}
@@ -1223,7 +1224,7 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                         <td className="p-2 font-bold text-slate-800">
                           {row.collection}
                           {row.skippedNotInSnapshot && (
-                            <span className="ms-1 text-[9px] text-amber-700">
+                            <span className="ms-1 text-[10px] text-amber-700">
                               ({isAr ? 'غير موجود باللقطة — تم تخطيه' : 'Skipped'})
                             </span>
                           )}

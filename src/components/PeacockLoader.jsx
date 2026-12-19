@@ -334,6 +334,8 @@ export default function PeacockLoader({
       <div
         dir={isAr ? 'rtl' : 'ltr'}
         style={{ fontFamily: "'Cairo', sans-serif" }}
+        role="dialog"
+        aria-modal="true"
         className="fixed inset-0 z-[99999] bg-slate-50 text-slate-800 flex flex-col overflow-hidden select-none"
         aria-busy="true"
       >
@@ -431,7 +433,7 @@ export default function PeacockLoader({
         : 'bg-white/95 border border-slate-200/80';
 
     const overlay = (
-      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-[99999]">
+      <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-[99999]">
         <div className={`${cardSurface} p-8 rounded-3xl shadow-2xl flex flex-col items-center`}>
           {loaderGraphic}
         </div>

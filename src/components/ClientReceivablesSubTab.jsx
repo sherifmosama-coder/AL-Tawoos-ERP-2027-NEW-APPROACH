@@ -545,7 +545,7 @@ export default function ClientReceivablesSubTab({
           <button
             type="button"
             onClick={() => openM2mSettlementModal(clientFilter !== 'all' ? clientFilter : '', 'settle')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold transition cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold transition cursor-pointer shadow-xs"
           >
             <ArrowRightLeft className="w-4 h-4" />
             <span>{isAr ? 'تسوية وتخصيص التحصيلات (M2M)' : 'Settle & Allocate Receipts (M2M)'}</span>
@@ -944,7 +944,7 @@ export default function ClientReceivablesSubTab({
                         <td className="py-3 px-3">
                           <div className="font-bold text-slate-900">{r.clientName}</div>
                           <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                            <span className={`px-1.5 py-0.2 rounded text-[9px] font-black border ${
+                            <span className={`px-1.5 py-0.2 rounded text-[10px] font-black border ${
                               r.brandLine === 'private_label'
                                 ? 'bg-purple-50 text-purple-700 border-purple-200'
                                 : 'bg-amber-50 text-amber-800 border-amber-200'
@@ -958,14 +958,14 @@ export default function ClientReceivablesSubTab({
                               <button
                                 type="button"
                                 onClick={() => openM2mSettlementModal(r.clientId)}
-                                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[9px] font-black font-mono cursor-pointer"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[10px] font-black font-mono cursor-pointer"
                               >
                                 {isAr ? 'غير مخصص:' : 'Unalloc:'}{' '}
                                 {receiptPoolByClient[r.clientId].totalReady.toLocaleString()}
                               </button>
                             )}
                             {(receiptPoolByClient[r.clientId]?.totalPending || 0) > 0.01 && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold font-mono">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold font-mono">
                                 {isAr ? 'معلق:' : 'Pending:'}{' '}
                                 {receiptPoolByClient[r.clientId].totalPending.toLocaleString()}
                               </span>
@@ -983,7 +983,7 @@ export default function ClientReceivablesSubTab({
                         <td className="py-3 px-3 whitespace-nowrap">
                           <div className="font-mono font-bold text-slate-900">{r.dueDate || (isAr ? 'حسب البيع' : 'As Sold')}</div>
                           {r.daysDelta !== null && (
-                            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[9px] font-black border ${dueBadge}`}>
+                            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-black border ${dueBadge}`}>
                               {r.daysDelta < 0
                                 ? (isAr ? `متأخر ${Math.abs(r.daysDelta)} يوم` : `${Math.abs(r.daysDelta)}d overdue`)
                                 : (isAr ? `متبقي ${r.daysDelta} يوم` : `in ${r.daysDelta}d`)}
@@ -1180,18 +1180,18 @@ export default function ClientReceivablesSubTab({
                         <div className="font-bold text-slate-900">{row.clientName}</div>
                         <div className="flex flex-wrap items-center gap-1 mt-0.5">
                           {row.pendingEtaCount > 0 && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
                               <FileCheck2 className="w-3 h-3" />
                               {row.pendingEtaCount} {isAr ? 'فاتورة ETA معلقة' : 'pending ETA inv'}
                             </span>
                           )}
                           {(receiptPoolByClient[row.clientId]?.totalReady || 0) > 0.01 && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-black font-mono">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black font-mono">
                               {isAr ? 'رصيد غير مخصص:' : 'Unallocated:'} {receiptPoolByClient[row.clientId].totalReady.toLocaleString()} EGP
                             </span>
                           )}
                           {(receiptPoolByClient[row.clientId]?.awaitingClearing || 0) > 0.01 && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold font-mono">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold font-mono">
                               {isAr ? 'شيكات تحت التحصيل:' : 'Awaiting Clearing:'} {receiptPoolByClient[row.clientId].awaitingClearing.toLocaleString()}
                             </span>
                           )}
@@ -1241,7 +1241,7 @@ export default function ClientReceivablesSubTab({
 
       {/* Cash Safe Picker Modal when multiple physical cash safes exist */}
       {safePickerTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4" dir={isAr ? 'rtl' : 'ltr'}>
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4" dir={isAr ? 'rtl' : 'ltr'}>
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">

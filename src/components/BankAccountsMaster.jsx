@@ -427,7 +427,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
             <button
               type="button"
               onClick={handleOpenCreate}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>{isAr ? 'إضافة حساب بنكي جديد +' : 'Add Bank Account +'}</span>
@@ -509,9 +509,13 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
             return (
               <div
                 key={bank.id}
-                style={{ borderTopColor: brand.primaryColor }}
-                className="bg-white rounded-3xl border border-slate-200 border-t-4 shadow-2xs hover:shadow-md transition p-5 flex flex-col justify-between space-y-4"
+                className="relative overflow-hidden bg-white rounded-3xl border border-slate-200 shadow-2xs hover:shadow-md transition p-5 pt-6 flex flex-col justify-between space-y-4"
               >
+                <div
+                  className="absolute inset-x-0 top-0 h-1"
+                  style={{ backgroundColor: brand.primaryColor }}
+                  aria-hidden="true"
+                />
                 <div className="space-y-3">
                   {/* Card Header: Icon, Bank Name, Nature, Currency */}
                   <div className="flex items-start justify-between gap-2">
@@ -551,7 +555,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         {bank.currency || 'EGP'}
                       </span>
                       <span
-                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
                           bank.isActive !== false
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : 'bg-slate-100 text-slate-500'
@@ -680,11 +684,11 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
       {/* CREATE / EDIT BANK MODAL */}
       {bankModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden my-auto max-h-[92vh] flex flex-col text-start">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-blue-600 text-white shadow-xs">
+                <div className="p-2 rounded-xl bg-brand-600 text-white shadow-xs">
                   <Landmark className="h-5 w-5" />
                 </div>
                 <div>
@@ -869,6 +873,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
                       type="number"
+                      placeholder="0"
                       step="0.01"
                       value={bankModal.openingBalance}
                       onChange={(e) => setBankModal((prev) => ({ ...prev, openingBalance: e.target.value }))}
@@ -929,6 +934,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.annualInterestRate}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, annualInterestRate: e.target.value }))}
@@ -960,6 +966,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.creditLimit}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, creditLimit: e.target.value }))}
@@ -972,6 +979,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.interestRate}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, interestRate: e.target.value }))}
@@ -1012,6 +1020,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.heldUnits}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, heldUnits: e.target.value }))}
@@ -1024,6 +1033,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.currentUnitPrice}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, currentUnitPrice: e.target.value }))}
@@ -1042,6 +1052,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         </label>
                         <input
                           type="number"
+                          placeholder="0"
                           step="0.01"
                           value={bankModal.loanPrincipal}
                           onChange={(e) => setBankModal((prev) => ({ ...prev, loanPrincipal: e.target.value }))}
@@ -1054,6 +1065,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         </label>
                         <input
                           type="number"
+                          placeholder="0"
                           step="0.01"
                           value={bankModal.installmentAmount}
                           onChange={(e) => setBankModal((prev) => ({ ...prev, installmentAmount: e.target.value }))}
@@ -1066,6 +1078,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         </label>
                         <input
                           type="number"
+                          placeholder="0"
                           value={bankModal.totalInstallments}
                           onChange={(e) => setBankModal((prev) => ({ ...prev, totalInstallments: e.target.value }))}
                           className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono"
@@ -1077,6 +1090,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         </label>
                         <input
                           type="number"
+                          placeholder="0"
                           step="0.01"
                           value={bankModal.interestRate}
                           onChange={(e) => setBankModal((prev) => ({ ...prev, interestRate: e.target.value }))}
@@ -1197,7 +1211,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-1.5 px-6 py-2.5 bg-brand-600 hover:bg-blue-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
                 <span>{isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ الحساب البنكي' : 'Save Account')}</span>

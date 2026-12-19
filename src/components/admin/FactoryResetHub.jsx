@@ -704,7 +704,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-900"
                               >
                                 <span>{getCollectionDisplayName(collKey, isAr)}</span>
-                                <span className="font-mono text-[9px] text-rose-700">({collKey})</span>
+                                <span className="font-mono text-[10px] text-rose-700">({collKey})</span>
                               </span>
                             ))}
                           </div>
@@ -794,7 +794,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
                           >
                             <CheckCircle2 className="h-3 w-3 text-emerald-600 shrink-0" />
                             <span>{getCollectionDisplayName(collKey, isAr)}</span>
-                            <span className="font-mono text-[9px] text-emerald-700">({collKey})</span>
+                            <span className="font-mono text-[10px] text-emerald-700">({collKey})</span>
                           </span>
                         ))}
                       </div>
@@ -825,7 +825,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
 
       {/* High-Security Confirmation Modal */}
       {resetModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 z-[90] animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 z-[90] animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border-2 border-rose-500 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 text-rose-900">

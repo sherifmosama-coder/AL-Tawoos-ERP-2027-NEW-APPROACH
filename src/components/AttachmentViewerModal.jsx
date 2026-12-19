@@ -86,7 +86,7 @@ export default function AttachmentViewerModal({
   };
 
   return createPortal(
-    <div className={`fixed inset-0 z-[100020] bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-between p-4 overflow-hidden animate-fadeIn ${isPrintedPreviewOnly ? 'print:hidden' : ''}`}>
+    <div role="dialog" aria-modal="true" className={`fixed inset-0 z-[100020] bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-between p-4 overflow-hidden animate-fadeIn ${isPrintedPreviewOnly ? 'print:hidden' : ''}`}>
       {/* Top Bar */}
       <div className="w-full max-w-5xl bg-slate-900/90 text-white px-5 py-3 rounded-2xl border border-slate-700/80 shadow-2xl flex items-center justify-between gap-3 z-10 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
@@ -241,7 +241,7 @@ export default function AttachmentViewerModal({
             <button
               type="button"
               onClick={handleDownload}
-              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow-lg inline-flex items-center gap-2 cursor-pointer"
+              className="px-5 py-2.5 bg-brand-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow-lg inline-flex items-center gap-2 cursor-pointer"
             >
               <Download className="h-4 w-4" />
               <span>{isAr ? 'تحميل الملف الآن' : 'Download File Now'}</span>

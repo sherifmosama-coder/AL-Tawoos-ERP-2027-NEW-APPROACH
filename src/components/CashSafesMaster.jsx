@@ -103,7 +103,7 @@ export const SAFE_THEMES = {
     breakdownCardActive: 'bg-blue-50/50 border-blue-200/80',
     breakdownActiveValue: 'text-blue-700',
     accentRing: 'focus:ring-blue-500',
-    safeBadge: 'bg-blue-600 text-white'
+    safeBadge: 'bg-brand-600 text-white'
   },
   emerald: {
     colorKey: 'emerald',
@@ -1703,7 +1703,7 @@ export default function CashSafesMaster({
                                     new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'dues_tracking' } })
                                   );
                                 }}
-                                className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[9px] font-mono font-extrabold cursor-pointer"
+                                className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-mono font-extrabold cursor-pointer"
                               >
                                 Batch: {tx.duesBatchId}
                               </button>
@@ -1731,7 +1731,7 @@ export default function CashSafesMaster({
                                         })
                                       );
                                     }}
-                                    className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[9px] font-black cursor-pointer"
+                                    className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-black cursor-pointer"
                                     title={isAr ? 'فتح في متابعة المستحقات لتسوية فواتير العميل' : 'Allocate in Dues Tracking'}
                                   >
                                     <span>
@@ -1741,7 +1741,7 @@ export default function CashSafesMaster({
                                     </span>
                                   </button>
                                 ) : alloc > 0.01 ? (
-                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
+                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
                                     {isAr ? 'مُخصص بالكامل ✓' : 'Settled ✓'}
                                   </span>
                                 ) : null;
@@ -1777,7 +1777,7 @@ export default function CashSafesMaster({
                                         })
                                       );
                                     }}
-                                    className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[9px] font-black cursor-pointer"
+                                    className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[10px] font-black cursor-pointer"
                                     title={isAr ? 'فتح في متابعة المستحقات لتخصيص دفعة المورد' : 'Allocate Supplier Payment in Dues Tracking'}
                                   >
                                     <span>
@@ -1787,7 +1787,7 @@ export default function CashSafesMaster({
                                     </span>
                                   </button>
                                 ) : alloc > 0.01 ? (
-                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black">
+                                  <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
                                     {isAr ? 'مُخصص للمورد ✓' : 'Allocated ✓'}
                                   </span>
                                 ) : null;
@@ -2271,7 +2271,7 @@ export default function CashSafesMaster({
 
       {/* 9.5. Inter-Safe Transfer Two-Party Custody Confirmation / Rejection Modal */}
       {transferHandshakeModal.isOpen && transferHandshakeModal.transfer && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className={`px-6 py-4 text-white flex items-center justify-between shrink-0 ${
               transferHandshakeModal.mode === 'confirm'
@@ -2428,7 +2428,7 @@ export default function CashSafesMaster({
 
       {/* 11. Align Banknotes & Finalize Cash Draft Modal */}
       {alignDraftModal.isOpen && alignDraftModal.voucher && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -2520,6 +2520,7 @@ export default function CashSafesMaster({
                       </div>
                       <input
                         type="number"
+                        placeholder="0"
                         min="0"
                         value={count}
                         onChange={(e) => {
@@ -2579,7 +2580,7 @@ export default function CashSafesMaster({
 
       {/* 10. Voucher Reversal Confirmation Modal */}
       {reversalDialog.isOpen && reversalDialog.voucher && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className="bg-rose-600 px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -2697,7 +2698,7 @@ export default function CashSafesMaster({
           <div className="font-bold truncate max-w-full text-center px-1" title={hoveredAttachmentInfo.name}>
             {hoveredAttachmentInfo.name}
           </div>
-          <span className="text-[9px] text-slate-400 font-medium">
+          <span className="text-[10px] text-slate-400 font-medium">
             {isAr ? 'اضغط للمعاينة الكاملة' : 'Click to preview full'}
           </span>
         </div>

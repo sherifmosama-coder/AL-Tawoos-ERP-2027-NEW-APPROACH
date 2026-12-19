@@ -1552,6 +1552,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                                 <div className="flex items-center justify-center gap-1">
                                                   <input
                                                     type="number"
+                                                    placeholder="0"
                                                     step="0.001"
                                                     min="0.001"
                                                     disabled={!canEdit}
@@ -1568,6 +1569,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                                 <div className="flex items-center justify-center gap-1">
                                                   <input
                                                     type="number"
+                                                    placeholder="0"
                                                     step="0.1"
                                                     min="0"
                                                     disabled={!canEdit}
@@ -1669,7 +1671,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
       {/* 2D MATRIX FORMULATION WORKSPACE MODAL (ENHANCED WITH PROGRESS & STATUS BADGES) */}
       {showMatrixModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 z-50 overflow-hidden animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 z-50 overflow-hidden animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl w-full h-[96vh] p-5 shadow-2xl border border-slate-200 flex flex-col justify-between overflow-hidden space-y-3">
             {/* Modal Header & Horizontal Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
@@ -1913,7 +1915,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                             </div>
 
                             <div>
-                              <label className="block text-[9px] text-slate-400">{isAr ? 'البداية:' : 'Start:'}</label>
+                              <label className="block text-[10px] text-slate-400">{isAr ? 'البداية:' : 'Start:'}</label>
                               <input
                                 type="date"
                                 value={row.startDate}
@@ -1924,7 +1926,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
                             {row.validityType === 'custom_range' && (
                               <div>
-                                <label className="block text-[9px] text-rose-600 font-bold">{isAr ? 'النهاية:' : 'End:'}</label>
+                                <label className="block text-[10px] text-rose-600 font-bold">{isAr ? 'النهاية:' : 'End:'}</label>
                                 <input
                                   type="date"
                                   value={row.endDate}

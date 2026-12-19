@@ -120,7 +120,7 @@ export default function StockTransferPrintSlip({
         }
       `}} />
 
-      <div className="trn-print-modal-overlay fixed inset-0 bg-slate-900/80 backdrop-blur-xs z-[99999] flex flex-col items-center justify-start overflow-y-auto p-4 md:p-6 print:p-0">
+      <div role="dialog" aria-modal="true" className="trn-print-modal-overlay fixed inset-0 bg-slate-900/80 backdrop-blur-xs z-[99999] flex flex-col items-center justify-start overflow-y-auto p-4 md:p-6 print:p-0">
         
         {/* Screen Toolbar */}
         <div className="screen-only-toolbar w-full max-w-4xl bg-slate-800 text-white rounded-2xl p-4 mb-4 flex items-center justify-between shadow-2xl border border-slate-700">
@@ -251,7 +251,7 @@ export default function StockTransferPrintSlip({
                     <td className="p-2 text-center font-mono font-bold text-slate-900 border-e border-slate-100 whitespace-nowrap">
                       {Number(line.qtySmallUnits || 0).toLocaleString()} {line.smallUnit}
                       {line.qtyLargeUnits > 0 && (
-                        <span className="block text-[9px] text-slate-400 font-normal">
+                        <span className="block text-[10px] text-slate-400 font-normal">
                           ({line.qtyLargeUnits} {line.largeUnitName})
                         </span>
                       )}
@@ -273,8 +273,8 @@ export default function StockTransferPrintSlip({
                   <QrCode className="h-8 w-8 text-slate-400" />
                 </div>
               )}
-              <span className="text-[8.5px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
-              <span className="text-[8px] font-mono text-slate-400">{trn.id}</span>
+              <span className="text-[10px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
+              <span className="text-[10px] font-mono text-slate-400">{trn.id}</span>
             </div>
 
             {trn.notes && (

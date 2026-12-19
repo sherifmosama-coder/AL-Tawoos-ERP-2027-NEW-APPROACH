@@ -1397,7 +1397,7 @@ export default function BankChequesWorkspace({
                           }`}
                         >
                           <div className="text-[11px] font-mono font-black text-blue-900">{leaf.serial}</div>
-                          <div className="text-[9px] font-bold text-blue-700 truncate">
+                          <div className="text-[10px] font-bold text-blue-700 truncate">
                             {Number(leaf.tx.credit || 0).toLocaleString('en-US')}
                           </div>
                         </button>
@@ -1417,7 +1417,7 @@ export default function BankChequesWorkspace({
                           <div className="text-[11px] font-mono font-bold text-rose-700 line-through">
                             {leaf.serial}
                           </div>
-                          <div className="text-[9px] font-bold text-rose-600">{isAr ? 'تالف' : 'VOID'}</div>
+                          <div className="text-[10px] font-bold text-rose-600">{isAr ? 'تالف' : 'VOID'}</div>
                         </button>
                       );
                     }
@@ -1459,7 +1459,7 @@ export default function BankChequesWorkspace({
                               setVoidTarget({ book, serial: leaf.serial });
                               setVoidReason('');
                             }}
-                            className="text-[9px] text-slate-400 hover:text-rose-600 cursor-pointer mt-0.5"
+                            className="text-[10px] text-slate-400 hover:text-rose-600 cursor-pointer mt-0.5"
                             title={isAr ? 'تسجيل الورقة كتالفة' : 'Mark leaf damaged/void'}
                           >
                             <Ban className="h-2.5 w-2.5 inline" />
@@ -1699,6 +1699,7 @@ export default function BankChequesWorkspace({
                     <label className="block text-[10px] font-bold text-slate-500">Scale (%)</label>
                     <input
                       type="number"
+                      placeholder="0"
                       step="1"
                       value={templateDraft.scalePercent ?? 100}
                       onChange={(e) =>
@@ -1721,7 +1722,7 @@ export default function BankChequesWorkspace({
                   />
                 </div>
 
-                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pe-1">
                   {Object.entries(FIELD_META).map(([fKey, meta]) => {
                     const f = templateDraft.fields?.[fKey] || {};
                     return (
@@ -1746,6 +1747,7 @@ export default function BankChequesWorkspace({
                         />
                         <input
                           type="number"
+                          placeholder="0"
                           step="0.02"
                           value={f.yIn ?? 0}
                           onChange={(e) => updateTemplateField(fKey, 'yIn', e.target.value)}
@@ -1754,6 +1756,7 @@ export default function BankChequesWorkspace({
                         />
                         <input
                           type="number"
+                          placeholder="0"
                           step="0.05"
                           value={f.widthIn ?? meta.defaultW}
                           onChange={(e) => updateTemplateField(fKey, 'widthIn', e.target.value)}
@@ -1762,6 +1765,7 @@ export default function BankChequesWorkspace({
                         />
                         <input
                           type="number"
+                          placeholder="0"
                           step="0.5"
                           value={f.fontSizePt ?? 12}
                           onChange={(e) => updateTemplateField(fKey, 'fontSizePt', e.target.value)}
@@ -1994,7 +1998,7 @@ export default function BankChequesWorkspace({
 
       {/* ISSUE & PRINT CHEQUE MODAL */}
       {issueModalOpen && (
-        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-xl p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-black text-slate-900">
@@ -2081,6 +2085,7 @@ export default function BankChequesWorkspace({
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     step="0.01"
                     min="0.01"
                     required
@@ -2185,7 +2190,7 @@ export default function BankChequesWorkspace({
 
       {/* VOID DAMAGED LEAF MODAL */}
       {voidTarget && (
-        <div className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md p-5 space-y-3">
             <h3 className="text-sm font-black text-slate-900">
               {isAr

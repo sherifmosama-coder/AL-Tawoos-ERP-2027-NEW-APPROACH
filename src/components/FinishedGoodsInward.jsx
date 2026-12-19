@@ -490,10 +490,10 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
       <button
         type="button"
         onClick={(e) => handleCopyCode(e, displayCode, idKey)}
-        className={`inline-flex items-center gap-1 px-1.5 py-0.5 bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 rounded text-[9px] font-mono border border-slate-200/80 cursor-pointer transition select-all shrink-0 max-w-full truncate ${className}`}
+        className={`inline-flex items-center gap-1 px-1.5 py-0.5 bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 rounded text-[10px] font-mono border border-slate-200/80 cursor-pointer transition select-all shrink-0 max-w-full truncate ${className}`}
         title={isAr ? `اضغط لنسخ ${label || ''}: ${displayCode}` : `Click to copy ${label || ''}: ${displayCode}`}
       >
-        {label && <span className="text-slate-400 font-sans text-[8.5px]">{label}:</span>}
+        {label && <span className="text-slate-400 font-sans text-[10px]">{label}:</span>}
         <span className="font-bold truncate max-w-[110px]">{displayCode}</span>
         {isCopied ? (
           <Check className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
@@ -1512,7 +1512,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
             <button
               type="button"
               onClick={() => setIsPalletScannerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition cursor-pointer shadow-2xs"
               title={isAr ? 'مسح باركود الباليتة المطبوع لفتحها فوراً' : 'Scan printed pallet QR tag to inspect/accept immediately'}
             >
               <ScanLine className="h-3.5 w-3.5" />
@@ -1632,7 +1632,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                             {tanksInfo.tanks.map((t) => `${t.qaAcidity || t.concentration || 5.0}%`).join(', ')}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between text-[9px] text-cyan-700 font-medium pt-0.5 border-t border-cyan-100">
+                        <div className="flex items-center justify-between text-[10px] text-cyan-700 font-medium pt-0.5 border-t border-cyan-100">
                           <span>{isAr ? 'تانكات السائل ونتائج QA' : 'Liquid Tanks & QA'}</span>
                           <span className="text-emerald-700 font-bold bg-emerald-100/70 px-1 py-0.2 rounded flex items-center gap-0.5">
                             <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
@@ -1791,7 +1791,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder={isAr ? 'بحث برقم الباليتة، الصنف، أمر التشغيل...' : 'Search pallet ID, product, order...'}
-                        className="w-full pr-9 pl-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500"
+                        className="w-full pe-9 ps-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500"
                       />
                     </div>
 
@@ -2040,7 +2040,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                                           <span className="font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200/60" title={isAr ? 'تركيز الحموضة' : 'Acidity'}>
                                                             {tanksInfo.tanks.map((tk) => `${tk.qaAcidity || tk.concentration || 5.0}%`).join(', ')}
                                                           </span>
-                                                          <span className="px-1 py-0.2 bg-emerald-50 text-emerald-700 font-bold text-[9px] rounded border border-emerald-200/60 flex items-center gap-0.5">
+                                                          <span className="px-1 py-0.2 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded border border-emerald-200/60 flex items-center gap-0.5">
                                                             <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
                                                             <span>{isAr ? 'معتمد' : 'Passed'}</span>
                                                           </span>
@@ -2125,7 +2125,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
         const matData = resolvePalletMaterialsAndCosts(palletDoc);
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto text-start">
               {/* Modal Header */}
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2481,7 +2481,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                               <b>{isAr ? 'فاحص الجودة:' : 'Analyst:'}</b> {tk.analyzedBy || 'Auto QA'}
                             </span>
                             {tk.analyzedAt && (
-                              <span className="text-slate-400 font-mono text-[9px]">
+                              <span className="text-slate-400 font-mono text-[10px]">
                                 {formatDisplayTime(tk.analyzedAt)}
                               </span>
                             )}
@@ -2651,7 +2651,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
         const matData = resolvePalletMaterialsAndCosts(selectedPalletPassport);
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
               {/* Modal Header */}
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2923,7 +2923,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                               <b>{isAr ? 'فاحص الجودة:' : 'Analyst:'}</b> {tk.analyzedBy || 'Auto QA'}
                             </span>
                             {tk.analyzedAt && (
-                              <span className="text-slate-400 font-mono text-[9px]">
+                              <span className="text-slate-400 font-mono text-[10px]">
                                 {formatDisplayTime(tk.analyzedAt)}
                               </span>
                             )}
@@ -3102,6 +3102,8 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
       {/* Image Lightbox */}
       {imagePreviewUrl && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in"
           onClick={() => setImagePreviewUrl(null)}
         >

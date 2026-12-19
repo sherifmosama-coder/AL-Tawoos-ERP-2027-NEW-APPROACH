@@ -634,7 +634,7 @@ export default function BankSmartChipPopover({
                       <Printer className="h-3 w-3 shrink-0 text-violet-700" />
                       <span className="font-mono">v{prn.version || idx + 1}</span>
                       {prn.printedAt && (
-                        <span className="text-[9px] font-normal text-violet-700 font-mono">
+                        <span className="text-[10px] font-normal text-violet-700 font-mono">
                           ({String(prn.printedAt).slice(0, 10)})
                         </span>
                       )}
@@ -732,7 +732,7 @@ export default function BankSmartChipPopover({
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span
-                              className={`px-1 py-0.2 rounded text-[9px] font-extrabold uppercase ${
+                              className={`px-1 py-0.2 rounded text-[10px] font-extrabold uppercase ${
                                 r.isReturn ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-700'
                               }`}
                             >

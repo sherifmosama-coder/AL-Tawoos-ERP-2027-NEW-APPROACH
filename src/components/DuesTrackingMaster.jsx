@@ -1523,7 +1523,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                     <button
                       type="button"
                       onClick={() => handleOpenPaymentModal([])}
-                      className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
                     >
                       <PlusCircle className="h-4 w-4" />
                       <span>{isAr ? 'تسجيل دفعة / تسوية مجمعة' : 'Record Batch Payment'}</span>
@@ -2425,7 +2425,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                   })}
                                 </div>
                                 {rec.prePaidViaPoAdvanceAmount > 0 && (
-                                  <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-sans font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                  <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
                                     <ShieldCheck className="h-2.5 w-2.5" />
                                     <span>
                                       {isAr
@@ -2564,7 +2564,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
       {/* MULTI-RECORD BATCH PAYMENT & CHRONOLOGICAL ALLOCATION MODAL */}
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
             <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
@@ -2695,7 +2695,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                     <div className="font-mono font-bold flex items-center gap-1.5">
                                       <span>{rec.id}</span>
                                       <span
-                                        className={`px-1.5 py-0.2 rounded text-[9px] ${
+                                        className={`px-1.5 py-0.2 rounded text-[10px] ${
                                           isRet
                                             ? 'bg-amber-100 text-amber-800'
                                             : isPo
@@ -2817,7 +2817,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               <td className="p-2.5 font-mono font-bold text-slate-700">
                                 {row.dueDate}
                                 {idx === modalChronologicalRows.length - 1 && modalChronologicalRows.length > 1 && (
-                                  <span className="ms-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-sans">
+                                  <span className="ms-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-sans">
                                     {isAr ? 'الأبعد استحقاقاً' : 'Furthest Due'}
                                   </span>
                                 )}
@@ -2835,6 +2835,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               <td className="p-2.5">
                                 <input
                                   type="number"
+                                  placeholder="0"
                                   step="0.01"
                                   value={modalReleaseAmounts[row.id] ?? ''}
                                   onChange={(e) => handleReleaseAmountChange(row, e.target.value)}
@@ -3246,7 +3247,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
       {/* PAYMENT HISTORY MODAL FOR A SPECIFIC TRANCHE */}
       {historyModalTranche && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-xl w-full overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2">

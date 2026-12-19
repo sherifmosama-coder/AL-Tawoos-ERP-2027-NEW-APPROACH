@@ -307,7 +307,7 @@ export default function LandingPage({
             <button
               type="button"
               onClick={onOpenQrScanner}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 text-xs font-bold transition cursor-pointer shadow-xs"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white border border-blue-600 text-xs font-bold transition cursor-pointer shadow-xs"
               title={isAr ? 'مسح كود QR بالكاميرا لفتح الشاشات الميدانية أو ملصق الباليتة' : 'Scan QR code with camera to open field workflows or pallet tags'}
             >
               <QrCode className="h-3.5 w-3.5 shrink-0" />

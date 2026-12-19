@@ -417,21 +417,21 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                     <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100 text-center">
                       <div className="p-1.5 rounded-xl bg-slate-50 border border-slate-100">
                         <div className="font-mono text-sm font-black text-slate-900">{st.total}</div>
-                        <div className="text-[9px] font-bold text-slate-500 flex items-center justify-center gap-0.5">
+                        <div className="text-[10px] font-bold text-slate-500 flex items-center justify-center gap-0.5">
                           <Users className="w-2.5 h-2.5" />
                           <span>{isAr ? 'إجمالي' : 'Total'}</span>
                         </div>
                       </div>
                       <div className="p-1.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
                         <div className="font-mono text-sm font-black text-emerald-800">{st.systemUsers}</div>
-                        <div className="text-[9px] font-bold text-emerald-700 flex items-center justify-center gap-0.5">
+                        <div className="text-[10px] font-bold text-emerald-700 flex items-center justify-center gap-0.5">
                           <UserCheck className="w-2.5 h-2.5" />
                           <span>{isAr ? 'مستخدم نظام' : 'Sys Users'}</span>
                         </div>
                       </div>
                       <div className="p-1.5 rounded-xl bg-amber-50/70 border border-amber-100">
                         <div className="font-mono text-sm font-black text-amber-800">{st.nonSystemWorkers}</div>
-                        <div className="text-[9px] font-bold text-amber-700 flex items-center justify-center gap-0.5">
+                        <div className="text-[10px] font-bold text-amber-700 flex items-center justify-center gap-0.5">
                           <HardHat className="w-2.5 h-2.5" />
                           <span>{isAr ? 'عمالة' : 'Workers'}</span>
                         </div>
@@ -461,6 +461,8 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
       {/* Create / Edit Department Modal */}
       {isModalOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !isSaving && setIsModalOpen(false)}
         >

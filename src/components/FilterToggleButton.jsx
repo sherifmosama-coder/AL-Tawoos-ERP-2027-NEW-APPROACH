@@ -61,7 +61,7 @@ export default function FilterToggleButton({
       <Filter className={`${iconClasses} ${iconToneClasses}`} />
       {hasActive && (
         <span
-          className={`absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs ${badgeClassName}`}
+          className={`absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-brand-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs ${badgeClassName}`}
         >
           {numericBadge}
         </span>

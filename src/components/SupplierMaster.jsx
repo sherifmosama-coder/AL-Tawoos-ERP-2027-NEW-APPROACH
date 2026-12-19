@@ -912,7 +912,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
 
       {/* Supplier Create / Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             {/* Sticky Modal Header */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
@@ -1299,6 +1299,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       required
                       value={formData.openingBalance}
                       onChange={(e) => setFormData({ ...formData, openingBalance: Number(e.target.value) })}
@@ -1467,6 +1468,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                         <span className="font-semibold text-slate-700">{isAr ? `الدفعة ${tIdx + 1}:` : `Tranche ${tIdx + 1}:`}</span>
                         <input
                           type="number"
+                          placeholder="0"
                           value={tranche.percent}
                           onChange={(e) => handleTrancheDetailChange(tIdx, 'percent', e.target.value)}
                           className="w-16 p-1 border border-slate-300 rounded bg-white font-mono text-center"
@@ -1478,6 +1480,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                         <span>{isAr ? 'فترة الائتمان:' : 'Grace Period:'}</span>
                         <input
                           type="number"
+                          placeholder="0"
                           value={tranche.days}
                           onChange={(e) => handleTrancheDetailChange(tIdx, 'days', e.target.value)}
                           className="w-16 p-1 border border-slate-300 rounded bg-white font-mono text-center"

@@ -82,7 +82,7 @@ export default function FinancialStatementPrintSlip({
               {isAr ? item.nameAr : item.nameEn || item.nameAr}
             </span>
             {item.isContra && (
-              <span className="ms-1.5 text-[9px] text-rose-700 font-bold">
+              <span className="ms-1.5 text-[10px] text-rose-700 font-bold">
                 ({isAr ? 'حساب عكسي / يخصم' : 'Contra'})
               </span>
             )}
@@ -229,7 +229,7 @@ export default function FinancialStatementPrintSlip({
                       ? (isAr ? `حتى: ${endDate || selectedYear}` : `As Of: ${endDate}`)
                       : (isAr ? `الفترة: ${startDate || selectedYear} — ${endDate || selectedYear}` : `Period: ${startDate} — ${endDate}`)}
                   </div>
-                  <div className="text-[9px] text-slate-400 font-mono">
+                  <div className="text-[10px] text-slate-400 font-mono">
                     {printTimestamp}
                   </div>
                 </div>
@@ -240,7 +240,7 @@ export default function FinancialStatementPrintSlip({
                       alt="QR"
                       className="w-16 h-16 rounded border border-slate-200 p-0.5 object-contain"
                     />
-                    <span className="text-[8.5px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
+                    <span className="text-[10px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
                   </div>
                 )}
               </div>

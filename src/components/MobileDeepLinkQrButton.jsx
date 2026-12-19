@@ -56,10 +56,10 @@ export default function MobileDeepLinkQrButton({
   const btnStyle =
     variant === 'dark'
       ? isPanelOpen
-        ? 'bg-blue-600 text-white border-blue-500'
+        ? 'bg-brand-600 text-white border-blue-500'
         : 'bg-slate-800 hover:bg-slate-700 text-slate-100 border-slate-700'
       : isPanelOpen
-        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+        ? 'bg-brand-600 text-white border-blue-600 shadow-xs'
         : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300';
 
   return (

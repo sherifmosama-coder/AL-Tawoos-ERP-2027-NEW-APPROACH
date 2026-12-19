@@ -326,6 +326,8 @@ export default function ChequeFrameCaptureModal({
   return createPortal(
     <div
       dir={isAr ? 'rtl' : 'ltr'}
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[100010] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
     >
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full max-h-[94vh] overflow-y-auto flex flex-col">
@@ -409,7 +411,7 @@ export default function ChequeFrameCaptureModal({
                   <button
                     type="button"
                     onClick={startLiveCamera}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold shadow-xs cursor-pointer"
                   >
                     <Camera className="h-4 w-4" />
                     <span>{isAr ? 'فتح الكاميرا المباشرة' : 'Open Live Camera'}</span>
@@ -455,7 +457,7 @@ export default function ChequeFrameCaptureModal({
                     style={{ aspectRatio: `${targetAspect} / 1` }}
                     className="w-full max-w-[92%] border-2 border-blue-400 rounded-xl shadow-[0_0_0_9999px_rgba(2,6,23,0.58)] relative"
                   >
-                    <span className="absolute -top-6 start-1/2 -translate-x-1/2 bg-blue-600 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full whitespace-nowrap">
+                    <span className="absolute -top-6 start-1/2 -translate-x-1/2 bg-brand-600 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-full whitespace-nowrap">
                       {isRecipientId
                         ? (isAr ? 'ضع البطاقة داخل هذا الإطار' : 'Place ID card inside this frame')
                         : (isAr ? 'ضع الشيك داخل هذا الإطار' : 'Place cheque inside this frame')}
@@ -478,7 +480,7 @@ export default function ChequeFrameCaptureModal({
                 <button
                   type="button"
                   onClick={snapFromCamera}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-xs cursor-pointer"
                 >
                   <Camera className="h-4 w-4" />
                   <span>{isAr ? 'التقاط الصورة الآن' : 'Capture Frame Now'}</span>
@@ -625,7 +627,7 @@ export default function ChequeFrameCaptureModal({
                   type="button"
                   disabled={isSaving}
                   onClick={handleConfirmCrop}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold shadow-xs cursor-pointer disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
                   <span>

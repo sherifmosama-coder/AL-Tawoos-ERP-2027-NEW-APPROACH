@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { resolveBankGroupBrand } from '../../utils/bankEngine';
 
 const SIZE_MAP = {
-  xs: { box: 'w-6 h-6 rounded-lg', text: 'text-[8px]' },
+  xs: { box: 'w-6 h-6 rounded-lg', text: 'text-[10px]' },
   sm: { box: 'w-8 h-8 rounded-xl', text: 'text-[10px]' },
   md: { box: 'w-10 h-10 rounded-2xl', text: 'text-[11px]' },
   lg: { box: 'w-12 h-12 rounded-2xl', text: 'text-xs' },

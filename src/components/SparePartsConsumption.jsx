@@ -447,7 +447,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>{isAr ? 'تسجيل إذن صرف واستهلاك جديد' : 'New Consumption Voucher'}</span>
@@ -646,7 +646,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
       {/* 🛠️ REBUILT FORM MODAL (ROW 1 TO ROW 4 PER ITEM CONTAINER)                 */}
       {/* ========================================================================= */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4 my-6">
             {/* Modal Header */}
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
@@ -693,7 +693,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                       {/* Container Header Badge & Remove Button */}
                       <div className="flex justify-between items-center border-b border-slate-200/80 pb-2">
                         <div className="flex items-center gap-2">
-                          <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-mono font-extrabold">
+                          <span className="w-5 h-5 rounded-full bg-brand-600 text-white flex items-center justify-center text-[10px] font-mono font-extrabold">
                             {idx + 1}
                           </span>
                           <span className="font-bold text-slate-900 text-xs">
@@ -869,7 +869,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   <span>{isAr ? 'تأكيد الصرف وخصم الرصيد' : 'Confirm Consumption & Deduct Stock'}</span>

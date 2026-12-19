@@ -27,7 +27,7 @@ export default function WorkOrderAuditAndFeasibilityModals({
   return (
     <>
       {auditOrderData && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[85vh] flex flex-col justify-between overflow-hidden">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -136,7 +136,7 @@ export default function WorkOrderAuditAndFeasibilityModals({
         const transferComps = comps.filter((c) => c.isSufficientOverall && !c.isSufficientOnFloor);
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
               {/* Modal Header */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
@@ -370,25 +370,25 @@ export default function WorkOrderAuditAndFeasibilityModals({
 
                       <div className="grid grid-cols-3 gap-2 bg-slate-50 p-2 rounded-xl text-center text-[11px]">
                         <div>
-                          <span className="text-[9px] font-bold text-slate-400 block">{isAr ? 'المطلوب' : 'Required'}</span>
+                          <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'المطلوب' : 'Required'}</span>
                           <span className="font-mono font-bold text-blue-900">{c.neededQty.toLocaleString()} {c.unit}</span>
                         </div>
                         <div>
-                          <span className="text-[9px] font-bold text-slate-400 block">{isAr ? 'بالصالة' : 'Floor'}</span>
+                          <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'بالصالة' : 'Floor'}</span>
                           <span className={`font-mono font-bold ${c.isSufficientOnFloor ? 'text-emerald-700' : 'text-amber-700'}`}>
                             {c.floorStock.toLocaleString()} {c.unit}
                           </span>
                           {c.priorReservedFloor > 0 && (
-                            <span className="block text-[8px] text-slate-400 font-sans">-{c.priorReservedFloor.toLocaleString()}</span>
+                            <span className="block text-[10px] text-slate-400 font-sans">-{c.priorReservedFloor.toLocaleString()}</span>
                           )}
                         </div>
                         <div>
-                          <span className="text-[9px] font-bold text-slate-400 block">{isAr ? 'كلياً' : 'Total'}</span>
+                          <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'كلياً' : 'Total'}</span>
                           <span className={`font-mono font-bold ${c.isSufficientOverall ? 'text-slate-800' : 'text-rose-700'}`}>
                             {c.totalCompanyStock.toLocaleString()} {c.unit}
                           </span>
                           {c.priorReservedCompany > 0 && (
-                            <span className="block text-[8px] text-slate-400 font-sans">-{c.priorReservedCompany.toLocaleString()}</span>
+                            <span className="block text-[10px] text-slate-400 font-sans">-{c.priorReservedCompany.toLocaleString()}</span>
                           )}
                         </div>
                       </div>

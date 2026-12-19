@@ -161,7 +161,7 @@ export default function CustodyAcknowledgmentPrintSlip({
       `}} />
 
       {/* Screen Overlay Modal */}
-      <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto custody-print-modal-overlay print:static print:p-0 print:m-0 print:bg-white print:overflow-visible print:w-full print:h-auto">
+      <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto custody-print-modal-overlay print:static print:p-0 print:m-0 print:bg-white print:overflow-visible print:w-full print:h-auto">
         {/* Top Floating Control Bar (Hidden during printing) */}
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-slate-900/95 text-white px-5 py-2.5 rounded-2xl shadow-2xl border border-slate-700 no-print-area">
           <button
@@ -233,7 +233,7 @@ export default function CustodyAcknowledgmentPrintSlip({
                 <span className="text-[10px] font-normal text-slate-400 me-1">{isAr ? 'رقم:' : 'No:'}</span>
                 {documentData.id}
               </div>
-              <div className="text-[9.5px] text-slate-500 mt-0.5 font-mono">
+              <div className="text-[10px] text-slate-500 mt-0.5 font-mono">
                 {documentData.date ? new Date(documentData.date).toLocaleDateString(isAr ? 'ar-EG' : 'en-US') : new Date().toLocaleDateString(isAr ? 'ar-EG' : 'en-US')} • {new Date().toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' })}
               </div>
             </div>
@@ -270,7 +270,7 @@ export default function CustodyAcknowledgmentPrintSlip({
                 <span className="font-extrabold text-slate-800 block text-xs">
                   {documentData.sourceSafeName || documentData.sourceSafeId}
                 </span>
-                <span className="text-[9.5px] text-slate-400 font-mono block mt-0.5">
+                <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
                   {documentData.sourceSafeId?.startsWith('BANK-') ? (isAr ? 'بنك' : 'Bank') : (isAr ? 'نقدي' : 'Cash')}
                 </span>
               </div>
@@ -337,7 +337,7 @@ export default function CustodyAcknowledgmentPrintSlip({
                       <span className="text-slate-400">=</span>
                       <span className="text-slate-700 font-bold">{totalForDenom.toLocaleString()}</span>
                       {isChange && (
-                        <span className="text-[9px] px-1 bg-amber-200/80 text-amber-900 rounded font-semibold ml-0.5">
+                        <span className="text-[10px] px-1 bg-amber-200/80 text-amber-900 rounded font-semibold ms-0.5">
                           {isAr ? 'فكة' : 'Chg'}
                         </span>
                       )}
@@ -350,7 +350,7 @@ export default function CustodyAcknowledgmentPrintSlip({
 
           {/* 5. Legal & Financial Undertaking Clause (Concise, simple context, no dark background) */}
           <div className="p-2.5 bg-slate-50/60 border border-slate-200 rounded-xl mb-2 text-slate-800">
-            <h4 className="text-[10.5px] font-black text-slate-900 mb-0.5 flex items-center gap-1.5">
+            <h4 className="text-[11px] font-black text-slate-900 mb-0.5 flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-700" />
               <span>{isAr ? 'الإقرار:' : 'Acknowledgment:'}</span>
             </h4>
@@ -376,40 +376,40 @@ export default function CustodyAcknowledgmentPrintSlip({
                   <QrCode className="h-5 w-5" />
                 </div>
               )}
-              <span className="text-[8.5px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
+              <span className="text-[10px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
             </div>
 
             {/* 3 Dedicated Airy Signature Blocks */}
             <div className="flex items-end gap-2.5 text-center text-xs flex-1 max-w-[420px]">
               {/* 1. Beneficiary Signature */}
               <div className="flex-1 border border-slate-200 rounded-xl p-2 bg-slate-50/30 flex flex-col justify-between h-20">
-                <div className="font-bold text-slate-700 text-[10.5px]">
+                <div className="font-bold text-slate-700 text-[11px]">
                   {isAr ? 'المستلم' : 'Recipient'}
                 </div>
-                <div className="border-t border-dashed border-slate-400 pt-1 text-[9px] text-slate-400">
+                <div className="border-t border-dashed border-slate-400 pt-1 text-[10px] text-slate-400">
                   {isAr ? 'التوقيع' : 'Signature'}
                 </div>
               </div>
 
               {/* 2. Disbursing Officer */}
               <div className="flex-1 border border-slate-200 rounded-xl p-2 bg-slate-50/30 flex flex-col justify-between h-20">
-                <div className="font-bold text-slate-700 text-[10.5px]">
+                <div className="font-bold text-slate-700 text-[11px]">
                   {isAr ? 'الخزينة' : 'Cashier'}
                 </div>
-                <div className="text-[9.5px] font-bold text-emerald-700 truncate">
+                <div className="text-[10px] font-bold text-emerald-700 truncate">
                   {documentData.issuedByName || ''}
                 </div>
-                <div className="border-t border-dashed border-slate-400 pt-1 text-[9px] text-slate-400">
+                <div className="border-t border-dashed border-slate-400 pt-1 text-[10px] text-slate-400">
                   {isAr ? 'التوقيع' : 'Signature'}
                 </div>
               </div>
 
               {/* 3. Financial Approval */}
               <div className="flex-1 border border-slate-200 rounded-xl p-2 bg-slate-50/30 flex flex-col justify-between h-20">
-                <div className="font-bold text-slate-700 text-[10.5px]">
+                <div className="font-bold text-slate-700 text-[11px]">
                   {isAr ? 'الاعتماد' : 'Approval'}
                 </div>
-                <div className="border-t border-dashed border-slate-400 pt-1 text-[9px] text-slate-400">
+                <div className="border-t border-dashed border-slate-400 pt-1 text-[10px] text-slate-400">
                   {isAr ? 'التوقيع' : 'Approval'}
                 </div>
               </div>
@@ -417,7 +417,7 @@ export default function CustodyAcknowledgmentPrintSlip({
           </div>
 
           {/* Footer Notice */}
-          <div className="mt-2 pt-1 border-t border-slate-200 text-end text-[9px] text-slate-400">
+          <div className="mt-2 pt-1 border-t border-slate-200 text-end text-[10px] text-slate-400">
             <span>{isAr ? '1 / 1' : '1 / 1'}</span>
           </div>
         </div>

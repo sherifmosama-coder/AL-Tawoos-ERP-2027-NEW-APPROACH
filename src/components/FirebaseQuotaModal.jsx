@@ -22,6 +22,7 @@ import {
   getSessionQuotaAttribution,
   subscribeSessionQuotaAttribution,
 } from '../utils/firebaseQuotaTelemetry';
+import PeacockLoader from './PeacockLoader';
 
 function formatNumber(n, isAr) {
   const num = Number(n || 0);
@@ -265,7 +266,11 @@ export default function FirebaseQuotaModal({
             onClick={() => onRefresh(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-50 text-xs font-bold text-white border border-white/15 transition cursor-pointer"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            {loading ? (
+              <PeacockLoader size="xxs" inline variant="white" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
             <span>{isAr ? 'تحديث الآن' : 'Refresh Now'}</span>
           </button>
           <button

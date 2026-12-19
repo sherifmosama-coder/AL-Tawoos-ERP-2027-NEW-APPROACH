@@ -231,6 +231,8 @@ export default function StandardRetailListModal({
 
   const modalContent = (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       dir={isAr ? 'rtl' : 'ltr'}
     >

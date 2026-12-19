@@ -296,6 +296,8 @@ export default function ClientProfileModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4`}
       onClick={() => onClose?.()}
     >
@@ -352,7 +354,7 @@ export default function ClientProfileModal({
                   onClose?.();
                   onEditClient(resolvedClient);
                 }}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+                className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-sm"
               >
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>{isAr ? 'تعديل البيانات' : 'Edit Profile'}</span>
@@ -424,7 +426,7 @@ export default function ClientProfileModal({
                             {focusedBranch.nameAr || focusedBranch.nameEn || (isAr ? 'الفرع النشط' : 'Active Branch')}
                           </span>
                           {focusedBranch.isMain && (
-                            <span className="px-1.5 py-0.2 rounded bg-emerald-200/70 text-emerald-900 text-[9px] font-black">
+                            <span className="px-1.5 py-0.2 rounded bg-emerald-200/70 text-emerald-900 text-[10px] font-black">
                               {isAr ? 'رئيسي' : 'Main'}
                             </span>
                           )}
@@ -960,7 +962,7 @@ export default function ClientProfileModal({
                                       onClose?.();
                                       window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(ord.id)}`;
                                     }}
-                                    className="text-[9.5px] bg-blue-50 text-blue-900 border-blue-200"
+                                    className="text-[10px] bg-blue-50 text-blue-900 border-blue-200"
                                   />
                                   {badge.docType !== 'DeliveryNote' && (
                                     <EtaPdfBadgeButton docItem={fullInv} isAr={isAr} size="xs" />

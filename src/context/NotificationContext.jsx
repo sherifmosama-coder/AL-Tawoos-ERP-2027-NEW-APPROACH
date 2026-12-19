@@ -221,7 +221,7 @@ export const NotificationProvider = ({ children }) => {
 
       {/* THEMED CONFIRMATION MODAL */}
       {confirmDialog && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-9999 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-9999 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto animate-in zoom-in-95 duration-150 text-start">
             <div className="flex items-center gap-3">
               <div
@@ -280,7 +280,7 @@ export const NotificationProvider = ({ children }) => {
 
       {/* THEMED ALERT MODAL (Replaces native alert) */}
       {alertDialog && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-9999 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-9999 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto animate-in zoom-in-95 duration-150 text-start">
             <div className="flex items-center gap-3">
               <div
@@ -332,6 +332,8 @@ export const NotificationProvider = ({ children }) => {
       {promptDialog && (
         <div
           dir={isRtlLocale() ? 'rtl' : 'ltr'}
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-9999 animate-in fade-in duration-150"
         >
           <form
@@ -417,7 +419,7 @@ export const NotificationProvider = ({ children }) => {
                     ? 'bg-rose-600 hover:bg-rose-700'
                     : promptDialog.variant === 'warning'
                     ? 'bg-amber-600 hover:bg-amber-700'
-                    : 'bg-blue-600 hover:bg-blue-700'
+                    : 'bg-brand-600 hover:bg-brand-700'
                 }`}
               >
                 {promptDialog.confirmText}

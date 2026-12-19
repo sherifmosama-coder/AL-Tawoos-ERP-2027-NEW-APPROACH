@@ -251,7 +251,7 @@ export default function LoadCapacityGauge({
         >
           <span
             className={`inline-flex items-center font-mono font-black rounded-md border shadow-xs leading-none whitespace-nowrap ${
-              isSmall ? 'px-1 py-0.5 text-[9px]' : 'px-1.5 py-0.5 text-[10px]'
+              isSmall ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 py-0.5 text-[10px]'
             } ${isDark ? zoneStyle.pillDark : zoneStyle.pillLight}`}
           >
             {model.rawMaxPct}%
@@ -336,7 +336,7 @@ export default function LoadCapacityGauge({
       {showTickLabels && (
         <div
           className={`relative flex items-center justify-between font-mono leading-none mt-1 ${
-            isSmall ? 'text-[9px]' : 'text-[10px]'
+            isSmall ? 'text-[10px]' : 'text-[10px]'
           } ${isDark ? 'text-slate-400' : 'text-slate-500'}`}
         >
           <span>0{tonUnit}</span>

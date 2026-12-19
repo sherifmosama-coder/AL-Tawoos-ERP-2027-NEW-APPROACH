@@ -785,7 +785,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                       {isAr ? 'تسلسل الخطوات التنفيذية:' : 'Step Workflow Sequence:'}
                     </span>
-                    <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-1">
+                    <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pe-1">
                       {steps.map((step, idx) => (
                         <span
                           key={idx}
@@ -796,9 +796,9 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                           }`}
                           title={`${step.name}: ${step.desc} (${step.mandatory ? (isAr ? 'إلزامي' : 'Mandatory') : (isAr ? 'اختياري' : 'Optional')})`}
                         >
-                          <span className="text-[9px] font-mono text-slate-400">#{step.stepNum || idx + 1}</span>
+                          <span className="text-[10px] font-mono text-slate-400">#{step.stepNum || idx + 1}</span>
                           <span>{step.name}</span>
-                          {step.mandatory && <span className="text-[8px] text-emerald-600 font-black">★</span>}
+                          {step.mandatory && <span className="text-[10px] text-emerald-600 font-black">★</span>}
                         </span>
                       ))}
                     </div>
@@ -891,7 +891,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       {/* 1. PROCESS & STEP BUILDER MODAL */}
       {/* ========================================================================= */}
       {editingProcess && (
-        <div className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[90vh] shadow-2xl flex flex-col border border-slate-200 overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
@@ -1230,7 +1230,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       {/* 2. PRODUCT COMPATIBILITY MAPPING MODAL */}
       {/* ========================================================================= */}
       {mappingProcess && (
-        <div className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[85vh] shadow-2xl flex flex-col border border-slate-200 overflow-hidden">
             {/* Header */}
             <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
@@ -1288,7 +1288,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[50vh] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[50vh] overflow-y-auto pe-1">
                 {finishedProducts.map((prod) => {
                   const isChecked = (mappingProcess.compatibleProductIds || []).includes(prod.id);
 
@@ -1358,7 +1358,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       {/* 3. WORKERS ROSTER DRAWER (HR FORWARD-COMPATIBLE) */}
       {/* ========================================================================= */}
       {showWorkerDrawer && (
-        <div className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
           <div className="bg-white max-w-md w-full h-full shadow-2xl flex flex-col border-s border-slate-200">
             {/* Drawer Header */}
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">

@@ -52,7 +52,7 @@ export default function RowCommentButton({
     >
       <Icon className="h-4 w-4 shrink-0" />
       {badgeNumber !== null && badgeNumber > 0 && (
-        <span className={`absolute -top-1 -end-1 px-1 min-w-[14px] h-[14px] rounded-full font-mono text-[8px] font-bold flex items-center justify-center ring-1 ring-white ${badgeClass}`}>
+        <span className={`absolute -top-1 -end-1 px-1 min-w-[14px] h-[14px] rounded-full font-mono text-[10px] font-bold flex items-center justify-center ring-1 ring-white ${badgeClass}`}>
           {badgeNumber}
         </span>
       )}

@@ -795,6 +795,8 @@ export default function TruckDispatchModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={onClose}
     >
@@ -968,7 +970,7 @@ export default function TruckDispatchModal({
                               {optDisp}
                             </span>
                           )}
-                          <span className="text-[9px] font-mono text-slate-400">
+                          <span className="text-[10px] font-mono text-slate-400">
                             {col.optionCode} • {isAr ? 'متاح:' : 'Shelf:'} {fmtCtn(availShelf)}
                           </span>
                         </div>
@@ -1013,7 +1015,7 @@ export default function TruckDispatchModal({
                         )}
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className="font-mono text-[10px] font-bold text-slate-500">#{row.serial}</span>
-                          <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${ORDER_TYPE_META[row.orderType]?.cls || ''}`}>
+                          <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${ORDER_TYPE_META[row.orderType]?.cls || ''}`}>
                             {isAr ? ORDER_TYPE_META[row.orderType]?.ar : ORDER_TYPE_META[row.orderType]?.en}
                           </span>
                         </div>
@@ -1102,7 +1104,7 @@ export default function TruckDispatchModal({
                           }`}
                         />
                         {exceedsShelf && (
-                          <div className="text-[9px] text-amber-700 font-bold mt-0.5">
+                          <div className="text-[10px] text-amber-700 font-bold mt-0.5">
                             {isAr ? 'يتجاوز رصيد المخزن' : 'Exceeds shelf'}
                           </div>
                         )}
@@ -1445,17 +1447,17 @@ export default function TruckDispatchModal({
                                       <td className="py-1.5 px-2 font-mono font-bold text-slate-800">
                                         {lot.lotType === 'stocktake' ? (lot.palletNumber || lot.palletId) : lot.palletId}
                                         {lot.isReturnPallet && (
-                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px]">
+                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px]">
                                             {isAr ? 'مرتجع' : 'RET'}
                                           </span>
                                         )}
                                         {lot.lotType === 'opening' && (
-                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[9px]">
+                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px]">
                                             OB
                                           </span>
                                         )}
                                         {lot.lotType === 'stocktake' && (
-                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-teal-100 text-teal-800 text-[9px]">
+                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-teal-100 text-teal-800 text-[10px]">
                                             {isAr ? 'جرد' : 'ST'}
                                           </span>
                                         )}
@@ -1495,7 +1497,7 @@ export default function TruckDispatchModal({
                                                 );
                                                 handlePalletPickQtyChange(col.colKey, lot, fill);
                                               }}
-                                              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-indigo-800 text-[9px] font-bold cursor-pointer"
+                                              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-indigo-800 text-[10px] font-bold cursor-pointer"
                                             >
                                               {isAr ? 'استكمال' : 'Fill'}
                                             </button>

@@ -471,7 +471,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                       <div className="inline-flex flex-col border-[1.5px] border-slate-800 rounded-md overflow-hidden shadow-2xs bg-white min-w-[96px]">
                         <div
                           dir="ltr"
-                          className={`${isPrivateCar ? 'bg-sky-600' : 'bg-red-600'} px-2 py-[1px] text-[8.5px] font-medium text-white tracking-wider flex items-center justify-between gap-2 border-b border-slate-800`}
+                          className={`${isPrivateCar ? 'bg-sky-600' : 'bg-red-600'} px-2 py-[1px] text-[10px] font-medium text-white tracking-wider flex items-center justify-between gap-2 border-b border-slate-800`}
                         >
                           <span>EGYPT</span>
                           <span className="opacity-70">|</span>
@@ -490,7 +490,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
                     <div className="flex flex-col items-end gap-1">
                       <span
-                        className={`text-[9px] font-black px-2 py-0.5 rounded-full ${
+                        className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
                           veh.status === 'active'
                             ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                             : veh.status === 'maintenance'
@@ -539,7 +539,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                           <span className="font-mono font-bold text-slate-700">{veh.licenseExpiryDate}</span>
                           {licStatus && (
                             <span
-                              className={`text-[9px] font-black px-1.5 py-0.2 rounded ${
+                              className={`text-[10px] font-black px-1.5 py-0.2 rounded ${
                                 licStatus.status === 'expired'
                                   ? 'bg-rose-100 text-rose-800'
                                   : licStatus.status === 'warning'
@@ -610,7 +610,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
       {/* CREATE / EDIT VEHICLE MODAL */}
       {vehicleModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden my-8 max-h-[90vh] flex flex-col text-start">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -753,6 +753,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="0"
                     value={vehicleModal.currentOdometerKm}
                     onChange={(e) => setVehicleModal((prev) => ({ ...prev, currentOdometerKm: e.target.value }))}

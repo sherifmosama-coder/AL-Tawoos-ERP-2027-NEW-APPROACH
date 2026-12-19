@@ -32,6 +32,7 @@ import {
   Ruler
 } from 'lucide-react';
 import { MASTER_COLLECTIONS_REGISTRY, COLLECTION_DISPLAY_NAMES, getCollectionDisplayName } from './AdminControlPanel';
+import PeacockLoader from './PeacockLoader';
 import VatNumberInput from './VatNumberInput';
 import { extractCoordinates } from '../utils/locationUtils';
 import EtaUnitMappingModal from './invoicing/EtaUnitMappingModal';
@@ -471,6 +472,7 @@ export default function SystemConfigMaster({
                 </label>
                 <input
                   type="number"
+                  placeholder="0"
                   min={1000}
                   step={500}
                   value={companyProfile.etaCashSalesCapEgp ?? 25000}
@@ -713,6 +715,7 @@ export default function SystemConfigMaster({
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       value={companyProfile.decimalPrecision}
                       disabled={!isGeneralAdmin}
                       onChange={(e) => setCompanyProfile({ ...companyProfile, decimalPrecision: Number(e.target.value) })}
@@ -726,6 +729,7 @@ export default function SystemConfigMaster({
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       value={companyProfile.standardShiftHours}
                       disabled={!isGeneralAdmin}
                       onChange={(e) => setCompanyProfile({ ...companyProfile, standardShiftHours: Number(e.target.value) })}
@@ -940,7 +944,7 @@ export default function SystemConfigMaster({
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer"
                   >
                     {isTestingEtaEnv === 'preprod' ? (
-                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <PeacockLoader size="xxs" inline />
                     ) : (
                       <Wifi className="w-3 h-3 text-sky-600" />
                     )}
@@ -981,7 +985,7 @@ export default function SystemConfigMaster({
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer"
                   >
                     {isTestingEtaEnv === 'production' ? (
-                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <PeacockLoader size="xxs" inline />
                     ) : (
                       <Wifi className="w-3 h-3 text-emerald-600" />
                     )}

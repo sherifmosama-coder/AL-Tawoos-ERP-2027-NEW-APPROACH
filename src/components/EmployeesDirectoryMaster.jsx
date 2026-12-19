@@ -703,7 +703,7 @@ export default function EmployeesDirectoryMaster({
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="font-mono text-[10px] font-bold text-slate-500">{emp.employeeCode || emp.id}</span>
                         {isInactive && (
-                          <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-600 text-[9px] font-bold">
+                          <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
                             {isAr ? 'موقوف' : 'Inactive'}
                           </span>
                         )}
@@ -856,6 +856,8 @@ export default function EmployeesDirectoryMaster({
       {/* Add / Edit Employee Modal */}
       {isModalOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !isSaving && setIsModalOpen(false)}
         >
@@ -1326,7 +1328,7 @@ export default function EmployeesDirectoryMaster({
 
       {/* Email/Password Provisioning Modal (Custom Domain & Gmail Password Setup) */}
       {authModalEmp && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setAuthModalEmp(null)}>
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setAuthModalEmp(null)}>
           <form
             dir={isAr ? 'rtl' : 'ltr'}
             onSubmit={handleProvisionAuthPassword}

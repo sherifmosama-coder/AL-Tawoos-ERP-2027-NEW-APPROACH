@@ -1472,7 +1472,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                       <span className="font-mono font-extrabold text-indigo-700 block text-xs">{trn.id}</span>
                       <span className="text-[11px] text-slate-500 font-medium">{trn.transferDate}</span>
                       {trn.isCustomDate && (
-                        <span className="text-[9px] font-bold bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded block mt-0.5 w-max">
+                        <span className="text-[10px] font-bold bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded block mt-0.5 w-max">
                           {isAr ? 'تاريخ مخصص' : 'Custom Date'}
                         </span>
                       )}
@@ -1572,7 +1572,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                             <span>{isAr ? 'ملغي ومسترجع إدارياً' : 'Reversed (Admin)'}</span>
                           </span>
                           {trn.reversalReason && (
-                            <span className="text-[9px] text-purple-700 block mt-1 font-medium truncate max-w-xs" title={trn.reversalReason}>
+                            <span className="text-[10px] text-purple-700 block mt-1 font-medium truncate max-w-xs" title={trn.reversalReason}>
                               {trn.reversalReason}
                             </span>
                           )}
@@ -1585,7 +1585,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                             <span>{isAr ? 'مرفوض' : 'Rejected'}</span>
                           </span>
                           {trn.rejectionReason && (
-                            <span className="text-[9px] text-rose-600 block mt-1 font-medium truncate max-w-xs" title={trn.rejectionReason}>
+                            <span className="text-[10px] text-rose-600 block mt-1 font-medium truncate max-w-xs" title={trn.rejectionReason}>
                               {trn.rejectionReason}
                             </span>
                           )}
@@ -1675,7 +1675,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
       {/* CREATE TRANSFER MODAL */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 space-y-5 my-8">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -1964,7 +1964,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                             <label className="block text-[10px] font-bold text-slate-600 mb-0.5 flex items-center justify-between">
                               <span>{isAr ? 'رقم اللوط / التشغيلة (FIFO):' : 'Lot Number (FIFO):'}</span>
                               {activeLots.length > 0 && line.lotNumber === activeLots[0].lotNumber && (
-                                <span className="text-[9px] font-bold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded">
+                                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded">
                                   {isAr ? '✓ اقتراح FIFO' : '✓ FIFO Pick'}
                                 </span>
                               )}
@@ -2104,7 +2104,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
       {/* VERIFY / APPROVE TRANSFER MODAL */}
       {verifyModalTransfer && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center gap-2.5">
               <div className="p-2.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-2xl">
@@ -2177,7 +2177,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
       {/* REJECT TRANSFER MODAL */}
       {rejectModalTransfer && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center gap-2.5">
               <div className="p-2.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-2xl">
@@ -2228,7 +2228,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
       {/* VIEW TRANSFER DETAILS MODAL */}
       {viewingTransfer && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div>
@@ -2320,7 +2320,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
       {/* AUDIT TRAIL MODAL */}
       {auditData && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100">
               <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
@@ -2362,7 +2362,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
       {/* PRINTABLE EXECUTIVE TRANSFER SLIP (TRN) */}
       {printData && (
-        <div id="printable-trn-slip" className="fixed inset-0 bg-white p-8 z-[99999] hidden print:block text-slate-800">
+        <div role="dialog" aria-modal="true" id="printable-trn-slip" className="fixed inset-0 bg-white p-8 z-[99999] hidden print:block text-slate-800">
           <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-4">
             <div className="flex items-center gap-4">
               <img
@@ -2507,7 +2507,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
       {/* 1. DEPENDENCY BLOCKER MODAL */}
       {adminDependencyModal.open && adminDependencyModal.transfer && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-rose-400 space-y-4 text-slate-800">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -2556,7 +2556,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                 </div>
 
                 {/* Target Warehouse Node */}
-                <div className="flex items-center gap-2 pl-3 rtl:pr-3 text-slate-400">
+                <div className="flex items-center gap-2 ps-3 rtl:pe-3 text-slate-400">
                   <CornerDownRight className="h-3.5 w-3.5" />
                   <div className="flex-1 flex items-center gap-2 p-2 bg-white rounded-xl border border-slate-200 text-slate-600 shadow-2xs">
                     <span className="px-1.5 py-0.5 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded text-[10px] font-bold font-sans">
@@ -2568,7 +2568,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
                 {/* Downstream Blocker Rows */}
                 {(adminDependencyModal.blockers || []).map((b, bIdx) => (
-                  <div key={bIdx} className="flex items-center gap-2 pl-6 rtl:pr-6 text-rose-500">
+                  <div key={bIdx} className="flex items-center gap-2 ps-6 rtl:pe-6 text-rose-500">
                     <CornerDownRight className="h-3.5 w-3.5" />
                     <div className="flex-1 p-2.5 bg-rose-50 rounded-xl border border-rose-200 text-rose-950 font-sans text-xs shadow-2xs">
                       <div className="font-bold flex items-center justify-between">
@@ -2626,7 +2626,7 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
       {/* 2. ADMIN REVERSAL CONFIRMATION MODAL */}
       {adminReversalModal.open && adminReversalModal.transfer && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-purple-400 space-y-4 text-slate-800">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">

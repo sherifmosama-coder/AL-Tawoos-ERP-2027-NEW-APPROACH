@@ -1206,6 +1206,8 @@ export default function TruckReturnReceivingModal({
   return (
     <>
       <div
+        role="dialog"
+        aria-modal="true"
         className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs animate-in fade-in duration-150"
         onClick={onClose}
       >
@@ -1230,7 +1232,7 @@ export default function TruckReturnReceivingModal({
                 <span className="px-2 py-0.5 rounded-lg bg-white/10 font-mono text-[11px] font-bold">
                   {trip.loadingDate}
                 </span>
-                <span className={`px-2 py-0.5 rounded-lg border text-[10.5px] font-black ${detectedRoleBadge.cls}`}>
+                <span className={`px-2 py-0.5 rounded-lg border text-[11px] font-black ${detectedRoleBadge.cls}`}>
                   {isAr ? detectedRoleBadge.ar : detectedRoleBadge.en}
                 </span>
               </div>
@@ -1273,7 +1275,7 @@ export default function TruckReturnReceivingModal({
                 <PackageCheck className={`w-4 h-4 shrink-0 ${fieldLocks.whAlreadyConfirmed ? 'text-teal-600' : 'text-slate-400'}`} />
                 <div className="min-w-0">
                   <div className="font-black">{isAr ? '١. تأكيد أمين مخزن التام' : '1. Warehouse Physical Receipt'}</div>
-                  <div className="text-[10.5px] font-bold truncate">
+                  <div className="text-[11px] font-bold truncate">
                     {fieldLocks.whAlreadyConfirmed
                       ? (isAr
                           ? `✓ تم الاستلام بواسطة ${dispatchDoc.whReturnConfirmedByName || 'المخزن'}`
@@ -1322,7 +1324,7 @@ export default function TruckReturnReceivingModal({
                 />
                 <div className="min-w-0">
                   <div className="font-black">{isAr ? '٢. مطابقة الإدارة المالية والحسابات' : '2. Accounting Alignment'}</div>
-                  <div className="text-[10.5px] font-bold truncate">
+                  <div className="text-[11px] font-bold truncate">
                     {fieldLocks.isReconciled
                       ? (isAr
                           ? `✓ تمت المطابقة بواسطة ${dispatchDoc.accountantReturnSubmittedByName || 'المحاسبة'}`
@@ -1454,7 +1456,7 @@ export default function TruckReturnReceivingModal({
                       <th key={col.colKey} className="py-2 px-2.5 text-center min-w-[130px] border-e border-slate-200/70">
                         <div className="font-extrabold text-slate-900 text-[11px]">{isAr ? col.shortNameAr : col.shortNameEn}</div>
                         {optDisp && <div className="text-[10px] font-bold text-indigo-700">{optDisp}</div>}
-                        <div className="text-[9px] font-mono text-slate-400">{col.optionCode}</div>
+                        <div className="text-[10px] font-mono text-slate-400">{col.optionCode}</div>
                       </th>
                     );
                   })}
@@ -1569,16 +1571,16 @@ export default function TruckReturnReceivingModal({
                       )}
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                         <span className="font-mono text-[10px] text-slate-500">#{cr.serial}</span>
-                        <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${ORDER_TYPE_META[cr.orderType]?.cls || ''}`}>
+                        <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${ORDER_TYPE_META[cr.orderType]?.cls || ''}`}>
                           {isAr ? ORDER_TYPE_META[cr.orderType]?.ar : ORDER_TYPE_META[cr.orderType]?.en}
                         </span>
                         {cr.isPartialRejection && (
-                          <span className="px-1 py-0.2 rounded bg-rose-100 text-rose-800 text-[9px] font-bold">
+                          <span className="px-1 py-0.2 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
                             {isAr ? 'مرتجع جزئي' : 'Partial Rej.'}
                           </span>
                         )}
                         {cr.isUndeliveredReturn && (
-                          <span className="px-1 py-0.2 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">
+                          <span className="px-1 py-0.2 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
                             {isAr ? 'غير مُسلَّم (مرتجع)' : 'Undelivered Return'}
                           </span>
                         )}
@@ -1815,11 +1817,11 @@ export default function TruckReturnReceivingModal({
                             <div className="flex flex-wrap items-center gap-2 min-w-0">
                               <span className="font-mono font-black text-slate-900">#{o.serial}</span>
                               <span className="font-bold text-slate-800 truncate max-w-[180px]">{o.clientName}</span>
-                              <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold border ${ORDER_TYPE_META[o.orderType]?.cls || ''}`}>
+                              <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${ORDER_TYPE_META[o.orderType]?.cls || ''}`}>
                                 {isAr ? ORDER_TYPE_META[o.orderType]?.ar : ORDER_TYPE_META[o.orderType]?.en}
                               </span>
                               {(o.settledFromTripExtras || o.isPostDispatchSettlementOrder) && (
-                                <span className="px-1.5 py-0.2 rounded bg-teal-100 text-teal-900 border border-teal-300 text-[9.5px] font-black">
+                                <span className="px-1.5 py-0.2 rounded bg-teal-100 text-teal-900 border border-teal-300 text-[10px] font-black">
                                   {isAr ? 'تسوية من الشاحنة' : 'Trip Settlement'}
                                 </span>
                               )}
@@ -1939,7 +1941,7 @@ export default function TruckReturnReceivingModal({
                                     />
                                     <span className="font-bold text-slate-900 truncate">{isAr ? u.nameAr : u.name}</span>
                                   </span>
-                                  <span className="flex items-center gap-1 shrink-0 text-[9px] font-extrabold">
+                                  <span className="flex items-center gap-1 shrink-0 text-[10px] font-extrabold">
                                     {u.capabilities.canCreate && <span className="px-1 rounded bg-emerald-100 text-emerald-800">{isAr ? 'إنشاء' : 'Add'}</span>}
                                     {u.capabilities.canEdit && <span className="px-1 rounded bg-sky-100 text-sky-800">{isAr ? 'تعديل' : 'Edit'}</span>}
                                     {u.capabilities.canAdjust && <span className="px-1 rounded bg-amber-100 text-amber-800">{isAr ? 'مرتجع' : 'Adj'}</span>}
@@ -1961,7 +1963,7 @@ export default function TruckReturnReceivingModal({
                           <button
                             type="button"
                             onClick={handleAutoFillTaskNotes}
-                            className="text-[10.5px] font-black text-indigo-700 hover:underline cursor-pointer"
+                            className="text-[11px] font-black text-indigo-700 hover:underline cursor-pointer"
                           >
                             {isAr ? 'تعبئة تلقائية بالفروقات' : 'Auto-fill SKU Delta'}
                           </button>
@@ -1997,7 +1999,7 @@ export default function TruckReturnReceivingModal({
                   {/* Existing Settlement Tasks Log */}
                   {existingSettlementTasks.length > 0 && (
                     <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                      <div className="text-[10.5px] font-black text-slate-500">
+                      <div className="text-[11px] font-black text-slate-500">
                         {isAr ? `سجل مهام تسوية هذه الرحلة (${existingSettlementTasks.length})` : `Trip Settlement Tasks Log (${existingSettlementTasks.length})`}
                       </div>
                       {existingSettlementTasks.map((tsk) => (
@@ -2345,7 +2347,7 @@ export default function TruckReturnReceivingModal({
                       : (isAr ? 'تأكيد مطابقة الحسابات وإقفال الرحلة' : 'Confirm Accounting Alignment & Close')
                   }
                   onClick={() => handleSubmitReturn('accountant')}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-600 text-white text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ShieldCheck className="w-4 h-4" />
                   <span>

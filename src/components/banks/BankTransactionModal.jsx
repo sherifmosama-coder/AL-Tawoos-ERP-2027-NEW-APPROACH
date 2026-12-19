@@ -739,6 +739,8 @@ export default function BankTransactionModal({
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[80] flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -911,11 +913,11 @@ export default function BankTransactionModal({
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-1 mt-1">
-                            <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${natMeta.badgeClass}`}>
+                            <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${natMeta.badgeClass}`}>
                               {isAr ? natMeta.labelAr : natMeta.labelEn}
                             </span>
                             {acc.isCps && (
-                              <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              <span className="text-[10px] font-black px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
                                 CPS
                               </span>
                             )}
@@ -1007,7 +1009,7 @@ export default function BankTransactionModal({
             <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                 <div className="flex items-center gap-2">
-                  <span className="h-6 w-6 rounded-full bg-blue-600 text-white text-[11px] font-black flex items-center justify-center">
+                  <span className="h-6 w-6 rounded-full bg-brand-600 text-white text-[11px] font-black flex items-center justify-center">
                     2
                   </span>
                   <h4 className="font-black text-xs sm:text-sm text-slate-900">
@@ -1072,6 +1074,7 @@ export default function BankTransactionModal({
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="0"
                     step="0.01"
                     value={form.feeAmount}
@@ -1716,7 +1719,7 @@ export default function BankTransactionModal({
                               className={`px-3 py-1.5 flex items-center justify-between gap-2 ${idx > 0 ? 'border-t border-slate-100' : ''}`}
                             >
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-black ${ln.dr > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700'}`}>
+                                <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${ln.dr > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-indigo-50 text-indigo-700'}`}>
                                   {ln.dr > 0 ? 'DR' : 'CR'}
                                 </span>
                                 <span className="font-mono font-bold text-slate-900">{ln.code}</span>

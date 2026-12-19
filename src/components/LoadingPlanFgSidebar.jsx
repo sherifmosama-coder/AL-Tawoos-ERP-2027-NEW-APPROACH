@@ -223,7 +223,7 @@ export default function LoadingPlanFgSidebar({
                   <div className="flex items-center gap-1.5 text-[10px] text-slate-300 font-mono">
                     <span>{summary.targetPlanningDate}</span>
                     <span
-                      className={`px-1.5 py-0.2 rounded text-[9px] font-sans font-bold ${
+                      className={`px-1.5 py-0.2 rounded text-[10px] font-sans font-bold ${
                         summary.isFutureTarget
                           ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
                           : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
@@ -390,14 +390,14 @@ export default function LoadingPlanFgSidebar({
                               {rowName}
                             </div>
                             <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className="text-[9px] font-mono text-slate-400">{subtleCode}</span>
+                              <span className="text-[10px] font-mono text-slate-400">{subtleCode}</span>
                               {row.hasOptionDeficit && !isDeficit && (
-                                <span className="px-1 py-0 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[8px] font-extrabold">
+                                <span className="px-1 py-0 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold">
                                   {isAr ? 'عجز تعبئة' : 'Opt Short'}
                                 </span>
                               )}
                               {row.isAnyPool && (
-                                <span className="px-1 py-0 rounded bg-cyan-100 text-cyan-800 text-[8px] font-bold">
+                                <span className="px-1 py-0 rounded bg-cyan-100 text-cyan-800 text-[10px] font-bold">
                                   Any
                                 </span>
                               )}
@@ -425,7 +425,7 @@ export default function LoadingPlanFgSidebar({
                               <span>+{fmtCtn(row.netProjectedCartons)}</span>
                             </div>
                           ) : (
-                            <div className="text-[9px] font-mono text-slate-400">
+                            <div className="text-[10px] font-mono text-slate-400">
                               {isAr ? 'صافي:' : 'Net:'} {fmtCtn(row.netProjectedCartons)}
                             </div>
                           )}
@@ -619,7 +619,7 @@ export default function LoadingPlanFgSidebar({
                                         </span>
                                       );
                                     })()}
-                                    <span className="text-[9px] font-mono text-slate-400">{opt.optionCode}</span>
+                                    <span className="text-[10px] font-mono text-slate-400">{opt.optionCode}</span>
                                   </div>
                                   <div className="flex items-center gap-2 font-mono shrink-0">
                                     <span className="text-slate-600">

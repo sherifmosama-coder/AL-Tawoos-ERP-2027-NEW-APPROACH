@@ -406,6 +406,8 @@ export default function QuickDocumentPreviewModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4`}
       onClick={onClose}
     >

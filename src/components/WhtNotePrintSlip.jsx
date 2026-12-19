@@ -96,7 +96,7 @@ export default function WhtNotePrintSlip({
                 <span className="text-slate-500 font-sans text-[10px]">تاريخ: </span>
                 <span className="font-bold">{whtData.issueDate || new Date().toISOString().slice(0, 10)}</span>
               </div>
-              <div className="font-sans text-[9px] text-slate-600 font-bold">{quarterLabelAr}</div>
+              <div className="font-sans text-[10px] text-slate-600 font-bold">{quarterLabelAr}</div>
             </div>
           </div>
 
@@ -200,7 +200,7 @@ export default function WhtNotePrintSlip({
             </div>
             <div>
               <p className="font-bold text-slate-700 mb-1">ختم الشركة</p>
-              <div className="h-10 w-28 mx-auto border border-dashed border-slate-400 rounded flex items-center justify-center text-[9px] text-slate-400">
+              <div className="h-10 w-28 mx-auto border border-dashed border-slate-400 rounded flex items-center justify-center text-[10px] text-slate-400">
                 الختم
               </div>
             </div>
@@ -222,7 +222,7 @@ export default function WhtNotePrintSlip({
                   <span>التاريخ: .... / .... / 202</span>
                 </div>
               </div>
-              <div className="h-11 w-28 border border-dashed border-amber-500 rounded bg-white flex items-center justify-center text-[9px] text-amber-800 font-bold shrink-0">
+              <div className="h-11 w-28 border border-dashed border-amber-500 rounded bg-white flex items-center justify-center text-[10px] text-amber-800 font-bold shrink-0">
                 ختم المورد
               </div>
             </div>
@@ -233,7 +233,7 @@ export default function WhtNotePrintSlip({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <style>{`
         @media print {
           body * {

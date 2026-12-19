@@ -1563,6 +1563,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
       {/* INTERACTIVE STOCK CARD (KARDEX POPUP MODAL) */}
       {kardexTarget && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 md:p-6 z-[9999] animate-in fade-in duration-150"
           onClick={(e) => {
             if (e.target === e.currentTarget) setKardexTarget(null);
@@ -2216,7 +2218,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                           {hasPriorOpening && (
                             <tr className="bg-slate-100/60 font-semibold italic text-slate-700">
                               <td className="p-1.5 text-center border-e border-slate-200">—</td>
-                              <td className="p-1.5 border-e border-slate-200 font-mono text-[9px]">&lt; {kardexStartDate}</td>
+                              <td className="p-1.5 border-e border-slate-200 font-mono text-[10px]">&lt; {kardexStartDate}</td>
                               <td className="p-1.5 border-e border-slate-200 font-bold text-indigo-900">
                                 {isAr ? 'رصيد أول المدة للفترة المحددة' : 'Opening Period Balance'}
                               </td>
@@ -2227,7 +2229,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                               <td className="p-1.5 text-center border-e border-slate-200 font-mono font-black text-indigo-900 bg-indigo-50/40">
                                 {periodOpeningBalance.toLocaleString()}
                               </td>
-                              <td className="p-1.5 text-slate-500 text-[9px]">
+                              <td className="p-1.5 text-slate-500 text-[10px]">
                                 {isAr ? `تراكمي ما قبل ${kardexStartDate}` : `Cumulative prior to ${kardexStartDate}`}
                               </td>
                             </tr>
@@ -2245,14 +2247,14 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                                 <td className="p-1.5 text-center font-mono text-slate-500 border-e border-slate-200">{idx + 1}</td>
                                 <td className="p-1.5 font-mono text-slate-700 border-e border-slate-200">
                                   <div className="font-semibold">{mov.date}</div>
-                                  {mov.time && <div className="text-[9px] text-slate-400">{mov.time}</div>}
+                                  {mov.time && <div className="text-[10px] text-slate-400">{mov.time}</div>}
                                 </td>
                                 <td className="p-1.5 border-e border-slate-200">
                                   <span className="font-mono font-bold text-slate-900 block">{mov.type}: {mov.docId}</span>
-                                  <span className="text-[9px] text-slate-500 block">{mov.typeLabel}</span>
+                                  <span className="text-[10px] text-slate-500 block">{mov.typeLabel}</span>
                                 </td>
                                 <td className="p-1.5 border-e border-slate-200 font-semibold text-slate-800">{mov.warehouse}</td>
-                                <td className="p-1.5 font-mono text-[9px] text-slate-600 border-e border-slate-200">{mov.lotNumber || '—'}</td>
+                                <td className="p-1.5 font-mono text-[10px] text-slate-600 border-e border-slate-200">{mov.lotNumber || '—'}</td>
                                 <td className="p-1.5 text-center font-mono font-bold text-emerald-700 border-e border-slate-200">
                                   {mov.qtyIn > 0 ? `+${mov.qtyIn.toLocaleString()}` : '—'}
                                 </td>
@@ -2262,10 +2264,10 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                                 <td className="p-1.5 text-center font-mono font-black text-slate-900 border-e border-slate-200 bg-slate-50">
                                   {mov.runningBalance?.toLocaleString()}
                                 </td>
-                                <td className="p-1.5 text-slate-600 text-[9px]">
+                                <td className="p-1.5 text-slate-600 text-[10px]">
                                   <div>{mov.actor}</div>
                                   {mov.isReconciliation && mov.oldBookBalance !== null && (
-                                    <div className="text-slate-400 font-mono text-[8px]">{isAr ? 'دفتري سابق:' : 'Prev:'} {Number(mov.oldBookBalance).toLocaleString()}</div>
+                                    <div className="text-slate-400 font-mono text-[10px]">{isAr ? 'دفتري سابق:' : 'Prev:'} {Number(mov.oldBookBalance).toLocaleString()}</div>
                                   )}
                                 </td>
                               </tr>
@@ -2286,7 +2288,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                             <td className="p-2 text-center font-mono font-black text-indigo-900 bg-indigo-100/50 border-e border-slate-200">
                               {periodClosingBalance.toLocaleString()} {kardexTarget.smallUnit}
                             </td>
-                            <td className="p-2 text-[9px] text-slate-500 font-normal">
+                            <td className="p-2 text-[10px] text-slate-500 font-normal">
                               {isAr ? 'رصيد دفتري مطابق' : 'Reconciled Book Balance'}
                             </td>
                           </tr>
@@ -2380,6 +2382,8 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
       {kardexTarget && typeof document !== 'undefined' && createPortal(
         <div
           id="printable-kardex-slip"
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-white p-6 z-[99999] hidden print:block text-slate-800"
           dir={isAr ? 'rtl' : 'ltr'}
         >
@@ -2499,7 +2503,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                 {hasPriorOpening && (
                   <tr className="bg-slate-100/60 font-semibold italic text-slate-700">
                     <td className="p-1.5 text-center border-e border-slate-200">—</td>
-                    <td className="p-1.5 border-e border-slate-200 font-mono text-[9px]">&lt; {kardexStartDate}</td>
+                    <td className="p-1.5 border-e border-slate-200 font-mono text-[10px]">&lt; {kardexStartDate}</td>
                     <td className="p-1.5 border-e border-slate-200 font-bold text-indigo-900">
                       {isAr ? 'رصيد أول المدة للفترة المحددة' : 'Opening Period Balance'}
                     </td>
@@ -2510,7 +2514,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                     <td className="p-1.5 text-center border-e border-slate-200 font-mono font-black text-indigo-900 bg-indigo-50/40">
                       {periodOpeningBalance.toLocaleString()}
                     </td>
-                    <td className="p-1.5 text-slate-500 text-[9px]">
+                    <td className="p-1.5 text-slate-500 text-[10px]">
                       {isAr ? `تراكمي ما قبل ${kardexStartDate}` : `Cumulative prior to ${kardexStartDate}`}
                     </td>
                   </tr>
@@ -2528,14 +2532,14 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                       <td className="p-1.5 text-center font-mono text-slate-500 border-e border-slate-200">{idx + 1}</td>
                       <td className="p-1.5 font-mono text-slate-700 border-e border-slate-200">
                         <div className="font-semibold">{mov.date}</div>
-                        {mov.time && <div className="text-[9px] text-slate-400">{mov.time}</div>}
+                        {mov.time && <div className="text-[10px] text-slate-400">{mov.time}</div>}
                       </td>
                       <td className="p-1.5 border-e border-slate-200">
                         <span className="font-mono font-bold text-slate-900 block">{mov.type}: {mov.docId}</span>
-                        <span className="text-[9px] text-slate-500 block">{mov.typeLabel}</span>
+                        <span className="text-[10px] text-slate-500 block">{mov.typeLabel}</span>
                       </td>
                       <td className="p-1.5 border-e border-slate-200 font-semibold text-slate-800">{mov.warehouse}</td>
-                      <td className="p-1.5 font-mono text-[9px] text-slate-600 border-e border-slate-200">{mov.lotNumber || '—'}</td>
+                      <td className="p-1.5 font-mono text-[10px] text-slate-600 border-e border-slate-200">{mov.lotNumber || '—'}</td>
                       <td className="p-1.5 text-center font-mono font-bold text-emerald-700 border-e border-slate-200">
                         {mov.qtyIn > 0 ? `+${mov.qtyIn.toLocaleString()}` : '—'}
                       </td>
@@ -2545,10 +2549,10 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                       <td className="p-1.5 text-center font-mono font-black text-slate-900 border-e border-slate-200 bg-slate-50">
                         {mov.runningBalance?.toLocaleString()}
                       </td>
-                      <td className="p-1.5 text-slate-600 text-[9px]">
+                      <td className="p-1.5 text-slate-600 text-[10px]">
                         <div>{mov.actor}</div>
                         {mov.isReconciliation && mov.oldBookBalance !== null && (
-                          <div className="text-slate-400 font-mono text-[8px]">{isAr ? 'دفتري سابق:' : 'Prev:'} {Number(mov.oldBookBalance).toLocaleString()}</div>
+                          <div className="text-slate-400 font-mono text-[10px]">{isAr ? 'دفتري سابق:' : 'Prev:'} {Number(mov.oldBookBalance).toLocaleString()}</div>
                         )}
                       </td>
                     </tr>
@@ -2569,7 +2573,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                   <td className="p-2 text-center font-mono font-black text-indigo-900 bg-indigo-100/50 border-e border-slate-200">
                     {periodClosingBalance.toLocaleString()} {kardexTarget.smallUnit}
                   </td>
-                  <td className="p-2 text-[9px] text-slate-500 font-normal">
+                  <td className="p-2 text-[10px] text-slate-500 font-normal">
                     {isAr ? 'رصيد دفتري مطابق' : 'Reconciled Book Balance'}
                   </td>
                 </tr>

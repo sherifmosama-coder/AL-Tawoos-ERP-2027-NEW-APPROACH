@@ -1278,7 +1278,7 @@ export default function FinancialStatementsMaster({
                 <span className="font-mono text-[11px] text-slate-600 bg-slate-200/80 px-1.5 py-0.5 rounded font-black">
                   {item.code}
                 </span>
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-indigo-100 text-indigo-800">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-indigo-100 text-indigo-800">
                   L{item.level || 1}
                 </span>
                 <span>{isAr ? item.nameAr : (item.nameEn || item.nameAr)}</span>
@@ -1317,27 +1317,27 @@ export default function FinancialStatementsMaster({
               <span className="font-mono text-xs text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded font-bold">
                 {item.code}
               </span>
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-slate-100 text-slate-600 border border-slate-200">
+              <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-slate-100 text-slate-600 border border-slate-200">
                 L{item.level || 1}
               </span>
               <span className="font-bold text-slate-800">{isAr ? item.nameAr : (item.nameEn || item.nameAr)}</span>
               {isContra && (
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200">
                   {isAr ? '(-) حساب عكسي يخصم' : '(-) Contra / Deduct'}
                 </span>
               )}
               {item.aggregatedChildrenCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
                   {isAr ? `شامل ${item.aggregatedChildrenCount} حساب فرعي` : `Includes ${item.aggregatedChildrenCount} sub-accounts`}
                 </span>
               )}
               {item.txs?.some((t) => t.isIncomeStatementRolled) && (
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   {isAr ? 'مرحل من قائمة الدخل' : 'Rolled from Income Statement'}
                 </span>
               )}
               {item.txs?.some((t) => t.isPriorRetainedRolled) && (
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
                   {isAr ? 'أرباح مرحلة سابقة' : 'Prior Retained'}
                 </span>
               )}
@@ -2560,7 +2560,7 @@ export default function FinancialStatementsMaster({
       {/* 8. DRILLDOWN MODAL (Underlying Posted Vouchers)                            */}
       {/* ========================================================================= */}
       {drilldownModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-4xl w-full my-auto max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between shrink-0">
               <div>

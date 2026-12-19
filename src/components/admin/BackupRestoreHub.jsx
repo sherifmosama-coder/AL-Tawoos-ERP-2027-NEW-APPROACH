@@ -359,7 +359,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
                                 <span className="block text-[11px] font-bold truncate">
                                   {isAr ? meta.ar || collName : meta.en || collName}
                                 </span>
-                                <span className="block font-mono text-[9px] text-slate-400 truncate">
+                                <span className="block font-mono text-[10px] text-slate-400 truncate">
                                   {collName}
                                 </span>
                               </div>
@@ -408,7 +408,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
                                 <span className="block text-[11px] font-bold truncate">
                                   {isAr ? meta.ar || collName : meta.en || collName}
                                 </span>
-                                <span className="block font-mono text-[9px] text-slate-400 truncate">
+                                <span className="block font-mono text-[10px] text-slate-400 truncate">
                                   {collName}
                                 </span>
                               </div>
@@ -620,10 +620,10 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
                           {isAr ? meta.ar || collName : meta.en || collName}
                         </span>
                         <div className="flex items-center justify-between gap-1 mt-0.5">
-                          <span className="font-mono text-[9px] text-slate-400 block truncate" title={collName}>
+                          <span className="font-mono text-[10px] text-slate-400 block truncate" title={collName}>
                             {collName}
                           </span>
-                          <span className={`text-[8px] font-bold px-1 rounded uppercase shrink-0 ${isMaster ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                          <span className={`text-[10px] font-bold px-1 rounded uppercase shrink-0 ${isMaster ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
                             {isMaster ? 'Master' : 'Ops'}
                           </span>
                         </div>

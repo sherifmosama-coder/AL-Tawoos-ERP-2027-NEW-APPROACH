@@ -129,7 +129,7 @@ export default function CashVoucherApprovalModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
       <div
         className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden transition-all my-auto max-h-[92vh] flex flex-col ${
           isAr ? 'text-right' : 'text-left'
@@ -368,7 +368,7 @@ export default function CashVoucherApprovalModal({
               <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
                 {EGP_DENOMINATIONS.map((d) => (
                   <div key={d} className="bg-white border border-slate-200 rounded-lg p-1 text-center">
-                    <div className="text-[9px] font-mono font-bold text-slate-500">{d}</div>
+                    <div className="text-[10px] font-mono font-bold text-slate-500">{d}</div>
                     <input
                       type="number"
                       min="0"

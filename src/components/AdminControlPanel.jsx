@@ -2935,6 +2935,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       dir="ltr"
                       required
                       value={smtpForm.port}
@@ -3045,7 +3046,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
 
       {/* User Definition / Edit Modal */}
       {userModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <form onSubmit={handleSaveUser} className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex justify-between items-center pb-2 mb-2 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
@@ -3440,7 +3441,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
 
       {/* Warehouse Definition & Edit Modal */}
       {warehouseModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <form onSubmit={handleSaveWarehouse} className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex justify-between items-center pb-2 mb-2 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
@@ -3584,7 +3585,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                         }`}
                       >
                         <IconComp className="h-4 w-4" />
-                        <span className="text-[9px] truncate w-full">{isAr ? ic.labelAr : ic.labelEn}</span>
+                        <span className="text-[10px] truncate w-full">{isAr ? ic.labelAr : ic.labelEn}</span>
                       </button>
                     );
                   })}
@@ -4381,7 +4382,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
         ];
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
             <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-5 max-h-[90vh] flex flex-col justify-between overflow-hidden">
               {/* Header */}
               <div className="flex justify-between items-center border-b border-slate-100 pb-3">

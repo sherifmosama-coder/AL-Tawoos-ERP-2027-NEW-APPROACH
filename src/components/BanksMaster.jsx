@@ -959,6 +959,7 @@ export default function BanksMaster({
                         <div className="flex items-center gap-1">
                           <input
                             type="number"
+                            placeholder="0"
                             min={1}
                             max={orderedBanksInReorderMode.length}
                             value={cardIndex + 1}
@@ -1019,7 +1020,7 @@ export default function BanksMaster({
                               <FileText className="h-3 w-3" />
                               <span>{isAr ? 'كشوف الحساب' : 'Statements'}</span>
                               {stmtCount > 0 && (
-                                <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white font-mono text-[9px]">
+                                <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white font-mono text-[10px]">
                                   {stmtCount}
                                 </span>
                               )}
@@ -1032,7 +1033,7 @@ export default function BanksMaster({
                                 setJournalAccountSeed(bank.id);
                                 handleSelectSubTab('journal');
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-bold transition cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-600 hover:bg-brand-700 text-white font-bold transition cursor-pointer"
                             >
                               <span>{isAr ? 'سجل الحركات' : 'Journal'}</span>
                               <ArrowRight className={`h-2.5 w-2.5 ${isAr ? 'rotate-180' : ''}`} />

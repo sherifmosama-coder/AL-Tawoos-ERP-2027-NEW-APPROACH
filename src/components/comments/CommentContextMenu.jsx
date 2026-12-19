@@ -62,7 +62,7 @@ export default function CommentContextMenu() {
           {target.docNumber || target.docId}
         </span>
         {target.isSensitive && (
-          <span className="inline-flex items-center gap-1 text-[9px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-md font-semibold">
+          <span className="inline-flex items-center gap-1 text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded-md font-semibold">
             <ShieldAlert className="h-2.5 w-2.5" />
             {isAr ? 'حساس' : 'Sensitive'}
           </span>
@@ -89,7 +89,7 @@ export default function CommentContextMenu() {
         {!isFieldSpecific && rowActions.length > 0 && (
           <>
             <div className="my-1 border-t border-slate-100" />
-            <div className="px-3 py-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+            <div className="px-3 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
               {isAr ? 'إجراءات السجل' : 'Row Actions'}
             </div>
             {rowActions.map((act, idx) => {

@@ -1207,6 +1207,8 @@ export default function App() {
         {/* Mobile Backdrop for Off-Canvas Sidebar */}
         {isSidebarVisible && activeTab !== 'landing' && activeTab !== 'admin_panel' && (
           <div
+            role="dialog"
+            aria-modal="true"
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-40 md:hidden animate-in fade-in duration-200"
             onClick={() => setIsSidebarVisible(false)}
           />
@@ -1708,7 +1710,7 @@ export default function App() {
                         <div className="absolute start-full bottom-0 ms-2.5 z-60 w-60 bg-white border border-slate-200 rounded-2xl shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-150 text-start space-y-1">
                           <div className="px-2.5 py-1 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider border-b border-slate-100 mb-1 flex items-center justify-between">
                             <span>{isAr ? 'تبديل المستخدم' : 'Switch User Persona'}</span>
-                            <span className="text-[9px] font-mono text-brand-600 font-bold">{usersList.length}</span>
+                            <span className="text-[10px] font-mono text-brand-600 font-bold">{usersList.length}</span>
                           </div>
                           <div className="space-y-0.5 max-h-56 overflow-y-auto">
                             {usersList.map((u) => {

@@ -2718,7 +2718,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* Fully Redesigned & Polished High-Contrast Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto">
           <div className="bg-slate-100 rounded-3xl max-w-5xl w-full p-6 shadow-2xl border-2 border-slate-300 max-h-[92vh] overflow-y-auto space-y-5">
             {/* Sticky Modal Header */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-slate-100 z-30 flex justify-between items-start pb-4 border-b-2 border-slate-200 gap-3">
@@ -3327,6 +3327,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                           </label>
                           <input
                             type="number"
+                            placeholder="0"
                             min="1"
                             disabled={isReadOnly}
                             value={line.packagingRatio}
@@ -3570,6 +3571,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                           </label>
                           <input
                             type="number"
+                            placeholder="0"
                             step="0.01"
                             min="0.01"
                             disabled={isReadOnly}
@@ -3586,6 +3588,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                           </label>
                           <input
                             type="number"
+                            placeholder="0"
                             step="0.01"
                             min="0"
                             disabled={isReadOnly}
@@ -3857,7 +3860,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                       <span className="font-bold text-slate-800 text-[11px] block truncate" title={att.label || att.fileName}>
                         {att.label || att.fileName}
                       </span>
-                      <span className="text-[9px] text-slate-400 block truncate font-mono">
+                      <span className="text-[10px] text-slate-400 block truncate font-mono">
                         {att.fileName} • {att.fileSize}
                       </span>
                     </div>
@@ -3910,7 +3913,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* Attachment Upload & Management Modal */}
       {attachmentModalGrn && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -4056,7 +4059,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* Localized Audit Trail Modal */}
       {auditGrnData && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -4106,7 +4109,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         const isPrintReturn = printGrnData.docType === 'return' || printGrnData.id?.startsWith('RTN');
 
         return (
-          <div id="printable-grn-slip" className="fixed inset-0 bg-white p-8 z-[99999] hidden print:block text-slate-800">
+          <div role="dialog" aria-modal="true" id="printable-grn-slip" className="fixed inset-0 bg-white p-8 z-[99999] hidden print:block text-slate-800">
             {/* Print Header */}
             <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-4">
               <div className="flex items-center gap-4">
@@ -4379,7 +4382,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* 1. ADMIN DEPENDENCY MODAL (LIFO POLICY ENFORCEMENT & VISUAL CASCADE) */}
       {adminDependencyModal.open && adminDependencyModal.receipt && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-rose-400 space-y-4 text-slate-800">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -4447,7 +4450,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
                 {/* Downstream Blocker Rows */}
                 {(adminDependencyModal.blockers || []).map((b, bIdx) => (
-                  <div key={bIdx} className="flex items-center gap-2 pl-6 rtl:pr-6 text-rose-500">
+                  <div key={bIdx} className="flex items-center gap-2 ps-6 rtl:pe-6 text-rose-500">
                     <CornerDownRight className="h-3.5 w-3.5" />
                     <div className="flex-1 p-2.5 bg-rose-50 rounded-xl border border-rose-200 text-rose-950 font-sans text-xs shadow-2xs">
                       <div className="font-bold flex items-center justify-between">
@@ -4507,7 +4510,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* 2. ADMIN REVERSAL CONFIRMATION MODAL */}
       {adminReversalModal.open && adminReversalModal.receipt && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-purple-400 space-y-4 text-slate-800">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">

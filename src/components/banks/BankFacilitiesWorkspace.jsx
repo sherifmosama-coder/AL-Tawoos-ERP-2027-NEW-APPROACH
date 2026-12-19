@@ -984,6 +984,7 @@ export default function BankFacilitiesWorkspace({
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       step="0.01"
                       value={loanTermEdit.loanPrincipal}
                       onChange={(e) =>
@@ -1017,6 +1018,7 @@ export default function BankFacilitiesWorkspace({
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       min="1"
                       value={loanTermEdit.tenorMonths}
                       onChange={(e) => {
@@ -1060,6 +1062,7 @@ export default function BankFacilitiesWorkspace({
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       min="1"
                       max="31"
                       value={loanTermEdit.monthlyPaymentDay}
@@ -1352,6 +1355,7 @@ export default function BankFacilitiesWorkspace({
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     value={odCalc.drawnBalance}
                     onChange={(e) => setOdCalc((p) => ({ ...p, drawnBalance: e.target.value }))}
                     className="w-full px-2.5 py-1.5 bg-white border border-amber-200 rounded-xl text-xs font-mono font-bold"
@@ -1363,6 +1367,7 @@ export default function BankFacilitiesWorkspace({
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="1"
                     value={odCalc.days}
                     onChange={(e) => setOdCalc((p) => ({ ...p, days: e.target.value }))}
@@ -2041,6 +2046,7 @@ export default function BankFacilitiesWorkspace({
               </label>
               <input
                 type="number"
+                placeholder="0"
                 step="0.0001"
                 required
                 autofocus
@@ -2067,6 +2073,7 @@ export default function BankFacilitiesWorkspace({
               </label>
               <input
                 type="number"
+                placeholder="0"
                 step="0.0001"
                 required
                 value={

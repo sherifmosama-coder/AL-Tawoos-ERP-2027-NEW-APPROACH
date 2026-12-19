@@ -811,7 +811,7 @@ export default function BankStatementsWorkspace({
                   seedDates: null,
                 })
               }
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold shadow-xs transition cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>{isAr ? 'رفع كشف حساب PDF' : 'Upload Statement PDF'}</span>
@@ -992,7 +992,7 @@ export default function BankStatementsWorkspace({
                 </span>
                 <div className="flex items-center gap-3">
                   <span className="inline-flex items-center gap-1 font-bold text-blue-800">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block" />
+                    <span className="w-2.5 h-2.5 rounded-xs bg-brand-600 inline-block" />
                     <span>{isAr ? 'ضمن فترة الكشف' : 'In Target Period'}</span>
                   </span>
                   <span className="inline-flex items-center gap-1 font-bold text-slate-400">
@@ -1150,7 +1150,7 @@ export default function BankStatementsWorkspace({
                     seedDates: null,
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold cursor-pointer"
               >
                 <Upload className="h-3.5 w-3.5" />
                 <span>{isAr ? 'رفع أول كشف حساب PDF' : 'Upload First Statement PDF'}</span>
@@ -1249,7 +1249,7 @@ export default function BankStatementsWorkspace({
                             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
                               isReconcilingThis
                                 ? 'bg-slate-900 text-white'
-                                : 'bg-blue-600 hover:bg-blue-700 text-white'
+                                : 'bg-brand-600 hover:bg-brand-700 text-white'
                             }`}
                             title={
                               isAr
@@ -1498,14 +1498,14 @@ export default function BankStatementsWorkspace({
                       <td className="p-2.5 max-w-[240px] truncate font-medium text-slate-800">
                         {r.tx.description || r.tx.partnerName || '—'}
                         {r.isShortfall && (
-                          <span className="ms-2 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black">
+                          <span className="ms-2 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black">
                             -{formatMoney(r.deficitAmount)}
                           </span>
                         )}
                       </td>
                       <td className="p-2.5 text-center">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[9px] font-black ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                             r.status === 'done'
                               ? 'bg-emerald-100 text-emerald-800'
                               : r.status === 'not_yet'
@@ -1574,6 +1574,8 @@ export default function BankStatementsWorkspace({
       {isCalendarSidebarOpen && typeof document !== 'undefined' && createPortal(
         <div
           dir={isAr ? 'rtl' : 'ltr'}
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-[110] flex justify-start bg-slate-950/45 backdrop-blur-2xs"
           onClick={() => setIsCalendarSidebarOpen(false)}
         >
@@ -1730,7 +1732,7 @@ export default function BankStatementsWorkspace({
                               <span className="tabular-nums leading-none">{cell.day}</span>
                               <div className="flex items-center gap-0.5 mt-0.5 h-2">
                                 {coverCount > 1 && (
-                                  <span className="text-[8px] font-black px-1 rounded bg-indigo-600 text-white leading-tight">
+                                  <span className="text-[10px] font-black px-1 rounded bg-indigo-600 text-white leading-tight">
                                     {coverCount}×
                                   </span>
                                 )}
@@ -1799,7 +1801,7 @@ export default function BankStatementsWorkspace({
                             seedDates: { periodStart: selectedDateStr, periodEnd: monthEnd },
                           });
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-extrabold cursor-pointer"
                       >
                         <Upload className="h-3.5 w-3.5" />
                         <span>
@@ -1879,7 +1881,7 @@ export default function BankStatementsWorkspace({
                             <button
                               type="button"
                               onClick={() => handleOpenReconcileSplit(stmt)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-extrabold cursor-pointer"
                             >
                               <Columns2 className="h-3.5 w-3.5" />
                               <span>{isAr ? 'فتح لوحة المطابقة' : 'Reconcile Split View'}</span>

@@ -408,7 +408,7 @@ export default function PalletThermalPrintModal({
   return (
     <>
       {/* 1. INTERACTIVE PREVIEW & CONFIG MODAL */}
-      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto animate-in fade-in duration-150">
+      <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto animate-in fade-in duration-150">
         <div className="bg-white rounded-3xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] flex flex-col justify-between overflow-hidden">
           {/* Header */}
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0">
@@ -556,7 +556,7 @@ export default function PalletThermalPrintModal({
                       <span className="w-5 h-5 rounded-full border border-slate-400 inline-flex items-center justify-center font-medium text-[10px] text-slate-800 leading-none shrink-0">
                         {shrinkChipText}
                       </span>
-                      <span className="text-[9px] font-medium border border-slate-400 px-1.5 py-0.5 rounded-sm font-mono text-slate-700 leading-none">
+                      <span className="text-[10px] font-medium border border-slate-400 px-1.5 py-0.5 rounded-sm font-mono text-slate-700 leading-none">
                         {copyBadgeText}
                       </span>
                     </div>
@@ -605,7 +605,7 @@ export default function PalletThermalPrintModal({
                         <span className="text-[10px] font-bold">{isAr ? 'جاري إنشاء QR...' : 'Generating QR...'}</span>
                       </div>
                     )}
-                    <span className="text-[9px] font-mono font-medium text-slate-600 tracking-tight text-center mt-1 truncate max-w-full">
+                    <span className="text-[10px] font-mono font-medium text-slate-600 tracking-tight text-center mt-1 truncate max-w-full">
                       {currentWoDisplay}
                     </span>
                   </div>
@@ -627,7 +627,7 @@ export default function PalletThermalPrintModal({
                         <span className="text-[10px] font-bold">{isAr ? 'جاري إنشاء QR...' : 'Generating QR...'}</span>
                       </div>
                     )}
-                    <span className="text-[9px] font-mono font-medium text-slate-600 tracking-tight text-center mt-1 truncate max-w-full">
+                    <span className="text-[10px] font-mono font-medium text-slate-600 tracking-tight text-center mt-1 truncate max-w-full">
                       {currentWoDisplay}
                     </span>
                   </div>
@@ -642,7 +642,7 @@ export default function PalletThermalPrintModal({
                       >
                         {shrinkChipText}
                       </span>
-                      <span className="text-[9px] font-medium border border-slate-400 px-1.5 py-0.5 rounded-sm font-mono text-slate-700 leading-none">
+                      <span className="text-[10px] font-medium border border-slate-400 px-1.5 py-0.5 rounded-sm font-mono text-slate-700 leading-none">
                         {copyBadgeText}
                       </span>
                     </div>

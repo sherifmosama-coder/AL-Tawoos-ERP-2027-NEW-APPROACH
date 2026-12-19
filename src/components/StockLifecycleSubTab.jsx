@@ -1812,7 +1812,7 @@ export default function StockLifecycleSubTab({
       {/* D. INTERACTIVE DEEP DRILL-DOWN POPUP MODAL (VIA CREATEPORTAL)         */}
       {/* ===================================================================== */}
       {selectedMovementDetail && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[99999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[99999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150">
           <div
             dir={isAr ? 'rtl' : 'ltr'}
             style={{ fontFamily: "'Cairo', sans-serif" }}

@@ -155,7 +155,7 @@ export default function BankSeedImportModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs">
       <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden text-start">
         {/* Header */}
         <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
@@ -318,7 +318,7 @@ export default function BankSeedImportModal({
                               onChange={(e) => patchAccountRow(row.id, { accountLabel: e.target.value })}
                               className="w-44 px-2 py-1 bg-white border border-slate-200 rounded-lg font-bold text-[11px] disabled:bg-slate-50"
                             />
-                            <div className="font-mono text-[9px] text-slate-400 mt-0.5">{row.accountNumber}</div>
+                            <div className="font-mono text-[10px] text-slate-400 mt-0.5">{row.accountNumber}</div>
                           </td>
                           <td className="p-2">
                             <select
@@ -351,6 +351,7 @@ export default function BankSeedImportModal({
                           <td className="p-2">
                             <input
                               type="number"
+                              placeholder="0"
                               step="0.01"
                               disabled={!row.include || isSkipped}
                               value={row.openingBalance}
@@ -504,6 +505,7 @@ export default function BankSeedImportModal({
                           <td className="p-2.5">
                             <input
                               type="number"
+                              placeholder="0"
                               disabled={!b.include}
                               value={b.fromSerial}
                               onChange={(e) =>
@@ -517,6 +519,7 @@ export default function BankSeedImportModal({
                           <td className="p-2.5">
                             <input
                               type="number"
+                              placeholder="0"
                               disabled={!b.include}
                               value={b.toSerial}
                               onChange={(e) =>

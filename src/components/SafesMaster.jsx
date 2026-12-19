@@ -32,7 +32,7 @@ import { db } from '../firebase.js';
 import FilterToggleButton from './FilterToggleButton.jsx';
 
 const SAFE_COLORS = [
-  { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-blue-600', borderClass: 'border-blue-500' },
+  { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-brand-600', borderClass: 'border-blue-500' },
   { id: 'emerald', nameAr: 'أخضر زمردي', nameEn: 'Emerald Green', bgClass: 'bg-emerald-600', borderClass: 'border-emerald-500' },
   { id: 'amber', nameAr: 'كهرماني ذهبي', nameEn: 'Golden Amber', bgClass: 'bg-amber-600', borderClass: 'border-amber-500' },
   { id: 'purple', nameAr: 'بنفسجي ملكي', nameEn: 'Imperial Purple', bgClass: 'bg-purple-600', borderClass: 'border-purple-500' },
@@ -374,7 +374,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
                 <div className="shrink-0 flex items-center gap-1">
                   {isSelfAdmin && (
-                    <span className="text-[9px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded">
+                    <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded">
                       {isAr ? 'أدمن' : 'Admin'}
                     </span>
                   )}
@@ -528,7 +528,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
       {/* CREATE / EDIT SAFE MODAL */}
       {safeModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden my-auto max-h-[92vh] flex flex-col text-start">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -644,6 +644,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                 </label>
                 <input
                   type="number"
+                  placeholder="0"
                   min="0"
                   step="any"
                   value={safeModal.maxSafetyLimit}

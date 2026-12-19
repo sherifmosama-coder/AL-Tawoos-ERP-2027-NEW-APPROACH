@@ -1756,7 +1756,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                                 >
                                   {(line.variance * (line.unitCost || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </span>
-                                <span className="text-[9px] text-slate-400 font-normal">EGP</span>
+                                <span className="text-[10px] text-slate-400 font-normal">EGP</span>
                               </>
                             )}
                           </td>
@@ -1770,7 +1770,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                                 <span>{isAr ? 'تمت التسوية' : 'Reconciled'}</span>
                               </span>
-                              <span className="text-[9px] text-slate-400 block font-mono mt-0.5">{line.approvedBy}</span>
+                              <span className="text-[10px] text-slate-400 block font-mono mt-0.5">{line.approvedBy}</span>
                             </div>
                           ) : isUncounted ? (
                             <span className="text-slate-400 text-xs">{isAr ? 'قيد الحصر' : 'Pending Count'}</span>
@@ -1838,7 +1838,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       {/* 🚀 SMART SEQUENTIAL CASCADING SCOPE MODAL (MULTI-SELECT AT ALL LEVELS)  */}
       {/* ========================================================================= */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
           <div className="bg-white rounded-3xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -2212,7 +2212,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* EDIT FOUND LINE COUNT MODAL */}
       {showEditLineModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
@@ -2360,7 +2360,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* ATTACHMENT MANAGER MODAL (Images & PDFs) */}
       {showAttachmentModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
@@ -2445,7 +2445,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* PRINTABLE OFFICIAL STOCK COUNT SHEET MODAL */}
       {printSessionData && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center border-b border-slate-200 pb-3 print:hidden">
               <div className="flex items-center gap-2">
@@ -2549,7 +2549,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* SESSION AUDIT TRAIL MODAL */}
       {showSessionAuditModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[88vh] flex flex-col justify-between overflow-hidden">
             {/* Modal Header */}
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
@@ -2639,7 +2639,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* ROW-LEVEL AUDIT TRAIL MODAL (PER SINGLE ITEM / LOT) */}
       {showLineHistoryModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[85vh] flex flex-col justify-between overflow-hidden">
             {/* Modal Header */}
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
@@ -2823,7 +2823,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         const financialImpact = varianceDelta * finalCost;
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-[9999] overflow-y-auto animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-[9999] overflow-y-auto animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
               {/* Header */}
               <div className="flex justify-between items-center border-b border-slate-100 pb-3">
@@ -3089,7 +3089,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                          <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                             {isAr ? 'تشغيلة المورد (اختياري):' : 'Supplier Batch #:'}
                           </label>
                           <input
@@ -3102,7 +3102,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         </div>
 
                         <div>
-                          <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                          <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                             {isAr ? 'تاريخ الإنتاج:' : 'Production Date:'}
                           </label>
                           <input
@@ -3114,7 +3114,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         </div>
 
                         <div>
-                          <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                          <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                             {isAr ? 'تاريخ الصلاحية:' : 'Expiry Date:'}
                           </label>
                           <input

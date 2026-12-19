@@ -531,7 +531,7 @@ export default function SupplierPaymentPrintSlip({
                   : (slipIsAr ? 'إشعار سداد بنكي' : 'TRANSFER RECEIPT')}
               </h2>
               <span
-                className={`mt-0.5 inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold border ${
+                className={`mt-0.5 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
                   isOriginal
                     ? 'bg-blue-50 text-blue-900 border-blue-700'
                     : 'bg-slate-100 text-slate-800 border-slate-500'
@@ -563,11 +563,11 @@ export default function SupplierPaymentPrintSlip({
           {/* Concise Supplier, Channel & Amount Row */}
           <div
             className={`grid grid-cols-12 gap-2 bg-slate-50/90 border border-slate-300 rounded-lg px-2.5 ${
-              isCompactSupplierCopy ? 'py-1 text-[10px]' : 'py-1.5 text-[10.5px]'
+              isCompactSupplierCopy ? 'py-1 text-[10px]' : 'py-1.5 text-[11px]'
             }`}
           >
             <div className="col-span-5">
-              <span className="text-slate-500 text-[9px] block">
+              <span className="text-slate-500 text-[10px] block">
                 {printMeta.isSupplierPayee
                   ? (slipIsAr ? 'المورد:' : 'Supplier:')
                   : (slipIsAr ? 'المستفيد / الحساب:' : 'Payee / Account:')}
@@ -575,9 +575,9 @@ export default function SupplierPaymentPrintSlip({
               <span className="font-black text-slate-900 truncate block">{supplierDisplayName}</span>
             </div>
             <div className="col-span-4">
-              <span className="text-slate-500 text-[9px] block">{slipIsAr ? 'الحساب / المرجع:' : 'Account / Ref:'}</span>
+              <span className="text-slate-500 text-[10px] block">{slipIsAr ? 'الحساب / المرجع:' : 'Account / Ref:'}</span>
               <span className="font-bold text-slate-900 truncate block">{accountLabel}</span>
-              <div className="text-[9.5px] font-mono text-slate-700 flex flex-wrap gap-x-2">
+              <div className="text-[10px] font-mono text-slate-700 flex flex-wrap gap-x-2">
                 {refSerial && <span>#{refSerial}</span>}
                 {printMeta.isCheque && chequeDueDate && (
                   <span className="font-bold text-blue-800">{chequeDueDate}</span>
@@ -585,11 +585,11 @@ export default function SupplierPaymentPrintSlip({
               </div>
             </div>
             <div className="col-span-3 text-end">
-              <span className="text-slate-500 text-[9px] block">{slipIsAr ? 'المبلغ:' : 'Amount:'}</span>
+              <span className="text-slate-500 text-[10px] block">{slipIsAr ? 'المبلغ:' : 'Amount:'}</span>
               <span className="font-mono font-black text-sm text-slate-900">
                 {amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
-              <span className="text-[9.5px] font-bold text-slate-600 ms-1">{currency}</span>
+              <span className="text-[10px] font-bold text-slate-600 ms-1">{currency}</span>
             </div>
           </div>
 
@@ -608,7 +608,7 @@ export default function SupplierPaymentPrintSlip({
               >
                 <div className={printMeta.isCheque ? 'col-span-5' : ''}>
                   {visibleGrnRows.length > 0 ? (
-                    <table className="w-full border-collapse border border-slate-300 text-[9.5px]">
+                    <table className="w-full border-collapse border border-slate-300 text-[10px]">
                       <thead>
                         <tr className="bg-slate-100 text-slate-800 font-bold">
                           <th className="border border-slate-300 px-1.5 py-0.5 text-start">
@@ -647,7 +647,7 @@ export default function SupplierPaymentPrintSlip({
                         })}
                         {extraGrnCount > 0 && (
                           <tr>
-                            <td colSpan={3} className="border border-slate-300 px-1.5 py-0.5 text-center text-[9px] text-slate-500 font-bold">
+                            <td colSpan={3} className="border border-slate-300 px-1.5 py-0.5 text-center text-[10px] text-slate-500 font-bold">
                               +{extraGrnCount} {slipIsAr ? 'أخرى' : 'more'}
                             </td>
                           </tr>
@@ -685,7 +685,7 @@ export default function SupplierPaymentPrintSlip({
                       ) : (
                         <div className="flex flex-col items-center justify-center p-2 text-center text-slate-400">
                           <Camera className="h-5 w-5 mb-1 opacity-60" />
-                          <span className="text-[9.5px] font-bold">
+                          <span className="text-[10px] font-bold">
                             {slipIsAr ? 'صورة الشيك اختيارية (غير مرفقة)' : 'Cheque picture optional (not attached)'}
                           </span>
                         </div>
@@ -710,7 +710,7 @@ export default function SupplierPaymentPrintSlip({
                           className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
                         />
                       </div>
-                      <span className="text-[8px] font-bold text-slate-600 mt-0.5">
+                      <span className="text-[10px] font-bold text-slate-600 mt-0.5">
                         {slipIsAr ? 'بطاقة المستلم (الوجه)' : 'Recipient ID (Front)'}
                       </span>
                     </div>
@@ -727,7 +727,7 @@ export default function SupplierPaymentPrintSlip({
                           className="max-w-full max-h-full w-auto h-auto object-contain bg-white"
                         />
                       </div>
-                      <span className="text-[8px] font-bold text-slate-600 mt-0.5">
+                      <span className="text-[10px] font-bold text-slate-600 mt-0.5">
                         {slipIsAr ? 'بطاقة المستلم (الخلف)' : 'Recipient ID (Back)'}
                       </span>
                     </div>
@@ -739,7 +739,7 @@ export default function SupplierPaymentPrintSlip({
             /* Supplier Copy: NEVER renders Cheque image or ID photos */
             <div>
               {visibleGrnRows.length > 0 ? (
-                <table className="w-full border-collapse border border-slate-300 text-[9px]">
+                <table className="w-full border-collapse border border-slate-300 text-[10px]">
                   <thead>
                     <tr className="bg-slate-100 text-slate-800 font-bold">
                       <th className="border border-slate-300 px-1.5 py-0.5 text-start">
@@ -778,7 +778,7 @@ export default function SupplierPaymentPrintSlip({
                     })}
                     {extraGrnCount > 0 && (
                       <tr>
-                        <td colSpan={3} className="border border-slate-300 px-1.5 py-0.5 text-center text-[8.5px] text-slate-500 font-bold">
+                        <td colSpan={3} className="border border-slate-300 px-1.5 py-0.5 text-center text-[10px] text-slate-500 font-bold">
                           +{extraGrnCount} {slipIsAr ? 'مستندات أخرى' : 'more documents'}
                         </td>
                       </tr>
@@ -802,7 +802,7 @@ export default function SupplierPaymentPrintSlip({
 
         {/* Bottom Acknowledgment & Signature Section (Signatures Only — No Stamps) */}
         {isOriginal ? (
-          <div className="pt-1.5 border-t border-slate-300 flex items-end justify-between gap-3 text-[9.5px]">
+          <div className="pt-1.5 border-t border-slate-300 flex items-end justify-between gap-3 text-[10px]">
             <div className="flex-1 min-w-0 space-y-1.5">
               <p className="font-bold text-slate-800 truncate">
                 {slipIsAr ? printMeta.undertakingAr : printMeta.undertakingEn}
@@ -816,7 +816,7 @@ export default function SupplierPaymentPrintSlip({
                   <div className={`border-b-2 border-dashed border-slate-500 ${isExpandedCompanyCopy ? 'mt-6' : 'mt-4'}`} />
                 </div>
                 <div className="col-span-5 px-2 py-1">
-                  <span className="block font-bold text-[9.5px] text-slate-700 text-center">
+                  <span className="block font-bold text-[10px] text-slate-700 text-center">
                     {slipIsAr ? 'توقيع المُسلِّم:' : 'Hander Signature:'}
                   </span>
                   <div className={`border-b border-dashed border-slate-400 ${isExpandedCompanyCopy ? 'mt-6' : 'mt-4'}`} />
@@ -867,7 +867,7 @@ export default function SupplierPaymentPrintSlip({
         ) : (
           <div
             className={`grid grid-cols-2 gap-8 ${
-              isCompactSupplierCopy ? 'pt-1.5 text-[9.5px]' : 'pt-2 text-[10px]'
+              isCompactSupplierCopy ? 'pt-1.5 text-[10px]' : 'pt-2 text-[10px]'
             } border-t border-slate-300 text-center`}
           >
             <div>
@@ -892,6 +892,8 @@ export default function SupplierPaymentPrintSlip({
     <div
       id="supplier-payment-print-portal"
       dir={slipIsAr ? 'rtl' : 'ltr'}
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[85] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
     >
       <style>{`
@@ -974,7 +976,7 @@ export default function SupplierPaymentPrintSlip({
                 type="button"
                 onClick={() => setModalIsAr(true)}
                 className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                  slipIsAr ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
+                  slipIsAr ? 'bg-brand-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 عربي
@@ -983,7 +985,7 @@ export default function SupplierPaymentPrintSlip({
                 type="button"
                 onClick={() => setModalIsAr(false)}
                 className={`px-2 py-1 rounded-lg transition cursor-pointer ${
-                  !slipIsAr ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
+                  !slipIsAr ? 'bg-brand-600 text-white' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 EN
@@ -1035,7 +1037,7 @@ export default function SupplierPaymentPrintSlip({
                         onClick={() => setSelectedImageUrl(att.dataUrl)}
                         className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
                           printMeta.resolvedSelectedImage === att.dataUrl
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-brand-600 text-white'
                             : 'text-slate-600 hover:bg-slate-200'
                         }`}
                       >
@@ -1170,7 +1172,7 @@ export default function SupplierPaymentPrintSlip({
               type="button"
               disabled={isAttachingCopy}
               onClick={handlePrint}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-sm disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <Printer className="h-4 w-4" />
               <span>{slipIsAr ? 'طباعة السند (A4)' : 'Print Voucher (A4)'}</span>
