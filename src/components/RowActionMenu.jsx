@@ -2,14 +2,19 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { MoreVertical } from 'lucide-react';
 
-const TONE_CLASSES = {
-  default: 'text-slate-700 hover:bg-slate-100',
-  primary: 'text-indigo-700 hover:bg-indigo-50',
-  info: 'text-blue-700 hover:bg-blue-50',
-  success: 'text-emerald-700 hover:bg-emerald-50',
-  warning: 'text-amber-700 hover:bg-amber-50',
+const ITEM_ROW_CLASSES = {
   danger: 'text-rose-700 hover:bg-rose-50',
-  purple: 'text-purple-700 hover:bg-purple-50',
+  default: 'text-slate-800 hover:bg-slate-100',
+};
+
+const ICON_TONE_CLASSES = {
+  default: 'text-slate-500',
+  primary: 'text-indigo-600',
+  info: 'text-blue-600',
+  success: 'text-emerald-600',
+  warning: 'text-amber-600',
+  danger: 'text-rose-600',
+  purple: 'text-purple-600',
 };
 
 /**
@@ -25,7 +30,7 @@ export default function RowActionMenu({
   size = 'sm', // 'xs' | 'sm' | 'md'
   buttonTitle,
   className = '',
-  menuMinWidth = 188,
+  menuMinWidth = 220,
 }) {
   const visibleItems = (items || []).filter((item) => item && !item.hidden);
   const [open, setOpen] = useState(false);
@@ -107,7 +112,7 @@ export default function RowActionMenu({
       <button
         ref={triggerRef}
         type="button"
-        title={resolvedTitle}
+        title={open ? undefined : resolvedTitle}
         aria-label={resolvedTitle}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -137,17 +142,19 @@ export default function RowActionMenu({
               minWidth: `${menuMinWidth}px`,
               zIndex: 9999,
             }}
-            className="bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 px-1 text-xs font-bold animate-in fade-in zoom-in-95 duration-100"
+            className="bg-white border border-slate-200/90 rounded-2xl shadow-lg shadow-slate-900/10 p-1.5 text-[13px] font-semibold leading-snug animate-in fade-in zoom-in-95 duration-100"
           >
             {visibleItems.map((item, idx) => {
               const IconComp = item.icon;
-              const toneCls = TONE_CLASSES[item.tone] || TONE_CLASSES.default;
+              const isDanger = item.tone === 'danger';
+              const rowCls = isDanger ? ITEM_ROW_CLASSES.danger : ITEM_ROW_CLASSES.default;
+              const iconToneCls = ICON_TONE_CLASSES[item.tone] || ICON_TONE_CLASSES.default;
 
               const inner = (
                 <>
                   {IconComp && (
-                    <span className="shrink-0 flex items-center justify-center w-4 h-4 opacity-90">
-                      {React.isValidElement(IconComp) ? IconComp : <IconComp className="w-3.5 h-3.5" />}
+                    <span className={`shrink-0 flex items-center justify-center w-4 h-4 ${iconToneCls}`}>
+                      {React.isValidElement(IconComp) ? IconComp : <IconComp className="w-4 h-4" />}
                     </span>
                   )}
                   <span className="truncate flex-1 text-start">{item.label}</span>
@@ -157,13 +164,13 @@ export default function RowActionMenu({
               return (
                 <React.Fragment key={item.key || idx}>
                   {item.dividerBefore && idx > 0 && (
-                    <div className="my-1 border-t border-slate-100" />
+                    <div className="my-1.5 border-t border-slate-100" />
                   )}
                   {typeof item.onFileSelect === 'function' ? (
                     <label
                       role="menuitem"
                       title={item.title || item.label}
-                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition cursor-pointer ${toneCls} ${
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl transition cursor-pointer ${rowCls} ${
                         item.disabled ? 'opacity-40 pointer-events-none' : ''
                       }`}
                     >
@@ -192,7 +199,7 @@ export default function RowActionMenu({
                         setOpen(false);
                         if (typeof item.onClick === 'function') item.onClick(e);
                       }}
-                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg transition ${toneCls} ${
+                      className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl transition ${rowCls} ${
                         item.disabled
                           ? 'opacity-40 cursor-not-allowed'
                           : 'cursor-pointer'
