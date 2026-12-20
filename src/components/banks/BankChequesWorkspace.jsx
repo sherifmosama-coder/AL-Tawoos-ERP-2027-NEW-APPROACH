@@ -470,16 +470,28 @@ export default function BankChequesWorkspace({
     );
   }, [selectedChequeId, outgoingCheques, studioBankGroup]);
 
+  const resolveSupplierOfficialName = (supplierId, fallbackName = '') => {
+    const sup = suppliersList.find((s) => s.id === supplierId);
+    const legal = String(sup?.taxpayerLegalName || '').trim();
+    if (legal) return legal;
+    return String(fallbackName || sup?.nameAr || sup?.name || '').trim();
+  };
+
   const openPrintStudioForCheque = (tx) => {
     const acc = banksList.find((b) => b.id === tx.bankAccountId);
     const grp = String(tx.bankGroup || (acc ? inferBankGroup(acc) : 'QNB')).toUpperCase();
+    const hasSupplierMatch = tx.partnerId && suppliersList.some((s) => s.id === tx.partnerId);
+    const officialPayee =
+      tx.partnerType === 'supplier' || hasSupplierMatch
+        ? resolveSupplierOfficialName(tx.partnerId, tx.payeeDisplayName || tx.partnerName)
+        : tx.payeeDisplayName || tx.partnerName || '';
     setSelectedChequeId(tx.id);
     setStudioBankGroup(DEFAULT_CHEQUE_PRINT_TEMPLATES[grp] ? grp : 'QNB');
     setStudioOverrides({
       isCrossed: tx.isCrossed !== false,
       firstBeneficiaryOnly: tx.firstBeneficiaryOnly !== false,
       isUndated: Boolean(tx.isUndated),
-      payeeDisplayName: tx.payeeDisplayName || tx.partnerName || '',
+      payeeDisplayName: officialPayee,
       tafqeetOverride: tx.tafqeetOverride || '',
     });
     setViewMode('studio');
@@ -791,8 +803,10 @@ export default function BankChequesWorkspace({
   );
   const effectivePayee =
     studioOverrides.payeeDisplayName ||
-    activeStudioCheque.payeeDisplayName ||
-    activeStudioCheque.partnerName ||
+    resolveSupplierOfficialName(
+      activeStudioCheque.partnerId,
+      activeStudioCheque.payeeDisplayName || activeStudioCheque.partnerName
+    ) ||
     '';
   const effectiveNumericAmt = formatChequeNumericAmount(
     activeStudioCheque.credit,
@@ -2170,7 +2184,9 @@ export default function BankChequesWorkspace({
                         ...p,
                         partnerId: supId || '',
                         partnerName: sup ? sup.nameAr || sup.name || '' : p.partnerName,
-                        payeeDisplayName: sup ? sup.nameAr || sup.name || '' : p.payeeDisplayName,
+                        payeeDisplayName: sup
+                          ? resolveSupplierOfficialName(supId, sup.nameAr || sup.name || '')
+                          : p.payeeDisplayName,
                       }));
                     }}
                     isAr={isAr}

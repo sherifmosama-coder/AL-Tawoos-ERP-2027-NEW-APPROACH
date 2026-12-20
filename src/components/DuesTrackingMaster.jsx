@@ -977,7 +977,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     setTransferRefNumber('');
     setChequeBookId('');
     setChequeNumber('');
-    setChequeDueDate('');
+    const defaultDueDates = sameSupplierRows
+      .map((r) => String(r?.dueDate || '').trim().slice(0, 10))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort();
+    setChequeDueDate(defaultDueDates[0] || '');
     setPaymentNotes('');
     setPaymentAttachment(null);
     setInlineClampWarning('');
@@ -2948,7 +2952,19 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   </label>
                   <select
                     value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    onChange={(e) => {
+                      const nextMethod = e.target.value;
+                      setPaymentMethod(nextMethod);
+                      if (nextMethod === 'cheque' && !chequeDueDate) {
+                        const trancheDates = modalChronologicalRows
+                          .map((r) => String(r?.dueDate || '').trim().slice(0, 10))
+                          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+                          .sort();
+                        if (trancheDates[0]) {
+                          setChequeDueDate(trancheDates[0]);
+                        }
+                      }
+                    }}
                     className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
                   >
                     <option value="transfer">{isAr ? 'تحويل بنكي (Bank Transfer)' : 'Bank Transfer'}</option>
