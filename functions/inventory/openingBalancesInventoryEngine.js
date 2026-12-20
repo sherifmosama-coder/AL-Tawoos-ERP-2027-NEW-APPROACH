@@ -213,6 +213,7 @@ export const inventoryPostOpeningStockTab = onCall(
           value: 0,
           wh: r.warehouse || "WH-01",
           batchNo: r.batchNo || "OB-LOT",
+          expiryDate: r.expiryDate || "",
         });
         slot.newQty = roundQty(slot.newQty + qty);
         slot.prevQty = roundQty(slot.prevQty + prevQty);
@@ -316,6 +317,8 @@ export const inventoryPostOpeningStockTab = onCall(
             openingWarehouse: slot.wh,
             openingUnitCost: weightedCost,
             openingBatchNo: slot.batchNo,
+            openingProdDate: cutoverDate,
+            openingExpDate: slot.expiryDate || "",
           };
           itemTotalStock = roundQty(itemTotalStock + Math.max(0, nextStock));
         }
@@ -526,6 +529,7 @@ export const inventoryPostOpeningStockTab = onCall(
               openingCostPerLarge: costPerLarge,
               openingWarehouse: matched.warehouse || opt?.openingWarehouse || "",
               openingBatchNo: matched.batchNo || "",
+              openingProdDate: cutoverDate,
               openingCountBreakdown: matched.countBreakdown || null,
             };
           }

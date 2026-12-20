@@ -330,22 +330,27 @@ export const financePostOpeningTreasuryTab = onCall(
             s.data.balances?.EGP?.denominations || s.data.denominations || {}
           );
 
+          // Self-heal if currentBalance was previously wiped to 0 while prevOpening was already posted
+          const wasWipedToZero = currBalance === 0 && prevOpening > 0;
+          const baseCurrBalance = wasWipedToZero ? prevOpening : currBalance;
+          const baseCurrDenoms = wasWipedToZero ? prevOpeningDenoms : currDenoms;
+
           const updatedDenoms = {};
           for (const d of EGP_SAFE_DENOMS) {
             const k = String(d);
             const deltaCount = (newDenoms[k] || 0) - (prevOpeningDenoms[k] || 0);
-            const nextCount = (currDenoms[k] || 0) + deltaCount;
+            const nextCount = (baseCurrDenoms[k] || 0) + deltaCount;
             if (nextCount < 0) {
               throw new HttpsError(
                 "failed-precondition",
-                `Cannot reduce ${d} EGP notes in safe "${s.data.nameAr || s.id}" below already-spent notes (current: ${currDenoms[k] || 0}, delta: ${deltaCount}).`
+                `Cannot reduce ${d} EGP notes in safe "${s.data.nameAr || s.id}" below already-spent notes (current: ${baseCurrDenoms[k] || 0}, delta: ${deltaCount}).`
               );
             }
             updatedDenoms[k] = nextCount;
           }
 
           const balDelta = round2(newOpening - prevOpening);
-          const nextBalance = round2(currBalance + balDelta);
+          const nextBalance = round2(baseCurrBalance + balDelta);
           if (nextBalance < -0.01) {
             throw new HttpsError(
               "failed-precondition",

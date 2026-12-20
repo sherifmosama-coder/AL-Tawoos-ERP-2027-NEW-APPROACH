@@ -600,8 +600,18 @@ export default function CashSafesMaster({
       (a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0)
     );
 
-    let runningBal = 0;
+    const openingBalEgp =
+      Number(activeSafe.openingBalance ?? activeSafe.balances?.EGP?.openingBalance ?? 0) || 0;
+    const rawOpeningDenoms =
+      activeSafe.openingDenominations || activeSafe.balances?.EGP?.openingDenominations || {};
+    let runningBal = Number(openingBalEgp.toFixed(2));
     let runningDenoms = { ...zeroDenoms };
+    EGP_DENOMINATIONS.forEach((d) => {
+      runningDenoms[d] = Math.max(
+        0,
+        Number(rawOpeningDenoms[d] ?? rawOpeningDenoms[String(d)] ?? 0) || 0
+      );
+    });
 
     chronological.forEach((tx) => {
       if (['cancelled', 'reversed', 'rejected', 'draft', 'pending_approval'].includes(tx.status)) {
