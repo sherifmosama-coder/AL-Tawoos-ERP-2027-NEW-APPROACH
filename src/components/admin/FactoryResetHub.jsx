@@ -41,6 +41,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
   const [patchSummaryMsg, setPatchSummaryMsg] = useState('');
 
   const [selectedPurgeTargetKey, setSelectedPurgeTargetKey] = useState('operational_only');
+  const [preserveOpeningBalances, setPreserveOpeningBalances] = useState(true);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [confirmationPhrase, setConfirmationPhrase] = useState('');
   const [isPurging, setIsPurging] = useState(false);
@@ -178,7 +179,13 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
         shouldResetFloorVessels = true;
       } else if (selectedPurgeTargetKey === 'operational_only') {
         // Operational wipe: strictly exclude all master collections & chart_of_accounts
-        const safeOperational = OPERATIONAL_COLLECTIONS_REGISTRY.filter((coll) => !masterCollectionsSet.has(coll));
+        // Optionally preserve Opening Balances staging collections (sessions, drafts, notes & attachments)
+        const preservedStaging = preserveOpeningBalances
+          ? new Set(['opening_balance_sessions', 'opening_balance_records'])
+          : new Set();
+        const safeOperational = OPERATIONAL_COLLECTIONS_REGISTRY.filter(
+          (coll) => !masterCollectionsSet.has(coll) && !preservedStaging.has(coll)
+        );
         collectionsToPurge.push(...safeOperational);
         shouldZeroStock = true;
         shouldZeroSafeAndBankBalances = true;
@@ -284,6 +291,36 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
 
       const deletedPrimaryCount = Number(resetRes?.data?.deletedPrimaryCount || 0);
       const deletedCascadeCount = Number(resetRes?.data?.deletedCascadeCount || 0);
+
+      // 1b. If Opening Balances staging sessions were preserved through an Operational Wipe,
+      // auto-downgrade any previously `posted_locked` session back to `ready_for_review`
+      // so the General Admin can cleanly re-post each tab with one click.
+      if (selectedPurgeTargetKey === 'operational_only' && preserveOpeningBalances) {
+        const obSessionsSnap = await getDocs(collection(db, 'opening_balance_sessions'));
+        if (!obSessionsSnap.empty) {
+          const obBatch = writeBatch(db);
+          let downgradedCount = 0;
+          obSessionsSnap.docs.forEach((sDoc) => {
+            const sData = sDoc.data() || {};
+            if (sData.status === 'posted_locked' || sData.postedJeId) {
+              obBatch.set(
+                sDoc.ref,
+                {
+                  status: 'ready_for_review',
+                  postedJeId: '',
+                  postedVersion: 0,
+                  downgradedAfterWipeAt: serverTimestamp(),
+                },
+                { merge: true }
+              );
+              downgradedCount += 1;
+            }
+          });
+          if (downgradedCount > 0) {
+            await obBatch.commit();
+          }
+        }
+      }
 
       // 2. Partial targeted purges: dynamically recalculate remaining Item Master stock when not full-zeroing
       if (!shouldZeroStock && shouldRecalcItemsStock) {
@@ -686,6 +723,29 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
                       ? (isAr ? selectedCatalogItem.descAr : selectedCatalogItem.descEn)
                       : (isAr ? `سيتم تفريغ كافة سجلات (${selectedPurgeTargetKey}) السحابية.` : `Wipes records in (${selectedPurgeTargetKey}).`)}
                   </p>
+
+                  {selectedPurgeTargetKey === 'operational_only' && (
+                    <label className="flex items-start gap-2.5 p-3 rounded-xl bg-brand-50/70 border border-brand-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={preserveOpeningBalances}
+                        onChange={(e) => setPreserveOpeningBalances(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-brand-400 text-brand-600 focus:ring-brand-500/30"
+                      />
+                      <span className="text-xs leading-snug text-brand-950">
+                        <strong className="font-extrabold">
+                          {isAr
+                            ? 'الحفاظ على جلسات ومسودات الأرصدة الافتتاحية (موصى به)'
+                            : 'Preserve Opening Balances Sessions & Drafts (Recommended)'}
+                        </strong>
+                        <span className="block text-[11px] text-brand-800/90 mt-0.5">
+                          {isAr
+                            ? 'يُبقي على جميع الإدخالات الجزئية والكاملة، الملاحظات، تفاصيل حاسبة الضرب، والمرفقات داخل #opening_balances. أي تبويب كان مرحّلاً (posted_locked) يعود تلقائياً إلى جاهز للمراجعة (ready_for_review) لإعادة ترحيله بضغطة واحدة.'
+                            : 'Keeps all partial/full drafts, notes, multiplier breakdowns, and attachments in #opening_balances. Previously posted_locked tabs auto-downgrade to ready_for_review for one-click re-posting.'}
+                        </span>
+                      </span>
+                    </label>
+                  )}
 
                   {/* Detailed Breakdown for Selected Catalog Item */}
                   {selectedCatalogItem && (

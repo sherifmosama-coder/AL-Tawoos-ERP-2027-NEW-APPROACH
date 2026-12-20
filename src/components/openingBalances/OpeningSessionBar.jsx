@@ -2,8 +2,6 @@ import React, { useState } from 'react';
 import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../../firebase';
 import {
-  Play,
-  Pause,
   Send,
   ShieldCheck,
   Unlock,
@@ -12,7 +10,6 @@ import {
 } from 'lucide-react';
 import MobileDeepLinkQrButton from '../MobileDeepLinkQrButton';
 import { RowCommentButton } from '../comments';
-import PeacockLoader from '../PeacockLoader';
 import OpeningTabAttachmentsButton from './OpeningTabAttachmentsButton';
 import { useNotification } from '../../context/NotificationContext';
 import {
@@ -59,7 +56,6 @@ export default function OpeningSessionBar({
   const statusKey = session?.status || 'draft';
   const statusMeta = OPENING_SESSION_STATUSES[statusKey] || OPENING_SESSION_STATUSES.draft;
   const isLocked = statusKey === 'posted_locked';
-  const isPaused = Boolean(session?.isPaused);
 
   const completed = Math.max(0, Number(session?.completedItems) || 0);
   const total = Math.max(0, Number(session?.totalItems) || 0);
@@ -104,27 +100,10 @@ export default function OpeningSessionBar({
     }
   };
 
-  const handleTogglePause = () => {
-    if (isLocked) return;
-    if (isPaused) {
-      updateSession(
-        { isPaused: false, status: statusKey === 'draft' ? 'in_progress' : statusKey },
-        'تم استئناف الجلسة',
-        'Session resumed'
-      );
-    } else {
-      updateSession(
-        { isPaused: true, status: statusKey === 'draft' ? 'in_progress' : statusKey },
-        'تم إيقاف الجلسة مؤقتاً',
-        'Session paused'
-      );
-    }
-  };
-
   const handleMarkReady = () => {
     if (isLocked) return;
     updateSession(
-      { status: 'ready_for_review', isPaused: false },
+      { status: 'ready_for_review' },
       'تم إرسال التبويب لمراجعة المدير العام',
       'Marked ready for review'
     );
@@ -164,30 +143,6 @@ export default function OpeningSessionBar({
 
       {/* End: Actions */}
       <div className="flex flex-wrap items-center gap-1.5">
-        {!isLocked && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleTogglePause}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${
-              isPaused
-                ? 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
-                : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {busy ? (
-              <PeacockLoader size="xxs" inline />
-            ) : isPaused ? (
-              <Play className="w-3.5 h-3.5 text-emerald-600" />
-            ) : (
-              <Pause className="w-3.5 h-3.5 text-amber-600" />
-            )}
-            <span>
-              {isPaused ? (isAr ? 'استئناف' : 'Resume') : isAr ? 'إيقاف مؤقت' : 'Pause'}
-            </span>
-          </button>
-        )}
-
         {!isLocked && statusKey !== 'ready_for_review' && (
           <button
             type="button"
