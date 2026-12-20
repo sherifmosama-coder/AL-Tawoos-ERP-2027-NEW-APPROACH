@@ -88,7 +88,6 @@ test('All ERP workspace components standardize collapsible filter bars onto Filt
     '../src/components/DepartmentsMaster.jsx',
     '../src/components/EmployeesDirectoryMaster.jsx',
     '../src/components/ProductionWorkersMaster.jsx',
-    '../src/components/UsersMaster.jsx',
     '../src/components/CategoriesMaster.jsx',
     '../src/components/FGCategoriesMaster.jsx',
     '../src/components/AuditLogsHub.jsx',

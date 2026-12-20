@@ -13,19 +13,15 @@ import {
 import {
   collection,
   doc,
-  getDoc,
   getDocs,
   setDoc,
   deleteDoc,
   writeBatch,
   serverTimestamp,
   onSnapshot,
-  Timestamp
 } from 'firebase/firestore';
-import { APP_ARCHITECTURE, getMasterCollectionsRegistry, isMasterCollection } from '../config/appArchitecture';
-import { getStoredModuleOrder, sortModulesByOrder } from '../utils/tabAppearanceConfig';
+import { APP_ARCHITECTURE } from '../config/appArchitecture';
 import TabAppearanceManager from './TabAppearanceManager';
-import OpeningStockSeederModal from './OpeningStockSeederModal';
 import NotificationControlCenter from './NotificationControlCenter';
 import SystemRestoreHub from './SystemRestoreHub';
 import AuditLogsHub from './AuditLogsHub';
@@ -33,38 +29,13 @@ import DatabaseInspectorHub from './admin/DatabaseInspectorHub';
 import { sanitizePackingOptionNameForSave } from '../utils/packingOptionUtils';
 import BackupRestoreHub from './admin/BackupRestoreHub';
 import FactoryResetHub from './admin/FactoryResetHub';
+import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal';
 import PeacockLoader from './PeacockLoader';
 import FilterToggleButton from './FilterToggleButton';
 import {
-  STATIC_GRAPH_METADATA,
-  resolveDynamicEntityRelations,
-  MASTER_COLLECTIONS_REGISTRY,
-  OPERATIONAL_COLLECTIONS_REGISTRY,
-  BACKUP_COLLECTIONS_REGISTRY,
-  COLLECTION_DISPLAY_NAMES,
-  getCollectionDisplayName,
-  PURGE_TARGETS_CATALOG,
-} from '../utils/adminCatalogs';
-
-export {
-  STATIC_GRAPH_METADATA,
-  resolveDynamicEntityRelations,
-  MASTER_COLLECTIONS_REGISTRY,
-  OPERATIONAL_COLLECTIONS_REGISTRY,
-  BACKUP_COLLECTIONS_REGISTRY,
-  COLLECTION_DISPLAY_NAMES,
-  getCollectionDisplayName,
-  PURGE_TARGETS_CATALOG,
-};
-import { createRestorePoint } from '../utils/systemRestoreEngine';
-import { OPERATIONAL_COLLECTIONS_COMPLETE } from '../utils/systemRestoreScopeCatalog';
-import {
-  History,
   Plus,
-  Shield,
   ShieldCheck,
   BellRing,
-  Smartphone,
   User,
   Users,
   UserPlus,
@@ -72,14 +43,8 @@ import {
   CheckCircle2,
   Lock,
   Save,
-  Building2,
-  Package,
-  ShoppingCart,
-  ArrowDownLeft,
   Boxes,
-  LayoutDashboard,
   FileText,
-  DollarSign,
   AlertTriangle,
   Sparkles,
   UploadCloud,
@@ -88,7 +53,6 @@ import {
   AlertOctagon,
   FileSpreadsheet,
   CheckSquare,
-  Table,
   FileUp,
   X,
   Search,
@@ -96,33 +60,15 @@ import {
   Database,
   Info,
   Edit3,
-  Warehouse,
-  Factory,
-  ToggleLeft,
-  ToggleRight,
   Palette,
-  Layers,
   RotateCcw,
-  Tag,
   Paperclip,
   Eye,
-  ExternalLink,
   Zap,
-  TrendingDown,
   FileCheck,
   Archive,
-  HardDriveDownload,
-  HardDriveUpload,
-  FileJson,
-  CheckCheck,
-  Code,
-  RefreshCw,
-  PlusCircle,
-  FolderOpen,
-  Network,
-  GitBranch,
+  History,
   ArrowRightLeft,
-  Workflow,
   KeyRound,
   EyeOff,
   Mail,
@@ -131,37 +77,6 @@ import {
 import { saveMasterPinToFirestore } from '../utils/dualLedgerEngine.js';
 import { getTabConfig, getIconComponent, hexToRgb } from '../utils/tabAppearanceConfig';
 import { useNotification } from '../context/NotificationContext';
-
-
-const WAREHOUSE_COLOR_PALETTE = [
-  { label: 'Sapphire Blue', hex: '#0d6cba' },
-  { label: 'Emerald Green', hex: '#059669' },
-  { label: 'Amber Gold', hex: '#d97706' },
-  { label: 'Indigo Violet', hex: '#4f46e5' },
-  { label: 'Rose Crimson', hex: '#e11d48' },
-  { label: 'Purple Amethyst', hex: '#7c3aed' },
-  { label: 'Teal Cyan', hex: '#0891b2' },
-  { label: 'Slate Gray', hex: '#475569' },
-];
-
-const WAREHOUSE_ICON_CHOICES = [
-  { id: 'Warehouse', labelAr: 'مستودع رئيسي', labelEn: 'Warehouse', Icon: Warehouse },
-  { id: 'Factory', labelAr: 'صالة إنتاج', labelEn: 'Factory Floor', Icon: Factory },
-  { id: 'Boxes', labelAr: 'مواد تعبئة', labelEn: 'Packaging', Icon: Boxes },
-  { id: 'RotateCcw', labelAr: 'مرتجعات وحجر', labelEn: 'Returns', Icon: RotateCcw },
-  { id: 'Trash2', labelAr: 'هوالك ومخلفات', labelEn: 'Scrap', Icon: Trash2 },
-];
-
-const ICON_MAP = {
-  ShoppingCart,
-  Building2,
-  FileText,
-  Boxes,
-  Package,
-  ArrowDownLeft,
-  LayoutDashboard
-};
-
 
 
 export default function AdminControlPanel({ currentUser = {}, initialSubTab = null, initialTabFocus = null, onClose = null }) {
@@ -187,7 +102,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     if (initialSubTab) return initialSubTab;
     if (typeof window !== 'undefined') {
       const s = getScopedHashParams(['admin_panel']).get('subTab');
-      if (s && ['users', 'warehouses', 'permissions', 'tab_appearance', 'import', 'backup_restore', 'system_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
+      if (s && ['users', 'permissions', 'notifications', 'tab_appearance', 'import', 'backup_restore', 'system_restore', 'audit_logs', 'factory_reset', 'db_inspector'].includes(s)) {
         return s;
       }
     }
@@ -372,40 +287,13 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     }
   };
 
-  // --- LIVE WAREHOUSES MASTER STATE ---
-  const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
-  useEffect(() => {
-    const handleModuleOrderUpdate = () => setModuleOrder(getStoredModuleOrder());
-    window.addEventListener('app_tab_config_updated', handleModuleOrderUpdate);
-    return () => window.removeEventListener('app_tab_config_updated', handleModuleOrderUpdate);
-  }, []);
+  // --- LIVE WAREHOUSES & SUPPLIERS LISTS (shared with FactoryResetHub & CSV Importer) ---
   const [warehousesList, setWarehousesList] = useState([]);
   const [suppliersList, setSuppliersList] = useState([]);
-  const [warehouseSearchTerm, setWarehouseSearchTerm] = useState('');
-  const [isWarehouseFiltersOpen, setIsWarehouseFiltersOpen] = useState(false);
-  const [warehouseModalOpen, setWarehouseModalOpen] = useState(false);
-  const [editingWarehouse, setEditingWarehouse] = useState(null);
-  const [warehouseForm, setWarehouseForm] = useState({
-    id: '',
-    code: '',
-    nameAr: '',
-    nameEn: '',
-    classification: 'raw_materials', // 'raw_materials' | 'finished_goods' | 'factory_floor' | 'returns' | 'scrap'
-    isActive: true,
-    color: '#0d6cba',
-    icon: 'Warehouse',
-    responsibleUserId: '',
-  });
 
-  // --- SUB-TAB 2: HIERARCHICAL PERMISSIONS STATE ---
-  const [selectedPermUserId, setSelectedPermUserId] = useState('');
-  const [selectedModuleId, setSelectedModuleId] = useState('master_data');
-  const [selectedTabId, setSelectedTabId] = useState('items');
-  const [permissionsState, setPermissionsState] = useState({});
-  const [isSavingPerms, setIsSavingPerms] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  // --- SUB-TAB 2: CANONICAL 3-LAYER PERMISSIONS MODAL STATE ---
+  const [isScopedPermModalOpen, setIsScopedPermModalOpen] = useState(false);
   const [isSavingUser, setIsSavingUser] = useState(false);
-  const [isSavingWarehouse, setIsSavingWarehouse] = useState(false);
 
   // --- SUB-TAB 3: BULK IMPORTER, ATTACHMENTS & VALIDATION STATE ---
   const [selectedImportTabKey, setSelectedImportTabKey] = useState('suppliers');
@@ -436,9 +324,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     const unsubUsers = onSnapshot(collection(db, 'users'), (snap) => {
       const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
       setUsersList(list);
-      if (list.length > 0 && !selectedPermUserId) {
-        setSelectedPermUserId(list[0].id);
-      }
     });
 
     // 2. Subscribe to Live Warehouses Collection
@@ -452,13 +337,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     const unsubSuppliers = onSnapshot(collection(db, 'suppliers'), (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, name: d.data().name || '' }));
       setSuppliersList(list);
-    });
-
-    // 3. Subscribe to Permissions Config
-    const unsubPerms = onSnapshot(doc(db, 'system_config', 'permissions'), (snap) => {
-      if (snap.exists()) {
-        setPermissionsState(snap.data().userOverrides || {});
-      }
     });
 
     // 3. Sync Architecture Schema on boot
@@ -475,65 +353,9 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     return () => {
       unsubUsers();
       unsubWarehouses();
-      unsubPerms();
       unsubSuppliers();
     };
   }, []);
-
-  // Active Target User for Permissions
-  const activePermTargetUser = useMemo(() => {
-    return usersList.find((u) => u.id === selectedPermUserId) || usersList[0] || null;
-  }, [usersList, selectedPermUserId]);
-
-  // Compute Active Granular Permissions
-  const userEffectivePerms = useMemo(() => {
-    if (!activePermTargetUser) return { modules: {}, actions: {}, sensitive: {}, fields: {} };
-
-    const override = permissionsState[activePermTargetUser.id] || {};
-    const defaultModules = {};
-    const defaultActions = {};
-    const defaultSensitive = {};
-    const defaultFields = {};
-
-    allTabsList.forEach((tab) => {
-      defaultModules[tab.id] = true;
-      (tab.actions || []).forEach((act) => {
-        defaultActions[`${tab.id}.${act.key}`] = true;
-      });
-      Object.entries(tab.fields || {}).forEach(([fKey]) => {
-        defaultFields[`${tab.id}.${fKey}`] = true;
-      });
-    });
-
-    (APP_ARCHITECTURE.sensitiveNodes || []).forEach((node) => {
-      defaultSensitive[node.key] = true;
-    });
-
-    const effectiveModules = { ...defaultModules, ...(override.modules || {}) };
-    const effectiveActions = { ...defaultActions, ...(override.actions || {}) };
-    const effectiveSensitive = { ...defaultSensitive, ...(override.sensitive || {}) };
-    const effectiveFields = { ...defaultFields, ...(override.fields || {}) };
-
-    // CASCADE RULE: If "show tab in navigation" (modules[tab.id]) is deselected,
-    // all below related selections (actions and fields) for this tab must be automatically deselected (false)
-    allTabsList.forEach((tab) => {
-      if (effectiveModules[tab.id] === false) {
-        (tab.actions || []).forEach((act) => {
-          effectiveActions[`${tab.id}.${act.key}`] = false;
-        });
-        Object.keys(tab.fields || {}).forEach((fKey) => {
-          effectiveFields[`${tab.id}.${fKey}`] = false;
-        });
-      }
-    });
-
-    return {
-      modules: effectiveModules,
-      actions: effectiveActions,
-      sensitive: effectiveSensitive,
-      fields: effectiveFields,
-    };
-  }, [permissionsState, activePermTargetUser, allTabsList]);
 
   // ==========================================
   // SUB-TAB 1: USER MANAGEMENT FUNCTIONS
@@ -642,7 +464,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
           loginEmails: normalizedEmails.loginEmails,
           role: isGeneralAdminUser ? 'general_admin' : 'standard',
           isGeneralAdmin: isGeneralAdminUser,
-          isPurchasingAdmin: isGeneralAdminUser || (userForm.allowedModules || []).includes('purchases'),
           allowedModules: isGeneralAdminUser
             ? ['master_data', 'purchases', 'production', 'sales', 'finance', 'hr']
             : (userForm.allowedModules || ['purchases']),
@@ -707,265 +528,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       u.id?.toLowerCase().includes(userSearchTerm.toLowerCase()) ||
       u.department?.includes(userSearchTerm)
   );
-
-  // ==========================================
-  // WAREHOUSE MASTER HANDLERS
-  // ==========================================
-  const generateWarehouseCode = () => {
-    const existingNums = warehousesList
-      .map((w) => {
-        const m = (w.code || '').match(/WH-(\d+)/i);
-        return m ? parseInt(m[1], 10) : 0;
-      })
-      .filter((n) => !isNaN(n));
-    const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : warehousesList.length + 1;
-    return `WH-${String(nextNum).padStart(2, '0')}`;
-  };
-
-  const handleOpenCreateWarehouse = () => {
-    setEditingWarehouse(null);
-    const nextCode = generateWarehouseCode();
-    setWarehouseForm({
-      id: nextCode,
-      code: nextCode,
-      nameAr: '',
-      nameEn: '',
-      classification: 'raw_materials',
-      isActive: true,
-      color: '#0d6cba',
-      icon: 'Warehouse',
-      responsibleUserId: usersList.find((u) => u.status === 'active')?.id || '',
-    });
-    setWarehouseModalOpen(true);
-  };
-
-  const handleOpenEditWarehouse = (wh) => {
-    setEditingWarehouse(wh);
-    setWarehouseForm({
-      id: wh.id || wh.code,
-      code: wh.code || wh.id,
-      nameAr: wh.nameAr || '',
-      nameEn: wh.nameEn || '',
-      classification: wh.classification || (wh.isFactoryLinked ? 'factory_floor' : 'raw_materials'),
-      isActive: wh.isActive !== false,
-      color: wh.color || '#0d6cba',
-      icon: wh.icon || (wh.classification === 'factory_floor' || wh.isFactoryLinked ? 'Factory' : 'Warehouse'),
-      responsibleUserId: wh.responsibleUserId || '',
-    });
-    setWarehouseModalOpen(true);
-  };
-
-  const handleSaveWarehouse = async (e) => {
-    e.preventDefault();
-    if (!warehouseForm.nameAr.trim()) {
-      showAlert({ message: isAr ? 'يرجى إدخال اسم المستودع بالعربية.' : 'Please enter Arabic warehouse name.', variant: 'warning' });
-      return;
-    }
-
-    setIsSavingWarehouse(true);
-    try {
-      const batch = writeBatch(db);
-      const whId = warehouseForm.id || warehouseForm.code;
-      const targetRef = doc(db, 'warehouses', whId);
-
-      const isFactory = warehouseForm.classification === 'factory_floor';
-
-      // Exclusive Rule: If designating as Factory Floor, reset any other warehouse holding this status
-      if (isFactory) {
-        warehousesList.forEach((w) => {
-          if (w.id !== whId && (w.classification === 'factory_floor' || w.isFactoryLinked)) {
-            batch.set(
-              doc(db, 'warehouses', w.id),
-              { classification: 'raw_materials', isFactoryLinked: false, updatedAt: serverTimestamp() },
-              { merge: true }
-            );
-          }
-        });
-      }
-
-      const assignedUser = usersList.find((u) => u.id === warehouseForm.responsibleUserId);
-
-      batch.set(
-        targetRef,
-        {
-          code: warehouseForm.code,
-          nameAr: warehouseForm.nameAr.trim(),
-          nameEn: warehouseForm.nameEn.trim(),
-          classification: warehouseForm.classification,
-          isFactoryLinked: isFactory,
-          isActive: Boolean(warehouseForm.isActive),
-          color: warehouseForm.color || '#0d6cba',
-          icon: warehouseForm.icon || (isFactory ? 'Factory' : 'Warehouse'),
-          responsibleUserId: warehouseForm.responsibleUserId || '',
-          responsibleUserNameAr: assignedUser?.nameAr || '',
-          responsibleUserNameEn: assignedUser?.name || '',
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-
-      await batch.commit();
-      setWarehouseModalOpen(false);
-    } catch (err) {
-      console.error('Error saving warehouse:', err);
-      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ بيانات المستودع.' : 'Error saving warehouse.', variant: 'error' });
-    } finally {
-      setIsSavingWarehouse(false);
-    }
-  };
-
-  const handleDeleteWarehouse = async (whId) => {
-    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف المستودع (${whId})؟` : `Delete warehouse (${whId})?`, variant: 'danger' })) {
-      try {
-        await deleteDoc(doc(db, 'warehouses', whId));
-      } catch (err) {
-        console.error('Error deleting warehouse:', err);
-      }
-    }
-  };
-
-  const filteredWarehouses = warehousesList.filter(
-    (w) =>
-      w.nameAr?.includes(warehouseSearchTerm) ||
-      w.nameEn?.toLowerCase().includes(warehouseSearchTerm.toLowerCase()) ||
-      w.code?.toLowerCase().includes(warehouseSearchTerm.toLowerCase())
-  );
-
-  // Helper for Classification Badges
-  const getClassificationBadge = (classification, isFactoryLinked) => {
-    const key = classification || (isFactoryLinked ? 'factory_floor' : 'raw_materials');
-    switch (key) {
-      case 'finished_goods':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-900 border border-indigo-300">
-            <Boxes className="h-3.5 w-3.5 text-indigo-700" />
-            <span>{isAr ? 'مستودع المنتجات التامة' : 'Finished Goods Warehouse'}</span>
-          </span>
-        );
-      case 'factory_floor':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-900 border border-amber-300">
-            <Factory className="h-3.5 w-3.5 text-amber-700" />
-            <span>{isAr ? 'مخزن التشغيل والإنتاج' : 'Production Floor (مخزن التشغيل)'}</span>
-          </span>
-        );
-      case 'returns':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-800 border border-rose-200">
-            <RotateCcw className="h-3.5 w-3.5 text-rose-600" />
-            <span>{isAr ? 'تحت حساب المرتجعات' : 'Returns & Quarantine'}</span>
-          </span>
-        );
-      case 'scrap':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-50 text-red-800 border border-red-200">
-            <Trash2 className="h-3.5 w-3.5 text-red-600" />
-            <span>{isAr ? 'الهوالك والمخلفات' : 'Scrap & Damaged'}</span>
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-            <Warehouse className="h-3.5 w-3.5 text-slate-500" />
-            <span>{isAr ? 'مستودع تخزين خامات' : 'Raw Materials Storage'}</span>
-          </span>
-        );
-    }
-  };
-
-  // ==========================================
-  // SUB-TAB 2: HIERARCHICAL PERMISSION MATRIX
-  // ==========================================
-  const handleTogglePermission = (tier, key) => {
-    if (activePermTargetUser?.isGeneralAdmin && key === 'admin_panel') {
-      showAlert({ message: isAr ? 'لا يمكن تعطيل لوحة التحكم للمسؤول العام.' : 'Cannot disable control panel for General Admin.', variant: 'error' });
-      return;
-    }
-
-    // If trying to toggle an action or field, but the tab is disabled, prevent it
-    if (tier === 'actions' || tier === 'fields') {
-      const tabId = key.split('.')[0];
-      if (!userEffectivePerms.modules[tabId]) {
-        return;
-      }
-    }
-
-    setPermissionsState((prev) => {
-      const currentOverrides = prev[selectedPermUserId] || {};
-      const currentTier = currentOverrides[tier] || {};
-      const nextVal = !userEffectivePerms[tier][key];
-
-      const updatedUserOverrides = {
-        ...currentOverrides,
-        [tier]: {
-          ...currentTier,
-          [key]: nextVal,
-        },
-      };
-
-      // CASCADE RULE: If "show tab in navigation" (tier === 'modules') is deselected (nextVal === false),
-      // all below related selections (actions and fields) for this tab must be automatically deselected
-      if (tier === 'modules' && nextVal === false) {
-        const tabSchema = allTabsList.find((t) => t.id === key) || activeTabSchema;
-        if (tabSchema) {
-          const updatedActions = { ...(updatedUserOverrides.actions || currentOverrides.actions || {}) };
-          (tabSchema.actions || []).forEach((act) => {
-            updatedActions[`${tabSchema.id}.${act.key}`] = false;
-          });
-          const updatedFields = { ...(updatedUserOverrides.fields || currentOverrides.fields || {}) };
-          Object.keys(tabSchema.fields || {}).forEach((fKey) => {
-            updatedFields[`${tabSchema.id}.${fKey}`] = false;
-          });
-          updatedUserOverrides.actions = updatedActions;
-          updatedUserOverrides.fields = updatedFields;
-        }
-      }
-
-      return {
-        ...prev,
-        [selectedPermUserId]: updatedUserOverrides,
-      };
-    });
-  };
-
-  const handleResetUserPermsToDefault = () => {
-    setPermissionsState((prev) => {
-      const updated = { ...prev };
-      delete updated[selectedPermUserId];
-      return updated;
-    });
-    showAlert({ message: isAr
-        ? 'تمت استعادة الصلاحيات الكاملة الافتراضية للمستخدم (مع استثناء لوحة التحكم للمسؤول العام فقط).'
-        : 'Full default permissions restored for this user (Admin Control Panel remains restricted to General Admin).', variant: 'success' });
-  };
-
-  const handleSavePermsToCloud = async () => {
-    setIsSavingPerms(true);
-    try {
-      await setDoc(
-        doc(db, 'system_config', 'permissions'),
-        {
-          userOverrides: permissionsState,
-          updatedAt: serverTimestamp(),
-          updatedBy: isAr ? currentUser.nameAr : currentUser.name,
-        },
-        { merge: true }
-      );
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (err) {
-      console.error('Error saving permissions:', err);
-      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ الصلاحيات.' : 'Error saving permissions.', variant: 'error' });
-    } finally {
-      setIsSavingPerms(false);
-    }
-  };
-
-  // Active module & tab schemas for granular tree
-  const activeModuleSchema = APP_ARCHITECTURE.modules[selectedModuleId] || Object.values(APP_ARCHITECTURE.modules)[0];
-  const activeTabSchema = activeModuleSchema?.tabs[selectedTabId] || Object.values(activeModuleSchema.tabs)[0];
-
-  // ==========================================
 
   // ==========================================
   // SUB-TAB 3: DYNAMIC BULK IMPORTER
@@ -2063,38 +1625,8 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
             { merge: true }
           );
 
-          // Automatically record Opening Balance vouchers strictly in stock_ledger (SSOT)
-          item.variations.forEach((v) => {
-            if (v.openingQtySmall > 0 && v.openingWarehouse) {
-              const obId = `OB-${todayCompact}-${item.code}-${v.suffix}`;
-              const obLotNo = `${obId}-01`;
-
-              const ledgerRef = doc(collection(db, 'stock_ledger'));
-              batch.set(ledgerRef, {
-                lotNumber: obLotNo,
-                action: 'opening_balance',
-                docType: 'opening_balance',
-                voucherId: obId,
-                itemId: item.code,
-                variantCode: v.variantCode,
-                materialNameAr: item.nameAr,
-                qty: v.openingQtySmall,
-                unit: v.smallUnit,
-                warehouse: v.openingWarehouse,
-                supplierId: v.supplierId || '',
-                supplierName: isAr ? 'رصيد افتتاحي مستورد' : 'Imported Opening Balance',
-                receiptDate: todayStr,
-                batchNo: v.openingBatchNo || 'OB-LOT',
-                productionDate: v.openingProdDate || null,
-                expiryDate: v.openingExpDate || null,
-                unitPrice: Number(v.openingUnitCost) || 0,
-                currency: 'EGP',
-                totalValue: v.openingQtySmall * (Number(v.openingUnitCost) || 0),
-                receivedBy: isAr ? currentUser.nameAr : currentUser.name || 'General Admin',
-                timestamp: serverTimestamp(),
-              });
-            }
-          });
+          // Opening balances must flow through #opening_balances (Cloud Functions + Journal Entries).
+          // Client-side CSV bulk import only creates/updates master data records.
         });
       } else if (collectionName === 'finished_products') {
         const grouped = {};
@@ -2179,75 +1711,8 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
             { merge: true }
           );
 
-          // Automatically generate approved Opening Balance vouchers for options with starting stock
-          prod.packagingOptions.forEach((opt) => {
-            const openQty = Number(opt.openingQtySmall || 0);
-            if (openQty > 0 && opt.openingWarehouse) {
-              const obId = `OB-FG-${todayCompact}-${prod.code}-${opt.suffix}`;
-              const obLotNo = `FG-LOT-${todayCompact}-${prod.code}-${opt.suffix}`;
-              const ratio = Number(opt.packagingRatio) || Number(prod.packagingRatio) || 1;
-              const finalExpDate = opt.openingExpDate || todayStr;
-
-              const receiptRef = doc(db, 'goods_receipts', obId);
-              batch.set(receiptRef, {
-                id: obId,
-                docType: 'opening_balance',
-                status: 'approved',
-                supplierId: 'FINISHED_GOODS_OPENING',
-                supplierName: isAr ? 'رصيد افتتاحي منتج تام' : 'Finished Goods Opening Stock',
-                receiptDate: todayStr,
-                targetWarehouse: opt.openingWarehouse,
-                lines: [
-                  {
-                    lotNumber: obLotNo,
-                    itemId: prod.code,
-                    code: `${prod.code}-${opt.suffix}`,
-                    variantCode: `${prod.code}-${opt.suffix}`,
-                    variantSuffix: opt.suffix,
-                    nameAr: prod.nameAr,
-                    nameEn: prod.nameEn,
-                    specs: opt.nameAr || '',
-                    targetWarehouse: opt.openingWarehouse,
-                    largeUnitName: prod.largeUnitName,
-                    receivedLargeUnits: Number((openQty / ratio).toFixed(2)),
-                    packagingRatio: ratio,
-                    smallUnit: prod.smallUnit,
-                    receivedSmallUnits: openQty,
-                    unitPrice: 0,
-                    currency: 'EGP',
-                    hasBatchTracking: Boolean(opt.openingBatchNo),
-                    supplierBatchNo: opt.openingBatchNo || 'OB-LOT',
-                    productionDate: opt.openingProdDate || todayStr,
-                    expiryDate: finalExpDate,
-                    qcStatus: 'accepted',
-                  },
-                ],
-                receivedBy: currentUser?.nameAr || currentUser?.name || 'General Admin',
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-
-              const ledgerRef = doc(collection(db, 'stock_ledger'));
-              batch.set(ledgerRef, {
-                grnId: obId,
-                lotNumber: obLotNo,
-                action: 'fg_opening_balance',
-                docType: 'opening_balance',
-                itemId: prod.code,
-                variantCode: `${prod.code}-${opt.suffix}`,
-                materialNameAr: prod.nameAr,
-                qty: openQty,
-                unit: prod.smallUnit,
-                warehouse: opt.openingWarehouse,
-                receiptDate: todayStr,
-                batchNo: opt.openingBatchNo || 'OB-LOT',
-                productionDate: opt.openingProdDate || null,
-                expiryDate: finalExpDate || null,
-                receivedBy: currentUser?.nameAr || currentUser?.name || 'General Admin',
-                timestamp: serverTimestamp(),
-              });
-            }
-          });
+          // Opening balances for finished goods must flow through #opening_balances (Cloud Functions + Journal Entries).
+          // Client-side CSV bulk import only creates/updates finished product master records.
         });
       } else if (collectionName === 'bom_recipes') {
         const grouped = {};
@@ -2601,17 +2066,6 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
           >
             <Users className="h-3.5 w-3.5" />
             <span>{isAr ? 'إدارة المستخدمين' : 'User Accounts'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('warehouses')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition cursor-pointer ${
-              activeSubTab === 'warehouses' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <Warehouse className="h-3.5 w-3.5" />
-            <span>{isAr ? 'إدارة المستودعات' : 'Warehouses'}</span>
           </button>
 
           <button
@@ -3308,372 +2762,37 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
       )}
 
       {/* ========================================================================= */}
-      {/* SUB-TAB: WAREHOUSE MASTER MANAGEMENT                                      */}
-      {/* ========================================================================= */}
-      {activeSubTab === 'warehouses' && (
-        <div className="space-y-4 animate-in fade-in duration-200">
-          <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <FilterToggleButton
-                isOpen={isWarehouseFiltersOpen}
-                onClick={() => setIsWarehouseFiltersOpen((prev) => !prev)}
-                activeCount={warehouseSearchTerm.trim() ? 1 : 0}
-                isAr={isAr}
-                size="sm"
-              />
-
-              <button
-                onClick={handleOpenCreateWarehouse}
-                className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-              >
-                <Warehouse className="h-4 w-4" />
-                <span>{isAr ? 'إضافة مستودع جديد' : 'Add Warehouse'}</span>
-              </button>
-            </div>
-
-            {isWarehouseFiltersOpen && (
-              <div className="pt-2 border-t border-slate-100">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-                  <input
-                    type="text"
-                    placeholder={isAr ? 'بحث باسم المستودع أو الكود...' : 'Search warehouse by name or code...'}
-                    value={warehouseSearchTerm}
-                    onChange={(e) => setWarehouseSearchTerm(e.target.value)}
-                    className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Warehouses Table */}
-          <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white">
-            <table className="w-full text-start border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                  <th className="p-3 text-start">{isAr ? 'كود المستودع' : 'Code'}</th>
-                  <th className="p-3 text-start">{isAr ? 'اسم المستودع' : 'Warehouse Name'}</th>
-                  <th className="p-3 text-start">{isAr ? 'المسؤول / أمين العهدة' : 'Assigned Custodian'}</th>
-                  <th className="p-3 text-start">{isAr ? 'التصنيف التشغيلي' : 'Operational Classification'}</th>
-                  <th className="p-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                  <th className="p-3 text-center">{isAr ? 'إجراءات' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredWarehouses.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-400">
-                      {isAr ? 'لا توجد مستودعات مسجلة حتى الآن.' : 'No warehouses defined yet.'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredWarehouses.map((wh) => (
-                    <tr key={wh.id} className="hover:bg-slate-50/70 transition">
-                      <td className="p-3 font-mono font-bold text-slate-900">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="w-3 h-3 rounded-full shrink-0 shadow-2xs border border-white"
-                            style={{ backgroundColor: wh.color || '#0d6cba' }}
-                            title={wh.color || '#0d6cba'}
-                          />
-                          <span>{wh.code}</span>
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <div className="font-bold text-slate-900">{wh.nameAr}</div>
-                        {wh.nameEn && <div className="text-[10px] text-slate-400 font-medium">{wh.nameEn}</div>}
-                      </td>
-                      <td className="p-3">
-                        {(() => {
-                          const assignedUser = usersList.find((u) => u.id === wh.responsibleUserId);
-                          return assignedUser ? (
-                            <div className="flex items-center gap-1.5 text-slate-800 font-semibold">
-                              <User className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-                              <span>{isAr ? assignedUser.nameAr : (assignedUser.name || assignedUser.nameAr)}</span>
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 italic text-[11px]">{isAr ? 'غير محدد' : 'Unassigned'}</span>
-                          );
-                        })()}
-                      </td>
-                      <td className="p-3">
-                        {getClassificationBadge(wh.classification, wh.isFactoryLinked)}
-                      </td>
-                      <td className="p-3">
-                        {wh.isActive !== false ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                            <span>{isAr ? 'نشط' : 'Active'}</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">
-                            {isAr ? 'معطل' : 'Inactive'}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-3 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            onClick={() => handleOpenEditWarehouse(wh)}
-                            className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition"
-                            title={isAr ? 'تعديل بيانات المستودع' : 'Edit Warehouse'}
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteWarehouse(wh.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                            title={isAr ? 'حذف المستودع' : 'Delete Warehouse'}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Warehouse Definition & Edit Modal */}
-      {warehouseModalOpen && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleSaveWarehouse} className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex justify-between items-center pb-2 mb-2 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                <Warehouse className="h-4 w-4 text-emerald-600" />
-                <span>{editingWarehouse ? (isAr ? 'تعديل بيانات المستودع' : 'Edit Warehouse') : (isAr ? 'تعريف مستودع جديد' : 'New Warehouse')}</span>
-              </h3>
-              <button type="button" onClick={() => setWarehouseModalOpen(false)} className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'كود المستودع (تلقائي)' : 'Warehouse Code'}</label>
-                <input
-                  type="text"
-                  disabled
-                  value={warehouseForm.code}
-                  className="w-full p-2 border border-slate-300 rounded-lg font-mono font-bold bg-slate-100 text-slate-700 text-center"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'اسم المستودع بالعربية *' : 'Warehouse Name (Ar) *'}</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="مستودع الخامات الرئيسي"
-                  value={warehouseForm.nameAr}
-                  onChange={(e) => setWarehouseForm({ ...warehouseForm, nameAr: e.target.value })}
-                  className="w-full p-2 border border-slate-300 rounded-lg bg-white font-semibold text-slate-900"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'اسم المستودع بالإنجليزية' : 'Warehouse Name (En)'}</label>
-                <input
-                  type="text"
-                  placeholder="Main Raw Materials Warehouse"
-                  value={warehouseForm.nameEn}
-                  onChange={(e) => setWarehouseForm({ ...warehouseForm, nameEn: e.target.value })}
-                  className="w-full p-2 border border-slate-300 rounded-lg bg-white"
-                />
-              </div>
-
-              {/* Assigned Warehouse Custodian / Manager Dropdown */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                  <User className="h-3.5 w-3.5 text-indigo-600" />
-                  <span>{isAr ? 'المسؤول / أمين عهدة المستودع: *' : 'Assigned Custodian / Manager: *'}</span>
-                </label>
-                <select
-                  value={warehouseForm.responsibleUserId}
-                  onChange={(e) => setWarehouseForm({ ...warehouseForm, responsibleUserId: e.target.value })}
-                  className="w-full p-2 border border-slate-300 rounded-lg bg-white font-bold text-slate-900 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-                  required
-                >
-                  <option value="">{isAr ? '-- اختر المسؤول المعتمد لهذا المخزن --' : '-- Select Assigned Custodian --'}</option>
-                  {usersList
-                    .filter((u) => u.status !== 'inactive')
-                    .map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {isAr ? u.nameAr : (u.name || u.nameAr)} • [{u.role.toUpperCase()}] ({u.department || '—'})
-                      </option>
-                    ))}
-                </select>
-              </div>
-
-              {/* Operational Classification Selector */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'التصنيف التشغيلي للمستودع *' : 'Operational Classification *'}</label>
-                <select
-                  value={warehouseForm.classification}
-                  onChange={(e) => setWarehouseForm({ ...warehouseForm, classification: e.target.value })}
-                  className="w-full p-2 border border-slate-300 rounded-lg bg-white font-semibold text-slate-900"
-                >
-                  <option value="raw_materials">{isAr ? 'مستودع تخزين خامات' : 'Raw Materials Storage'}</option>
-                  <option value="finished_goods">{isAr ? 'مستودع المنتجات التامة' : 'Finished Goods Warehouse'}</option>
-                  <option value="factory_floor">{isAr ? 'مخزن التشغيل والإنتاج (خاص بالصالة)' : 'Production Floor (مخزن التشغيل)'}</option>
-                  <option value="returns">{isAr ? 'تحت حساب المرتجعات' : 'Returns & Quarantine'}</option>
-                  <option value="scrap">{isAr ? 'الهوالك والمخلفات' : 'Scrap & Damaged'}</option>
-                </select>
-                {warehouseForm.classification === 'factory_floor' && (
-                  <p className="text-[10px] text-amber-800 mt-1">
-                    {isAr
-                      ? 'مخزن التشغيل واحد فقط بالنظام (لخطوط الإنتاج والمنتج التام).'
-                      : 'Single production floor warehouse allowed per system.'}
-                  </p>
-                )}
-              </div>
-
-              {/* Warehouse Color Branding */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                  <Palette className="h-3.5 w-3.5 text-indigo-600" />
-                  <span>{isAr ? 'السمة اللونية المميزة للمستودع (Color Tag):' : 'Warehouse Color Tag:'}</span>
-                </label>
-                <div className="flex flex-wrap items-center gap-2 p-2 bg-slate-50 border border-slate-200 rounded-xl">
-                  {WAREHOUSE_COLOR_PALETTE.map((c) => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      onClick={() => setWarehouseForm({ ...warehouseForm, color: c.hex })}
-                      className={`w-7 h-7 rounded-full transition-transform cursor-pointer shadow-xs flex items-center justify-center ${
-                        warehouseForm.color === c.hex ? 'ring-2 ring-offset-2 ring-slate-900 scale-110' : 'hover:scale-105'
-                      }`}
-                      style={{ backgroundColor: c.hex }}
-                      title={c.label}
-                    >
-                      {warehouseForm.color === c.hex && <CheckCircle2 className="h-4 w-4 text-white drop-shadow-xs" />}
-                    </button>
-                  ))}
-                  <input
-                    type="color"
-                    value={warehouseForm.color || '#0d6cba'}
-                    onChange={(e) => setWarehouseForm({ ...warehouseForm, color: e.target.value })}
-                    className="w-8 h-8 rounded-lg cursor-pointer border border-slate-300 bg-white p-0.5"
-                    title={isAr ? 'لون مخصص' : 'Custom color'}
-                  />
-                </div>
-              </div>
-
-              {/* Warehouse Icon Selector */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'الأيقونة الرمزية للمستودع:' : 'Warehouse Icon Symbol:'}
-                </label>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {WAREHOUSE_ICON_CHOICES.map((ic) => {
-                    const IconComp = ic.Icon;
-                    const isSelected = warehouseForm.icon === ic.id;
-                    return (
-                      <button
-                        key={ic.id}
-                        type="button"
-                        onClick={() => setWarehouseForm({ ...warehouseForm, icon: ic.id })}
-                        className={`p-2 rounded-xl border text-center flex flex-col items-center gap-1 transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-indigo-50 border-indigo-500 text-indigo-700 font-bold shadow-2xs'
-                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <IconComp className="h-4 w-4" />
-                        <span className="text-[10px] truncate w-full">{isAr ? ic.labelAr : ic.labelEn}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'حالة التفعيل' : 'Status'}</label>
-                <select
-                  value={warehouseForm.isActive ? 'active' : 'inactive'}
-                  onChange={(e) => setWarehouseForm({ ...warehouseForm, isActive: e.target.value === 'active' })}
-                  className="w-full p-2 border border-slate-300 rounded-lg bg-white font-medium"
-                >
-                  <option value="active">{isAr ? 'مستودع نشط ومتاح للاستلام والتحويل' : 'Active'}</option>
-                  <option value="inactive">{isAr ? 'مستودع معطل وموقوف' : 'Inactive'}</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setWarehouseModalOpen(false)}
-                className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 rounded-lg"
-              >
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-xs"
-              >
-                {isAr ? 'حفظ المستودع' : 'Save Warehouse'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* SUB-TAB 2: HIERARCHICAL DRILL-DOWN PERMISSION MATRIX                      */}
+      {/* SUB-TAB 2: SECURITY PASSCODE & CANONICAL 3-LAYER PERMISSION MATRIX        */}
       {/* ========================================================================= */}
       {activeSubTab === 'permissions' && (
         <div className="space-y-4 animate-in fade-in duration-200">
-          {/* Header Action Bar with Scalable Combobox Selector */}
-          <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 flex-1 max-w-md">
-              <label className="text-xs font-bold text-slate-700 shrink-0">{isAr ? 'اختر المستخدم:' : 'Select User:'}</label>
-              <select
-                value={selectedPermUserId}
-                onChange={(e) => setSelectedPermUserId(e.target.value)}
-                className="w-full p-2 border border-slate-300 rounded-xl text-xs bg-slate-50 font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-              >
-                {usersList.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {isAr ? u.nameAr : (u.name || u.nameAr)} • [{u.role.toUpperCase()}] ({u.department})
-                  </option>
-                ))}
-              </select>
+          {/* Canonical 3-Layer RBAC Matrix Launcher Card */}
+          <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  {isAr ? 'مصفوفة الصلاحيات الموحدة (٣ طبقات)' : 'Unified 3-Layer Permissions Matrix'}
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5 max-w-2xl">
+                  {isAr
+                    ? 'المحرر المعتمد لصلاحيات الأدوار والأقسام والمستخدمين مع مراعاة الصلاحيات الافتراضية وتجاوزات الأقسام.'
+                    : 'Canonical RBAC editor enforcing default role permissions, department overrides, and per-user overrides across all modules.'}
+                </p>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleResetUserPermsToDefault}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition cursor-pointer"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>{isAr ? 'استعادة الافتراضي' : 'Reset Defaults'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSavePermsToCloud}
-                disabled={isSavingPerms}
-                className="flex items-center gap-1.5 px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-              >
-                {isSavingPerms ? <PeacockLoader size="xxs" inline variant="white" /> : <Save className="h-3.5 w-3.5" />}
-                <span>{isAr ? 'حفظ وتطبيق الصلاحيات' : 'Save Changes'}</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsScopedPermModalOpen(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs shrink-0"
+            >
+              <Sliders className="h-3.5 w-3.5" />
+              <span>{isAr ? 'فتح مصفوفة الصلاحيات الكاملة' : 'Open Full Permissions Matrix'}</span>
+            </button>
           </div>
-
-          {saveSuccess && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl text-xs font-bold flex items-center gap-2 animate-in fade-in">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              <span>{isAr ? 'تم حفظ ومزامنة الصلاحيات بنجاح!' : 'Permissions synchronized successfully!'}</span>
-            </div>
-          )}
 
           {/* Consolidated View Security Passcode Management Card */}
           <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-4">
@@ -3708,7 +2827,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                 <button
                   type="button"
                   onClick={() => setShowLedgerPasscode(!showLedgerPasscode)}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition cursor-pointer"
+                  className="absolute start-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition cursor-pointer"
                   tabIndex={-1}
                 >
                   {showLedgerPasscode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -3742,191 +2861,15 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
             </form>
           </div>
 
-          {/* Hierarchical Drill-Down Workspace (Module -> Tab -> Actions/Fields) */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-            {/* Column 1: Module & Tab Navigation Tree */}
-            <div className="md:col-span-4 space-y-3">
-              <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-2">
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block px-1">
-                  {isAr ? '١- اختر الموديول والتبويب' : '1- Select Module & Tab'}
-                </span>
-
-                <div className="space-y-3">
-                  {sortModulesByOrder(Object.values(APP_ARCHITECTURE.modules), (m) => m.id, moduleOrder).map((mod) => (
-                    <div key={mod.id} className="space-y-1">
-                      <div className="text-xs font-bold text-slate-900 px-2 py-1 bg-slate-50 rounded-lg flex items-center gap-1.5">
-                        <Boxes className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>{isAr ? mod.labelAr : mod.labelEn}</span>
-                      </div>
-
-                      <div className="ps-2 space-y-1">
-                        {Object.values(mod.tabs).map((tab) => {
-                          const isSelected = selectedTabId === tab.id;
-                          const isTabActiveInNav = Boolean(userEffectivePerms.modules[tab.id]);
-
-                          return (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedModuleId(mod.id);
-                                setSelectedTabId(tab.id);
-                              }}
-                              className={`w-full p-2 rounded-xl text-start text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
-                                isSelected
-                                  ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 shadow-2xs'
-                                  : 'text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 truncate">
-                                <span className={`h-2 w-2 rounded-full ${isTabActiveInNav ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                                <span className="truncate">{isAr ? tab.labelAr : tab.labelEn}</span>
-                              </div>
-                              <ChevronRight className={`h-3.5 w-3.5 text-slate-400 transition rtl:rotate-180 ${isSelected ? 'translate-x-0.5 rtl:-translate-x-0.5 text-emerald-600' : ''}`} />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Column 2: Granular Authority & Sensitive Masking for Selected Tab */}
-            <div className="md:col-span-8 space-y-4">
-              <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-4">
-                {/* Active Tab Header & Sidebar Toggle */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                      <Sliders className="h-4 w-4 text-emerald-600" />
-                      <span>{isAr ? activeTabSchema.labelAr : activeTabSchema.labelEn}</span>
-                    </h3>
-                    <span className="text-[11px] text-slate-400 font-mono">
-                      Collection: {activeTabSchema.collection}
-                    </span>
-                  </div>
-
-                  {/* Tab Navigation Visibility Toggle */}
-                  <label className="flex items-center gap-2 text-xs font-bold text-slate-800 bg-slate-50 p-2 rounded-xl border border-slate-200 cursor-pointer">
-                    <span>{isAr ? 'إتاحة التبويب بالشريط الجانبي' : 'Show Tab in Navigation'}</span>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(userEffectivePerms.modules[activeTabSchema.id])}
-                      onChange={() => handleTogglePermission('modules', activeTabSchema.id)}
-                      className="h-4 w-4 rounded accent-emerald-600 cursor-pointer"
-                    />
-                  </label>
-                </div>
-
-                {/* Granular Operational Actions for this specific tab */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700 block">
-                      {isAr ? 'الصلاحيات التشغيلية المعتمدة لهذا التبويب:' : 'Operational Actions Authority:'}
-                    </span>
-                    {!userEffectivePerms.modules[activeTabSchema.id] && (
-                      <span className="text-[11px] font-semibold text-rose-500 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg">
-                        {isAr ? 'معطلة تلقائياً (التبويب مخفي)' : 'Auto-disabled (Tab hidden)'}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    {(activeTabSchema.actions || []).map((act) => {
-                      const permKey = `${activeTabSchema.id}.${act.key}`;
-                      const isTabEnabled = Boolean(userEffectivePerms.modules[activeTabSchema.id]);
-                      return (
-                        <label
-                          key={act.key}
-                          className={`flex items-center justify-between p-2.5 border rounded-xl select-none transition ${
-                            !isTabEnabled
-                              ? 'bg-slate-100/60 border-slate-200 opacity-50 cursor-not-allowed'
-                              : 'bg-slate-50 hover:bg-slate-100/80 border-slate-200 cursor-pointer'
-                          }`}
-                        >
-                          <span className="font-medium text-slate-800">{isAr ? act.labelAr : act.labelEn}</span>
-                          <input
-                            type="checkbox"
-                            disabled={!isTabEnabled}
-                            checked={Boolean(userEffectivePerms.actions[permKey])}
-                            onChange={() => handleTogglePermission('actions', permKey)}
-                            className="h-4 w-4 rounded accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
-                          />
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Dynamic Field-Level Sensitive Masking for Active Tab */}
-                <div className="space-y-2 pt-2 border-t border-slate-100">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <Lock className="h-3.5 w-3.5 text-amber-600" />
-                      <span>{isAr ? `حجب الحقول الحساسة لجدول (${activeTabSchema.labelAr}):` : `Field Masking for (${activeTabSchema.labelEn}):`}</span>
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {!userEffectivePerms.modules[activeTabSchema.id] && (
-                        <span className="text-[11px] font-semibold text-rose-500 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-lg">
-                          {isAr ? 'معطلة تلقائياً' : 'Auto-disabled'}
-                        </span>
-                      )}
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        {Object.values(activeTabSchema.fields || {}).filter((f) => f.isSensitive).length} {isAr ? 'حقول حساسة' : 'sensitive fields'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {Object.entries(activeTabSchema.fields || {}).filter(([_, f]) => f.isSensitive).length === 0 ? (
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-center text-xs text-slate-400 italic">
-                      {isAr ? 'لا توجد حقول مصنفة كحساسة أو مالية في هذا التبويب.' : 'No sensitive/confidential fields configured in this tab.'}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      {Object.entries(activeTabSchema.fields || {})
-                        .filter(([_, f]) => f.isSensitive)
-                        .map(([fieldKey, fieldMeta]) => {
-                          const permKey = `${activeTabSchema.id}.${fieldKey}`;
-                          const isTabEnabled = Boolean(userEffectivePerms.modules[activeTabSchema.id]);
-                          const isFieldVisible = userEffectivePerms.fields?.[permKey] !== false;
-
-                          return (
-                            <div
-                              key={fieldKey}
-                              className={`p-2.5 rounded-xl border transition ${
-                                !isTabEnabled
-                                  ? 'bg-slate-100/60 border-slate-200 opacity-50 cursor-not-allowed'
-                                  : isFieldVisible
-                                  ? 'bg-slate-50 border-slate-200'
-                                  : 'bg-amber-50/60 border-amber-300'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-slate-900">
-                                  {isAr ? fieldMeta.labelAr : fieldMeta.labelEn}
-                                </span>
-                                <input
-                                  type="checkbox"
-                                  disabled={!isTabEnabled}
-                                  checked={isFieldVisible}
-                                  onChange={() => handleTogglePermission('fields', permKey)}
-                                  className="h-4 w-4 rounded accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
-                                />
-                              </div>
-                              <p className="text-[10px] text-slate-500 mt-0.5">
-                                {isAr ? fieldMeta.descAr : (fieldMeta.descEn || `Field key: ${fieldKey}`)}
-                              </p>
-                            </div>
-                          );
-                        })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
+          <ScopedPermissionMatrixModal
+            isOpen={isScopedPermModalOpen}
+            onClose={() => setIsScopedPermModalOpen(false)}
+            scopeType="all"
+            targetKey="all"
+            initialMode="users"
+            currentUser={currentUser}
+            usersList={usersList}
+          />
         </div>
       )}
 
@@ -4105,7 +3048,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
                   {/* Right: Quick Fix & Export Action Buttons */}
                   <div className="flex flex-wrap items-center gap-2">
                     {/* Auto-Fix Defaults Button (1-Click) */}
-                    {selectedImportTabKey === 'suppliers' && warningCount > 0 && (
+                    {['suppliers', 'finished_products', 'bom'].includes(selectedImportTabKey) && warningCount > 0 && (
                       <button
                         type="button"
                         onClick={handleAutoFixDefaults}

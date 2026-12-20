@@ -23,7 +23,6 @@ import {
   X,
 } from 'lucide-react';
 import { APP_ARCHITECTURE, getMasterCollectionsRegistry } from '../../config/appArchitecture';
-import OpeningStockSeederModal from '../OpeningStockSeederModal';
 import PeacockLoader from '../PeacockLoader';
 import { createRestorePoint } from '../../utils/systemRestoreEngine';
 import {
@@ -46,7 +45,6 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
   const [confirmationPhrase, setConfirmationPhrase] = useState('');
   const [isPurging, setIsPurging] = useState(false);
   const [purgeSuccessMsg, setPurgeSuccessMsg] = useState('');
-  const [isStockSeederOpen, setIsStockSeederOpen] = useState(false);
 
   // 1-CLICK LOT AUDIT & DIAGNOSTIC PATCHER
   // ==========================================
@@ -569,42 +567,7 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
           <span>{purgeSuccessMsg}</span>
         </div>
       )}
-          {/* Quick Tool: Opening Stock Balances Seeder (Fast-Auto & Manual Matrix) */}
-          <div className="p-5 bg-gradient-to-r from-emerald-50 via-teal-50 to-white border border-emerald-200 rounded-3xl shadow-sm space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-start gap-3.5">
-                <div className="p-3 bg-emerald-600 text-white rounded-2xl shadow-xs shrink-0">
-                  <Boxes className="h-6 w-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3
-                      className="font-extrabold text-sm text-emerald-950"
-                      title={isAr
-                        ? 'أداة متقدمة لتسهيل مرحلة التطوير والتأسيس: إضافة وتوزيع أرصدة واقعية لكافة الخامات دفعة واحدة على المستودعات مع تسعيرها، أو تعديلها يدوياً عبر جدول مصفوفة تفاعلية، وتوثيق كافة العمليات في سجل الحركات الدفتري العام (Stock Ledger) كمرجع وحيد للرصيد.'
-                        : 'Developer & onboarding utility: seed realistic stock balances across warehouses with prices in 1-click Fast-Auto mode or via interactive Manual Matrix, with SSOT audit logging in Stock Ledger.'}
-                    >
-                      {isAr ? 'توليد الأرصدة الافتتاحية للمخزون' : 'Opening Stock Seeder'}
-                    </h3>
-                    <span className="text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-300">
-                      {isAr ? 'توليد سريع + مصفوفة' : 'Auto + Matrix'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsStockSeederOpen(true)}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer shrink-0"
-              >
-                <Sparkles className="h-4 w-4" />
-                <span>{isAr ? 'فتح أداة ضخ الأرصدة الافتتاحية' : 'Launch Stock Seeder'}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 1-Click Diagnostic & Historical Lot Number Patcher */}
+      {/* 1-Click Diagnostic & Historical Lot Number Patcher */}
           <div className="p-5 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-indigo-950">
@@ -873,15 +836,6 @@ export default function FactoryResetHub({ isAr = true, currentUser = {}, warehou
               <span>{isAr ? 'بدء إجراءات التصفير والمسح' : 'Proceed to Purge Confirmation'}</span>
             </button>
           </div>
-
-      {/* Opening Stock Seeder Modal */}
-      <OpeningStockSeederModal
-        isOpen={isStockSeederOpen}
-        onClose={() => setIsStockSeederOpen(false)}
-        currentUser={currentUser}
-        warehousesList={warehousesList}
-      />
-
 
       {/* High-Security Confirmation Modal */}
       {resetModalOpen && (

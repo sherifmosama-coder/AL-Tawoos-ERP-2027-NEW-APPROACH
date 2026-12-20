@@ -31,7 +31,7 @@ import {
   Usb,
   Ruler
 } from 'lucide-react';
-import { MASTER_COLLECTIONS_REGISTRY, COLLECTION_DISPLAY_NAMES, getCollectionDisplayName } from './AdminControlPanel';
+import { MASTER_COLLECTIONS_REGISTRY, COLLECTION_DISPLAY_NAMES, getCollectionDisplayName } from '../utils/adminCatalogs';
 import PeacockLoader from './PeacockLoader';
 import VatNumberInput from './VatNumberInput';
 import { extractCoordinates } from '../utils/locationUtils';
