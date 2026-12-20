@@ -209,15 +209,17 @@ export default function PeacockLoader({
           .tawoos-assemble-piece {
             transform-box: view-box;
             transform-origin: 338.315px 200px;
+            opacity: 0;
           }
-          .tawoos-assemble-p1 { animation: tawoosAssembleP1 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
-          .tawoos-assemble-p2 { animation: tawoosAssembleP2 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
-          .tawoos-assemble-p3 { animation: tawoosAssembleP3 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
-          .tawoos-assemble-p4 { animation: tawoosAssembleP4 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
-          .tawoos-assemble-p5 { animation: tawoosAssembleP5 3s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
-          .tawoos-assemble-ignite { animation: tawoosAssembleIgnite 3s ease-out infinite; }
+          .tawoos-assemble-p1 { animation: tawoosAssembleP1 3s cubic-bezier(0.22, 1, 0.36, 1) both infinite; }
+          .tawoos-assemble-p2 { animation: tawoosAssembleP2 3s cubic-bezier(0.22, 1, 0.36, 1) both infinite; }
+          .tawoos-assemble-p3 { animation: tawoosAssembleP3 3s cubic-bezier(0.22, 1, 0.36, 1) both infinite; }
+          .tawoos-assemble-p4 { animation: tawoosAssembleP4 3s cubic-bezier(0.22, 1, 0.36, 1) both infinite; }
+          .tawoos-assemble-p5 { animation: tawoosAssembleP5 3s cubic-bezier(0.22, 1, 0.36, 1) both infinite; }
+          .tawoos-assemble-ignite { opacity: 0; animation: tawoosAssembleIgnite 3s ease-out both infinite; }
           .tawoos-assemble-glow {
-            animation: tawoosAssembleGlow 3s ease-out infinite;
+            opacity: 0;
+            animation: tawoosAssembleGlow 3s ease-out both infinite;
             will-change: transform, opacity;
           }
           .tawoos-boot-slide {

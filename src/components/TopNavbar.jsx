@@ -1062,6 +1062,7 @@ export default function TopNavbar({
             const isUpcoming = mod.status === 'upcoming';
             const isCurrent = mod.id === activeModule && activeTab !== 'landing';
             const isExpanded = expandedModuleId === mod.id;
+            const isTempModule = mod.id === 'opening_balances';
             return (
               <li key={mod.id} className="shrink-0 snap-start">
                 <button
@@ -1074,10 +1075,22 @@ export default function TopNavbar({
                   aria-expanded={isUpcoming ? undefined : isExpanded}
                   aria-controls={isUpcoming ? undefined : 'erp-module-tabs-strip'}
                   aria-current={isCurrent ? 'true' : undefined}
-                  title={isUpcoming ? (isAr ? 'قريباً' : 'Coming soon') : undefined}
+                  title={
+                    isUpcoming
+                      ? isAr ? 'قريباً' : 'Coming soon'
+                      : isTempModule
+                      ? isAr ? 'وحدة مؤقتة لتجهيز الأرصدة الافتتاحية' : 'Temporary cutover setup module'
+                      : undefined
+                  }
                   className={`${chipBase} ${
                     isUpcoming
                       ? 'bg-white text-slate-400 border-dashed border-slate-200 cursor-not-allowed opacity-70'
+                      : isTempModule
+                      ? isCurrent
+                        ? `bg-amber-600 text-white border-dashed border-amber-700 shadow-xs ${isExpanded ? 'ring-2 ring-amber-400/50' : ''}`
+                        : isExpanded
+                        ? 'bg-amber-100 text-amber-950 border-dashed border-amber-500 ring-2 ring-amber-400/30'
+                        : 'bg-amber-50/70 text-amber-900 border-dashed border-amber-400 hover:bg-amber-100/70'
                       : isCurrent
                       ? `bg-brand-600 text-white border-brand-600 shadow-xs ${isExpanded ? 'ring-2 ring-brand-400/50' : ''}`
                       : isExpanded
@@ -1085,8 +1098,27 @@ export default function TopNavbar({
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  <ModIcon className={`h-3.5 w-3.5 shrink-0 ${isCurrent ? 'text-white' : isUpcoming ? 'text-slate-300' : 'text-brand-600'}`} />
+                  <ModIcon
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      isCurrent
+                        ? 'text-white'
+                        : isUpcoming
+                        ? 'text-slate-300'
+                        : isTempModule
+                        ? 'text-amber-700'
+                        : 'text-brand-600'
+                    }`}
+                  />
                   <span>{isAr ? mod.labelAr : mod.labelEn}</span>
+                  {isTempModule && (
+                    <span
+                      className={`text-[10px] font-black px-1.5 py-0.5 rounded-full leading-none ${
+                        isCurrent ? 'bg-white/25 text-white' : 'bg-amber-200/80 text-amber-950'
+                      }`}
+                    >
+                      {isAr ? 'مؤقت' : 'Temp'}
+                    </span>
+                  )}
                   {isUpcoming && (
                     <span className="text-[10px] font-semibold opacity-75">
                       ({isAr ? 'قريباً' : 'Soon'})
@@ -1105,11 +1137,23 @@ export default function TopNavbar({
           id="erp-module-tabs-strip"
           role="region"
           aria-label={isAr ? `تبويبات ${expandedModule.labelAr}` : `${expandedModule.labelEn} tabs`}
-          className="border-t border-brand-100 bg-brand-50/60 animate-in fade-in duration-150"
+          className={`border-t animate-in fade-in duration-150 ${
+            expandedModule.id === 'opening_balances'
+              ? 'border-amber-200 border-dashed bg-amber-50/60'
+              : 'border-brand-100 bg-brand-50/60'
+          }`}
         >
           <div className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center gap-2">
-            <span className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-extrabold text-brand-800 shrink-0">
-              <expandedModule.icon className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+            <span
+              className={`hidden lg:inline-flex items-center gap-1.5 text-[11px] font-extrabold shrink-0 ${
+                expandedModule.id === 'opening_balances' ? 'text-amber-900' : 'text-brand-800'
+              }`}
+            >
+              <expandedModule.icon
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  expandedModule.id === 'opening_balances' ? 'text-amber-700' : 'text-brand-600'
+                }`}
+              />
               {isAr ? expandedModule.labelAr : expandedModule.labelEn}
             </span>
             <ul className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto md:flex-wrap snap-x py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
