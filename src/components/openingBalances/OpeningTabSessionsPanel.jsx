@@ -61,12 +61,17 @@ function formatShortTime(ts, isAr) {
 
 function stripUndefinedDeep(obj) {
   if (Array.isArray(obj)) return obj.map(stripUndefinedDeep);
-  if (obj && typeof obj === 'object' && typeof obj.toDate !== 'function') {
-    const out = {};
-    Object.entries(obj).forEach(([k, v]) => {
-      if (v !== undefined) out[k] = stripUndefinedDeep(v);
-    });
-    return out;
+  if (obj && typeof obj === 'object') {
+    // Only recurse into plain objects so Firestore FieldValue sentinels (e.g. serverTimestamp()),
+    // Timestamp instances, and Dates are never stripped of their prototypes.
+    const proto = Object.getPrototypeOf(obj);
+    if (proto === Object.prototype || proto === null) {
+      const out = {};
+      Object.entries(obj).forEach(([k, v]) => {
+        if (v !== undefined) out[k] = stripUndefinedDeep(v);
+      });
+      return out;
+    }
   }
   return obj;
 }
