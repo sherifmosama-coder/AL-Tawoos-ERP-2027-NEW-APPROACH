@@ -691,11 +691,28 @@ export default function CashSafesMaster({
     });
 
     const egpBal = Number(activeSafe.balances?.EGP?.currentBalance || 0);
+    const topBal = Number(activeSafe.currentBalance ?? activeSafe.balance ?? 0);
     const hasStaleDenoms = Object.values(activeSafe.balances?.EGP?.denominations || {}).some(
       (v) => Number(v) !== 0
     );
+    const denomKeys = new Set([
+      ...Object.keys(runningDenoms || {}),
+      ...Object.keys(activeSafe.balances?.EGP?.denominations || {}),
+      ...Object.keys(activeSafe.denominations || {}),
+    ]);
+    const hasDenomMismatch = Array.from(denomKeys).some((k) => {
+      const exp = Number(runningDenoms?.[k]) || 0;
+      const gotEgp = Number(activeSafe.balances?.EGP?.denominations?.[k]) || 0;
+      const gotTop = Number(activeSafe.denominations?.[k]) || 0;
+      return exp !== gotEgp || exp !== gotTop;
+    });
 
-    if (Math.abs(egpBal - runningBal) > 0.005 || (runningBal === 0 && hasStaleDenoms)) {
+    if (
+      Math.abs(egpBal - runningBal) > 0.005 ||
+      Math.abs(topBal - runningBal) > 0.005 ||
+      hasDenomMismatch ||
+      (runningBal === 0 && hasStaleDenoms)
+    ) {
       updateDoc(doc(db, 'cash_safes', activeSafe.id), {
         'balances.EGP.currentBalance': runningBal,
         'balances.EGP.denominations': runningDenoms,

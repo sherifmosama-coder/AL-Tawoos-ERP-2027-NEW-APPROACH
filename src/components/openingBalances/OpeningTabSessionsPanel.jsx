@@ -403,16 +403,6 @@ export default function OpeningTabSessionsPanel({
             );
           }
         });
-        batch.set(
-          doc(db, OPENING_RECORDS_COLLECTION, ses.id),
-          {
-            status: 'posted_locked',
-            approvedBy: actorId,
-            approvedByName: actorName,
-            approvedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
         await batch.commit();
       } catch (err) {
         showAlert({
@@ -423,8 +413,21 @@ export default function OpeningTabSessionsPanel({
         return;
       }
 
-      if (onTriggerPostTab) {
-        await onTriggerPostTab();
+      const postedOk = onTriggerPostTab ? await onTriggerPostTab() : true;
+      if (postedOk) {
+        await writeBatch(db)
+          .set(
+            doc(db, OPENING_RECORDS_COLLECTION, ses.id),
+            {
+              status: 'posted_locked',
+              approvedBy: actorId,
+              approvedByName: actorName,
+              approvedAt: serverTimestamp(),
+            },
+            { merge: true }
+          )
+          .commit()
+          .catch(() => {});
       }
       return;
     }
@@ -452,24 +455,6 @@ export default function OpeningTabSessionsPanel({
             );
           }
         });
-        displaySessions.forEach((other) => {
-          if (other.id === ses.id || other.isLegacySynthetic) return;
-          batch.set(
-            doc(db, OPENING_RECORDS_COLLECTION, other.id),
-            { status: 'superseded', updatedAt: serverTimestamp() },
-            { merge: true }
-          );
-        });
-        batch.set(
-          doc(db, OPENING_RECORDS_COLLECTION, ses.id),
-          {
-            status: 'posted_locked',
-            approvedBy: actorId,
-            approvedByName: actorName,
-            approvedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
         await batch.commit();
       } catch (err) {
         showAlert({
@@ -481,8 +466,28 @@ export default function OpeningTabSessionsPanel({
       }
     }
 
-    if (onTriggerPostTab) {
-      await onTriggerPostTab();
+    const postedOk = onTriggerPostTab ? await onTriggerPostTab() : true;
+    if (postedOk && !isLegacy) {
+      const statusBatch = writeBatch(db);
+      displaySessions.forEach((other) => {
+        if (other.id === ses.id || other.isLegacySynthetic) return;
+        statusBatch.set(
+          doc(db, OPENING_RECORDS_COLLECTION, other.id),
+          { status: 'superseded', updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      });
+      statusBatch.set(
+        doc(db, OPENING_RECORDS_COLLECTION, ses.id),
+        {
+          status: 'posted_locked',
+          approvedBy: actorId,
+          approvedByName: actorName,
+          approvedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await statusBatch.commit().catch(() => {});
     }
   };
 

@@ -323,10 +323,17 @@ export const inventoryPostOpeningStockTab = onCall(
           itemTotalStock = roundQty(itemTotalStock + Math.max(0, nextStock));
         }
 
+        let emptyVarStock = Number(itemEntry.data.stock) || 0;
+        if (vars.length === 0) {
+          for (const slot of Object.values(slotMap)) {
+            emptyVarStock = roundQty(emptyVarStock + (slot.newQty - slot.prevQty));
+          }
+        }
+
         ops.push((b) =>
           b.update(itemEntry.ref, {
             ...(vars.length > 0 ? { variations: vars } : {}),
-            stock: vars.length > 0 ? itemTotalStock : Math.max(0, roundQty((Number(itemEntry.data.stock) || 0))),
+            stock: vars.length > 0 ? itemTotalStock : Math.max(0, emptyVarStock),
             updatedAt: nowIso,
           })
         );
@@ -344,6 +351,8 @@ export const inventoryPostOpeningStockTab = onCall(
       const activeRecs = records.filter((r) => !r.isDeleted && Number(r.volumeLiters) > 0 && String(r.materialCode || "").trim());
       totalItems = activeRecs.length;
       const vesselBuckets = {};
+      const activeTankIds = new Set();
+      const activeWipIds = new Set();
 
       for (const r of activeRecs) {
         const key = String(r.entityId || r.id.replace(/^OBREC-wip_liquids-/, ""));
@@ -355,23 +364,30 @@ export const inventoryPostOpeningStockTab = onCall(
         if (r.entryType === "vessel" && vesselsById[matCode]) {
           (vesselBuckets[matCode] ||= []).push({ key, vol, uc, val, r });
         } else if (r.entryType === "tank") {
+          const tankDocId = `OB-TANK-${key}`;
+          activeTankIds.add(tankDocId);
           ops.push((b) =>
             b.set(
-              db.collection("liquid_tanks").doc(`OB-TANK-${key}`),
+              db.collection("liquid_tanks").doc(tankDocId),
               {
-                id: `OB-TANK-${key}`,
+                id: tankDocId,
                 tankNumber: r.tankNumber || key,
                 itemCode: matCode,
                 itemNameAr: r.materialNameAr || matCode,
-                lotNumber: r.batchNo || `OB-TANK-${key}`,
+                lotNumber: r.batchNo || tankDocId,
                 volumeLiters: vol,
+                batchYieldQty: vol,
+                transferQuantity: vol,
                 remainingVolume: vol,
                 unitCost: uc,
                 totalCost: val,
                 status: "qa_approved",
+                qaStatus: "passed",
                 isOpeningBalance: true,
+                isDeleted: false,
                 originModule: "opening_balances",
                 cutoverDate,
+                createdAt: cutoverDate,
                 notes: r.notes || "",
                 updatedAt: nowIso,
               },
@@ -379,18 +395,27 @@ export const inventoryPostOpeningStockTab = onCall(
             )
           );
         } else {
+          const wipDocId = `OB-WIP-${key}`;
+          activeWipIds.add(wipDocId);
           ops.push((b) =>
             b.set(
-              db.collection("staged_floor_materials").doc(`OB-WIP-${key}`),
+              db.collection("staged_floor_materials").doc(wipDocId),
               {
-                id: `OB-WIP-${key}`,
+                id: wipDocId,
                 materialCode: matCode,
+                itemCode: matCode,
                 materialNameAr: r.materialNameAr || matCode,
-                batchNo: r.batchNo || `OB-WIP-${key}`,
+                itemNameAr: r.materialNameAr || matCode,
+                batchNo: r.batchNo || wipDocId,
+                lotNumber: r.batchNo || wipDocId,
                 qty: vol,
+                quantity: vol,
                 unitCost: uc,
                 totalCost: val,
+                status: "staged_on_floor",
+                stagedAt: nowIso,
                 isOpeningBalance: true,
+                isDeleted: false,
                 originModule: "opening_balances",
                 cutoverDate,
                 notes: r.notes || "",
@@ -417,6 +442,26 @@ export const inventoryPostOpeningStockTab = onCall(
           });
         }
       }
+
+      // Soft-delete removed OB liquid tanks & staged floor materials on re-post
+      const existingObTanksSnap = await db
+        .collection("liquid_tanks")
+        .where("originModule", "==", "opening_balances")
+        .get();
+      existingObTanksSnap.docs.forEach((d) => {
+        if (!activeTankIds.has(d.id)) {
+          ops.push((b) => b.set(d.ref, { isDeleted: true, status: "cancelled", updatedAt: nowIso }, { merge: true }));
+        }
+      });
+      const existingObWipSnap = await db
+        .collection("staged_floor_materials")
+        .where("originModule", "==", "opening_balances")
+        .get();
+      existingObWipSnap.docs.forEach((d) => {
+        if (!activeWipIds.has(d.id)) {
+          ops.push((b) => b.set(d.ref, { isDeleted: true, status: "cancelled", updatedAt: nowIso }, { merge: true }));
+        }
+      });
 
       // Upsert floor_liquid_vessels activeTanks[] deterministically
       for (const [matCode, entries] of Object.entries(vesselBuckets)) {

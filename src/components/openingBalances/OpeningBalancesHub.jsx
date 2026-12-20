@@ -231,7 +231,7 @@ export default function OpeningBalancesHub({
   };
 
   const handleApproveAndPost = async () => {
-    if (!isAdmin || !activeTabDef || !isTabLive || postingTab) return;
+    if (!isAdmin || !activeTabDef || !isTabLive || postingTab) return false;
     const confirmed = await showConfirm({
       title: isAr ? 'اعتماد وترحيل التبويب' : 'Approve & Post Tab',
       message: isAr
@@ -241,7 +241,7 @@ export default function OpeningBalancesHub({
       cancelLabel: isAr ? 'إلغاء' : 'Cancel',
       variant: 'warning',
     });
-    if (!confirmed) return;
+    if (!confirmed) return false;
 
     setPostingTab(true);
     try {
@@ -262,6 +262,7 @@ export default function OpeningBalancesHub({
           ? `تم اعتماد وترحيل التبويب بنجاح (${jeId})`
           : `Tab approved & posted successfully (${jeId})`
       );
+      return true;
     } catch (err) {
       console.error('Opening balance post failed:', err);
       showAlert({
@@ -269,6 +270,7 @@ export default function OpeningBalancesHub({
         message: err?.message || 'Failed to post opening balances tab.',
         variant: 'error',
       });
+      return false;
     } finally {
       setPostingTab(false);
     }

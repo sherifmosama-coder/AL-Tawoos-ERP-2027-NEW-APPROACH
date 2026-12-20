@@ -1884,6 +1884,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           <option value="receipt">{isAr ? 'إذن استلام (GRN +)' : 'Goods Receipts (GRN +)'}</option>
                           <option value="return">{isAr ? 'إذن مرتجع (RTN -)' : 'Returns (RTN -)'}</option>
                           <option value="po_advance">{isAr ? 'دفعات مقدمة لأوامر الشراء (PO)' : 'PO Advance Payments'}</option>
+                          <option value="opening_balance_bill">{isAr ? 'فواتير رصيد افتتاحي' : 'Opening Balance Bills'}</option>
                         </select>
                       </div>
 

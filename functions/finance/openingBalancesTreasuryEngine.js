@@ -56,7 +56,7 @@ function computeSafeDenominationTotal(denominations = {}) {
 function classifyBankNature(bank = {}) {
   const type = String(bank?.accountType || "current").toLowerCase();
   const cat = String(bank?.accountCategory || "").toLowerCase();
-  if (type === "investment_fund" || cat === "fund" || Boolean(bank?.isInvestmentFund)) {
+  if (type === "investment_fund" || type === "investment" || cat === "fund" || Boolean(bank?.isInvestmentFund)) {
     return "investment_fund";
   }
   if (type === "loan" || cat === "loan") return "loan";

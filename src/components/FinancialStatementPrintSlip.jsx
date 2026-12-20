@@ -338,7 +338,7 @@ export default function FinancialStatementPrintSlip({
                         <td className="py-2 px-3">{isAr ? '١. أصول ثابتة' : '1. Fixed Assets'}</td>
                         <td className="py-2 px-3 text-end font-mono">{formatStatementMoney(balanceSheetData.fixedAssets)}</td>
                       </tr>
-                      {renderPrintAccountItems(balanceSheetData.fixedAssetsItems)}
+                      {renderPrintAccountItems(balanceSheetData.fixedAssetItems)}
 
                       <tr className="bg-slate-50 font-bold">
                         <td className="py-2 px-3">{isAr ? '٢. أصول متداولة' : '2. Current Assets'}</td>
