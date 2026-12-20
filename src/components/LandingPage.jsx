@@ -544,6 +544,7 @@ export default function LandingPage({
           const styling = getColorClasses(card.color);
           const isPermittedForUser =
             isGeneralAdmin ||
+            (card.id === 'opening_balances' && canSeeOpeningBalances) ||
             (currentUser.allowedModules && currentUser.allowedModules.length > 0
               ? currentUser.allowedModules.includes(card.id)
               : true);
