@@ -1357,7 +1357,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                         type="file"
                         accept=".pdf,image/*,.xlsx,.xls"
                         className="hidden"
-                        onChange={(e) => handleFileUpload('openingBalanceFile', e)}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleFileUpload('openingBalanceFile', f);
+                          e.target.value = '';
+                        }}
                       />
                     </label>
                   )}
@@ -1393,14 +1397,24 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                           <div className="flex items-center justify-between p-2 bg-white border border-amber-300 rounded-lg">
                             <div className="flex items-center gap-2 truncate">
                               <FileCheck className="h-4 w-4 text-amber-600 shrink-0" />
-                              <span className="text-xs font-medium text-slate-800 truncate">
-                                {typeof formData.whtAdvanceCertFile === 'object' ? formData.whtAdvanceCertFile.name : formData.whtAdvanceCertFile}
-                              </span>
+                              {typeof formData.whtAdvanceCertFile === 'string' && formData.whtAdvanceCertFile.startsWith('data:') ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openBase64Document(formData.whtAdvanceCertFile)}
+                                  className="text-xs font-semibold text-amber-800 hover:underline truncate cursor-pointer"
+                                >
+                                  {isAr ? 'شهادة الدفعات المقدمة مرفقة (معاينة)' : 'WHT Certificate attached (Preview)'}
+                                </button>
+                              ) : (
+                                <span className="text-xs font-medium text-slate-800 truncate">
+                                  {typeof formData.whtAdvanceCertFile === 'object' ? formData.whtAdvanceCertFile.name : formData.whtAdvanceCertFile}
+                                </span>
+                              )}
                             </div>
                             <button
                               type="button"
                               onClick={() => handleRemoveFile('whtAdvanceCertFile')}
-                              className="text-slate-400 hover:text-red-600 transition p-1"
+                              className="text-slate-400 hover:text-red-600 transition p-1 cursor-pointer"
                             >
                               <XCircle className="h-4 w-4" />
                             </button>
@@ -1415,7 +1429,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                               type="file"
                               accept=".pdf,image/*"
                               className="hidden"
-                              onChange={(e) => handleFileUpload('whtAdvanceCertFile', e)}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) handleFileUpload('whtAdvanceCertFile', f);
+                                e.target.value = '';
+                              }}
                             />
                           </label>
                         )}
