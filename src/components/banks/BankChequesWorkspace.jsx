@@ -52,6 +52,7 @@ import AttachmentViewerModal from '../AttachmentViewerModal';
 import SupplierPaymentPrintSlip from '../SupplierPaymentPrintSlip';
 import FilterToggleButton from '../FilterToggleButton';
 import { partitionRecordAttachments } from '../../utils/printedReceiptArchiveHelpers';
+import { compressAttachmentFile } from '../../utils/salesOrderUtils';
 import FolderTabs from '../FolderTabs';
 
 const STATUS_BADGE = {
@@ -723,18 +724,47 @@ export default function BankChequesWorkspace({
     setUploadingChequeTxId(tx.id);
     setErrorMsg('');
     try {
-      const converted = await fileToDataUrl(file);
-      if (!converted?.dataUrl) {
-        throw new Error(isAr ? 'تعذر قراءة الملف المختار' : 'Failed to process file');
+      let attachmentDataUrl = '';
+      let attachmentMime = file.type || 'application/octet-stream';
+      let attachmentSize = file.size;
+      const isImageFile =
+        attachmentMime.startsWith('image/') ||
+        /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
+
+      if (isImageFile) {
+        try {
+          let compressedUrl = await compressAttachmentFile(file, 1400, 1400, 0.72);
+          if (compressedUrl && compressedUrl.length > 780 * 1024) {
+            compressedUrl = await compressAttachmentFile(file, 1100, 1100, 0.58);
+          }
+          if (compressedUrl) {
+            attachmentDataUrl = compressedUrl;
+            attachmentMime = 'image/jpeg';
+            attachmentSize = Math.round((compressedUrl.length * 3) / 4);
+          }
+        } catch (compErr) {
+          console.warn('Image compression fallback to raw:', compErr);
+        }
       }
+
+      if (!attachmentDataUrl) {
+        const converted = await fileToDataUrl(file);
+        if (!converted?.dataUrl) {
+          throw new Error(isAr ? 'تعذر قراءة الملف المختار' : 'Failed to process file');
+        }
+        attachmentDataUrl = converted.dataUrl;
+        attachmentMime = converted.type || attachmentMime;
+        attachmentSize = converted.size || attachmentSize;
+      }
+
       const fn = httpsCallable(functions, 'financeAttachChequeCopy');
       await fn({
         txId: tx.id,
         attachment: {
-          name: converted.name || file.name,
-          mimeType: converted.type || file.type || 'application/octet-stream',
-          dataUrl: converted.dataUrl,
-          size: converted.size || file.size,
+          name: file.name || `cheque-${tx.chequeSerial || tx.id}.jpg`,
+          mimeType: attachmentMime,
+          dataUrl: attachmentDataUrl,
+          size: attachmentSize,
         },
         currentUser,
       });
