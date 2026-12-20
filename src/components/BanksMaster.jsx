@@ -152,14 +152,25 @@ export default function BanksMaster({
       if (sub === 'cheques' && VALID_CHEQUES_VIEWS.has(subSub)) setChequesView(subSub);
       if (sub === 'configuration' && VALID_CONFIG_VIEWS.has(subSub)) setConfigView(subSub);
     };
-    const onFocusBankTx = () => {
+    const onFocusBankTx = (e) => {
+      if (e?.detail?.mobileUpload || e?.detail?.subTab === 'cheques') {
+        setActiveSubTab('cheques');
+        setChequesView('register');
+        return;
+      }
       setActiveSubTab('journal');
+    };
+    const onMobileUploadCheque = () => {
+      setActiveSubTab('cheques');
+      setChequesView('register');
     };
     window.addEventListener('hashchange', syncFromHash);
     window.addEventListener('app_focus_bank_tx', onFocusBankTx);
+    window.addEventListener('app_mobile_upload_cheque', onMobileUploadCheque);
     return () => {
       window.removeEventListener('hashchange', syncFromHash);
       window.removeEventListener('app_focus_bank_tx', onFocusBankTx);
+      window.removeEventListener('app_mobile_upload_cheque', onMobileUploadCheque);
     };
   }, []);
 

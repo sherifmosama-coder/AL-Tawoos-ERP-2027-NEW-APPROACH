@@ -149,8 +149,13 @@ export default function BankChequesWorkspace({
   // Mobile Deep-Link State (declared before effects to avoid TDZ in minified builds)
   const [mobileUploadTxId, setMobileUploadTxId] = useState(() => {
     if (typeof window === 'undefined') return '';
+    if (window.__appMobileUploadChequeTxId) {
+      const id = window.__appMobileUploadChequeTxId;
+      delete window.__appMobileUploadChequeTxId;
+      return id;
+    }
     const hp = getScopedHashParams(['banks']);
-    if (hp.get('mobileUpload') === '1') {
+    if (hp.get('mobileUpload') === '1' || hp.get('mobileUpload') === 'true') {
       return hp.get('recordId') || hp.get('id') || '';
     }
     return '';
@@ -167,13 +172,20 @@ export default function BankChequesWorkspace({
   useEffect(() => {
     const syncMobileUploadFromHash = () => {
       const hp = getScopedHashParams(['banks']);
-      if (hp.get('mobileUpload') === '1') {
+      if (hp.get('mobileUpload') === '1' || hp.get('mobileUpload') === 'true') {
         const rid = hp.get('recordId') || hp.get('id') || '';
         if (rid) setMobileUploadTxId(rid);
       }
     };
+    const onMobileUploadEvent = (e) => {
+      if (e?.detail?.txId) setMobileUploadTxId(e.detail.txId);
+    };
     window.addEventListener('hashchange', syncMobileUploadFromHash);
-    return () => window.removeEventListener('hashchange', syncMobileUploadFromHash);
+    window.addEventListener('app_mobile_upload_cheque', onMobileUploadEvent);
+    return () => {
+      window.removeEventListener('hashchange', syncMobileUploadFromHash);
+      window.removeEventListener('app_mobile_upload_cheque', onMobileUploadEvent);
+    };
   }, []);
 
   useEffect(() => {

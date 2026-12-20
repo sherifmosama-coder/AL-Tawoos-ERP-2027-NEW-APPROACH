@@ -592,20 +592,36 @@ export default function App() {
         const subSubTab = getParam('subSubTab') || getParam('view');
         const printVoucher = getParam('printVoucher');
         const isPrintVoucher = printVoucher === '1' || printVoucher === 'true';
-        if (typeof window !== 'undefined' && (subTab || subSubTab)) {
-          window.__appFocusBanks = { subTab, subSubTab };
+        const mobileUpload = getParam('mobileUpload');
+        const isMobileUpload = mobileUpload === '1' || mobileUpload === 'true';
+        if (typeof window !== 'undefined' && (subTab || subSubTab || isMobileUpload)) {
+          window.__appFocusBanks = {
+            subTab: isMobileUpload ? 'cheques' : subTab,
+            subSubTab: isMobileUpload ? (subSubTab || 'register') : subSubTab,
+          };
         }
         if (recordId) {
-          if (isPrintVoucher && typeof window !== 'undefined') {
-            window.__appPrintBankTxId = recordId;
+          if (isMobileUpload && typeof window !== 'undefined') {
+            window.__appMobileUploadChequeTxId = recordId;
+            setTimeout(() => {
+              window.dispatchEvent(
+                new CustomEvent('app_mobile_upload_cheque', {
+                  detail: { txId: recordId },
+                })
+              );
+            }, 350);
+          } else {
+            if (isPrintVoucher && typeof window !== 'undefined') {
+              window.__appPrintBankTxId = recordId;
+            }
+            setTimeout(() => {
+              window.dispatchEvent(
+                new CustomEvent('app_focus_bank_tx', {
+                  detail: { txId: recordId, subTab: subTab || 'journal', printVoucher: isPrintVoucher },
+                })
+              );
+            }, 350);
           }
-          setTimeout(() => {
-            window.dispatchEvent(
-              new CustomEvent('app_focus_bank_tx', {
-                detail: { txId: recordId, subTab: subTab || 'journal', printVoucher: isPrintVoucher },
-              })
-            );
-          }, 350);
         }
       } else if (targetTab === 'dues_tracking' || targetTab === 'dues') {
         setActiveModule('finance');
