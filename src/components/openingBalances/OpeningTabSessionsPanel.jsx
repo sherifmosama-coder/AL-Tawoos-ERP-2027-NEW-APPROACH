@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
+import RowActionMenu from '../RowActionMenu';
 import {
   collection,
   doc,
@@ -842,50 +843,47 @@ export default function OpeningTabSessionsPanel({
                         className="py-2.5 px-3 text-end whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setActivePanel({ mode: 'view', sessionId: ses.id })}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-[10px] font-bold cursor-pointer"
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>{isAr ? 'عرض' : 'View'}</span>
-                          </button>
-
-                          {editable && (
-                            <button
-                              type="button"
-                              onClick={() => setActivePanel({ mode: 'edit', sessionId: ses.id })}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-brand-600 hover:bg-brand-700 text-white text-[10px] font-black cursor-pointer"
-                            >
-                              <Play className="w-3 h-3" />
-                              <span>{isAr ? 'استكمال' : 'Resume'}</span>
-                            </button>
-                          )}
-
-                          {isAdmin && !isGloballyLocked && (
-                            ses.status === 'posted_locked' ? (
-                              <button
-                                type="button"
-                                disabled={postingTab}
-                                onClick={() => handleUnlockSession(ses)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-800 text-[10px] font-bold cursor-pointer disabled:opacity-50"
-                              >
-                                <Unlock className="w-3 h-3" />
-                                <span>{isAr ? 'فتح للتعديل' : 'Unlock'}</span>
-                              </button>
-                            ) : ses.status !== 'superseded' ? (
-                              <button
-                                type="button"
-                                disabled={postingTab}
-                                onClick={() => handleApproveSession(ses)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black cursor-pointer disabled:opacity-50"
-                              >
-                                <ShieldCheck className="w-3 h-3" />
-                                <span>{isAr ? 'اعتماد وترحيل' : 'Approve'}</span>
-                              </button>
-                            ) : null
-                          )}
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <RowActionMenu
+                            isAr={isAr}
+                            size="xs"
+                            items={[
+                              {
+                                key: 'view',
+                                label: isAr ? 'عرض الجلسة' : 'View Session',
+                                icon: Eye,
+                                onClick: () => setActivePanel({ mode: 'view', sessionId: ses.id }),
+                              },
+                              {
+                                key: 'resume',
+                                label: isAr ? 'استكمال وتعديل' : 'Resume Session',
+                                icon: Play,
+                                tone: 'info',
+                                hidden: !editable,
+                                onClick: () => setActivePanel({ mode: 'edit', sessionId: ses.id }),
+                              },
+                              {
+                                key: 'unlock',
+                                label: isAr ? 'فتح للتعديل' : 'Unlock Session',
+                                icon: Unlock,
+                                tone: 'purple',
+                                dividerBefore: true,
+                                disabled: postingTab,
+                                hidden: !(isAdmin && !isGloballyLocked && ses.status === 'posted_locked'),
+                                onClick: () => handleUnlockSession(ses),
+                              },
+                              {
+                                key: 'approve',
+                                label: isAr ? 'اعتماد وترحيل' : 'Approve & Post',
+                                icon: ShieldCheck,
+                                tone: 'success',
+                                dividerBefore: true,
+                                disabled: postingTab,
+                                hidden: !(isAdmin && !isGloballyLocked && ses.status !== 'posted_locked' && ses.status !== 'superseded'),
+                                onClick: () => handleApproveSession(ses),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>

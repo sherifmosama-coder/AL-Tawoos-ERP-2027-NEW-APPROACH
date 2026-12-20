@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -2299,48 +2300,46 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                     )}
 
                     {/* Secondary Actions (Audit, Edit, Delete, Admin) */}
-                    <div className="flex items-center gap-1">
-                      {isGeneralAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenAdminTankReversal(tank)}
-                          className="p-1 text-purple-400 hover:text-purple-300 hover:bg-purple-950/60 rounded border border-purple-500/40 transition cursor-pointer"
-                          title={isAr ? 'خيارات الإدارة العامة (إلغاء واسترجاع التانك)' : 'General Admin Reversal & Stock Rollback'}
-                        >
-                          <ShieldAlert className="h-4 w-4" />
-                        </button>
-                      )}
-                      {canViewAudit && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAuditModal(tank)}
-                          className="p-1 text-slate-400 hover:text-blue-400 rounded transition cursor-pointer"
-                          title={isAr ? 'سجل التدقيق والتتبع الزمني' : 'Audit Timeline'}
-                        >
-                          <History className="h-4 w-4" />
-                        </button>
-                      )}
-                      {canEdit && !isCompleted && !tank.isReversed && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(tank)}
-                          className="p-1 text-slate-400 hover:text-amber-400 rounded transition cursor-pointer"
-                          title={isAr ? 'تعديل التانك واستبدال الصورة' : 'Edit Tank'}
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
-                      )}
-                      {canDelete && !tank.isReversed && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTank(tank)}
-                          className="p-1 text-slate-500 hover:text-rose-400 rounded transition cursor-pointer"
-                          title={isAr ? 'حذف السجل وعكس الحركات المخزنية' : 'Delete & Roll Back Stock'}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
+                    <RowActionMenu
+                      isAr={isAr}
+                      size="xs"
+                      className="bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white"
+                      items={[
+                        {
+                          key: 'audit',
+                          label: isAr ? 'سجل التدقيق والتتبع' : 'Audit Timeline',
+                          icon: History,
+                          tone: 'info',
+                          hidden: !canViewAudit,
+                          onClick: () => setShowAuditModal(tank),
+                        },
+                        {
+                          key: 'edit',
+                          label: isAr ? 'تعديل التانك' : 'Edit Tank',
+                          icon: Edit3,
+                          tone: 'warning',
+                          hidden: !(canEdit && !isCompleted && !tank.isReversed),
+                          onClick: () => handleOpenEdit(tank),
+                        },
+                        {
+                          key: 'reverse',
+                          label: isAr ? 'إلغاء واسترجاع إداري' : 'Admin Reversal & Rollback',
+                          icon: ShieldAlert,
+                          tone: 'purple',
+                          dividerBefore: true,
+                          hidden: !isGeneralAdmin,
+                          onClick: () => handleOpenAdminTankReversal(tank),
+                        },
+                        {
+                          key: 'delete',
+                          label: isAr ? 'حذف وعكس الحركات' : 'Delete & Roll Back Stock',
+                          icon: Trash2,
+                          tone: 'danger',
+                          hidden: !(canDelete && !tank.isReversed),
+                          onClick: () => handleDeleteTank(tank),
+                        },
+                      ]}
+                    />
                   </div>
                 </div>
 

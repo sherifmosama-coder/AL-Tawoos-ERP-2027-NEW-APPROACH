@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import RowActionMenu from '../RowActionMenu';
 import {
   Printer,
   Plus,
@@ -1289,102 +1290,84 @@ export default function BankChequesWorkspace({
                             )}
                           </td>
                           <td className="px-3 py-2.5 text-end">
-                            <div className="inline-flex items-center gap-1">
-                              {canPrintCheque && (
-                                <button
-                                  type="button"
-                                  onClick={() => openPrintStudioForCheque(tx)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
-                                  title={isAr ? 'طباعة الشيك' : 'Print Cheque'}
-                                >
-                                  <Printer className="h-3 w-3" />
-                                  <span>{isAr ? 'طباعة' : 'Print'}</span>
-                                </button>
-                              )}
-
-                              {Array.isArray(tx.attachments) && tx.attachments.length > 0 && (() => {
-                                const { standaloneMedia, printedReceipts } = partitionRecordAttachments(tx.attachments);
-                                return (
-                                  <div className="inline-flex items-center gap-1 flex-wrap">
-                                    {standaloneMedia.length > 0 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const copy =
-                                            standaloneMedia.find((a) => a.kind === 'cheque_copy') ||
-                                            standaloneMedia[0];
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <RowActionMenu
+                                isAr={isAr}
+                                items={[
+                                  {
+                                    key: 'print_cheque',
+                                    label: isAr ? 'طباعة الشيك' : 'Print Cheque',
+                                    icon: Printer,
+                                    tone: 'primary',
+                                    hidden: !canPrintCheque,
+                                    onClick: () => openPrintStudioForCheque(tx),
+                                  },
+                                  {
+                                    key: 'print_voucher',
+                                    label: isAr ? 'طباعة سند سداد المورد' : 'Print Payment Voucher',
+                                    icon: Printer,
+                                    tone: 'info',
+                                    hidden: !(tx.partnerType === 'supplier' || (Number(tx.credit) || 0) > 0),
+                                    onClick: () => setPrintVoucherCheque(tx),
+                                  },
+                                  {
+                                    key: 'upload_copy',
+                                    label: uploadingChequeTxId === tx.id
+                                      ? (isAr ? 'جاري الرفع...' : 'Uploading...')
+                                      : (isAr ? 'رفع صورة / PDF الشيك' : 'Upload Cheque Copy'),
+                                    icon: Upload,
+                                    disabled: uploadingChequeTxId === tx.id,
+                                    hidden: !canUploadChequeCopy,
+                                    accept: 'image/*,application/pdf',
+                                    onFileSelect: (f) => handleUploadSignedChequeCopy(tx, f),
+                                  },
+                                  ...(() => {
+                                    if (!Array.isArray(tx.attachments) || tx.attachments.length === 0) return [];
+                                    const { standaloneMedia, printedReceipts } = partitionRecordAttachments(tx.attachments);
+                                    const items = [];
+                                    if (standaloneMedia.length > 0) {
+                                      const copy =
+                                        standaloneMedia.find((a) => a.kind === 'cheque_copy') ||
+                                        standaloneMedia[0];
+                                      items.push({
+                                        key: 'view_attachments',
+                                        label: isAr
+                                          ? `معاينة المرفقات (${standaloneMedia.length})`
+                                          : `View Attachments (${standaloneMedia.length})`,
+                                        icon: Paperclip,
+                                        tone: 'success',
+                                        dividerBefore: true,
+                                        onClick: () => {
                                           setPreviewRecordAttachments(tx.attachments);
                                           setPreviewAttachment(copy);
-                                        }}
-                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold cursor-pointer"
-                                        title={isAr ? 'معاينة صور الشيك / البطاقة المرفقة' : 'View attached standalone cheque/ID copy'}
-                                      >
-                                        <Paperclip className="h-3 w-3" />
-                                        <span>{standaloneMedia.length}</span>
-                                      </button>
-                                    )}
-                                    {printedReceipts.map((prn) => (
-                                      <button
-                                        key={prn.id || prn.version}
-                                        type="button"
-                                        onClick={() => {
+                                        },
+                                      });
+                                    }
+                                    printedReceipts.forEach((prn) => {
+                                      items.push({
+                                        key: `receipt_v${prn.version}`,
+                                        label: isAr
+                                          ? `إيصال مطبوع v${prn.version}`
+                                          : `Printed Receipt v${prn.version}`,
+                                        icon: Printer,
+                                        tone: 'purple',
+                                        onClick: () => {
                                           setPreviewRecordAttachments(tx.attachments);
                                           setPreviewAttachment(prn);
-                                        }}
-                                        className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-200 text-[10px] font-extrabold font-mono cursor-pointer"
-                                        title={isAr ? `إيصال مطبوع v${prn.version} — للمعاينة فقط` : `Printed receipt v${prn.version} (Preview Only)`}
-                                      >
-                                        <Printer className="h-2.5 w-2.5" />
-                                        <span>v{prn.version}</span>
-                                      </button>
-                                    ))}
-                                  </div>
-                                );
-                              })()}
-
-                              {canUploadChequeCopy && (
-                                <label
-                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer ${
-                                    uploadingChequeTxId === tx.id ? 'opacity-50 pointer-events-none' : ''
-                                  }`}
-                                  title={isAr ? 'رفع صورة / PDF الشيك الموقع' : 'Upload signed cheque copy (Image/PDF)'}
-                                >
-                                  <Upload className="h-3 w-3" />
-                                  <span>{uploadingChequeTxId === tx.id ? '...' : isAr ? 'صورة' : 'Copy'}</span>
-                                  <input
-                                    type="file"
-                                    accept="image/*,application/pdf"
-                                    className="hidden"
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (f) handleUploadSignedChequeCopy(tx, f);
-                                      e.target.value = '';
-                                    }}
-                                  />
-                                </label>
-                              )}
-
-                              {(tx.partnerType === 'supplier' || (Number(tx.credit) || 0) > 0) && (
-                                <button
-                                  type="button"
-                                  onClick={() => setPrintVoucherCheque(tx)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer"
-                                  title={isAr ? 'طباعة سند سداد المورد وإقرار الاستلام' : 'Print Supplier Payment Receipt Voucher'}
-                                >
-                                  <Printer className="h-3 w-3" />
-                                  <span>{isAr ? 'سند استلام' : 'Voucher'}</span>
-                                </button>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => onOpenTxInJournal(tx.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-bold cursor-pointer"
-                                title={isAr ? 'فتح في سجل الحركات للتنفيذ (Done)' : 'Open in Journal to execute (Done)'}
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                                <span>{isAr ? 'السجل' : 'Journal'}</span>
-                              </button>
+                                        },
+                                      });
+                                    });
+                                    return items;
+                                  })(),
+                                  {
+                                    key: 'open_journal',
+                                    label: isAr ? 'فتح في سجل الحركات' : 'Open in Journal',
+                                    icon: ExternalLink,
+                                    dividerBefore: true,
+                                    onClick: () => onOpenTxInJournal(tx.id),
+                                  },
+                                ]}
+                              />
                             </div>
                           </td>
                         </tr>

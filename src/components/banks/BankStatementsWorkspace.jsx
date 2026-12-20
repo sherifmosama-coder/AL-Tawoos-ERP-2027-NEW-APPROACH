@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import RowActionMenu from '../RowActionMenu';
 import {
   AlertTriangle,
   ArrowRight,
@@ -1238,101 +1239,73 @@ export default function BankStatementsWorkspace({
                         {stmt.notes || '—'}
                       </td>
                       <td className="px-3.5 py-2.5 text-end whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              isReconcilingThis
-                                ? setActiveReconcileStmtId('')
-                                : handleOpenReconcileSplit(stmt)
-                            }
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition cursor-pointer ${
-                              isReconcilingThis
-                                ? 'bg-slate-900 text-white'
-                                : 'bg-brand-600 hover:bg-brand-700 text-white'
-                            }`}
-                            title={
-                              isAr
-                                ? 'فتح لوحة المطابقة المقسمة (حركات + PDF)'
-                                : 'Open Split Reconciliation View (Transactions + PDF)'
-                            }
-                          >
-                            <Columns2 className="h-3.5 w-3.5" />
-                            <span>
-                              {isReconcilingThis
-                                ? isAr
-                                  ? 'مفتوح'
-                                  : 'Open'
-                                : isAr
-                                  ? 'مطابقة'
-                                  : 'Reconcile'}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenPdf(stmt, false)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                            title={isAr ? 'عرض PDF' : 'View PDF'}
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenPdf(stmt, true)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-                            title={isAr ? 'تنزيل PDF' : 'Download PDF'}
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                          </button>
-                          {canSignOff && isMatched && stmt.reconciliationStatus !== 'reconciled_locked' && (
-                            <button
-                              type="button"
-                              disabled={signOffBusyId === stmt.id}
-                              onClick={() => handleSignOffStatement(stmt, asOf.erpAsOfBalance)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black cursor-pointer disabled:opacity-50"
-                              title={isAr ? 'اعتماد وإغلاق الفترة' : 'Sign Off & Lock Period'}
-                            >
-                              <Lock className="h-3 w-3" />
-                              <span>{isAr ? 'إغلاق' : 'Lock'}</span>
-                            </button>
-                          )}
-                          {canUploadStatements && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setUploadModalState({
-                                  isOpen: true,
-                                  editingStatement: stmt,
-                                  seedDates: null,
-                                })
-                              }
-                              className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-600 hover:text-blue-700 cursor-pointer"
-                              title={isAr ? 'تعديل' : 'Edit'}
-                            >
-                              <Edit2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                          {canDeleteStatements && (
-                            confirmDeleteId === stmt.id ? (
-                              <button
-                                type="button"
-                                disabled={isDeleting}
-                                onClick={() => handleConfirmDelete(stmt)}
-                                className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-extrabold cursor-pointer"
-                              >
-                                {isDeleting ? '...' : isAr ? 'تأكيد' : 'Confirm'}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(stmt.id)}
-                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-700 cursor-pointer"
-                                title={isAr ? 'حذف' : 'Delete'}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )
-                          )}
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'reconcile',
+                                label: isReconcilingThis
+                                  ? (isAr ? 'إغلاق لوحة المطابقة' : 'Close Reconciliation View')
+                                  : (isAr ? 'فتح لوحة المطابقة' : 'Open Reconcile View'),
+                                icon: Columns2,
+                                tone: 'info',
+                                onClick: () =>
+                                  isReconcilingThis
+                                    ? setActiveReconcileStmtId('')
+                                    : handleOpenReconcileSplit(stmt),
+                              },
+                              {
+                                key: 'view_pdf',
+                                label: isAr ? 'عرض PDF' : 'View PDF',
+                                icon: Eye,
+                                onClick: () => handleOpenPdf(stmt, false),
+                              },
+                              {
+                                key: 'download_pdf',
+                                label: isAr ? 'تنزيل PDF' : 'Download PDF',
+                                icon: Download,
+                                onClick: () => handleOpenPdf(stmt, true),
+                              },
+                              {
+                                key: 'signoff',
+                                label: isAr ? 'اعتماد وإغلاق الفترة' : 'Sign Off & Lock Period',
+                                icon: Lock,
+                                tone: 'success',
+                                disabled: signOffBusyId === stmt.id,
+                                hidden: !(canSignOff && isMatched && stmt.reconciliationStatus !== 'reconciled_locked'),
+                                onClick: () => handleSignOffStatement(stmt, asOf.erpAsOfBalance),
+                              },
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل' : 'Edit',
+                                icon: Edit2,
+                                tone: 'info',
+                                dividerBefore: true,
+                                hidden: !canUploadStatements,
+                                onClick: () =>
+                                  setUploadModalState({
+                                    isOpen: true,
+                                    editingStatement: stmt,
+                                    seedDates: null,
+                                  }),
+                              },
+                              {
+                                key: 'delete',
+                                label: confirmDeleteId === stmt.id
+                                  ? (isDeleting ? '...' : isAr ? 'تأكيد الحذف النهائي' : 'Confirm Delete')
+                                  : (isAr ? 'حذف الكشف' : 'Delete Statement'),
+                                icon: Trash2,
+                                tone: 'danger',
+                                disabled: isDeleting,
+                                hidden: !canDeleteStatements,
+                                onClick: () =>
+                                  confirmDeleteId === stmt.id
+                                    ? handleConfirmDelete(stmt)
+                                    : setConfirmDeleteId(stmt.id),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>

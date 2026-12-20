@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
   collection,
@@ -1682,83 +1683,69 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
                       {/* Actions */}
                       <td className="p-3.5 text-center whitespace-nowrap align-top">
-                        <div className="inline-flex items-center gap-1">
-                          {/* Edit Action Button */}
-                          {isReworked || isScrapped ? (
-                            (isGeneralAdmin || voucher.submittedBy?.userId === currentUserId) && (
-                              <span
-                                className="p-1.5 text-slate-300 rounded-lg cursor-not-allowed"
-                                title={isAr ? 'لا يمكن التعديل: تم إنجاز إعادة التشغيل أو التخريد لهذا الإشعار' : 'Cannot edit: Voucher is already completed'}
-                              >
-                                <Edit3 className="h-4 w-4" />
-                              </span>
-                            )
-                          ) : (
-                            canEditVoucher(voucher) && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditVoucher(voucher)}
-                                className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg border border-blue-200 hover:border-blue-300 transition cursor-pointer"
-                                title={isAr ? 'تعديل بيانات وأصناف الإشعار' : 'Edit Return Voucher'}
-                              >
-                                <Edit3 className="h-4 w-4" />
-                              </button>
-                            )
-                          )}
-
-                          {/* Print Thermal Sticker Action */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenVoucherPrint(voucher)}
-                            className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg border border-amber-200 hover:border-amber-300 transition cursor-pointer"
-                            title={isAr ? 'طباعة استيكرات حرارية للرول' : 'Print Thermal Labels'}
-                          >
-                            <Printer className="h-4 w-4" />
-                          </button>
-
-                          {/* View Details Modal */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveVoucher(voucher);
-                              setShowDetailsModal(true);
-                            }}
-                            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'عرض التفاصيل والصور' : 'View details'}
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-
-                          {isPending && canConfirm && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveVoucher(voucher);
-                                setConfirmNotes('');
-                                setShowConfirmModal(true);
-                              }}
-                              className={`px-2 py-1 text-white rounded-lg text-[11px] font-bold shadow-xs transition cursor-pointer ${voucher.reconfirmationRequired ? 'bg-amber-600 hover:bg-amber-700' : 'bg-amber-600 hover:bg-amber-700'}`}
-                              title={voucher.reconfirmationRequired ? (isAr ? 'إعادة تأكيد استلام الصالة بعد التعديل' : 'Re-confirm floor receipt') : (isAr ? 'تأكيد استلام الصالة' : 'Confirm Floor Receipt')}
-                            >
-                              {voucher.reconfirmationRequired ? (isAr ? 'إعادة تأكيد الاستلام' : 'Re-confirm') : (isAr ? 'تأكيد الاستلام' : 'Confirm Receipt')}
-                            </button>
-                          )}
-
-                          {isOnFloor && canResolve && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveVoucher(voucher);
-                                setResolutionType('reworked');
-                                setResolutionNotes('');
-                                setShowResolveModal(true);
-                              }}
-                              className="px-2 py-1 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-[11px] font-bold shadow-xs transition cursor-pointer"
-                              title={isAr ? 'توثيق المعالجة (تشغيل أو تخريد)' : 'Resolve: Rework or Scrap'}
-                            >
-                              {isAr ? 'تسجيل المعالجة' : 'Resolve'}
-                            </button>
-                          )}
+                        <div className="inline-flex items-center justify-center gap-1">
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'confirm',
+                                label: voucher.reconfirmationRequired
+                                  ? (isAr ? 'إعادة تأكيد الاستلام' : 'Re-confirm Receipt')
+                                  : (isAr ? 'تأكيد الاستلام' : 'Confirm Receipt'),
+                                icon: CheckCircle2,
+                                tone: 'warning',
+                                hidden: !(isPending && canConfirm),
+                                onClick: () => {
+                                  setActiveVoucher(voucher);
+                                  setConfirmNotes('');
+                                  setShowConfirmModal(true);
+                                },
+                              },
+                              {
+                                key: 'resolve',
+                                label: isAr ? 'تسجيل المعالجة' : 'Resolve (Rework / Scrap)',
+                                icon: CheckCircle2,
+                                tone: 'primary',
+                                hidden: !(isOnFloor && canResolve),
+                                onClick: () => {
+                                  setActiveVoucher(voucher);
+                                  setResolutionType('reworked');
+                                  setResolutionNotes('');
+                                  setShowResolveModal(true);
+                                },
+                              },
+                              {
+                                key: 'edit',
+                                label: isReworked || isScrapped
+                                  ? (isAr ? 'التعديل مغلق (مكتمل)' : 'Cannot edit (completed)')
+                                  : (isAr ? 'تعديل الإشعار' : 'Edit Return Voucher'),
+                                icon: Edit3,
+                                tone: 'info',
+                                disabled: isReworked || isScrapped,
+                                hidden:
+                                  isReworked || isScrapped
+                                    ? !(isGeneralAdmin || voucher.submittedBy?.userId === currentUserId)
+                                    : !canEditVoucher(voucher),
+                                onClick: () => handleOpenEditVoucher(voucher),
+                              },
+                              {
+                                key: 'print',
+                                label: isAr ? 'طباعة استيكرات حرارية' : 'Print Thermal Labels',
+                                icon: Printer,
+                                tone: 'warning',
+                                onClick: () => handleOpenVoucherPrint(voucher),
+                              },
+                              {
+                                key: 'view',
+                                label: isAr ? 'عرض التفاصيل والصور' : 'View details',
+                                icon: Eye,
+                                onClick: () => {
+                                  setActiveVoucher(voucher);
+                                  setShowDetailsModal(true);
+                                },
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>

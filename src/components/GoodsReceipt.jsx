@@ -58,6 +58,7 @@ import {
   Upload,
   MessageSquare
 } from 'lucide-react';
+import RowActionMenu from './RowActionMenu';
 import { RowCommentButton, useRecordComments } from './comments';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
@@ -2653,65 +2654,58 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                           module="purchases"
                         />
 
-                        <button
-                          onClick={() => handleOpenView(grn)}
-                          className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'معاينة إذن الاستلام والمواصفات' : 'View Full Details & Specs'}
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
-
-                        <button
-                          onClick={() => handleOpenAttachmentModal(grn)}
-                          className="p-1.5 text-slate-500 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'إدارة المرفقات والوثائق' : 'Manage Attachments'}
-                        >
-                          <Paperclip className="h-4 w-4" />
-                        </button>
-
-                        {canEdit ? (
-                          <button
-                            onClick={() => handleOpenEdit(grn)}
-                            className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'تعديل إذن الاستلام وتحديث الأرصدة' : 'Edit GRN'}
-                          >
-                            <Edit3 className="h-4 w-4" />
-                          </button>
-                        ) : (
-                          <button
-                            disabled
-                            className="p-1.5 text-slate-300 cursor-not-allowed"
-                            title={isAr ? 'التعديل متاح في نفس يوم الاستلام فقط أو بواسطة المسؤول العام' : 'Edit locked'}
-                          >
-                            <Lock className="h-4 w-4" />
-                          </button>
-                        )}
-
-                        <button
-                          onClick={() => setAuditGrnData(grn)}
-                          className="p-1.5 text-slate-500 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'سجل المراجعة والاعتمادات (Audit Trail)' : 'View Audit Trail'}
-                        >
-                          <History className="h-4 w-4" />
-                        </button>
-
-                        <button
-                          onClick={() => handleTriggerPrint(grn)}
-                          className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'طباعة إذن الاستلام' : 'Print GRN'}
-                        >
-                          <Printer className="h-4 w-4" />
-                        </button>
-
-                        {canReverse && grn.status === 'approved' && !grn.isReversed && (
-                          <button
-                            onClick={() => handleOpenAdminGrnReversal(grn)}
-                            className="p-1.5 text-purple-600 hover:text-purple-800 hover:bg-purple-100 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'إلغاء الإذن إدارياً وعكس الأرصدة وأمر الشراء' : 'Admin Reversal & Stock Rollback'}
-                          >
-                            <ShieldAlert className="h-4 w-4" />
-                          </button>
-                        )}
+                        <RowActionMenu
+                          isAr={isAr}
+                          items={[
+                            {
+                              key: 'view',
+                              label: isAr ? 'معاينة إذن الاستلام' : 'View Full Details & Specs',
+                              icon: Eye,
+                              tone: 'success',
+                              onClick: () => handleOpenView(grn),
+                            },
+                            {
+                              key: 'attachments',
+                              label: isAr ? 'إدارة المرفقات والوثائق' : 'Manage Attachments',
+                              icon: Paperclip,
+                              tone: 'purple',
+                              onClick: () => handleOpenAttachmentModal(grn),
+                            },
+                            {
+                              key: 'edit',
+                              label: canEdit
+                                ? (isAr ? 'تعديل إذن الاستلام' : 'Edit GRN')
+                                : (isAr ? 'التعديل مغلق' : 'Edit locked'),
+                              icon: canEdit ? Edit3 : Lock,
+                              tone: 'info',
+                              disabled: !canEdit,
+                              onClick: () => handleOpenEdit(grn),
+                            },
+                            {
+                              key: 'audit',
+                              label: isAr ? 'سجل المراجعة والاعتمادات' : 'View Audit Trail',
+                              icon: History,
+                              tone: 'purple',
+                              onClick: () => setAuditGrnData(grn),
+                            },
+                            {
+                              key: 'print',
+                              label: isAr ? 'طباعة إذن الاستلام' : 'Print GRN',
+                              icon: Printer,
+                              tone: 'info',
+                              onClick: () => handleTriggerPrint(grn),
+                            },
+                            {
+                              key: 'reverse',
+                              label: isAr ? 'إلغاء الإذن وعكس الأرصدة' : 'Admin Reversal & Rollback',
+                              icon: ShieldAlert,
+                              tone: 'purple',
+                              dividerBefore: true,
+                              hidden: !(canReverse && grn.status === 'approved' && !grn.isReversed),
+                              onClick: () => handleOpenAdminGrnReversal(grn),
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>

@@ -1,3 +1,4 @@
+import RowActionMenu from './RowActionMenu';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -801,48 +802,44 @@ export default function EmployeesDirectoryMaster({
 
                     <td className="py-3 px-4">
                       <div className="flex items-center justify-end gap-1.5">
-                        {emp.isSystemUser && emp.linkedUserId && (emp.email || emp.secondaryEmail) && isGeneralAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => openProvisionAuthModal(emp)}
-                            className="px-2 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[10px] font-black inline-flex items-center gap-1 transition cursor-pointer"
-                            title={isAr ? 'تعيين كلمة مرور لبريد الشركة/الدخول' : 'Set Email/Password login'}
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'كلمة المرور' : 'Pass'}</span>
-                          </button>
-                        )}
-                        {emp.isSystemUser && emp.linkedUserId && !emp.isGeneralAdmin && isGeneralAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => setPermModalUserId(emp.linkedUserId)}
-                            className="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-black inline-flex items-center gap-1 transition cursor-pointer"
-                            title={isAr ? 'تخصيص صلاحيات هذا المستخدم' : 'Customize User Permissions'}
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'صلاحيات' : 'Perms'}</span>
-                          </button>
-                        )}
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(emp)}
-                            className="p-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
-                            title={isAr ? 'تعديل' : 'Edit'}
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {canDelete && !emp.isGeneralAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEmployee(emp)}
-                            className="p-1.5 rounded-xl bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-500 hover:text-rose-600 cursor-pointer"
-                            title={isAr ? 'حذف' : 'Delete'}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <RowActionMenu
+                          isAr={isAr}
+                          items={[
+                            {
+                              key: 'password',
+                              label: isAr ? 'تعيين كلمة المرور' : 'Set Password',
+                              icon: KeyRound,
+                              tone: 'warning',
+                              hidden: !(emp.isSystemUser && emp.linkedUserId && (emp.email || emp.secondaryEmail) && isGeneralAdmin),
+                              onClick: () => openProvisionAuthModal(emp),
+                            },
+                            {
+                              key: 'perms',
+                              label: isAr ? 'تخصيص الصلاحيات' : 'Customize Permissions',
+                              icon: ShieldCheck,
+                              tone: 'primary',
+                              hidden: !(emp.isSystemUser && emp.linkedUserId && !emp.isGeneralAdmin && isGeneralAdmin),
+                              onClick: () => setPermModalUserId(emp.linkedUserId),
+                            },
+                            {
+                              key: 'edit',
+                              label: isAr ? 'تعديل' : 'Edit',
+                              icon: Edit2,
+                              tone: 'info',
+                              hidden: !canEdit,
+                              onClick: () => openEditModal(emp),
+                            },
+                            {
+                              key: 'delete',
+                              label: isAr ? 'حذف' : 'Delete',
+                              icon: Trash2,
+                              tone: 'danger',
+                              dividerBefore: true,
+                              hidden: !(canDelete && !emp.isGeneralAdmin),
+                              onClick: () => handleDeleteEmployee(emp),
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>

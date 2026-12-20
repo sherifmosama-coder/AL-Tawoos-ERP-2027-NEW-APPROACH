@@ -53,6 +53,7 @@ import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import RowActionMenu from './RowActionMenu';
 import FilterToggleButton from './FilterToggleButton';
 import { useNotification } from '../context/NotificationContext';
 import { 
@@ -1595,44 +1596,6 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
                     <td className="p-3 align-top text-center">
                       <div className="flex items-center justify-center gap-1">
-                        {canVerifyThisTrn && (isPendingAdmin || isPendingCustodian) && (
-                          <>
-                            <button
-                              onClick={() => setVerifyModalTransfer(trn)}
-                              className="p-1.5 text-emerald-600 hover:text-white hover:bg-emerald-600 rounded-lg transition cursor-pointer border border-emerald-200 shadow-2xs"
-                              title={
-                                isGeneralAdmin && trn.requiredVerifierId && currentUserId !== trn.requiredVerifierId
-                                  ? (isAr ? 'اعتماد كمسؤول عام (تجاوز)' : 'Admin Override Verification')
-                                  : (isAr ? 'اعتماد واستلام التحويل' : 'Verify Transfer')
-                              }
-                            >
-                              <CheckCircle2 className="h-4 w-4" />
-                            </button>
-                            <button
-                              onClick={() => {
-                                setRejectModalTransfer(trn);
-                                setRejectionReason('');
-                              }}
-                              className="p-1.5 text-rose-600 hover:text-white hover:bg-rose-600 rounded-lg transition cursor-pointer border border-rose-200"
-                              title={isAr ? 'رفض التحويل' : 'Reject Transfer'}
-                            >
-                              <XCircle className="h-4 w-4" />
-                            </button>
-                          </>
-                        )}
-
-                        {/* Interlinked Transfer Reversal Action */}
-                        {canReverse && isCompleted && !isReversed && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenAdminTransferReversal(trn)}
-                            className="p-1.5 text-purple-700 hover:text-white hover:bg-purple-700 rounded-lg transition cursor-pointer border border-purple-300 bg-purple-50 shadow-2xs"
-                            title={isAr ? 'إلغاء وعكس التحويل إدارياً' : 'Admin Reversal'}
-                          >
-                            <ShieldAlert className="h-4 w-4" />
-                          </button>
-                        )}
-
                         <RowCommentButton
                           docId={trn.id}
                           docNumber={trn.id}
@@ -1640,29 +1603,62 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
                           module="materials"
                         />
 
-                        <button
-                          onClick={() => setViewingTransfer(trn)}
-                          className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'معاينة الإذن' : 'View Slip'}
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
-
-                        <button
-                          onClick={() => setAuditData(trn)}
-                          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'سجل التدقيق والاعتمادات' : 'Audit Trail'}
-                        >
-                          <History className="h-4 w-4" />
-                        </button>
-
-                        <button
-                          onClick={() => handleTriggerPrint(trn)}
-                          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'طباعة إذن التحويل' : 'Print Voucher'}
-                        >
-                          <Printer className="h-4 w-4" />
-                        </button>
+                        <RowActionMenu
+                          isAr={isAr}
+                          items={[
+                            {
+                              key: 'verify',
+                              label:
+                                isGeneralAdmin && trn.requiredVerifierId && currentUserId !== trn.requiredVerifierId
+                                  ? (isAr ? 'اعتماد كمسؤول عام (تجاوز)' : 'Admin Override Verification')
+                                  : (isAr ? 'اعتماد واستلام التحويل' : 'Verify Transfer'),
+                              icon: CheckCircle2,
+                              tone: 'success',
+                              hidden: !(canVerifyThisTrn && (isPendingAdmin || isPendingCustodian)),
+                              onClick: () => setVerifyModalTransfer(trn),
+                            },
+                            {
+                              key: 'reject',
+                              label: isAr ? 'رفض التحويل' : 'Reject Transfer',
+                              icon: XCircle,
+                              tone: 'danger',
+                              hidden: !(canVerifyThisTrn && (isPendingAdmin || isPendingCustodian)),
+                              onClick: () => {
+                                setRejectModalTransfer(trn);
+                                setRejectionReason('');
+                              },
+                            },
+                            {
+                              key: 'view',
+                              label: isAr ? 'معاينة الإذن' : 'View Slip',
+                              icon: Eye,
+                              tone: 'primary',
+                              dividerBefore: Boolean(canVerifyThisTrn && (isPendingAdmin || isPendingCustodian)),
+                              onClick: () => setViewingTransfer(trn),
+                            },
+                            {
+                              key: 'audit',
+                              label: isAr ? 'سجل التدقيق والاعتمادات' : 'Audit Trail',
+                              icon: History,
+                              onClick: () => setAuditData(trn),
+                            },
+                            {
+                              key: 'print',
+                              label: isAr ? 'طباعة إذن التحويل' : 'Print Voucher',
+                              icon: Printer,
+                              onClick: () => handleTriggerPrint(trn),
+                            },
+                            {
+                              key: 'reverse',
+                              label: isAr ? 'إلغاء وعكس التحويل إدارياً' : 'Admin Reversal',
+                              icon: ShieldAlert,
+                              tone: 'purple',
+                              dividerBefore: true,
+                              hidden: !(canReverse && isCompleted && !isReversed),
+                              onClick: () => handleOpenAdminTransferReversal(trn),
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>

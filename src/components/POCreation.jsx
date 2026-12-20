@@ -40,6 +40,7 @@ import {
   AlertTriangle,
   MessageSquare
 } from 'lucide-react';
+import RowActionMenu from './RowActionMenu';
 import { RowCommentButton, useRecordComments } from './comments';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
@@ -1472,91 +1473,69 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                           module="purchases"
                         />
 
-                        {/* Inspection / Approval Review Icon */}
-                        {po.status === 'pending' && (
-                          <button
-                            onClick={() => handleOpenApprovalReview(po)}
-                            className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'معاينة ومراجعة أمر الشراء للاعتماد' : 'Review & Approve PO'}
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                        )}
-
-                        {/* Standard Edit Button */}
-                        {canEdit ? (
-                          <button
-                            onClick={() => handleOpenStandardEdit(po)}
-                            className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'تعديل شامل لأمر الشراء (+1.0)' : 'Standard Full Edit (+1.0)'}
-                          >
-                            <Edit3 className="h-4 w-4" />
-                          </button>
-                        ) : (
-                          <button
-                            disabled
-                            className="p-1.5 text-slate-300 cursor-not-allowed"
-                            title={isAr ? 'التعديل متاح للمسؤول العام أو معتمد الأمر فقط' : 'Edit restricted'}
-                          >
-                            <Lock className="h-4 w-4" />
-                          </button>
-                        )}
-
-                        {/* Audit Trail Button */}
-                        <button
-                          onClick={() => setAuditPoData(po)}
-                          className="p-1.5 text-slate-500 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'سجل التعديلات والاعتمادات (Audit Trail)' : 'View Audit Trail'}
-                        >
-                          <History className="h-4 w-4" />
-                        </button>
-
-                        {/* Print Button */}
-                        <button
-                          disabled={!isApproved || po.status === 'cancelled'}
-                          onClick={() => {
-                            setPrintPoData(po);
-                            setPrintLang('ar');
-                          }}
-                          className={`p-1.5 rounded-lg transition cursor-pointer ${
-                            isApproved && po.status !== 'cancelled'
-                              ? 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50'
-                              : 'text-slate-300 cursor-not-allowed'
-                          }`}
-                          title={isApproved ? (isAr ? 'معاينة وطباعة أمر الشراء' : 'Print PO') : (isAr ? 'الطباعة متاحة بعد الاعتماد فقط' : 'Print locked until approval')}
-                        >
-                          <Printer className="h-4 w-4" />
-                        </button>
-
-                        {/* Soft Deletion */}
-                        {canCancel ? (
-                          <button
-                            onClick={() => handleCancelPo(po)}
-                            className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'إلغاء أمر الشراء (Soft Delete)' : 'Cancel PO'}
-                          >
-                            <Ban className="h-4 w-4" />
-                          </button>
-                        ) : hasActiveGrns && po.status !== 'cancelled' ? (
-                          <button
-                            onClick={() => handleCancelPo(po)}
-                            className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'تعذر الإلغاء: توجد أذون استلام نشطة مرتبطة بأمر الشراء' : 'Cannot cancel: Active Goods Receipts linked'}
-                          >
-                            <Ban className="h-4 w-4" />
-                          </button>
-                        ) : null}
-
-                        {/* Hard Deletion */}
-                        {isGeneralAdmin && (
-                          <button
-                            onClick={() => handleHardDeletePo(po.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'حذف نهائي من قاعدة البيانات (General Admin)' : 'Permanent Delete'}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
+                        <RowActionMenu
+                          isAr={isAr}
+                          items={[
+                            {
+                              key: 'review',
+                              label: isAr ? 'معاينة ومراجعة للاعتماد' : 'Review & Approve PO',
+                              icon: Eye,
+                              tone: 'warning',
+                              hidden: po.status !== 'pending',
+                              onClick: () => handleOpenApprovalReview(po),
+                            },
+                            {
+                              key: 'edit',
+                              label: canEdit
+                                ? (isAr ? 'تعديل أمر الشراء' : 'Edit PO (+1.0)')
+                                : (isAr ? 'التعديل مقيد' : 'Edit restricted'),
+                              icon: canEdit ? Edit3 : Lock,
+                              tone: 'info',
+                              disabled: !canEdit,
+                              onClick: () => handleOpenStandardEdit(po),
+                            },
+                            {
+                              key: 'audit',
+                              label: isAr ? 'سجل التعديلات والاعتمادات' : 'View Audit Trail',
+                              icon: History,
+                              tone: 'purple',
+                              onClick: () => setAuditPoData(po),
+                            },
+                            {
+                              key: 'print',
+                              label: isApproved
+                                ? (isAr ? 'معاينة وطباعة أمر الشراء' : 'Print PO')
+                                : (isAr ? 'الطباعة بعد الاعتماد فقط' : 'Print locked until approval'),
+                              icon: Printer,
+                              tone: 'success',
+                              disabled: !isApproved || po.status === 'cancelled',
+                              onClick: () => {
+                                setPrintPoData(po);
+                                setPrintLang('ar');
+                              },
+                            },
+                            {
+                              key: 'cancel',
+                              label: canCancel
+                                ? (isAr ? 'إلغاء أمر الشراء' : 'Cancel PO')
+                                : (isAr ? 'توجد أذون استلام مرتبطة' : 'Active GRNs linked'),
+                              icon: Ban,
+                              tone: canCancel ? 'warning' : 'danger',
+                              dividerBefore: true,
+                              hidden: !(canCancel || (hasActiveGrns && po.status !== 'cancelled')),
+                              onClick: () => handleCancelPo(po),
+                            },
+                            {
+                              key: 'delete',
+                              label: isAr ? 'حذف نهائي' : 'Permanent Delete',
+                              icon: Trash2,
+                              tone: 'danger',
+                              dividerBefore: !(canCancel || (hasActiveGrns && po.status !== 'cancelled')),
+                              hidden: !isGeneralAdmin,
+                              onClick: () => handleHardDeletePo(po.id),
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>

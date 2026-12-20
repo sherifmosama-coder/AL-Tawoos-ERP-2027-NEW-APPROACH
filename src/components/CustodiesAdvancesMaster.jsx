@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
   Users,
@@ -2375,51 +2376,42 @@ export default function CustodiesAdvancesMaster({
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-1.5">
-                            {/* 1. Settle with expense invoices */}
-                            {hasCustody && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSettleCustody(r.workerId, 'expense_bill')}
-                                className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-[11px] font-bold border border-amber-200 transition cursor-pointer"
-                                title={isAr ? 'تسوية العهدة بمصروفات ومستندات' : 'Liquidate custody with expense bills'}
-                              >
-                                {isAr ? 'تسوية بمصروفات' : 'Settle Bills'}
-                              </button>
-                            )}
-
-                            {/* 2. Return Cash to Safe or Bank */}
-                            {hasCustody && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSettleCustody(r.workerId, 'cash_return')}
-                                className="px-2.5 py-1 bg-amber-100/70 hover:bg-amber-200/80 text-amber-950 rounded-lg text-[11px] font-bold border border-amber-300 transition cursor-pointer"
-                                title={isAr ? 'رد نقدية العهدة للخزينة أو البنك' : 'Return custody cash to vault/bank'}
-                              >
-                                {isAr ? 'رد نقدية' : 'Return Cash'}
-                              </button>
-                            )}
-
-                            {/* 3. Repay advance */}
-                            {hasAdvance && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSettleAdvance(r.workerId, 'cash')}
-                                className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-900 rounded-lg text-[11px] font-bold border border-purple-200 transition cursor-pointer"
-                                title={isAr ? 'سداد أو تسوية سلفة نقدية أو خصم راتب' : 'Settle / Repay advance'}
-                              >
-                                {isAr ? 'سداد سلفة' : 'Repay Advance'}
-                              </button>
-                            )}
-
-                            {/* 4. View Statement */}
-                            <button
-                              type="button"
-                              onClick={() => setSelectedRecord(r)}
-                              className="p-1 text-slate-400 hover:text-slate-700 rounded transition cursor-pointer"
-                              title={isAr ? 'عرض كشف حساب العهدة' : 'View Account Statement'}
-                            >
-                              <Eye className="h-4 w-4" />
-                            </button>
+                            <RowActionMenu
+                              isAr={isAr}
+                              items={[
+                                {
+                                  key: 'settle_bills',
+                                  label: isAr ? 'تسوية بمصروفات' : 'Settle Bills',
+                                  icon: Wallet,
+                                  tone: 'warning',
+                                  hidden: !hasCustody,
+                                  onClick: () => handleOpenSettleCustody(r.workerId, 'expense_bill'),
+                                },
+                                {
+                                  key: 'return_cash',
+                                  label: isAr ? 'رد نقدية' : 'Return Cash',
+                                  icon: Wallet,
+                                  tone: 'warning',
+                                  hidden: !hasCustody,
+                                  onClick: () => handleOpenSettleCustody(r.workerId, 'cash_return'),
+                                },
+                                {
+                                  key: 'repay_advance',
+                                  label: isAr ? 'سداد سلفة' : 'Repay Advance',
+                                  icon: Wallet,
+                                  tone: 'purple',
+                                  hidden: !hasAdvance,
+                                  onClick: () => handleOpenSettleAdvance(r.workerId, 'cash'),
+                                },
+                                {
+                                  key: 'statement',
+                                  label: isAr ? 'عرض كشف حساب العهدة' : 'View Account Statement',
+                                  icon: Eye,
+                                  dividerBefore: hasCustody || hasAdvance,
+                                  onClick: () => setSelectedRecord(r),
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -2518,45 +2510,44 @@ export default function CustodiesAdvancesMaster({
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-1.5">
-                            {!isSettled && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenSettleCustody(c.workerId, 'expense_bill', c.id)}
-                                  className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-[11px] font-bold border border-amber-200 transition cursor-pointer"
-                                  title={isAr ? 'تسوية العهدة بمصروفات ومستندات' : 'Liquidate custody with expense bills'}
-                                >
-                                  {isAr ? 'تسوية فواتير' : 'Settle Bills'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenSettleCustody(c.workerId, 'cash_return', c.id)}
-                                  className="px-2.5 py-1 bg-amber-100/70 hover:bg-amber-200/80 text-amber-950 rounded-lg text-[11px] font-bold border border-amber-300 transition cursor-pointer"
-                                  title={isAr ? 'رد نقدية للخزينة' : 'Return cash to safe'}
-                                >
-                                  {isAr ? 'رد نقدية' : 'Return Cash'}
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setEditModal({ isOpen: true, item: c })}
-                              className="p-1 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded transition cursor-pointer"
-                              title={isAr ? 'تعديل بيانات العهدة والمستندات' : 'Edit custody details & attachments'}
-                            >
-                              <Edit className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const rec = custodyRecords.find((r) => r.workerId === c.workerId);
-                                if (rec) setSelectedRecord(rec);
-                              }}
-                              className="p-1 text-slate-400 hover:text-slate-700 rounded transition cursor-pointer"
-                              title={isAr ? 'عرض كشف الحركات' : 'View History'}
-                            >
-                              <Eye className="h-4 w-4" />
-                            </button>
+                            <RowActionMenu
+                              isAr={isAr}
+                              items={[
+                                {
+                                  key: 'settle_bills',
+                                  label: isAr ? 'تسوية فواتير' : 'Settle Bills',
+                                  icon: Wallet,
+                                  tone: 'warning',
+                                  hidden: isSettled,
+                                  onClick: () => handleOpenSettleCustody(c.workerId, 'expense_bill', c.id),
+                                },
+                                {
+                                  key: 'return_cash',
+                                  label: isAr ? 'رد نقدية' : 'Return Cash',
+                                  icon: Wallet,
+                                  tone: 'warning',
+                                  hidden: isSettled,
+                                  onClick: () => handleOpenSettleCustody(c.workerId, 'cash_return', c.id),
+                                },
+                                {
+                                  key: 'edit',
+                                  label: isAr ? 'تعديل بيانات العهدة' : 'Edit Custody',
+                                  icon: Edit,
+                                  tone: 'info',
+                                  dividerBefore: !isSettled,
+                                  onClick: () => setEditModal({ isOpen: true, item: c }),
+                                },
+                                {
+                                  key: 'history',
+                                  label: isAr ? 'عرض كشف الحركات' : 'View History',
+                                  icon: Eye,
+                                  onClick: () => {
+                                    const rec = custodyRecords.find((r) => r.workerId === c.workerId);
+                                    if (rec) setSelectedRecord(rec);
+                                  },
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -2808,36 +2799,33 @@ export default function CustodiesAdvancesMaster({
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-1.5">
-                            {/* Resume / Finalize button */}
-                            <button
-                              type="button"
-                              onClick={() => handleResumeDraft(d)}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-xs flex items-center gap-1"
-                              title={isAr ? 'استكمال الإجراء واعتماد الصرف' : 'Resume & Finalize Disbursement'}
-                            >
-                              <Edit className="h-3 w-3" />
-                              <span>{isAr ? 'استكمال / صرف' : 'Resume'}</span>
-                            </button>
-
-                            {/* Direct Print acknowledgment */}
-                            <button
-                              type="button"
-                              onClick={() => handleDirectPrintDraft(d)}
-                              className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg border border-slate-200 transition cursor-pointer"
-                              title={isAr ? 'طباعة إقرار الاستلام والتعهد' : 'Print acknowledgment form'}
-                            >
-                              <Printer className="h-3.5 w-3.5" />
-                            </button>
-
-                            {/* Delete draft */}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDraft(d.id)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200 transition cursor-pointer"
-                              title={isAr ? 'حذف المسودة' : 'Delete Draft'}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            <RowActionMenu
+                              isAr={isAr}
+                              items={[
+                                {
+                                  key: 'resume',
+                                  label: isAr ? 'استكمال / صرف' : 'Resume & Finalize',
+                                  icon: Edit,
+                                  tone: 'success',
+                                  onClick: () => handleResumeDraft(d),
+                                },
+                                {
+                                  key: 'print',
+                                  label: isAr ? 'طباعة إقرار الاستلام' : 'Print Acknowledgment',
+                                  icon: Printer,
+                                  tone: 'warning',
+                                  onClick: () => handleDirectPrintDraft(d),
+                                },
+                                {
+                                  key: 'delete',
+                                  label: isAr ? 'حذف المسودة' : 'Delete Draft',
+                                  icon: Trash2,
+                                  tone: 'danger',
+                                  dividerBefore: true,
+                                  onClick: () => handleDeleteDraft(d.id),
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>
