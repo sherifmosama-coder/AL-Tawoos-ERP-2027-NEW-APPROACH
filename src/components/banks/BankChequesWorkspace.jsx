@@ -883,6 +883,16 @@ export default function BankChequesWorkspace({
             size: ${templateDraft.pageWidthIn}in ${templateDraft.pageHeightIn}in;
             margin: 0;
           }
+          html,
+          body {
+            width: ${templateDraft.pageWidthIn}in !important;
+            height: ${templateDraft.pageHeightIn}in !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: hidden !important;
+            background: transparent !important;
+          }
           body * {
             visibility: hidden !important;
           }
@@ -891,7 +901,7 @@ export default function BankChequesWorkspace({
             visibility: visible !important;
           }
           .cheque-print-sheet {
-            position: fixed !important;
+            position: absolute !important;
             left: 0 !important;
             top: 0 !important;
             margin: 0 !important;
@@ -899,6 +909,11 @@ export default function BankChequesWorkspace({
             box-shadow: none !important;
             background: transparent !important;
             zoom: 1 !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+            page-break-after: avoid !important;
+            break-after: avoid !important;
+            transform-origin: top left !important;
             transform: translate(${templateDraft.offsetXMm || 0}mm, ${templateDraft.offsetYMm || 0}mm) scale(${
         (templateDraft.scalePercent || 100) / 100
       }) !important;
