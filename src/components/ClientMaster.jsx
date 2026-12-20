@@ -1143,6 +1143,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
         });
       } catch (err) {
         console.error('Error processing attachment:', err);
+        showAlert({
+          title: isAr ? 'تعذر إرفاق الملف' : 'Attachment Failed',
+          message: err?.message || (isAr ? 'حدث خطأ أثناء معالجة الملف.' : 'Failed to process file.'),
+          variant: 'error',
+        });
       }
     }
     setFormData({ ...formData, attachments: newAttachments });

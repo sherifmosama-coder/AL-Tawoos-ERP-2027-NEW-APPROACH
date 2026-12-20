@@ -3228,8 +3228,15 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                   sessionLabel={isAr ? 'إرفاق مستند سداد المورد' : 'Supplier Payment Slip'}
                   currentUser={currentUser}
                   onFileSelect={async (file) => {
-                    const data = await fileToDataUrl(file);
-                    if (data) setPaymentAttachment(data);
+                    try {
+                      const data = await fileToDataUrl(file);
+                      if (data) setPaymentAttachment(data);
+                    } catch (err) {
+                      showAlert(
+                        isAr ? 'تعذر إرفاق الملف' : 'Attachment Failed',
+                        err?.message || (isAr ? 'حدث خطأ أثناء معالجة الملف.' : 'Failed to process file.')
+                      );
+                    }
                   }}
                   className="min-w-[130px]"
                 />
