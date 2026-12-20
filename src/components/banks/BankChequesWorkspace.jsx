@@ -1603,6 +1603,43 @@ export default function BankChequesWorkspace({
               </div>
             </div>
 
+            {/* Printer & Window Setup Notes (persisted per bank in system_config/bank_configuration) */}
+            {(canCalibrate || String(templateDraft.setupNotes || '').trim()) && (
+              <div className="space-y-1">
+                <label className="flex items-center justify-between text-[10px] font-bold text-slate-500">
+                  <span>
+                    {isAr
+                      ? `ملاحظات إعداد نافذة الطباعة (${templateDraft.bankGroup})`
+                      : `Print Window Setup Notes (${templateDraft.bankGroup})`}
+                  </span>
+                  {canCalibrate && (
+                    <span className="text-[10px] font-normal text-slate-400">
+                      {isAr ? 'تُحفظ مع زر «حفظ»' : 'Saved with “Save”'}
+                    </span>
+                  )}
+                </label>
+                {canCalibrate ? (
+                  <textarea
+                    rows={2}
+                    value={templateDraft.setupNotes || ''}
+                    onChange={(e) =>
+                      setTemplateDraft((p) => ({ ...p, setupNotes: e.target.value }))
+                    }
+                    placeholder={
+                      isAr
+                        ? 'مثال: الطابعة • الدرج • اتجاه الورقة (Landscape) • الهوامش (None) • المقياس (100%)'
+                        : 'e.g. Printer name • Tray • Orientation (Landscape) • Margins (None) • Scale (100%)'
+                    }
+                    className="w-full text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white focus:border-indigo-400 focus:outline-none resize-y text-slate-700"
+                  />
+                ) : (
+                  <div className="w-full text-xs border border-amber-200 bg-amber-50/70 rounded-xl px-3 py-2 text-amber-900 whitespace-pre-wrap leading-relaxed">
+                    {templateDraft.setupNotes}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {canPrintCheque && (
                 <button

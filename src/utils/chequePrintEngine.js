@@ -151,6 +151,7 @@ export function resolveChequePrintTemplate(bankGroup = 'QNB', savedTemplates = {
       offsetXMm: saved?.offsetXMm ?? base.offsetXMm,
       offsetYMm: saved?.offsetYMm ?? base.offsetYMm,
       scalePercent: saved?.scalePercent ?? base.scalePercent,
+      setupNotes: typeof saved?.setupNotes === 'string' ? saved.setupNotes : '',
       fields: structuredCloneCompat(base.fields),
     };
   }
@@ -165,6 +166,7 @@ export function resolveChequePrintTemplate(bankGroup = 'QNB', savedTemplates = {
     ...base,
     ...saved,
     bankGroup: key,
+    setupNotes: typeof saved?.setupNotes === 'string' ? saved.setupNotes : '',
     fields: mergedFields,
   };
 }
