@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import RowActionMenu from './RowActionMenu';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import {
   Users,
@@ -3083,13 +3084,16 @@ export default function CustodiesAdvancesMaster({
                 <label className="block font-bold text-slate-700 mb-1">
                   {isAr ? 'المستندات المؤيدة الإضافية (طلب صرف، فواتير أولية):' : 'Additional Supporting Documents (Request form, initial quote):'}
                 </label>
-                <label className="flex items-center justify-center gap-1.5 p-3 border-2 border-dashed border-slate-300 rounded-xl hover:bg-slate-50 transition cursor-pointer">
-                  <Upload className="h-4 w-4 text-slate-400" />
-                  <span className="text-slate-600 font-bold">
-                    {isAr ? 'إرفاق صور أو ملفات PDF' : 'Attach receipt images or PDFs'}
-                  </span>
-                  <input type="file" multiple accept="image/*,application/pdf" onChange={(e) => handleFileUpload(e, setIssueAttachments)} className="hidden" />
-                </label>
+                <SplitUploadQrButton
+                  isAr={isAr}
+                  multiple
+                  accept="image/*,application/pdf"
+                  label={isAr ? 'إرفاق صور أو ملفات PDF' : 'Attach Images or PDFs'}
+                  sessionLabel={isAr ? 'مرفقات صرف العهدة' : 'Custody Issue Attachments'}
+                  currentUser={currentUser}
+                  onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } }, setIssueAttachments)}
+                  className="w-full"
+                />
                 {issueAttachments.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-2">
                     {issueAttachments.map((a, i) => (
@@ -3846,13 +3850,17 @@ export default function CustodiesAdvancesMaster({
                 <label className="block font-bold text-slate-700 mb-1">
                   {isAr ? 'الفواتير الضريبية وإيصالات الصرف المؤيدة:' : 'Tax Invoices & Expense Receipts:'}
                 </label>
-                <label className="flex items-center justify-center gap-1.5 p-3 border-2 border-dashed border-slate-300 rounded-xl hover:bg-slate-50 transition cursor-pointer">
-                  <Upload className="h-4 w-4 text-slate-400" />
-                  <span className="text-slate-600 font-bold">
-                    {isAr ? 'إرفاق صور وفواتير ضريبية (PNG, JPG, PDF)' : 'Attach invoice scans & receipts'}
-                  </span>
-                  <input type="file" multiple accept="image/*,application/pdf" onChange={(e) => handleFileUpload(e, setCustodySettleAttachments)} className="hidden" />
-                </label>
+                <SplitUploadQrButton
+                  isAr={isAr}
+                  variant="amber"
+                  multiple
+                  accept="image/*,application/pdf"
+                  label={isAr ? 'إرفاق صور وفواتير ضريبية' : 'Attach Invoices & Receipts'}
+                  sessionLabel={isAr ? 'فواتير تسوية العهدة' : 'Custody Settlement Invoices'}
+                  currentUser={currentUser}
+                  onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } }, setCustodySettleAttachments)}
+                  className="w-full"
+                />
                 {custodySettleAttachments.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-2">
                     {custodySettleAttachments.map((a, i) => (

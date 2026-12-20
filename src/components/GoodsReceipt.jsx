@@ -59,6 +59,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import RowActionMenu from './RowActionMenu';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { RowCommentButton, useRecordComments } from './comments';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
@@ -3681,20 +3682,16 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
               {!isReadOnly && (
                 <div className="p-3 border-2 border-dashed border-purple-200 rounded-xl bg-purple-50/30 text-center space-y-1.5">
-                  <label
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-white border border-purple-300 rounded-xl text-xs font-bold text-purple-900 hover:bg-purple-50 cursor-pointer transition"
-                    title={isAr ? 'يدعم صور الفواتير وإيصالات الاستلام ووثائق PDF' : 'Supports PDF & Images synced to General Ledger'}
-                  >
-                    <UploadCloud className="h-4 w-4" />
-                    <span>{isAr ? 'رفع مرفقات' : 'Upload Attachments'}</span>
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*,application/pdf"
-                      onChange={handleFilesSelected}
-                      className="hidden"
-                    />
-                  </label>
+                  <SplitUploadQrButton
+                    isAr={isAr}
+                    multiple
+                    accept="image/*,application/pdf"
+                    label={isAr ? 'رفع مرفقات' : 'Upload Attachments'}
+                    sessionLabel={isAr ? 'مرفقات إذن الاستلام (GRN)' : 'GRN Attachments'}
+                    currentUser={currentUser}
+                    onFilesSelect={(files) => handleFilesSelected({ target: { files, value: '' } })}
+                    className="min-w-[180px]"
+                  />
                 </div>
               )}
 
@@ -3956,16 +3953,17 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                   {isAr ? 'يدعم الصور، ملفات PDF، الفواتير الممسوحة، وأذون التسليم' : 'Supports PDF, images, scanned delivery notes, COA...'}
                 </span>
               </div>
-              <label className="inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs">
-                <Plus className="h-3.5 w-3.5" />
-                <span>{isAr ? 'تحديد ملفات من الجهاز' : 'Browse Files'}</span>
-                <input
-                  type="file"
-                  multiple
-                  onChange={handleFilesSelected}
-                  className="hidden"
-                />
-              </label>
+              <SplitUploadQrButton
+                isAr={isAr}
+                variant="primary"
+                multiple
+                accept="image/*,application/pdf"
+                label={isAr ? 'تحديد ملفات من الجهاز' : 'Browse Files'}
+                sessionLabel={isAr ? 'مرفقات إذن الاستلام (GRN)' : 'GRN Attachments'}
+                currentUser={currentUser}
+                onFilesSelect={(files) => handleFilesSelected({ target: { files, value: '' } })}
+                className="min-w-[190px]"
+              />
             </div>
 
             {/* Staged Attachments List */}

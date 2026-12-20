@@ -57,6 +57,7 @@ import ClientReceivablesSubTab from './ClientReceivablesSubTab';
 import SupplierPaymentsAllocationModal from './SupplierPaymentsAllocationModal';
 import PeacockLoader from './PeacockLoader';
 import RowActionMenu from './RowActionMenu';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { RowCommentButton, useRecordComments } from './comments';
 import { useNotification } from '../context/NotificationContext';
 import { sortBankAccountsCurrentNonCpsFirst } from '../utils/bankEngine';
@@ -3219,20 +3220,19 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       : 'Attach Transfer Slip / Cheque / Receipt (Optional)'}
                   </span>
                 </div>
-                <label className="px-3 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg font-bold text-slate-700 cursor-pointer transition">
-                  <span>{isAr ? 'اختيار ملف' : 'Upload'}</span>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      const data = await fileToDataUrl(file);
-                      if (data) setPaymentAttachment(data);
-                    }}
-                  />
-                </label>
+                <SplitUploadQrButton
+                  isAr={isAr}
+                  size="sm"
+                  accept="image/*,.pdf"
+                  label={isAr ? 'اختيار ملف' : 'Upload'}
+                  sessionLabel={isAr ? 'إرفاق مستند سداد المورد' : 'Supplier Payment Slip'}
+                  currentUser={currentUser}
+                  onFileSelect={async (file) => {
+                    const data = await fileToDataUrl(file);
+                    if (data) setPaymentAttachment(data);
+                  }}
+                  className="min-w-[130px]"
+                />
               </div>
 
               {/* Modal Footer Buttons */}

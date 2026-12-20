@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db, fileToDataUrl, openBase64Document } from '../firebase';
@@ -4772,22 +4773,22 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                       {isAr ? 'مستندات وعقود العميل' : 'Client Documents & Contracts'}
                     </h4>
 
-                    <label className="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-6 flex flex-col items-center justify-center cursor-pointer bg-slate-50 hover:bg-blue-50/50 transition">
-                      <UploadCloud className="w-8 h-8 text-slate-400 mb-2" />
-                      <span className="text-xs font-bold text-slate-700">
-                        {isAr ? 'انقر أو اسحب ملفات المستندات للرفع' : 'Click or drag documents to upload'}
-                      </span>
-                      <span className="text-[11px] text-slate-400 mt-1">
-                        PDF, PNG, JPG {isAr ? 'بحد أقصى' : 'up to'} 5MB
-                      </span>
-                      <input
-                        type="file"
+                    <div className="border-2 border-dashed border-slate-300 rounded-2xl p-6 flex flex-col items-center justify-center bg-slate-50 gap-2.5 text-center">
+                      <SplitUploadQrButton
+                        isAr={isAr}
+                        variant="primary"
                         multiple
                         accept="image/*,.pdf"
-                        onChange={handleFileUpload}
-                        className="hidden"
+                        label={isAr ? 'رفع مستندات وعقود العميل' : 'Upload Client Documents'}
+                        sessionLabel={isAr ? 'مستندات وعقود العميل' : 'Client Documents & Contracts'}
+                        currentUser={currentUser}
+                        onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } })}
+                        className="min-w-[230px]"
                       />
-                    </label>
+                      <span className="text-[11px] text-slate-400">
+                        PDF, PNG, JPG
+                      </span>
+                    </div>
                   </div>
 
                   {/* Uploaded Attachments List */}

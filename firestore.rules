@@ -1222,5 +1222,36 @@ service cloud.firestore {
       allow create, update: if false;
       allow delete: if isGeneralAdmin();
     }
+
+    match /mobile_upload_sessions/{sessionId} {
+      function isValidMobileUploadSession(data) {
+        return data is map &&
+          data.keys().hasOnly([
+            'sessionId',
+            'label',
+            'accept',
+            'multiple',
+            'files',
+            'createdBy',
+            'createdAt',
+            'updatedAt',
+            'expiresAt'
+          ]) &&
+          isValidOptionalStringOrNull(data, 'sessionId', 1, 128) &&
+          (!('sessionId' in data) || data.sessionId == null || data.sessionId == sessionId) &&
+          isValidOptionalStringOrNull(data, 'label', 0, 200) &&
+          isValidOptionalStringOrNull(data, 'accept', 0, 200) &&
+          isValidOptionalBool(data, 'multiple') &&
+          'files' in data &&
+          isValidList(data.files, 10) &&
+          isValidOptionalStringOrNull(data, 'createdBy', 0, 128) &&
+          isValidOptionalTimestampOrIso(data, 'createdAt') &&
+          isValidOptionalTimestampOrIso(data, 'updatedAt') &&
+          isValidOptionalTimestampOrIso(data, 'expiresAt');
+      }
+
+      allow read, delete: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidMobileUploadSession(request.resource.data);
+    }
   }
 }

@@ -114,6 +114,7 @@ import DuesTrackingMaster from './components/DuesTrackingMaster';
 import FinanceUpcomingView from './components/FinanceUpcomingView';
 import AdminControlPanel from './components/AdminControlPanel';
 import ScopedPermissionMatrixModal from './components/ScopedPermissionMatrixModal';
+import MobileUploadCaptureScreen from './components/MobileUploadCaptureScreen';
 import FirebaseQuotaModal from './components/FirebaseQuotaModal';
 import { clearFirebaseQuotaCache, CLIENT_QUOTA_TTL_MS, fetchFirebaseQuotaSnapshot, getCachedFirebaseQuotaSnapshot } from './utils/firebaseQuotaClient';
 import { setActiveQuotaModuleContext } from './utils/firebaseQuotaTelemetry';
@@ -1182,6 +1183,28 @@ export default function App() {
   };
 
   // Scoped Permissions Matrix Modal State
+  const [mobileUploadSessionId, setMobileUploadSessionId] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const parsed = parseHashLocation(window.location.hash || '');
+    if (parsed.tab === 'mobile_upload') {
+      return parsed.params.get('sessionId') || '';
+    }
+    return '';
+  });
+
+  useEffect(() => {
+    const syncMobUpload = () => {
+      const parsed = parseHashLocation(window.location.hash || '');
+      if (parsed.tab === 'mobile_upload') {
+        setMobileUploadSessionId(parsed.params.get('sessionId') || '');
+      } else {
+        setMobileUploadSessionId('');
+      }
+    };
+    window.addEventListener('hashchange', syncMobUpload);
+    return () => window.removeEventListener('hashchange', syncMobUpload);
+  }, []);
+
   const [scopedMatrixModal, setScopedMatrixModal] = useState({
     isOpen: false,
     scopeType: 'module',
@@ -2263,6 +2286,20 @@ export default function App() {
           </div>
         </main>
       </div>
+
+      {/* Universal Mobile Camera Relay Overlay (#mobile_upload?sessionId=...) */}
+      {mobileUploadSessionId && (
+        <MobileUploadCaptureScreen
+          sessionId={mobileUploadSessionId}
+          isAr={isAr}
+          onClose={() => {
+            setMobileUploadSessionId('');
+            if (typeof window !== 'undefined' && window.location.hash.includes('mobile_upload')) {
+              window.location.hash = '#landing';
+            }
+          }}
+        />
+      )}
 
       {/* Global Scoped Permissions Matrix Modal */}
       <ScopedPermissionMatrixModal

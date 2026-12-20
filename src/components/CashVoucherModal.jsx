@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import {
   X,
@@ -2158,18 +2159,17 @@ export default function CashVoucherModal({
                 {isAr ? 'المرفقات والمستندات المؤيدة (صور / PDF):' : 'Supporting Attachments (Images / PDF):'}
               </label>
               <div className="flex items-center gap-3">
-                <label className="flex items-center gap-1.5 px-3 py-2 border-2 border-dashed border-slate-300 rounded-xl hover:bg-slate-50 transition cursor-pointer text-slate-600 font-bold text-xs">
-                  <Upload className="h-4 w-4 text-slate-400" />
-                  <span>{isUploading ? (isAr ? 'جاري التحميل...' : 'Uploading...') : (isAr ? 'إرفاق ملفات' : 'Attach Files')}</span>
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/*,application/pdf"
-                    onChange={handleFileUpload}
-                    className="hidden"
-                    disabled={isUploading}
-                  />
-                </label>
+                <SplitUploadQrButton
+                  isAr={isAr}
+                  multiple
+                  accept="image/*,application/pdf"
+                  isUploading={isUploading}
+                  label={isAr ? 'إرفاق ملفات' : 'Attach Files'}
+                  sessionLabel={isAr ? 'مرفقات إذن الخزينة' : 'Cash Voucher Attachments'}
+                  currentUser={currentUser}
+                  onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } })}
+                  className="min-w-[175px]"
+                />
                 <span className="text-[11px] text-slate-400">
                   {attachments.length} {isAr ? 'ملف مرفق' : 'files attached'}
                 </span>

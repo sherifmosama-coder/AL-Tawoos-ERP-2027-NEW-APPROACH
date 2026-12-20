@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import { db, functions, fileToDataUrl } from '../firebase';
@@ -2378,20 +2379,20 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               </button>
             </div>
 
-            <label className="p-4 border-2 border-dashed border-indigo-200 hover:border-indigo-400 rounded-2xl bg-indigo-50/40 flex flex-col items-center justify-center gap-1 cursor-pointer transition">
-              <UploadCloud className="h-6 w-6 text-indigo-600" />
-              <span className="text-xs font-bold text-indigo-900">
-                {isAr ? 'انقر لرفع صور أوراق الجرد الموقعة أو ملفات PDF' : 'Upload signed physical count sheets (Images/PDFs)'}
-              </span>
-              <span className="text-[10px] text-slate-400">JPG, PNG, PDF</span>
-              <input
-                type="file"
+            <div className="p-4 border-2 border-dashed border-indigo-200 rounded-2xl bg-indigo-50/40 flex flex-col items-center justify-center gap-2 text-center">
+              <SplitUploadQrButton
+                isAr={isAr}
+                variant="primary"
                 multiple
                 accept="image/*,application/pdf"
-                onChange={(e) => handleUploadAttachment(e, showAttachmentModal)}
-                className="sr-only"
+                label={isAr ? 'رفع صور أوراق الجرد / PDF' : 'Upload Count Sheets / PDF'}
+                sessionLabel={isAr ? 'أوراق الجرد الموقعة' : 'Signed Stock Count Sheets'}
+                currentUser={currentUser}
+                onFilesSelect={(files) => handleUploadAttachment({ target: { files, value: '' } }, showAttachmentModal)}
+                className="min-w-[230px]"
               />
-            </label>
+              <span className="text-[10px] text-slate-400">JPG, PNG, PDF</span>
+            </div>
 
             <div className="space-y-2 max-h-60 overflow-y-auto text-xs">
               {showAttachmentModal.attachments?.length === 0 ? (

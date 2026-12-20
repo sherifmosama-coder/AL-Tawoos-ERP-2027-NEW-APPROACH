@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import SplitUploadQrButton from '../SplitUploadQrButton';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -1605,18 +1606,17 @@ export default function BankTransactionModal({
                       <Paperclip className="h-3.5 w-3.5 text-blue-600" />
                       <span>{isAr ? 'المستندات والمرفقات (صور / PDF):' : 'Supporting Attachments (Image / PDF):'}</span>
                     </label>
-                    <label className="flex flex-col items-center justify-center px-3 py-3 rounded-xl border-2 border-dashed border-blue-200 bg-blue-50/40 hover:bg-blue-50 text-blue-800 font-bold text-xs cursor-pointer transition text-center">
-                      <Paperclip className="h-4 w-4 mb-1 text-blue-600" />
-                      <span>{isUploading ? (isAr ? 'جاري التحميل...' : 'Uploading...') : (isAr ? 'اضغط لإرفاق صورة الشيك أو الإشعار' : 'Click to attach cheque / bank slip')}</span>
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/*,.pdf"
-                        onChange={handleUploadFiles}
-                        disabled={isUploading}
-                        className="hidden"
-                      />
-                    </label>
+                    <SplitUploadQrButton
+                      isAr={isAr}
+                      multiple
+                      accept="image/*,.pdf"
+                      isUploading={isUploading}
+                      label={isAr ? 'إرفاق صورة الشيك أو الإشعار' : 'Attach Cheque / Bank Slip'}
+                      sessionLabel={isAr ? 'مرفقات الحركة البنكية' : 'Bank Transaction Attachments'}
+                      currentUser={currentUser}
+                      onFilesSelect={(files) => handleUploadFiles({ target: { files, value: '' } })}
+                      className="w-full"
+                    />
                     {uploadError && <p className="text-[11px] font-bold text-rose-600 mt-1">{uploadError}</p>}
                   </div>
 

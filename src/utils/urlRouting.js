@@ -48,6 +48,7 @@ export const TAB_ALLOWED_PARAMS = {
   ob_suppliers: ['recordId', 'highlight', 'mobileCount'],
   ob_staff_custodies: ['recordId', 'highlight', 'mobileCount'],
   ob_balance_sheet: ['recordId', 'highlight', 'mobileCount'],
+  mobile_upload: ['sessionId'],
 };
 
 const DEFAULT_ALLOWED_PARAMS = ['highlight'];

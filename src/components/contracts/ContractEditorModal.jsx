@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import SplitUploadQrButton from '../SplitUploadQrButton';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -1175,22 +1176,21 @@ export default function ContractEditorModal({
               </div>
             )}
 
-            <label className="border-2 border-dashed border-slate-300 hover:border-amber-500 rounded-2xl p-5 flex flex-col items-center justify-center cursor-pointer bg-white hover:bg-amber-50/30 transition">
-              <UploadCloud className="w-7 h-7 text-slate-400 mb-1.5" />
-              <span className="text-xs font-bold text-slate-700">
-                {isAr ? 'انقر لاختيار ملفات العقد أو اسحبها هنا' : 'Click to upload contract scans or PDFs'}
-              </span>
-              <span className="text-[10px] text-slate-400 mt-0.5">
-                PDF, PNG, JPG ({isAr ? 'الحد الأقصى للملف الواحد 800 كيلوبايت' : 'Max 800 KB per file'})
-              </span>
-              <input
-                type="file"
+            <div className="border-2 border-dashed border-slate-300 rounded-2xl p-5 flex flex-col items-center justify-center bg-white gap-2 text-center">
+              <SplitUploadQrButton
+                isAr={isAr}
+                variant="amber"
                 multiple
                 accept="image/*,.pdf"
-                onChange={handleFileUpload}
-                className="hidden"
+                label={isAr ? 'رفع ملفات العقد' : 'Upload Contract Scans'}
+                sessionLabel={isAr ? 'مرفقات العقد' : 'Contract Attachments'}
+                onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } })}
+                className="min-w-[210px]"
               />
-            </label>
+              <span className="text-[10px] text-slate-400">
+                PDF, PNG, JPG
+              </span>
+            </div>
 
             {(form.attachments || []).length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

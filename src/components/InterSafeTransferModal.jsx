@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import {
   X,
@@ -518,17 +519,17 @@ export default function InterSafeTransferModal({
                 <Paperclip className="h-3.5 w-3.5 text-slate-400" />
                 <span>{isAr ? 'مستندات داعمة / إذن تحويل داخلي:' : 'Supporting Documents / Transfer Slip:'}</span>
               </label>
-              <label className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer flex items-center gap-1">
-                <Upload className="h-3.5 w-3.5" />
-                <span>{isAr ? 'رفع مستند' : 'Upload File'}</span>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,application/pdf"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-              </label>
+              <SplitUploadQrButton
+                isAr={isAr}
+                size="sm"
+                multiple
+                accept="image/*,application/pdf"
+                label={isAr ? 'رفع مستند' : 'Upload File'}
+                sessionLabel={isAr ? 'مرفقات التحويل بين الخزن' : 'Inter-Safe Transfer Slip'}
+                currentUser={currentUser}
+                onFilesSelect={(files) => handleFileChange({ target: { files, value: '' } })}
+                className="min-w-[140px]"
+              />
             </div>
 
             {attachments.length > 0 && (

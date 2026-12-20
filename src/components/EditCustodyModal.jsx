@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import {
   X,
@@ -286,16 +287,17 @@ export default function EditCustodyModal({
                 <ShieldCheck className="h-4 w-4 text-indigo-700" />
                 <span>{isAr ? 'إقرار الاستلام والتعهد الموقع من المستفيد:' : 'Signed Beneficiary Acknowledgment:'}</span>
               </span>
-              <label className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-[11px] font-bold cursor-pointer transition flex items-center gap-1">
-                <Upload className="h-3 w-3" />
-                <span>{signedDocument ? (isAr ? 'استبدال الإقرار' : 'Replace Signed Doc') : (isAr ? 'رفع الإقرار الموقع' : 'Upload Signed Doc')}</span>
-                <input
-                  type="file"
-                  accept="image/*,application/pdf"
-                  onChange={handleSignedDocUpload}
-                  className="hidden"
-                />
-              </label>
+              <SplitUploadQrButton
+                isAr={isAr}
+                size="sm"
+                variant="primary"
+                accept="image/*,application/pdf"
+                label={signedDocument ? (isAr ? 'استبدال الإقرار' : 'Replace Signed Doc') : (isAr ? 'رفع الإقرار الموقع' : 'Upload Signed Doc')}
+                sessionLabel={isAr ? 'إقرار الاستلام الموقع' : 'Signed Custody Acknowledgment'}
+                currentUser={currentUser}
+                onFileSelect={(f) => handleSignedDocUpload({ target: { files: [f], value: '' } })}
+                className="min-w-[170px]"
+              />
             </div>
             {signedDocument ? (
               <div className="flex items-center justify-between p-2 bg-white rounded-lg border border-indigo-200 text-[11px]">
@@ -322,17 +324,17 @@ export default function EditCustodyModal({
               <label className="block font-bold text-slate-700">
                 {isAr ? 'المستندات المؤيدة الإضافية:' : 'Additional Supporting Attachments:'}
               </label>
-              <label className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer flex items-center gap-1">
-                <Upload className="h-3 w-3" />
-                <span>{isAr ? 'إرفاق ملفات' : 'Add Files'}</span>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,application/pdf"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-              </label>
+              <SplitUploadQrButton
+                isAr={isAr}
+                size="sm"
+                multiple
+                accept="image/*,application/pdf"
+                label={isAr ? 'إرفاق ملفات' : 'Add Files'}
+                sessionLabel={isAr ? 'مرفقات العهدة' : 'Custody Attachments'}
+                currentUser={currentUser}
+                onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } })}
+                className="min-w-[140px]"
+              />
             </div>
             {attachments.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
