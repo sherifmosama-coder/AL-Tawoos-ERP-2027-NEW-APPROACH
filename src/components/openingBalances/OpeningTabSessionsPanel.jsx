@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import {
   collection,
   doc,
+  getDocs,
   onSnapshot,
   query,
   where,
@@ -246,7 +247,30 @@ export default function OpeningTabSessionsPanel({
       const targetId = targetSes.isLegacySynthetic
         ? `OBSES-${tabId}-legacy-1`
         : targetSes.id;
-      const snapSum = summarizeSessionSnapshot(tabId, liveRows);
+
+      // Always read the freshest persisted live rows straight from Firestore (never rely on stale state)
+      const freshSnap = await getDocs(
+        query(collection(db, OPENING_RECORDS_COLLECTION), where('tabId', '==', tabId))
+      );
+      const freshLiveRows = freshSnap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter(isLiveOpeningRecord);
+
+      const snapSum = summarizeSessionSnapshot(tabId, freshLiveRows);
+
+      // Guard against accidentally submitting a completely empty/unsaved session!
+      if (snapSum.completedItems === 0 && overrideStatus === 'ready_for_review') {
+        showAlert({
+          title: isAr ? 'لا توجد إدخالات محفوظة بعد' : 'No Saved Non-Zero Entries Found',
+          message: isAr
+            ? 'يرجى إدخال القيم داخل النموذج بالأسفل ثم الضغط على زر «حفظ المسودة» أولاً قبل إرسال الجلسة للمراجعة.'
+            : 'Please enter values in the form below and click "Save Draft" first before submitting this session for review.',
+          variant: 'warning',
+        });
+        setSavingSession(false);
+        return;
+      }
+
       const nextStatus = overrideStatus || (targetSes.status === 'draft' ? 'in_progress' : targetSes.status);
       const batch = writeBatch(db);
       batch.set(
@@ -261,7 +285,7 @@ export default function OpeningTabSessionsPanel({
           mergeMode: targetSes.mergeMode || 'snapshot',
           status: nextStatus,
           notes: targetSes.notes || '',
-          rows: liveRows,
+          rows: freshLiveRows,
           summary: snapSum,
           isDeleted: false,
           ...(targetSes.isLegacySynthetic
@@ -293,11 +317,16 @@ export default function OpeningTabSessionsPanel({
       showToast(
         overrideStatus === 'ready_for_review'
           ? isAr
-            ? 'تم حفظ الجلسة وإرسالها لمراجعة المدير العام'
-            : 'Session saved & submitted for review'
+            ? `تم حفظ (${snapSum.completedItems}) إدخال وإرسال الجلسة للمراجعة`
+            : `Synced ${snapSum.completedItems} entries & submitted for review`
+          : snapSum.completedItems === 0
+          ? isAr
+            ? 'تمت مزامنة 0 إدخال غير صفري — تأكد من الضغط على «حفظ المسودة» بالأسفل أولاً'
+            : 'Synced 0 non-zero entries — click "Save Draft" inside the form below first'
           : isAr
-          ? `تم حفظ ${snapSum.completedItems} إدخال داخل الجلسة`
-          : `Synced ${snapSum.completedItems} non-zero entries to session`
+          ? `تم حفظ ${snapSum.completedItems} إدخال غير صفري داخل الجلسة`
+          : `Synced ${snapSum.completedItems} non-zero entries to session`,
+        snapSum.completedItems === 0 ? 'warning' : 'success'
       );
     } catch (err) {
       showAlert({
@@ -630,6 +659,15 @@ export default function OpeningTabSessionsPanel({
                 <span>{isAr ? 'إغلاق' : 'Close'}</span>
               </button>
             </div>
+          </div>
+
+          <div className="px-3.5 py-2 bg-amber-50/70 border-b border-amber-200/80 text-[11px] font-semibold text-amber-900 flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>
+              {isAr
+                ? '1) أدخل القيم بالأسفل واضغط «حفظ المسودة» داخل النموذج  ←  2) ثم اضغط «حفظ اللقطة بالجلسة» أو «إرسال للمراجعة» بالأعلى.'
+                : 'Step 1: Enter values below & click "Save Draft" inside the form  →  Step 2: Click "Sync to Session" or "Submit Review" above.'}
+            </span>
           </div>
 
           <div className="p-3">{children}</div>

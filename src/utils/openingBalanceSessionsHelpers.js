@@ -123,9 +123,17 @@ export function resolveRecordIdentityKey(tabId, rec = {}) {
 export function resolveRecordDisplayLabel(tabId, rec = {}, isAr = true) {
   switch (tabId) {
     case 'safes':
-      return String(isAr ? rec.safeNameAr || rec.safeName || rec.entityId || rec.id : rec.safeNameEn || rec.safeName || rec.entityId || rec.id);
+      return String(
+        isAr
+          ? rec.entityNameAr || rec.safeNameAr || rec.safeName || rec.entityNameEn || rec.entityId || rec.id
+          : rec.entityNameEn || rec.safeNameEn || rec.safeName || rec.entityNameAr || rec.entityId || rec.id
+      );
     case 'banks':
-      return String(rec.bankNameAr || rec.bankNameEn || rec.accountLabel || rec.entityId || rec.id);
+      return String(
+        isAr
+          ? rec.entityNameAr || rec.bankNameAr || rec.accountLabel || rec.entityNameEn || rec.bankNameEn || rec.entityId || rec.id
+          : rec.entityNameEn || rec.bankNameEn || rec.accountLabel || rec.entityNameAr || rec.bankNameAr || rec.entityId || rec.id
+      );
     case 'cheques':
       return `${rec.chequeSerial || rec.id} — ${rec.partnerName || ''}`.trim();
     case 'raw_materials':
