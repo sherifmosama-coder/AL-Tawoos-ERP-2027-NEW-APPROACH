@@ -1382,6 +1382,11 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         });
       } catch (err) {
         console.error('Error processing GRN attachment:', err);
+        showAlert({
+          title: isAr ? 'تعذر إرفاق الملف' : 'Attachment Failed',
+          message: err?.message || (isAr ? 'حدث خطأ أثناء معالجة الملف.' : 'Failed to process file.'),
+          variant: 'error',
+        });
       }
     }
     if (processed.length > 0) {
@@ -3962,7 +3967,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                 sessionLabel={isAr ? 'مرفقات إذن الاستلام (GRN)' : 'GRN Attachments'}
                 currentUser={currentUser}
                 onFilesSelect={(files) => handleFilesSelected({ target: { files, value: '' } })}
-                className="min-w-[190px]"
+                className="min-w-[225px]"
               />
             </div>
 

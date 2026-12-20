@@ -282,7 +282,7 @@ export default function SplitUploadQrButton({
         {/* 2/3 Direct Upload Trigger */}
         <label
           title={buttonTitle || resolvedLabel}
-          className={`flex-[2] min-w-0 inline-flex items-center justify-center gap-1.5 px-3 font-bold cursor-pointer transition ${
+          className={`flex-[2] min-w-0 inline-flex items-center justify-center gap-1.5 px-3.5 font-bold cursor-pointer transition ${
             theme.upload
           } ${busy ? 'pointer-events-none opacity-80' : ''}`}
         >
@@ -291,7 +291,7 @@ export default function SplitUploadQrButton({
           ) : (
             <Upload className="w-3.5 h-3.5 shrink-0" />
           )}
-          <span className="truncate">
+          <span className="whitespace-nowrap">
             {busy ? (isAr ? 'جاري الرفع...' : 'Uploading...') : resolvedLabel}
           </span>
           <input
