@@ -328,9 +328,12 @@ export default function OpeningBalancesHub({
 
   return (
     <div className="space-y-4">
-      {/* 1. Flat Cutover Equation Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 text-xs">
+      {/* 1. Temporary Cutover Equation Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 py-2.5 px-3 rounded-xl bg-amber-50/40 border border-dashed border-amber-300 text-xs">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 border border-dashed border-amber-400 text-amber-900 text-[10px] font-black">
+            {isAr ? 'وحدة مؤقتة • تجهيز الإطلاق' : 'Temporary • Cutover'}
+          </span>
           <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
             <Calendar className="w-3.5 h-3.5 text-brand-600" />
             <span className="text-slate-500">{isAr ? 'تاريخ القطع:' : 'Cutover:'}</span>

@@ -542,6 +542,7 @@ export default function LandingPage({
         {orderedModuleCards.map((card, cardIndex) => {
           const Icon = card.icon;
           const styling = getColorClasses(card.color);
+          const isTempModule = card.id === 'opening_balances';
           const isPermittedForUser =
             isGeneralAdmin ||
             (card.id === 'opening_balances' && canSeeOpeningBalances) ||
@@ -625,15 +626,21 @@ export default function LandingPage({
                   onSelectModule(card.id, effectiveDefaultTab);
                 }
               }}
-              className={`bg-white rounded-2xl border p-5 flex flex-col justify-between transition-all duration-200 shadow-2xs ${
+              className={`rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 shadow-2xs ${
+                isTempModule
+                  ? 'bg-amber-50/40 border-2 border-dashed border-amber-400/90 hover:border-amber-500 hover:bg-amber-50/70'
+                  : 'bg-white border'
+              } ${
                 isGeneralAdmin && isReorderMode
                   ? `cursor-grab active:cursor-grabbing ${
                       dragOverModuleId === card.id && draggedModuleId !== card.id
                         ? 'border-brand-500 ring-2 ring-brand-400/40 scale-[1.01]'
                         : draggedModuleId === card.id
                         ? 'border-brand-300 opacity-60'
-                        : 'border-brand-200 shadow-sm'
+                        : isTempModule ? '' : 'border-brand-200 shadow-sm'
                     }`
+                  : isTempModule
+                  ? `hover:shadow-md ${isAccessible ? 'cursor-pointer' : 'opacity-80'}`
                   : `border-slate-200 hover:shadow-md ${isAccessible ? `${styling.cardBorder} cursor-pointer` : 'opacity-80'}`
               } group`}
             >
@@ -641,9 +648,20 @@ export default function LandingPage({
                 {/* Top Row: Module Icon + Reorder Controls / Admin Permissions Shortcut */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <div className={`p-3 rounded-xl border ${styling.iconBg}`}>
+                    <div
+                      className={`p-3 rounded-xl border ${
+                        isTempModule
+                          ? 'bg-amber-100/80 text-amber-800 border-amber-300 border-dashed'
+                          : styling.iconBg
+                      }`}
+                    >
                       <Icon className="h-5 w-5" />
                     </div>
+                    {isTempModule && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-dashed border-amber-400 text-amber-900 text-[10px] font-black tracking-wide">
+                        {isAr ? 'مؤقت • تجهيز الإطلاق' : 'Temporary • Cutover'}
+                      </span>
+                    )}
                     {isGeneralAdmin && isReorderMode && (
                       <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-brand-50 border border-brand-200 text-brand-800 text-xs font-black">
                         <GripVertical className="h-3.5 w-3.5 text-brand-600" />

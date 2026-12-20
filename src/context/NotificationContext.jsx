@@ -27,8 +27,15 @@ export const NotificationProvider = ({ children }) => {
   const [alertDialog, setAlertDialog] = useState(null);
   const [promptDialog, setPromptDialog] = useState(null);
 
-  // 1. Toast Notification Manager
-  const showToast = useCallback(({ type = 'info', title = '', message = '', duration = 4000 }) => {
+  // 1. Toast Notification Manager (accepts object `{ type, title, message, duration }` OR plain string)
+  const showToast = useCallback((arg = {}, legacyType = 'success') => {
+    const opts =
+      typeof arg === 'string'
+        ? { type: legacyType || 'success', title: '', message: arg, duration: 4000 }
+        : arg || {};
+    const { type = 'info', title = '', message = '', duration = 4000 } = opts;
+    if (!String(message || '').trim() && !String(title || '').trim()) return null;
+
     const id = `toast-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
     const newToast = { id, type, title, message, duration };
 
