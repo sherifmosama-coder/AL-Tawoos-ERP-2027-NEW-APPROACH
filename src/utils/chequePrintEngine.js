@@ -32,7 +32,7 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     dateFormat: 'qnb_d_mmm_yyyy',
     firstBeneficiaryText: 'يصـــــرف للمستفيد الأول',
     crossingText: '//',
-    frameChar: '#',
+    frameChar: '',
     fields: {
       crossing: { xIn: 2.17, yIn: 0.0, widthIn: 0.87, fontSizePt: 64, fontWeight: '400', align: 'center', dir: 'ltr' },
       date: { xIn: 4.34, yIn: 0.54, widthIn: 1.95, fontSizePt: 14, fontWeight: '700', align: 'center', dir: 'ltr', letterSpacingPx: 0.5 },
@@ -55,7 +55,7 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     dateFormat: 'cib_digit_boxes',
     firstBeneficiaryText: 'يصرف للمستفيد الأول',
     crossingText: '//',
-    frameChar: '#',
+    frameChar: '',
     fields: {
       crossing: { xIn: 3.88, yIn: 0.0, widthIn: 0.74, fontSizePt: 48, fontWeight: '400', align: 'right', dir: 'ltr' },
       date: { xIn: 4.96, yIn: 0.08, widthIn: 1.28, fontSizePt: 15, fontWeight: '700', align: 'left', dir: 'ltr', boxGapPx: 5, groupGapPx: 9 },
@@ -78,7 +78,7 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     dateFormat: 'iso_slash',
     firstBeneficiaryText: 'يصرف للمستفيد الأول',
     crossingText: '//',
-    frameChar: '#',
+    frameChar: '',
     fields: {
       crossing: { xIn: 4.15, yIn: 0.0, widthIn: 0.6, fontSizePt: 48, fontWeight: '400', align: 'right', dir: 'ltr' },
       date: { xIn: 4.75, yIn: 0.35, widthIn: 1.68, fontSizePt: 14, fontWeight: '700', align: 'center', dir: 'ltr', letterSpacingPx: 0.5 },
@@ -101,7 +101,7 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     dateFormat: 'iso_slash',
     firstBeneficiaryText: 'يصرف للمستفيد الأول',
     crossingText: '//',
-    frameChar: '#',
+    frameChar: '',
     fields: {
       crossing: { xIn: 3.9, yIn: 0.0, widthIn: 0.75, fontSizePt: 48, fontWeight: '400', align: 'center', dir: 'ltr' },
       date: { xIn: 4.75, yIn: 0.35, widthIn: 1.6, fontSizePt: 14, fontWeight: '700', align: 'center', dir: 'ltr', letterSpacingPx: 0.5 },
@@ -124,7 +124,7 @@ export const DEFAULT_CHEQUE_PRINT_TEMPLATES = {
     dateFormat: 'dd_mm_yyyy_slash',
     firstBeneficiaryText: 'يصرف للمستفيد الأول',
     crossingText: '//',
-    frameChar: '#',
+    frameChar: '',
     fields: {
       crossing: { xIn: 3.9, yIn: 0.0, widthIn: 0.75, fontSizePt: 48, fontWeight: '400', align: 'center', dir: 'ltr' },
       date: { xIn: 4.75, yIn: 0.35, widthIn: 1.6, fontSizePt: 14, fontWeight: '700', align: 'center', dir: 'ltr', letterSpacingPx: 0.5 },
@@ -198,14 +198,14 @@ export function formatChequeDate(dateStr, formatKey = 'qnb_d_mmm_yyyy', isUndate
   return { text: `${yyyy}/${mm}/${dd}`, digits: [] };
 }
 
-export function formatChequeNumericAmount(amount, frameChar = '#') {
+export function formatChequeNumericAmount(amount, frameChar = '') {
   const num = Number(amount);
   if (!Number.isFinite(num) || num <= 0) return '';
   const formatted = num.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-  const wrap = frameChar === '' ? '' : String(frameChar || '#');
+  const wrap = frameChar ? String(frameChar) : '';
   return `${wrap}${formatted}${wrap}`;
 }
 

@@ -808,10 +808,7 @@ export default function BankChequesWorkspace({
       activeStudioCheque.payeeDisplayName || activeStudioCheque.partnerName
     ) ||
     '';
-  const effectiveNumericAmt = formatChequeNumericAmount(
-    activeStudioCheque.credit,
-    templateDraft.frameChar ?? '#'
-  );
+  const effectiveNumericAmt = formatChequeNumericAmount(activeStudioCheque.credit, '');
   const effectiveWordsAmt = formatChequeArabicWords(
     activeStudioCheque.credit,
     activeStudioCheque.currency || 'EGP',
