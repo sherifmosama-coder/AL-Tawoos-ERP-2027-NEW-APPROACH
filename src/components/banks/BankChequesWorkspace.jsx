@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Printer,
   Plus,
@@ -805,19 +806,19 @@ export default function BankChequesWorkspace({
 
   const selectedField = templateDraft.fields?.[selectedFieldKey] || {};
 
-  // Helper to render each interactive field on the 1:1 cheque canvas
-  const renderInteractiveField = (fieldKey, visible, contentNode) => {
+  // Helper to render each interactive field on the 1:1 cheque canvas (and zero-chrome print portal)
+  const renderInteractiveField = (fieldKey, visible, contentNode, forPrint = false) => {
     if (!visible) return null;
     const f = templateDraft.fields?.[fieldKey];
     if (!f) return null;
-    const isSelected = selectedFieldKey === fieldKey;
+    const isSelected = !forPrint && selectedFieldKey === fieldKey;
     const wIn = f.widthIn || FIELD_META[fieldKey]?.defaultW || 1.5;
 
     return (
       <div
         key={fieldKey}
         dir={f.dir || 'rtl'}
-        onPointerDown={(e) => startFieldInteraction(e, fieldKey, 'move')}
+        onPointerDown={forPrint ? undefined : (e) => startFieldInteraction(e, fieldKey, 'move')}
         style={{
           position: 'absolute',
           left: `${f.xIn}in`,
@@ -827,7 +828,7 @@ export default function BankChequesWorkspace({
           fontWeight: f.fontWeight || '700',
           textAlign: f.align || (f.dir === 'ltr' ? 'center' : 'right'),
           color: '#000',
-          cursor: canCalibrate ? 'move' : 'default',
+          cursor: !forPrint && canCalibrate ? 'move' : 'default',
           userSelect: 'none',
           lineHeight: fieldKey === 'crossing' ? 0.85 : fieldKey === 'amountWords' ? 1.35 : 1.15,
           letterSpacing:
@@ -837,18 +838,22 @@ export default function BankChequesWorkspace({
               ? `${f.letterSpacingPx}px`
               : undefined,
         }}
-        className={`group transition-shadow ${
-          canCalibrate && isSelected
-            ? 'cheque-field-selected ring-2 ring-indigo-600 bg-indigo-50/15 z-20'
-            : canCalibrate
-            ? 'cheque-field-hover hover:ring-1 hover:ring-indigo-400/70 z-10'
-            : 'z-10'
-        }`}
+        className={
+          forPrint
+            ? 'z-10'
+            : `group transition-shadow ${
+                canCalibrate && isSelected
+                  ? 'cheque-field-selected ring-2 ring-indigo-600 bg-indigo-50/15 z-20'
+                  : canCalibrate
+                  ? 'cheque-field-hover hover:ring-1 hover:ring-indigo-400/70 z-10'
+                  : 'z-10'
+              }`
+        }
       >
         {contentNode}
 
-        {/* Mouse handles (always hidden during print via .no-print-guide) */}
-        {canCalibrate && isSelected && (
+        {/* Mouse handles (only on interactive canvas) */}
+        {!forPrint && canCalibrate && isSelected && (
           <>
             {/* Left width handle */}
             <div
@@ -876,8 +881,12 @@ export default function BankChequesWorkspace({
 
   return (
     <div className="space-y-4">
-      {/* Print Isolation Stylesheet */}
-      <style>{`
+      {/* Print Isolation Stylesheet (body portal guarantees exactly 1 page & zero clipping) */}
+      {viewMode === 'studio' && (
+        <style>{`
+        .cheque-print-portal {
+          display: none;
+        }
         @media print {
           @page {
             size: ${templateDraft.pageWidthIn}in ${templateDraft.pageHeightIn}in;
@@ -893,22 +902,21 @@ export default function BankChequesWorkspace({
             overflow: hidden !important;
             background: transparent !important;
           }
-          body * {
-            visibility: hidden !important;
+          body > *:not(.cheque-print-portal) {
+            display: none !important;
           }
-          .cheque-print-sheet,
-          .cheque-print-sheet * {
-            visibility: visible !important;
-          }
-          .cheque-print-sheet {
+          .cheque-print-portal {
+            display: block !important;
             position: absolute !important;
             left: 0 !important;
             top: 0 !important;
+            width: ${templateDraft.pageWidthIn}in !important;
+            height: ${templateDraft.pageHeightIn}in !important;
             margin: 0 !important;
             border: none !important;
             box-shadow: none !important;
             background: transparent !important;
-            zoom: 1 !important;
+            overflow: hidden !important;
             page-break-inside: avoid !important;
             break-inside: avoid !important;
             page-break-after: avoid !important;
@@ -920,18 +928,73 @@ export default function BankChequesWorkspace({
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
-          .cheque-field-selected,
-          .cheque-field-hover {
-            box-shadow: none !important;
-            --tw-ring-shadow: 0 0 #0000 !important;
-            outline: none !important;
-            background: transparent !important;
-          }
-          .no-print-guide {
-            display: none !important;
-          }
         }
       `}</style>
+      )}
+
+      {/* Isolated 1-Page Cheque Print Portal (direct child of document.body) */}
+      {typeof document !== 'undefined' &&
+        viewMode === 'studio' &&
+        createPortal(
+          <div
+            dir="ltr"
+            className="cheque-print-portal"
+            aria-hidden="true"
+            style={{
+              width: `${templateDraft.pageWidthIn}in`,
+              height: `${templateDraft.pageHeightIn}in`,
+              fontFamily: "'Tajawal', 'Cairo', 'Segoe UI', Tahoma, sans-serif",
+            }}
+          >
+            {renderInteractiveField(
+              'crossing',
+              studioOverrides.isCrossed,
+              <span>{templateDraft.crossingText || '//'}</span>,
+              true
+            )}
+            {renderInteractiveField(
+              'date',
+              !studioOverrides.isUndated,
+              templateDraft.dateFormat === 'cib_digit_boxes' &&
+                effectiveDateObj.digits.length === 8 ? (
+                <div className="inline-flex items-center" dir="ltr">
+                  {effectiveDateObj.digits.map((dg, idx) => (
+                    <span
+                      key={idx}
+                      style={{
+                        display: 'inline-block',
+                        marginRight:
+                          idx === 1 || idx === 3
+                            ? `${templateDraft.fields?.date?.groupGapPx ?? 9}px`
+                            : `${templateDraft.fields?.date?.boxGapPx ?? 5}px`,
+                      }}
+                    >
+                      {dg}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <span>{effectiveDateObj.text}</span>
+              ),
+              true
+            )}
+            {renderInteractiveField(
+              'firstBeneficiary',
+              studioOverrides.firstBeneficiaryOnly,
+              <span>{templateDraft.firstBeneficiaryText || 'يصرف للمستفيد الأول'}</span>,
+              true
+            )}
+            {renderInteractiveField('payee', true, <span>{effectivePayee}</span>, true)}
+            {renderInteractiveField(
+              'amountNum',
+              true,
+              <span style={{ fontVariantNumeric: 'tabular-nums' }}>{effectiveNumericAmt}</span>,
+              true
+            )}
+            {renderInteractiveField('amountWords', true, <span>{effectiveWordsAmt}</span>, true)}
+          </div>,
+          document.body
+        )}
 
       {/* Toast / Error Banners */}
       {toastMsg && (
