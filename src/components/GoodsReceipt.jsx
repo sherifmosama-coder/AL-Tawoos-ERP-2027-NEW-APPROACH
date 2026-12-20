@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos';
-import { db, functions } from '../firebase';
+import { db, functions, fileToDataUrl } from '../firebase';
 import {
   collection,
   onSnapshot,
@@ -1359,29 +1359,33 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     setActiveAttachmentPopover(null);
   };
 
-  const handleFilesSelected = (e) => {
+  const handleFilesSelected = async (e) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = '';
     if (files.length === 0) return;
 
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const newAttachment = {
+    const processed = [];
+    for (const file of files) {
+      try {
+        const res = await fileToDataUrl(file);
+        if (!res?.url) continue;
+        processed.push({
           id: `att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          fileName: file.name,
-          fileSize: (file.size / 1024).toFixed(1) + ' KB',
-          fileType: file.type || 'application/octet-stream',
-          dataUrl: reader.result,
+          fileName: res.name || file.name,
+          fileSize: res.size || (file.size / 1024).toFixed(1) + ' KB',
+          fileType: res.type || file.type || 'application/octet-stream',
+          dataUrl: res.url,
           label: file.name.replace(/\.[^/.]+$/, ''), // Default label to filename without extension
-          uploadedAt: new Date().toISOString(),
+          uploadedAt: res.uploadedAt || new Date().toISOString(),
           uploadedBy: currentUserName,
-        };
-        setStagedAttachments((prev) => [...prev, newAttachment]);
-      };
-      reader.readAsDataURL(file);
-    });
-
-    e.target.value = '';
+        });
+      } catch (err) {
+        console.error('Error processing GRN attachment:', err);
+      }
+    }
+    if (processed.length > 0) {
+      setStagedAttachments((prev) => [...prev, ...processed]);
+    }
   };
 
   const handleUpdateAttachmentLabel = (index, newLabel) => {

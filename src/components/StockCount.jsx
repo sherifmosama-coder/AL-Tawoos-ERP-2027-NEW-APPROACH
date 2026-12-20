@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
-import { db, functions } from '../firebase';
+import { db, functions, fileToDataUrl } from '../firebase';
 import {
   collection,
   onSnapshot,
@@ -997,23 +997,23 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
     const newAttachments = [];
     for (const file of files) {
-      const reader = new FileReader();
-      const fileDataPromise = new Promise((resolve) => {
-        reader.onload = () => resolve(reader.result);
-        reader.readAsDataURL(file);
-      });
-
-      const base64Data = await fileDataPromise;
-      newAttachments.push({
-        id: `att_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-        name: file.name,
-        type: file.type.includes('pdf') ? 'pdf' : 'image',
-        size: `${(file.size / 1024).toFixed(1)} KB`,
-        data: base64Data,
-        uploadedBy: currentUserName,
-        uploadedAt: new Date().toISOString(),
-      });
+      try {
+        const res = await fileToDataUrl(file);
+        if (!res?.url) continue;
+        newAttachments.push({
+          id: `att_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+          name: res.name || file.name,
+          type: String(res.type || file.type || '').includes('pdf') ? 'pdf' : 'image',
+          size: res.size || `${(file.size / 1024).toFixed(1)} KB`,
+          data: res.url,
+          uploadedBy: currentUserName,
+          uploadedAt: res.uploadedAt || new Date().toISOString(),
+        });
+      } catch (err) {
+        console.error('Error processing stock count attachment:', err);
+      }
     }
+    if (newAttachments.length === 0) return;
 
     try {
       const updatedList = [...(session.attachments || []), ...newAttachments];

@@ -73,23 +73,77 @@ export async function getFirebaseMessaging() {
  * * @param {File} file - Native File object from <input type="file" />
  * @returns {Promise<{ name: string, size: string, type: string, url: string, uploadedAt: string }>}
  */
-export function fileToDataUrl(file) {
+function compressImageToJpegDataUrl(file, maxWidth = 1400, maxHeight = 1400, quality = 0.72) {
   return new Promise((resolve, reject) => {
-    if (!file) {
-      resolve(null);
-      return;
-    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > height) {
+          if (width > maxWidth) {
+            height = Math.round((height * maxWidth) / width);
+            width = maxWidth;
+          }
+        } else if (height > maxHeight) {
+          width = Math.round((width * maxHeight) / height);
+          height = maxHeight;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, width);
+        canvas.height = Math.max(1, height);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = (err) => reject(err);
+      img.src = event.target.result;
+    };
+    reader.onerror = (err) => reject(err);
+    reader.readAsDataURL(file);
+  });
+}
 
-    // Safety limit: Firestore single document limit is 1MB
-    if (file.size > 800 * 1024) {
-      reject(
-        new Error(
-          'حجم الملف يتجاوز الحد المسموح (800 كيلوبايت) للتخزين السحابي المباشر. يرجى اختيار ملف أصغر أو ضغط الملف.'
-        )
-      );
-      return;
-    }
+function isCompressibleImageFile(file) {
+  if (!file) return false;
+  const mime = String(file.type || '').toLowerCase();
+  if (mime.startsWith('image/') && !mime.includes('svg') && !mime.includes('gif')) return true;
+  return /\.(jpe?g|png|webp|heic|heif)$/i.test(String(file.name || ''));
+}
 
+export async function fileToDataUrl(file) {
+  if (!file) return null;
+
+  // Silently compress camera & gallery images so 2–8 MB mobile photos fit Firestore's 1 MB limit
+  if (isCompressibleImageFile(file)) {
+    try {
+      let compressedUrl = await compressImageToJpegDataUrl(file, 1400, 1400, 0.72);
+      if (compressedUrl && compressedUrl.length > 780 * 1024) {
+        compressedUrl = await compressImageToJpegDataUrl(file, 1100, 1100, 0.58);
+      }
+      if (compressedUrl && compressedUrl.length <= 800 * 1024 * 1.38) {
+        const approxBytes = Math.round((compressedUrl.length * 3) / 4);
+        return {
+          name: file.name,
+          size: (approxBytes / 1024).toFixed(1) + ' KB',
+          type: 'image/jpeg',
+          url: compressedUrl,
+          uploadedAt: new Date().toISOString(),
+        };
+      }
+    } catch (compErr) {
+      console.warn('Silent image compression failed; falling back to raw read:', compErr);
+    }
+  }
+
+  // Safety limit: Firestore single document limit is 1MB
+  if (file.size > 800 * 1024) {
+    throw new Error(
+      'حجم الملف يتجاوز الحد المسموح (800 كيلوبايت) للتخزين السحابي المباشر. يرجى اختيار ملف أصغر أو ضغط الملف.'
+    );
+  }
+
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       resolve({
@@ -97,7 +151,7 @@ export function fileToDataUrl(file) {
         size: (file.size / 1024).toFixed(1) + ' KB',
         type: file.type,
         url: reader.result, // Native Base64 URL (opens PDFs & images in browser tabs)
-        uploadedAt: new Date().toISOString()
+        uploadedAt: new Date().toISOString(),
       });
     };
     reader.onerror = (err) => reject(err);
