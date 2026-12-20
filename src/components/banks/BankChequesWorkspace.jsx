@@ -26,10 +26,15 @@ import {
   ExternalLink,
   Upload,
   Paperclip,
+  QrCode,
+  Camera,
+  Copy,
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions, fileToDataUrl } from '../../firebase';
+import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
+import { generateQRCodeDataURL } from '../../utils/qrCodeGenerator';
 import { inferBankGroup, getAccountDisplayName } from '../../utils/bankEngine';
 import { round2 } from '../../utils/numberUtils';
 import {
@@ -140,6 +145,59 @@ export default function BankChequesWorkspace({
   const [searchTerm, setSearchTerm] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Mobile Deep-Link State (declared before effects to avoid TDZ in minified builds)
+  const [mobileUploadTxId, setMobileUploadTxId] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const hp = getScopedHashParams(['banks']);
+    if (hp.get('mobileUpload') === '1') {
+      return hp.get('recordId') || hp.get('id') || '';
+    }
+    return '';
+  });
+  const [qrModalChequeId, setQrModalChequeId] = useState('');
+  const [qrModalDataUrl, setQrModalDataUrl] = useState('');
+  const [qrLinkCopied, setQrLinkCopied] = useState(false);
+
+  const buildChequeMobileUploadUrl = (txId) => {
+    if (typeof window === 'undefined' || !txId) return '';
+    return `${window.location.origin}/#banks?module=finance&subTab=cheques&subSubTab=register&recordId=${encodeURIComponent(txId)}&mobileUpload=1`;
+  };
+
+  useEffect(() => {
+    const syncMobileUploadFromHash = () => {
+      const hp = getScopedHashParams(['banks']);
+      if (hp.get('mobileUpload') === '1') {
+        const rid = hp.get('recordId') || hp.get('id') || '';
+        if (rid) setMobileUploadTxId(rid);
+      }
+    };
+    window.addEventListener('hashchange', syncMobileUploadFromHash);
+    return () => window.removeEventListener('hashchange', syncMobileUploadFromHash);
+  }, []);
+
+  useEffect(() => {
+    if (!qrModalChequeId) {
+      setQrModalDataUrl('');
+      return undefined;
+    }
+    let cancelled = false;
+    const url = buildChequeMobileUploadUrl(qrModalChequeId);
+    generateQRCodeDataURL(url, { width: 220, margin: 1, errorCorrectionLevel: 'M' }).then((d) => {
+      if (!cancelled) setQrModalDataUrl(d || '');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [qrModalChequeId]);
+
+  const closeMobileUploadModal = () => {
+    setMobileUploadTxId('');
+    syncTabHashParams(['banks'], 'finance', (params) => {
+      params.delete('mobileUpload');
+      params.delete('recordId');
+    });
+  };
 
   // Issue Modal State
   const [issueModalOpen, setIssueModalOpen] = useState(false);
@@ -1321,6 +1379,14 @@ export default function BankChequesWorkspace({
                                     accept: 'image/*,application/pdf',
                                     onFileSelect: (f) => handleUploadSignedChequeCopy(tx, f),
                                   },
+                                  {
+                                    key: 'mobile_qr',
+                                    label: isAr ? 'QR تصوير من الموبايل' : 'Mobile QR (Upload Photo)',
+                                    icon: QrCode,
+                                    tone: 'info',
+                                    hidden: !canUploadChequeCopy,
+                                    onClick: () => setQrModalChequeId(tx.id),
+                                  },
                                   ...(() => {
                                     if (!Array.isArray(tx.attachments) || tx.attachments.length === 0) return [];
                                     const { standaloneMedia, printedReceipts } = partitionRecordAttachments(tx.attachments);
@@ -2380,6 +2446,268 @@ export default function BankChequesWorkspace({
             currentUser={currentUser}
             isAr={isAr}
           />
+        );
+      })()}
+
+      {/* DESKTOP QR DEEP-LINK MODAL (Syncs live from mobile uploads via onSnapshot) */}
+      {qrModalChequeId && typeof document !== 'undefined' && (() => {
+        const qrTx = outgoingCheques.find((c) => c.id === qrModalChequeId);
+        const targetUrl = buildChequeMobileUploadUrl(qrModalChequeId);
+        const { standaloneMedia } = partitionRecordAttachments(qrTx?.attachments || []);
+        return createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setQrModalChequeId('')}
+            className="no-print fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div
+              dir={isAr ? 'rtl' : 'ltr'}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200">
+                    <QrCode className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">
+                      {isAr ? 'رفع صورة الشيك من الموبايل' : 'Upload Cheque Photo from Mobile'}
+                    </h3>
+                    <p className="text-[11px] font-mono text-slate-500">
+                      {qrTx?.chequeSerial ? `#${qrTx.chequeSerial}` : qrModalChequeId}
+                      {qrTx?.partnerName || qrTx?.payeeDisplayName ? ` • ${resolveSupplierOfficialName(qrTx.partnerId, qrTx.payeeDisplayName || qrTx.partnerName)}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQrModalChequeId('')}
+                  className="p-1 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-col items-center gap-3 py-2">
+                {qrModalDataUrl ? (
+                  <img
+                    src={qrModalDataUrl}
+                    alt="Cheque Upload QR"
+                    className="w-52 h-52 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs"
+                  />
+                ) : (
+                  <div className="w-52 h-52 bg-slate-50 rounded-2xl border border-dashed border-slate-200 flex items-center justify-center text-xs text-slate-400">
+                    {isAr ? 'جاري التوليد...' : 'Generating...'}
+                  </div>
+                )}
+
+                <p className="text-xs text-center text-slate-600 leading-relaxed max-w-xs">
+                  {isAr
+                    ? 'امسح الكود بكاميرا هاتفك لفتح هذا الشيك مباشرة والتقاط صورته. تظهر الصورة هنا تلقائياً فوراً.'
+                    : 'Scan with your phone camera to open this exact cheque and capture its photo. Uploaded photos sync live here automatically.'}
+                </p>
+
+                <div className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                  <span>
+                    {isAr
+                      ? `الصور / المرفقات الحالية: ${standaloneMedia.length}`
+                      : `Attached photos / files: ${standaloneMedia.length}`}
+                  </span>
+                  {standaloneMedia.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewRecordAttachments(qrTx.attachments);
+                        setPreviewAttachment(standaloneMedia[standaloneMedia.length - 1]);
+                      }}
+                      className="text-emerald-700 underline cursor-pointer"
+                    >
+                      {isAr ? 'معاينة' : 'Preview'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+                <span className="font-mono text-[10px] text-slate-400 truncate flex-1" dir="ltr">
+                  {targetUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(targetUrl);
+                    setQrLinkCopied(true);
+                    setTimeout(() => setQrLinkCopied(false), 2000);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold cursor-pointer shrink-0"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{qrLinkCopied ? (isAr ? 'تم النسخ ✓' : 'Copied ✓') : (isAr ? 'نسخ الرابط' : 'Copy Link')}</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        );
+      })()}
+
+      {/* MOBILE DEEP-LINK CAPTURE & UPLOAD MODAL */}
+      {mobileUploadTxId && typeof document !== 'undefined' && (() => {
+        const mobTx = outgoingCheques.find((c) => c.id === mobileUploadTxId);
+        const { standaloneMedia } = partitionRecordAttachments(mobTx?.attachments || []);
+        const isUploadingThis = uploadingChequeTxId === mobileUploadTxId;
+        return createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="no-print fixed inset-0 z-[96] bg-slate-900/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div
+              dir={isAr ? 'rtl' : 'ltr'}
+              className="bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4 max-h-[92vh] overflow-y-auto"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    <Camera className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">
+                      {isAr ? 'تصوير ورفع نسخة الشيك' : 'Capture & Upload Cheque Photo'}
+                    </h3>
+                    <p className="text-[11px] font-mono text-slate-500">
+                      {mobTx?.chequeSerial ? `#${mobTx.chequeSerial}` : mobileUploadTxId}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeMobileUploadModal}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {!mobTx ? (
+                <div className="py-8 text-center text-xs font-bold text-slate-500">
+                  {isAr ? 'جاري تحميل بيانات الشيك...' : 'Loading cheque record...'}
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500">{isAr ? 'المستفيد:' : 'Payee:'}</span>
+                      <span className="font-bold text-slate-900 truncate">
+                        {resolveSupplierOfficialName(mobTx.partnerId, mobTx.payeeDisplayName || mobTx.partnerName) || '—'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500">{isAr ? 'المبلغ:' : 'Amount:'}</span>
+                      <span className="font-mono font-black text-indigo-700">
+                        {Number(mobTx.credit || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} {mobTx.currency || 'EGP'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500">{isAr ? 'الاستحقاق:' : 'Due Date:'}</span>
+                      <span className="font-mono font-bold text-slate-700">
+                        {mobTx.chequeDueDate || mobTx.postingDate || '—'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {errorMsg && (
+                    <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                      {errorMsg}
+                    </div>
+                  )}
+
+                  {canUploadChequeCopy ? (
+                    <div className="space-y-2.5">
+                      <label
+                        className={`w-full flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-black shadow-sm cursor-pointer transition ${
+                          isUploadingThis ? 'opacity-60 pointer-events-none' : ''
+                        }`}
+                      >
+                        <Camera className="w-5 h-5" />
+                        <span>
+                          {isUploadingThis
+                            ? (isAr ? 'جاري رفع الصورة...' : 'Uploading photo...')
+                            : (isAr ? 'التقاط صورة بالكاميرا' : 'Take Photo with Camera')}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) handleUploadSignedChequeCopy(mobTx, f);
+                          }}
+                        />
+                      </label>
+
+                      <label
+                        className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-xs font-bold cursor-pointer transition ${
+                          isUploadingThis ? 'opacity-60 pointer-events-none' : ''
+                        }`}
+                      >
+                        <Upload className="w-4 h-4" />
+                        <span>{isAr ? 'اختيار صورة أو PDF من الهاتف' : 'Choose Photo or PDF'}</span>
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) handleUploadSignedChequeCopy(mobTx, f);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold text-center">
+                      {isAr ? 'ليس لديك صلاحية رفع صور الشيكات.' : 'You do not have permission to upload cheque copies.'}
+                    </div>
+                  )}
+
+                  {standaloneMedia.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                      <p className="text-xs font-bold text-emerald-700 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>
+                          {isAr
+                            ? `تم رفع ${standaloneMedia.length} مرفق — متاح الآن على الكمبيوتر`
+                            : `${standaloneMedia.length} attachment(s) uploaded — synced live`}
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {standaloneMedia.map((att, idx) => (
+                          <button
+                            key={att.id || idx}
+                            type="button"
+                            onClick={() => {
+                              setPreviewRecordAttachments(mobTx.attachments);
+                              setPreviewAttachment(att);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer"
+                          >
+                            <Paperclip className="w-3.5 h-3.5" />
+                            <span className="max-w-[160px] truncate">{att.name || (isAr ? `صورة ${idx + 1}` : `Photo ${idx + 1}`)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>,
+          document.body
         );
       })()}
     </div>
