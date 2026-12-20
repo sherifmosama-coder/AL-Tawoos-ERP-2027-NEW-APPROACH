@@ -30,7 +30,7 @@ import {
   Camera,
   Copy,
 } from 'lucide-react';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions, fileToDataUrl } from '../../firebase';
 import { getScopedHashParams, syncTabHashParams } from '../../utils/urlRouting';
@@ -163,6 +163,34 @@ export default function BankChequesWorkspace({
   const [qrModalChequeId, setQrModalChequeId] = useState('');
   const [qrModalDataUrl, setQrModalDataUrl] = useState('');
   const [qrLinkCopied, setQrLinkCopied] = useState(false);
+  const [directMobileTx, setDirectMobileTx] = useState(null);
+  const [directMobileTxState, setDirectMobileTxState] = useState('idle'); // 'idle' | 'loading' | 'ready' | 'not_found' | 'error'
+
+  useEffect(() => {
+    if (!mobileUploadTxId) {
+      setDirectMobileTx(null);
+      setDirectMobileTxState('idle');
+      return undefined;
+    }
+    setDirectMobileTxState('loading');
+    const unsub = onSnapshot(
+      doc(db, 'bank_transactions', mobileUploadTxId),
+      (snap) => {
+        if (snap.exists()) {
+          setDirectMobileTx({ id: snap.id, ...snap.data() });
+          setDirectMobileTxState('ready');
+        } else {
+          setDirectMobileTx(null);
+          setDirectMobileTxState('not_found');
+        }
+      },
+      (err) => {
+        console.error('Direct cheque doc load failed:', err);
+        setDirectMobileTxState('error');
+      }
+    );
+    return () => unsub();
+  }, [mobileUploadTxId]);
 
   const buildChequeMobileUploadUrl = (txId) => {
     if (typeof window === 'undefined' || !txId) return '';
@@ -2567,7 +2595,11 @@ export default function BankChequesWorkspace({
 
       {/* MOBILE DEEP-LINK CAPTURE & UPLOAD MODAL */}
       {mobileUploadTxId && typeof document !== 'undefined' && (() => {
-        const mobTx = outgoingCheques.find((c) => c.id === mobileUploadTxId);
+        const mobTx =
+          (directMobileTx && directMobileTx.id === mobileUploadTxId ? directMobileTx : null) ||
+          bankTransactions.find((c) => c.id === mobileUploadTxId) ||
+          outgoingCheques.find((c) => c.id === mobileUploadTxId) ||
+          null;
         const { standaloneMedia } = partitionRecordAttachments(mobTx?.attachments || []);
         const isUploadingThis = uploadingChequeTxId === mobileUploadTxId;
         return createPortal(
@@ -2605,7 +2637,11 @@ export default function BankChequesWorkspace({
 
               {!mobTx ? (
                 <div className="py-8 text-center text-xs font-bold text-slate-500">
-                  {isAr ? 'جاري تحميل بيانات الشيك...' : 'Loading cheque record...'}
+                  {directMobileTxState === 'not_found'
+                    ? (isAr ? 'لم يتم العثور على هذا الشيك في قاعدة البيانات.' : 'Cheque record was not found.')
+                    : directMobileTxState === 'error'
+                      ? (isAr ? 'تعذر تحميل بيانات الشيك. تأكد من الاتصال والصلاحيات.' : 'Failed to load cheque record. Check connection/permissions.')
+                      : (isAr ? 'جاري تحميل بيانات الشيك...' : 'Loading cheque record...')}
                 </div>
               ) : (
                 <>
