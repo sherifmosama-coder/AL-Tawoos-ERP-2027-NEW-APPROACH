@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { RowCommentButton } from './comments';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import PeacockLoader from './PeacockLoader';
@@ -1280,6 +1281,12 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                           )}
 
                           <div className="relative inline-block" data-period-menu>
+                            <RowCommentButton
+                              docId={period.id}
+                              docNumber={period.name || period.id}
+                              tab="price_lists"
+                              module="sales"
+                            />
                             <button
                               type="button"
                               onClick={(e) => {

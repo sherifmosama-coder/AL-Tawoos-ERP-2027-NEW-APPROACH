@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -1131,36 +1132,36 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                       {/* Actions */}
                       <td className="p-3 align-top text-center">
                         <div className="flex items-center justify-center gap-1">
-                          {canEdit && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(recipe)}
-                              className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'تعديل التركيبة' : 'Edit Recipe'}
-                            >
-                              <Edit3 className="h-4 w-4" />
-                            </button>
-                          )}
-                          {canCreate && (
-                            <button
-                              type="button"
-                              onClick={() => handleCloneRecipe(recipe)}
-                              className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'استنساخ وإنشاء إصدار جديد للتركيبة' : 'Clone Recipe'}
-                            >
-                              <Copy className="h-4 w-4" />
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteRecipe(recipe.code, recipe.nameAr)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'حذف التركيبة' : 'Delete Recipe'}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل التركيبة' : 'Edit Recipe',
+                                icon: Edit3,
+                                tone: 'warning',
+                                hidden: !canEdit,
+                                onClick: () => handleOpenEdit(recipe),
+                              },
+                              {
+                                key: 'clone',
+                                label: isAr ? 'استنساخ التركيبة' : 'Clone Recipe',
+                                icon: Copy,
+                                tone: 'info',
+                                hidden: !canCreate,
+                                onClick: () => handleCloneRecipe(recipe),
+                              },
+                              {
+                                key: 'delete',
+                                label: isAr ? 'حذف التركيبة' : 'Delete Recipe',
+                                icon: Trash2,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                hidden: !canDelete,
+                                onClick: () => handleDeleteRecipe(recipe.code, recipe.nameAr),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>

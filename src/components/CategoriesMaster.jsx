@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -334,20 +335,26 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
                     {isGeneralAdmin && (
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            onClick={() => handleOpenEdit(cat)}
-                            className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition"
-                            title={isAr ? 'تعديل' : 'Edit'}
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(cat.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title={isAr ? 'حذف' : 'Delete'}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل' : 'Edit',
+                                icon: Edit2,
+                                tone: 'success',
+                                onClick: () => handleOpenEdit(cat),
+                              },
+                              {
+                                key: 'delete',
+                                label: isAr ? 'حذف' : 'Delete',
+                                icon: Trash2,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                onClick: () => handleDelete(cat.id),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     )}

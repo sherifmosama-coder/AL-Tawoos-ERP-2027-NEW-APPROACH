@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import { 
@@ -1515,24 +1516,28 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                             tab="items"
                             module="master_data"
                           />
-                          {canEdit && (
-                            <button
-                              onClick={() => handleOpenEdit(item)}
-                              className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'تعديل بيانات وتنوعات الخامة' : 'Edit Material & Variations'}
-                            >
-                              <Edit3 className="h-4 w-4" />
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              onClick={() => handleDeleteItem(item.code)}
-                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'حذف الخامة نهائياً' : 'Delete Material'}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل الخامة' : 'Edit Material',
+                                icon: Edit3,
+                                tone: 'success',
+                                hidden: !canEdit,
+                                onClick: () => handleOpenEdit(item),
+                              },
+                              {
+                                key: 'delete',
+                                label: isAr ? 'حذف الخامة' : 'Delete Material',
+                                icon: Trash2,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                hidden: !canDelete,
+                                onClick: () => handleDeleteItem(item.code),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>

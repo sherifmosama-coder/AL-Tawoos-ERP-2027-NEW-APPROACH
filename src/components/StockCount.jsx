@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import { db, functions } from '../firebase';
@@ -1420,32 +1421,32 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       {/* Actions */}
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setShowSessionAuditModal(sess)}
-                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition cursor-pointer"
-                            title={isAr ? 'سجل تدقيق دورة الجرد' : 'Session Audit Trail'}
-                          >
-                            <History className="h-4 w-4 text-indigo-600" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setActiveSession(sess)}
-                            className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-1"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            <span>{isAr ? 'فتح الجرد' : 'Open'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleExportMultiTabXlsx(sess)}
-                            className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl transition cursor-pointer"
-                            title={isAr ? 'تصدير شيت Excel' : 'Download XLSX'}
-                          >
-                            <FileSpreadsheet className="h-4 w-4" />
-                          </button>
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'open',
+                                label: isAr ? 'فتح الجرد' : 'Open Session',
+                                icon: Eye,
+                                tone: 'primary',
+                                onClick: () => setActiveSession(sess),
+                              },
+                              {
+                                key: 'audit',
+                                label: isAr ? 'سجل تدقيق دورة الجرد' : 'Session Audit Trail',
+                                icon: History,
+                                tone: 'info',
+                                onClick: () => setShowSessionAuditModal(sess),
+                              },
+                              {
+                                key: 'export',
+                                label: isAr ? 'تصدير شيت Excel' : 'Download XLSX',
+                                icon: FileSpreadsheet,
+                                tone: 'success',
+                                onClick: () => handleExportMultiTabXlsx(sess),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>

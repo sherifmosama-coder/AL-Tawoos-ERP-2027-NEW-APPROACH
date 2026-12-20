@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
@@ -1201,26 +1202,28 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             {(canEdit || canDelete) && (
                               <td className="p-3 align-top text-center">
                                 <div className="flex items-center justify-center gap-1">
-                                  {canEdit && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenEdit(product)}
-                                      className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                                      title={isAr ? 'تعديل بيانات المنتج' : 'Edit Product'}
-                                    >
-                                      <Edit3 className="h-4 w-4" />
-                                    </button>
-                                  )}
-                                  {canDelete && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteProduct(product.code, product.nameAr)}
-                                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                                      title={isAr ? 'حذف المنتج' : 'Delete Product'}
-                                    >
-                                      <Trash2 className="h-4 w-4" />
-                                    </button>
-                                  )}
+                                  <RowActionMenu
+                                    isAr={isAr}
+                                    items={[
+                                      {
+                                        key: 'edit',
+                                        label: isAr ? 'تعديل المنتج' : 'Edit Product',
+                                        icon: Edit3,
+                                        tone: 'info',
+                                        hidden: !canEdit,
+                                        onClick: () => handleOpenEdit(product),
+                                      },
+                                      {
+                                        key: 'delete',
+                                        label: isAr ? 'حذف المنتج' : 'Delete Product',
+                                        icon: Trash2,
+                                        tone: 'danger',
+                                        dividerBefore: true,
+                                        hidden: !canDelete,
+                                        onClick: () => handleDeleteProduct(product.code, product.nameAr),
+                                      },
+                                    ]}
+                                  />
                                 </div>
                               </td>
                             )}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import FilterToggleButton from './FilterToggleButton';
 import PeacockLoader from './PeacockLoader';
 import { useTranslation } from 'react-i18next';
@@ -778,25 +779,30 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 opacity-90 group-hover:opacity-100 transition">
-                      {canEdit && (
-                        <button
-                          onClick={() => handleOpenEditModal(seg)}
-                          className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
-                          title={isAr ? 'تعديل التصنيف' : 'Edit Segment'}
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-                      )}
-                      {canDelete && (
-                        <button
-                          onClick={() => setDeleteConfirmSegment(seg)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                          title={isAr ? 'حذف التصنيف' : 'Delete Segment'}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <RowActionMenu
+                        isAr={isAr}
+                        size="xs"
+                        items={[
+                          {
+                            key: 'edit',
+                            label: isAr ? 'تعديل التصنيف' : 'Edit Segment',
+                            icon: Edit3,
+                            tone: 'info',
+                            hidden: !canEdit,
+                            onClick: () => handleOpenEditModal(seg),
+                          },
+                          {
+                            key: 'delete',
+                            label: isAr ? 'حذف التصنيف' : 'Delete Segment',
+                            icon: Trash2,
+                            tone: 'danger',
+                            dividerBefore: true,
+                            hidden: !canDelete,
+                            onClick: () => setDeleteConfirmSegment(seg),
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
 

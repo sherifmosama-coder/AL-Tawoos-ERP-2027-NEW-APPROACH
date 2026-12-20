@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
   collection,
@@ -379,26 +380,29 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(dept)}
-                            className="p-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 transition cursor-pointer"
-                            title={isAr ? 'تعديل القسم' : 'Edit Department'}
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteDepartment(dept)}
-                            className="p-1.5 rounded-xl bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-500 hover:text-rose-600 transition cursor-pointer"
-                            title={isAr ? 'حذف القسم' : 'Delete Department'}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <RowActionMenu
+                          isAr={isAr}
+                          size="xs"
+                          items={[
+                            {
+                              key: 'edit',
+                              label: isAr ? 'تعديل القسم' : 'Edit Department',
+                              icon: Edit2,
+                              tone: 'info',
+                              hidden: !canEdit,
+                              onClick: () => openEditModal(dept),
+                            },
+                            {
+                              key: 'delete',
+                              label: isAr ? 'حذف القسم' : 'Delete Department',
+                              icon: Trash2,
+                              tone: 'danger',
+                              dividerBefore: true,
+                              hidden: !canDelete,
+                              onClick: () => handleDeleteDepartment(dept),
+                            },
+                          ]}
+                        />
                       </div>
                     </div>
 

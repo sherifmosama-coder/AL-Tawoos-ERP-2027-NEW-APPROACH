@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -730,31 +731,35 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                     </h4>
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleDuplicateProcess(process)}
-                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                      title={isAr ? 'نسخ / استنساخ المسار كقالب جديد' : 'Duplicate Process as New'}
-                    >
-                      <Copy className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingProcess(process)}
-                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                      title={isAr ? 'تعديل المسار والخطوات' : 'Edit process & steps'}
-                    >
-                      <Edit3 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteProcess(process)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                      title={isAr ? 'حذف المسار' : 'Delete process'}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <RowActionMenu
+                      isAr={isAr}
+                      size="xs"
+                      items={[
+                        {
+                          key: 'edit',
+                          label: isAr ? 'تعديل المسار والخطوات' : 'Edit Process & Steps',
+                          icon: Edit3,
+                          tone: 'primary',
+                          onClick: () => setEditingProcess(process),
+                        },
+                        {
+                          key: 'duplicate',
+                          label: isAr ? 'نسخ المسار كقالب جديد' : 'Duplicate as New',
+                          icon: Copy,
+                          tone: 'info',
+                          onClick: () => handleDuplicateProcess(process),
+                        },
+                        {
+                          key: 'delete',
+                          label: isAr ? 'حذف المسار' : 'Delete Process',
+                          icon: Trash2,
+                          tone: 'danger',
+                          dividerBefore: true,
+                          onClick: () => handleDeleteProcess(process),
+                        },
+                      ]}
+                    />
                   </div>
                 </div>
 

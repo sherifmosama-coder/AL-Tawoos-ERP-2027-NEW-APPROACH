@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
@@ -2915,38 +2916,37 @@ export default function ChartOfAccountsMaster({
                           </td>
                           <td className="py-3 px-3 text-center">
                             <div className="flex items-center justify-center gap-1">
-                              {isGeneralAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenCreate(acc.code || acc.id)}
-                                  className="p-1.5 text-slate-400 hover:text-emerald-600 transition rounded-lg hover:bg-emerald-50 cursor-pointer"
-                                  title={isAr ? 'إضافة حساب فرعي تابع لهذا الحساب' : 'Add child account'}
-                                >
-                                  <PlusCircle className="h-4 w-4" />
-                                </button>
-                              )}
-
-                              {isGeneralAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(acc)}
-                                  className="p-1.5 text-slate-400 hover:text-blue-600 transition rounded-lg hover:bg-blue-50 cursor-pointer"
-                                  title={isAr ? 'تعديل بيانات وإعدادات الحساب' : 'Edit account'}
-                                >
-                                  <Edit2 className="h-4 w-4" />
-                                </button>
-                              )}
-
-                              {isGeneralAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDelete(acc)}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 transition rounded-lg hover:bg-rose-50 cursor-pointer"
-                                  title={isAr ? 'حذف الحساب' : 'Delete account'}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              )}
+                              <RowActionMenu
+                                isAr={isAr}
+                                size="xs"
+                                items={[
+                                  {
+                                    key: 'add_child',
+                                    label: isAr ? 'إضافة حساب فرعي' : 'Add Child Account',
+                                    icon: PlusCircle,
+                                    tone: 'success',
+                                    hidden: !isGeneralAdmin,
+                                    onClick: () => handleOpenCreate(acc.code || acc.id),
+                                  },
+                                  {
+                                    key: 'edit',
+                                    label: isAr ? 'تعديل الحساب' : 'Edit Account',
+                                    icon: Edit2,
+                                    tone: 'info',
+                                    hidden: !isGeneralAdmin,
+                                    onClick: () => handleOpenEdit(acc),
+                                  },
+                                  {
+                                    key: 'delete',
+                                    label: isAr ? 'حذف الحساب' : 'Delete Account',
+                                    icon: Trash2,
+                                    tone: 'danger',
+                                    dividerBefore: true,
+                                    hidden: !isGeneralAdmin,
+                                    onClick: () => handleDelete(acc),
+                                  },
+                                ]}
+                              />
                             </div>
                           </td>
                         </tr>

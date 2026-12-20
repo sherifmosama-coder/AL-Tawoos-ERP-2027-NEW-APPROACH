@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
   Truck,
@@ -583,23 +584,27 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
                 {/* Card Actions */}
                 {isGeneralAdmin && (
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteVehicle(veh.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
-                      title={isAr ? 'حذف المركبة' : 'Delete Vehicle'}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(veh)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
-                    >
-                      <Edit2 className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'تعديل البيانات' : 'Edit Details'}</span>
-                    </button>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+                    <RowActionMenu
+                      isAr={isAr}
+                      items={[
+                        {
+                          key: 'edit',
+                          label: isAr ? 'تعديل البيانات' : 'Edit Details',
+                          icon: Edit2,
+                          tone: 'info',
+                          onClick: () => handleOpenEdit(veh),
+                        },
+                        {
+                          key: 'delete',
+                          label: isAr ? 'حذف المركبة' : 'Delete Vehicle',
+                          icon: Trash2,
+                          tone: 'danger',
+                          dividerBefore: true,
+                          onClick: () => handleDeleteVehicle(veh.id),
+                        },
+                      ]}
+                    />
                   </div>
                 )}
               </div>

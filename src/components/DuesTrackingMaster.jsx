@@ -56,6 +56,7 @@ import CashVoucherModal from './CashVoucherModal';
 import ClientReceivablesSubTab from './ClientReceivablesSubTab';
 import SupplierPaymentsAllocationModal from './SupplierPaymentsAllocationModal';
 import PeacockLoader from './PeacockLoader';
+import RowActionMenu from './RowActionMenu';
 import { RowCommentButton, useRecordComments } from './comments';
 import { useNotification } from '../context/NotificationContext';
 import { sortBankAccountsCurrentNonCpsFirst } from '../utils/bankEngine';
@@ -2071,64 +2072,65 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           </td>
                           <td className="p-3 align-top text-center">
                             <div className="flex items-center justify-center gap-1.5">
-                              {p.unallocatedAmount > 0.01 && p.supplierId && canSettleDues && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAllocInitialSupplierId(p.supplierId);
-                                    setIsAllocModalOpen(true);
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold transition cursor-pointer"
-                                >
-                                  {isAr ? 'تخصيص' : 'Allocate'}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setActivePaymentSlip({
-                                    voucherTarget: {
-                                      sourceType: p.sourceType,
-                                      sourceId: p.sourceId,
-                                      bankTxId: p.sourceType === 'bank_tx' ? p.sourceId : '',
-                                      duesBatchId: p.duesBatchId || '',
-                                      cashTxId: p.sourceType === 'cash_voucher' ? p.sourceId : '',
-                                      channel: p.channel,
-                                      amount: p.grossAmount,
-                                      paymentDate: p.date || '',
-                                      dueDate: p.raw?.chequeDueDate || p.raw?.expectedValueDate || '',
-                                      refNumber: p.ref || '',
-                                      accountLabel: p.accountLabel || '',
-                                      supplierId: p.supplierId || '',
-                                      supplierName: p.supplierName || '',
-                                      notes: p.description || '',
-                                      attachments: p.raw?.attachments || [],
-                                      tranxType: p.raw?.tranxType || '',
+                              <RowActionMenu
+                                isAr={isAr}
+                                items={[
+                                  {
+                                    key: 'allocate',
+                                    label: isAr ? 'تخصيص الدفعة' : 'Allocate Payment',
+                                    icon: CheckCircle2,
+                                    tone: 'info',
+                                    hidden: !(p.unallocatedAmount > 0.01 && p.supplierId && canSettleDues),
+                                    onClick: () => {
+                                      setAllocInitialSupplierId(p.supplierId);
+                                      setIsAllocModalOpen(true);
                                     },
-                                    supplier: suppliersById[p.supplierId] || null,
-                                  })
-                                }
-                                title={isAr ? 'طباعة سند سداد / إيصال استلام للمندوب' : 'Print Supplier Receipt Voucher'}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-bold transition cursor-pointer"
-                              >
-                                <Printer className="h-3 w-3" />
-                                <span>{isAr ? 'طباعة السند' : 'Voucher'}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (p.sourceType === 'bank_tx') {
-                                    window.__appFocusBankTxId = p.sourceId;
-                                    window.dispatchEvent(new CustomEvent('app_focus_bank_tx', { detail: { txId: p.sourceId } }));
-                                    window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }));
-                                  } else {
-                                    window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }));
-                                  }
-                                }}
-                                className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold transition cursor-pointer"
-                              >
-                                {isAr ? 'المصدر' : 'Source'}
-                              </button>
+                                  },
+                                  {
+                                    key: 'voucher',
+                                    label: isAr ? 'طباعة السند' : 'Print Voucher',
+                                    icon: Printer,
+                                    tone: 'primary',
+                                    onClick: () =>
+                                      setActivePaymentSlip({
+                                        voucherTarget: {
+                                          sourceType: p.sourceType,
+                                          sourceId: p.sourceId,
+                                          bankTxId: p.sourceType === 'bank_tx' ? p.sourceId : '',
+                                          duesBatchId: p.duesBatchId || '',
+                                          cashTxId: p.sourceType === 'cash_voucher' ? p.sourceId : '',
+                                          channel: p.channel,
+                                          amount: p.grossAmount,
+                                          paymentDate: p.date || '',
+                                          dueDate: p.raw?.chequeDueDate || p.raw?.expectedValueDate || '',
+                                          refNumber: p.ref || '',
+                                          accountLabel: p.accountLabel || '',
+                                          supplierId: p.supplierId || '',
+                                          supplierName: p.supplierName || '',
+                                          notes: p.description || '',
+                                          attachments: p.raw?.attachments || [],
+                                          tranxType: p.raw?.tranxType || '',
+                                        },
+                                        supplier: suppliersById[p.supplierId] || null,
+                                      }),
+                                  },
+                                  {
+                                    key: 'source',
+                                    label: isAr ? 'فتح المصدر' : 'Open Source',
+                                    icon: History,
+                                    dividerBefore: true,
+                                    onClick: () => {
+                                      if (p.sourceType === 'bank_tx') {
+                                        window.__appFocusBankTxId = p.sourceId;
+                                        window.dispatchEvent(new CustomEvent('app_focus_bank_tx', { detail: { txId: p.sourceId } }));
+                                        window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }));
+                                      } else {
+                                        window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }));
+                                      }
+                                    },
+                                  },
+                                ]}
+                              />
                               {Array.isArray(p.raw?.attachments) && p.raw.attachments.length > 0 && (() => {
                                 const { standaloneMedia, printedReceipts } = partitionRecordAttachments(p.raw.attachments);
                                 return (
@@ -2529,32 +2531,33 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           {/* Actions */}
                           <td className="p-3 align-top text-center">
                             <div className="flex items-center justify-center gap-1">
-                              {rec.status !== 'closed' && canSettleDues && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenPaymentModal([rec])}
-                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-2xs"
-                                >
-                                  {isAr ? 'سداد / تسوية' : 'Settle'}
-                                </button>
-                              )}
-
-                              {(rec.paymentsHistory?.length > 0 || rec.prePaidViaPoAdvanceAmount > 0) && (
-                                <button
-                                  type="button"
-                                  onClick={() => setHistoryModalTranche(rec)}
-                                  className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                                  title={isAr ? 'سجل الدفعات والتسويات' : 'Payment History'}
-                                >
-                                  <History className="h-4 w-4" />
-                                </button>
-                              )}
-
                               <RowCommentButton
                                 docId={rec.id}
                                 docNumber={rec.id}
                                 tab="dues_tracking"
                                 module="finance"
+                              />
+
+                              <RowActionMenu
+                                isAr={isAr}
+                                items={[
+                                  {
+                                    key: 'settle',
+                                    label: isAr ? 'سداد / تسوية' : 'Settle / Pay',
+                                    icon: CheckCircle2,
+                                    tone: 'success',
+                                    hidden: !(rec.status !== 'closed' && canSettleDues),
+                                    onClick: () => handleOpenPaymentModal([rec]),
+                                  },
+                                  {
+                                    key: 'history',
+                                    label: isAr ? 'سجل الدفعات والتسويات' : 'Payment History',
+                                    icon: History,
+                                    tone: 'primary',
+                                    hidden: !(rec.paymentsHistory?.length > 0 || rec.prePaidViaPoAdvanceAmount > 0),
+                                    onClick: () => setHistoryModalTranche(rec),
+                                  },
+                                ]}
                               />
                             </div>
                           </td>

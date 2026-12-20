@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
   Boxes,
@@ -2073,22 +2074,26 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                                       tab="fg_inward"
                                                       module="production"
                                                     />
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => handleOpenThermalLabel(pallet)}
-                                                      className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                                                      title={isAr ? 'طباعة نسخة من ملصق الباليت الحراري' : 'Print Pallet Thermal Label Copy'}
-                                                    >
-                                                      <Printer className="h-4 w-4" />
-                                                    </button>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => setSelectedPalletPassport(pallet)}
-                                                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                                                      title={isAr ? 'عرض جواز سفر الباليتة' : 'View Pallet Passport'}
-                                                    >
-                                                      <Eye className="h-4 w-4" />
-                                                    </button>
+                                                    <RowActionMenu
+                                                      isAr={isAr}
+                                                      size="xs"
+                                                      items={[
+                                                        {
+                                                          key: 'print_label',
+                                                          label: isAr ? 'طباعة ملصق الباليت' : 'Print Thermal Label',
+                                                          icon: Printer,
+                                                          tone: 'success',
+                                                          onClick: () => handleOpenThermalLabel(pallet),
+                                                        },
+                                                        {
+                                                          key: 'passport',
+                                                          label: isAr ? 'جواز سفر الباليتة' : 'View Pallet Passport',
+                                                          icon: Eye,
+                                                          tone: 'primary',
+                                                          onClick: () => setSelectedPalletPassport(pallet),
+                                                        },
+                                                      ]}
+                                                    />
                                                   </div>
                                                 </td>
                                               </tr>
