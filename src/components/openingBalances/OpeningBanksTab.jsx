@@ -80,7 +80,7 @@ export default function OpeningBanksTab({ tab, currentUser, isAr = true, isLocke
         const map = {};
         snap.docs.forEach((d) => {
           const data = d.data() || {};
-          if (data.recordKind === 'tab_attachment') return;
+          if (data.recordKind === 'tab_attachment' || data.recordKind === 'session_entry') return;
           if (data.entityId) map[data.entityId] = { id: d.id, ...data };
         });
         setSavedRecordsById(map);

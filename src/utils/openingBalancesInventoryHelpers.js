@@ -19,7 +19,7 @@ export function roundQty(val, decimals = 3) {
 }
 
 export function isOpeningDataRecord(rec) {
-  return Boolean(rec) && rec.recordKind !== 'tab_attachment' && !rec.isDeleted;
+  return Boolean(rec) && rec.recordKind !== 'tab_attachment' && rec.recordKind !== 'session_entry' && !rec.isDeleted;
 }
 
 /**

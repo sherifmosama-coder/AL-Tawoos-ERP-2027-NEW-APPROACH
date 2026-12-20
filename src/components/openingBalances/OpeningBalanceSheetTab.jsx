@@ -118,7 +118,7 @@ export default function OpeningBalanceSheetTab({
       (snap) => {
         const docs = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((r) => r.recordKind !== 'tab_attachment' && !r.isDeleted);
+          .filter((r) => r.recordKind !== 'tab_attachment' && r.recordKind !== 'session_entry' && !r.isDeleted);
 
         const serialDoc = docs.find((d) => d.recordKind === 'serial_counters');
         const bsDocs = docs.filter(isBsAccountRecord);

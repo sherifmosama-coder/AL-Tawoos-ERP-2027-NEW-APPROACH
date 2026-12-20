@@ -219,7 +219,7 @@ export const financePostOpeningBalanceSheetTab = onCall(
 
     const allDocs = recordsSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
-      .filter((r) => r.recordKind !== "tab_attachment" && !r.isDeleted);
+      .filter((r) => r.recordKind !== "tab_attachment" && r.recordKind !== "session_entry" && !r.isDeleted);
 
     const bsRows = allDocs.filter((r) => r.recordKind !== "serial_counters");
     const serialRec = allDocs.find((r) => r.recordKind === "serial_counters") || null;

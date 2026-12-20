@@ -12,6 +12,7 @@ import {
 import PeacockLoader from '../PeacockLoader';
 import OpeningAccessControlModal from './OpeningAccessControlModal';
 import OpeningSessionBar from './OpeningSessionBar';
+import OpeningTabSessionsPanel from './OpeningTabSessionsPanel';
 import OpeningSafesTab from './OpeningSafesTab';
 import OpeningBanksTab from './OpeningBanksTab';
 import OpeningChequesTab from './OpeningChequesTab';
@@ -431,8 +432,18 @@ export default function OpeningBalancesHub({
             }
           />
 
-          {/* Phase 2 Live Treasury Tabs */}
-          {activeTabDef.id === 'safes' ? (
+          <OpeningTabSessionsPanel
+            tab={activeTabDef}
+            tabSessionMeta={activeSession}
+            currentUser={currentUser}
+            isAr={isAr}
+            isGloballyLocked={isGloballyLocked}
+            onTriggerPostTab={isTabLive && !isGloballyLocked ? handleApproveAndPost : undefined}
+            onTriggerUnlockTab={isTabLive && !isGloballyLocked ? handleUnlockForEdit : undefined}
+            postingTab={postingTab}
+          >
+            {/* Active Tab Inline Form (rendered when creating or resuming a session) */}
+            {activeTabDef.id === 'safes' ? (
             <OpeningSafesTab
               tab={activeTabDef}
               session={activeSession}
@@ -528,6 +539,7 @@ export default function OpeningBalancesHub({
               lockBusy={lockBusy}
             />
           )}
+          </OpeningTabSessionsPanel>
         </>
       )}
 

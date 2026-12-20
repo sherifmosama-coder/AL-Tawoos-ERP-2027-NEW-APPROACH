@@ -157,7 +157,7 @@ export const inventoryPostOpeningStockTab = onCall(
     const nextVersion = (Number(prevSession.postedVersion) || 0) + 1;
     const records = recsSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
-      .filter((r) => r.recordKind !== "tab_attachment");
+      .filter((r) => r.recordKind !== "tab_attachment" && r.recordKind !== "session_entry");
 
     const jeId = JE_ID_BY_TAB[tabId];
     const jeRef = db.collection("journal_entries").doc(jeId);

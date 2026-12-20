@@ -45,6 +45,7 @@ function isOpeningDataRecord(rec) {
   return (
     Boolean(rec) &&
     rec.recordKind !== "tab_attachment" &&
+    rec.recordKind !== "session_entry" &&
     rec.recordKind !== "serial_counters" &&
     !rec.isDeleted
   );
