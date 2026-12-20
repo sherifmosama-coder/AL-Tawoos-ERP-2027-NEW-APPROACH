@@ -234,12 +234,20 @@ export const financeReleaseDuesBatchPayment = onCall(
             : null;
         if (itemTaxFlag === null) allItemsExplicitlyTaxChecked = false;
         if (itemTaxFlag === true) batchHasTaxItem = true;
-        const originalDueAmount = Number(
-          existingDoc.originalDueAmount !== undefined
-            ? existingDoc.originalDueAmount
-            : item.originalDueAmount
-        ) || 0;
         const prevDirectPaid = round2(Number(existingDoc.paidAmount) || 0);
+        const hasActivePayments =
+          prevDirectPaid > 0.009 ||
+          (Array.isArray(existingDoc.paymentsHistory) &&
+            existingDoc.paymentsHistory.some((p) => p && !p.reversed));
+        const liveItemOriginalDue = Number(item.originalDueAmount);
+        const originalDueAmount =
+          !hasActivePayments && Number.isFinite(liveItemOriginalDue) && liveItemOriginalDue !== 0
+            ? liveItemOriginalDue
+            : Number(
+                existingDoc.originalDueAmount !== undefined
+                  ? existingDoc.originalDueAmount
+                  : item.originalDueAmount
+              ) || 0;
         const prePaidViaPoAdvanceAmount = round2(
           Number(item.prePaidViaPoAdvanceAmount) || 0
         );
@@ -252,11 +260,16 @@ export const financeReleaseDuesBatchPayment = onCall(
                 round2(originalDueAmount - round2(prevDirectPaid + prePaidViaPoAdvanceAmount))
               );
 
-        const releaseAmt = assertValidDuesReleaseServer({
-          remainingAmount: currentServerRemaining,
-          releaseAmount: item.releaseAmount,
-          docType,
-        });
+        let releaseAmt;
+        try {
+          releaseAmt = assertValidDuesReleaseServer({
+            remainingAmount: currentServerRemaining,
+            releaseAmount: item.releaseAmount,
+            docType,
+          });
+        } catch (valErr) {
+          throw new HttpsError("failed-precondition", valErr.message);
+        }
 
         if (docType === "return") {
           totalReturnDeduction = round2(totalReturnDeduction + Math.abs(releaseAmt));
@@ -813,11 +826,16 @@ export const financeAllocateSupplierPaymentsToDues = onCall(
             ? Math.min(0, round2(originalDueAmount - prevDirectPaid))
             : Math.max(0, round2(originalDueAmount - round2(prevDirectPaid + prePaidViaPoAdvanceAmount)));
 
-        const releaseAmt = assertValidDuesReleaseServer({
-          remainingAmount: currentServerRemaining,
-          releaseAmount: item.releaseAmount,
-          docType,
-        });
+        let releaseAmt;
+        try {
+          releaseAmt = assertValidDuesReleaseServer({
+            remainingAmount: currentServerRemaining,
+            releaseAmount: item.releaseAmount,
+            docType,
+          });
+        } catch (valErr) {
+          throw new HttpsError("failed-precondition", valErr.message);
+        }
 
         if (docType === "return") {
           totalReturnDeduction = round2(totalReturnDeduction + Math.abs(releaseAmt));
