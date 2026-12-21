@@ -3,6 +3,7 @@ import SplitUploadQrButton from './SplitUploadQrButton';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db, fileToDataUrl, openBase64Document } from '../firebase';
+import { getNextSequentialNumber, assertDocDoesNotExist } from '../utils/sequentialId';
 import PeacockLoader from './PeacockLoader';
 import {
   collection,
@@ -953,6 +954,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       };
 
       if (!editingClient) {
+        await assertDocDoesNotExist(db, 'clients', formData.id.trim(), {
+          isAr,
+          labelAr: 'عميل',
+          labelEn: 'client',
+        });
         payload.createdAt = serverTimestamp();
       }
 
@@ -1863,7 +1869,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
           clientGroups.set(clientKey, {
             id: clientKey,
-            code: rawCode || `CLI-${Date.now() + i}`,
+            code: rawCode || `CLI-${getNextSequentialNumber(clients, { prefix: 'CLI-', field: ['id', 'code'], minNumber: 100 }) + clientGroups.size}`,
             tradeNameAr: rawNameAr,
             tradeNameEn: rawNameEn,
             legalName: (cols[colMap.legalName] || rawNameAr).trim(),

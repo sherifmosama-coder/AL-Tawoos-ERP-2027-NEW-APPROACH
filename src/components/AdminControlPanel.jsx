@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { db, functions, openBase64Document } from '../firebase';
+import { getNextSequentialId, getNextSequentialNumber } from '../utils/sequentialId';
 import { httpsCallable } from 'firebase/functions';
 import {
   normalizeUserEmails,
@@ -369,7 +370,7 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
     setEditingUser(null);
     setShowUserInitPassword(false);
     setUserForm({
-      id: `usr_${Date.now().toString().slice(-6)}`,
+      id: getNextSequentialId(usersList, { prefix: 'usr_', field: 'id', pad: 2 }),
       email: '',
       secondaryEmail: '',
       name: '',
@@ -1893,8 +1894,9 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
           );
         });
       } else if (collectionName === 'suppliers') {
+        let nextSupSeq = getNextSequentialNumber(suppliersList || [], { prefix: 'SUP-', field: 'id', minNumber: 0 });
         rowsToCommit.forEach((row) => {
-          const docId = row.id || `SUP-${String(Date.now()).slice(-4)}`;
+          const docId = row.id || `SUP-${nextSupSeq++}`;
           const docRef = doc(db, collectionName, docId);
 
           // Smart auto-detection: check the highest tranche with entered data

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
+import { getNextSequentialId } from '../utils/sequentialId';
 import {
   collection,
   onSnapshot,
@@ -573,7 +574,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
     e.preventDefault();
     if (!newWorkerName.trim()) return;
     try {
-      const workerId = `EMP-${Date.now()}`;
+      const workerId = getNextSequentialId(manualWorkers, { prefix: 'EMP-', field: ['employeeCode', 'id'], minNumber: 0 });
       await setDoc(doc(db, 'employees', workerId), {
         id: workerId,
         employeeCode: workerId,

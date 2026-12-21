@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { getNextSequentialId } from '../../utils/sequentialId';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -79,9 +80,9 @@ export function ManualDeductionModal({
         notes: editingDeduction.notes || ''
       });
     } else {
-      const nextNum = (existingDeductions || []).filter((d) => d.sourceType === 'manual').length + 1;
+      const manualDeds = (existingDeductions || []).filter((d) => d.sourceType === 'manual');
       setForm({
-        voucherCode: `X-MAN-${String(nextNum).padStart(3, '0')}`,
+        voucherCode: getNextSequentialId(manualDeds, { prefix: 'X-MAN-', field: ['voucherCode', 'code', 'id'], pad: 3 }),
         clientId: '',
         clientName: '',
         brandLine: 'tawoos',

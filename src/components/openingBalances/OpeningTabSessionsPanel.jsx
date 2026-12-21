@@ -175,7 +175,7 @@ export default function OpeningTabSessionsPanel({
   const handleCreateSession = async () => {
     if (isGloballyLocked || savingSession) return;
     const label = newLabel.trim() || (isAr ? `جلسة #${nextSessionNumber}` : `Session #${nextSessionNumber}`);
-    const sesId = `OBSES-${tabId}-${Date.now().toString(36)}`;
+    const sesId = `OBSES-${tabId}-${String(nextSessionNumber).padStart(3, '0')}`;
     setSavingSession(true);
     try {
       const batch = writeBatch(db);

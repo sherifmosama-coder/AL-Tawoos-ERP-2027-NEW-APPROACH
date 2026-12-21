@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import {
   collection,
   doc,
@@ -99,16 +100,9 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
     };
   }, []);
 
-  // Helper to generate next warehouse code
+  // Helper to generate next warehouse code (strictly sequential max + 1)
   const generateWarehouseCode = () => {
-    const existingNums = warehouses
-      .map((w) => {
-        const m = (w.code || '').match(/WH-(\d+)/i);
-        return m ? parseInt(m[1], 10) : 0;
-      })
-      .filter((n) => !isNaN(n));
-    const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : warehouses.length + 1;
-    return `WH-${String(nextNum).padStart(2, '0')}`;
+    return getNextSequentialId(warehouses, { prefix: 'WH-', field: ['code', 'id'], pad: 2 });
   };
 
   // Filtered warehouses
@@ -196,6 +190,14 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
               { merge: true }
             );
           }
+        });
+      }
+
+      if (!editingWhId) {
+        await assertDocDoesNotExist(db, 'warehouses', whId, {
+          isAr,
+          labelAr: 'مستودع',
+          labelEn: 'warehouse',
         });
       }
 

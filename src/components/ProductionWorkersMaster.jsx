@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import { db } from '../firebase';
 import {
   collection,
@@ -106,7 +107,7 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
 
   // Open modal for add
   const handleOpenAdd = () => {
-    const nextId = `WRK-${Date.now().toString().slice(-6)}`;
+    const nextId = getNextSequentialId(workers, { prefix: 'WRK-', field: 'id', pad: 2 });
     setEditingWorkerId(null);
     setFormData({
       id: nextId,
@@ -145,10 +146,17 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
       return;
     }
 
-    const workerId = formData.id || `WRK-${Date.now()}`;
+    const workerId = editingWorkerId || formData.id || getNextSequentialId(workers, { prefix: 'WRK-', field: 'id', pad: 2 });
 
     setIsSaving(true);
     try {
+      if (!editingWorkerId) {
+        await assertDocDoesNotExist(db, 'production_workers', workerId, {
+          isAr,
+          labelAr: 'عامل',
+          labelEn: 'worker',
+        });
+      }
       await setDoc(
         doc(db, 'production_workers', workerId),
         {

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db, fileToDataUrl, openBase64Document } from '../firebase';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import { 
   collection, 
   onSnapshot, 
@@ -602,8 +603,15 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
     }
 
     try {
-      const targetId = editingSupplierId || `SUP-${String(Date.now()).slice(-4)}`;
-      
+      const targetId = editingSupplierId || getNextSequentialId(suppliers, { prefix: 'SUP-', field: 'id', minNumber: 0 });
+      if (!editingSupplierId) {
+        await assertDocDoesNotExist(db, 'suppliers', targetId, {
+          isAr,
+          labelAr: 'مورد',
+          labelEn: 'supplier',
+        });
+      }
+
       // Save directly to Cloud Firestore collection 'suppliers'
       await setDoc(
         doc(db, 'suppliers', targetId),

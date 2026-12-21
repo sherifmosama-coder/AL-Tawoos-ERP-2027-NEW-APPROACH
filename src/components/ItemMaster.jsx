@@ -11,6 +11,7 @@ import {
   writeBatch,
   serverTimestamp 
 } from 'firebase/firestore';
+import { getNextSequentialNumber, assertDocDoesNotExist } from '../utils/sequentialId';
 import SearchableSelect from './SearchableSelect';
 import PeacockLoader from './PeacockLoader';
 import VariantIdentifierChip, { VARIANT_PALETTE, DEFAULT_VARIANT_COLOR, getVariantIdentifierText } from './VariantIdentifierChip';
@@ -291,13 +292,26 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     return Array.from(labels);
   }, [items, selectedCatId]);
 
-  // Sequential Number Generator for new parent items (Fully Dynamic)
+  // Sequential Number Generator for new parent items (reads BOTH serialNum AND code suffix)
   const getNextNumber = (catId) => {
     const targetCat = categories.find((c) => Number(c.id) === Number(catId));
     const base = targetCat ? Number(targetCat.base) : (Number(catId) * 100);
     const catItems = items.filter((item) => Number(item.categoryId) === Number(catId));
     if (catItems.length === 0) return base + 1;
-    const maxNum = Math.max(...catItems.map((i) => Number(i.serialNum) || base));
+    let maxNum = base;
+    for (const item of catItems) {
+      const sNum = Number(item.serialNum);
+      if (Number.isFinite(sNum) && sNum >= base && sNum > maxNum) {
+        maxNum = sNum;
+      }
+      const codeMatch = String(item.code || '').match(/-(\d+)$/);
+      if (codeMatch) {
+        const cNum = parseInt(codeMatch[1], 10);
+        if (Number.isFinite(cNum) && cNum >= base && cNum > maxNum) {
+          maxNum = cNum;
+        }
+      }
+    }
     return maxNum + 1;
   };
 
@@ -886,9 +900,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     });
 
     const totalStock = processedVariations.reduce((sum, v) => sum + (v.stock || 0), 0);
+    const codeSuffixMatch = String(editingItemCode || targetCode || '').match(/-(\d+)$/);
+    const parsedCodeSerial = codeSuffixMatch ? parseInt(codeSuffixMatch[1], 10) : null;
     const nextNum = (!editingItemCode || isCatChanged)
       ? getNextNumber(selectedCatId)
-      : (originalItem?.serialNum || 101);
+      : (Number(originalItem?.serialNum) || parsedCodeSerial || getNextNumber(selectedCatId));
 
     const itemPayload = {
       code: targetCode,
@@ -922,6 +938,15 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     }
 
     try {
+      // Strict collision guard: never silently overwrite an existing item on create or rename
+      if (!editingItemCode || (isCatChanged && targetCode !== editingItemCode)) {
+        await assertDocDoesNotExist(db, 'items', targetCode, {
+          isAr,
+          labelAr: 'خامة',
+          labelEn: 'item',
+        });
+      }
+
       const batch = writeBatch(db);
 
       // Development Mode: Full Resequencing of Source and Destination Categories

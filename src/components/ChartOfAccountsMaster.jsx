@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { getNextSequentialNumber } from '../utils/sequentialId';
 import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import PeacockLoader from './PeacockLoader';
 import FolderTabs from './FolderTabs';
@@ -791,8 +792,15 @@ export default function ChartOfAccountsMaster({
     let nextCode = '';
     if (parentCode) {
       const parent = accountsList.find((a) => (a.code || a.id) === parentCode);
-      const subCount = accountsList.filter((a) => (a.parentCode || a.parentAccountId) === parentCode).length + 1;
-      nextCode = `${parentCode}${String(subCount).padStart(2, '0')}`;
+      const children = accountsList.filter((a) => (a.parentCode || a.parentAccountId) === parentCode);
+      const childSuffixes = children
+        .map((a) => {
+          const code = String(a.code || a.id || '');
+          return code.startsWith(parentCode) ? parseInt(code.slice(parentCode.length), 10) : NaN;
+        })
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const nextSub = childSuffixes.length > 0 ? Math.max(...childSuffixes) + 1 : 1;
+      nextCode = `${parentCode}${String(nextSub).padStart(2, '0')}`;
       const parentLevel = Number(parent?.level) || 1;
       const inheritedCat = parent?.reportCategory === 'section_header'
         ? (parent?.statement === 'balance_sheet' ? 'current_asset' : 'operating_revenue')
@@ -820,7 +828,7 @@ export default function ChartOfAccountsMaster({
         parentManuallySelected: true
       });
     } else {
-      nextCode = String(accountsList.length + 5100);
+      nextCode = String(getNextSequentialNumber(accountsList, { field: ['code', 'id'], regex: /^(\d{4})$/, fallbackBase: 5100 }));
       setAccountModal({
         isOpen: true,
         isEdit: false,

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
+import { assertDocDoesNotExist } from '../utils/sequentialId';
 import {
   collection,
   doc,
@@ -159,6 +160,13 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
 
     setIsSaving(true);
     try {
+      if (!editingCatId) {
+        await assertDocDoesNotExist(db, 'categories', String(catIdNum), {
+          isAr,
+          labelAr: 'تصنيف',
+          labelEn: 'category',
+        });
+      }
       await setDoc(
         doc(db, 'categories', String(catIdNum)),
         {

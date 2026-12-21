@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import {
   Truck,
   Plus,
@@ -182,8 +183,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
   // Open Create Modal
   const handleOpenCreate = () => {
-    const nextNum = vehiclesList.length + 1;
-    const nextCode = `VEH-${String(nextNum).padStart(2, '0')}`;
+    const nextCode = getNextSequentialId(vehiclesList, { prefix: 'VEH-', field: ['code', 'id'], pad: 2 });
     setVehicleModal({
       isOpen: true,
       isEdit: false,
@@ -252,6 +252,13 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
     setIsSubmitting(true);
     setErrorMsg('');
     try {
+      if (!vehicleModal.isEdit) {
+        await assertDocDoesNotExist(db, 'vehicles', vehicleModal.id, {
+          isAr,
+          labelAr: 'مركبة',
+          labelEn: 'vehicle',
+        });
+      }
       const nowIso = new Date().toISOString();
       const vehicleRef = doc(db, 'vehicles', vehicleModal.id);
 

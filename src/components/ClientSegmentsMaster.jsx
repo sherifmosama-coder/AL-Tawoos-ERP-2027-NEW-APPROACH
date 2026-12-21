@@ -4,6 +4,7 @@ import FilterToggleButton from './FilterToggleButton';
 import PeacockLoader from './PeacockLoader';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
+import { getNextSequentialId } from '../utils/sequentialId';
 import {
   collection,
   onSnapshot,
@@ -526,7 +527,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
     setIconCategoryFilter('all');
     setIconSearchQuery('');
     setFormData({
-      id: `seg_${Date.now()}`,
+      id: getNextSequentialId(segments, { prefix: 'SEG-', field: 'id', pad: 2 }),
       nameAr: '',
       nameEn: '',
       color: DEFAULT_SEGMENT_COLORS[Math.floor(Math.random() * DEFAULT_SEGMENT_COLORS.length)],

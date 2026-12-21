@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { getNextSequentialId } from '../utils/sequentialId';
 import SplitUploadQrButton from './SplitUploadQrButton';
 import {
   X,
@@ -146,7 +147,7 @@ export default function ManualJournalEntryModal({
     const trimmed = String(newInput || '').trim();
     if (!trimmed) return;
 
-    const generatedId = `CC-${Date.now().toString().slice(-4)}`;
+    const generatedId = getNextSequentialId(costCenters, { prefix: 'CC-', field: ['code', 'id'], pad: 2 });
     const newCenter = {
       id: generatedId,
       code: generatedId,

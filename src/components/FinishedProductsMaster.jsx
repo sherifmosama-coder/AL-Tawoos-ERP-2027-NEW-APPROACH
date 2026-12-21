@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import { httpsCallable } from 'firebase/functions';
 import {
   collection,
@@ -396,11 +397,18 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       return;
     }
 
-    const catKey = (catFormData.key || catFormData.nameAr).trim().toLowerCase().replace(/[^a-z0-9_]/g, '_') || `cat_${Date.now()}`;
+    const catKey = (catFormData.key || catFormData.nameAr).trim().toLowerCase().replace(/[^a-z0-9_]/g, '_') || getNextSequentialId(categories, { prefix: 'cat_', field: ['key', 'id'], pad: 2 });
     const catDocId = editingCatId || catKey;
 
     setIsSavingCategory(true);
     try {
+      if (!editingCatId) {
+        await assertDocDoesNotExist(db, 'finished_product_categories', catDocId, {
+          isAr,
+          labelAr: 'تصنيف',
+          labelEn: 'category',
+        });
+      }
       await setDoc(
         doc(db, 'finished_product_categories', catDocId),
         {
@@ -746,6 +754,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       };
 
       if (!editingProductCode) {
+        await assertDocDoesNotExist(db, 'finished_products', targetCode, {
+          isAr,
+          labelAr: 'منتج تام',
+          labelEn: 'finished product',
+        });
         payload.createdAt = serverTimestamp();
       }
 
