@@ -63,7 +63,13 @@ export async function computeRawStockRollup(db, nowIso = new Date().toISOString(
     if (item.isDeleted) return;
     itemCount += 1;
     const stock = Number(item.stock || 0) || 0;
-    const minLevel = Number(item.minStockLevel || item.reorderPoint || 0) || 0;
+    const minLevel = Number(
+      item.lowStockThresholds?.reorder ||
+      item.reorderLevel ||
+      item.minStockLevel ||
+      item.reorderPoint ||
+      0
+    ) || 0;
     totalUnits = round2(totalUnits + stock);
     if (minLevel > 0 && stock <= minLevel) lowStockCount += 1;
     const cat = String(item.category || "uncategorized");

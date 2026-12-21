@@ -323,7 +323,6 @@ export default function BatchSerialPlacerModal({
                 inputMode="numeric"
                 min="1"
                 dir="ltr"
-                placeholder="1"
                 value={startingSerialInput}
                 onChange={(e) => {
                   setStartingSerialInput(e.target.value);

@@ -554,6 +554,7 @@ export const APP_ARCHITECTURE = {
           descAr: "المصدر الوحيد للحقيقة (SSOT) لجميع حركات الأرصدة عبر المعادلة الشاملة وسجل الحركة الزمني الموحد (Kardex) بدقة HH:MM:SS.",
           actions: [
             { key: "canViewKardex", labelAr: "عرض كارت حركة الصنف الموحد (9-Stream Kardex)", labelEn: "View Unified Kardex" },
+            { key: "canManageThresholds", labelAr: "تعديل حدود المخزون الدنيا والتنبيهات بالجملة", labelEn: "Manage Min Stock Thresholds (Batch)" },
           ],
           fields: {
             unitPrice: { labelAr: "تكلفة وسعر الوحدة", labelEn: "Unit Price", type: "number", isSensitive: true },

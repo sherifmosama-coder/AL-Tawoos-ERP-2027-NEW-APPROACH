@@ -8,6 +8,10 @@ import {
   getQuarantineWarehouses, 
   getWarehouseDisplayName 
 } from './warehouseClassifier';
+import {
+  evaluateAllItemsLowStock,
+  splitUsableAndExcludedBalances,
+} from './lowStockThresholds';
 
 // Re-export warehouse classifier helpers for backward compatibility with existing imports
 export { 
@@ -637,6 +641,21 @@ export function buildLiveStockMatrix({
   // Sort lots inside each variant FIFO
   Object.values(varMap).forEach((v) => {
     v.lots.sort((a, b) => (a.receivedDate || '').localeCompare(b.receivedDate || ''));
+    const { usableQty, excludedQty } = splitUsableAndExcludedBalances(v.byWarehouse, warehouses);
+    v.usableTotalQty = usableQty;
+    v.excludedTotalQty = excludedQty;
+  });
+
+  Object.values(parentMap).forEach((p) => {
+    const { usableQty, excludedQty } = splitUsableAndExcludedBalances(p.byWarehouse, warehouses);
+    p.usableTotalQty = usableQty;
+    p.excludedTotalQty = excludedQty;
+  });
+
+  // Evaluate multi-level low stock strictly against usable company-wide balances
+  const lowStockEvaluation = evaluateAllItemsLowStock(itemsMaster, { varMap, warehouses });
+  lowStockEvaluation.companyAlerts.forEach((alert) => {
+    lowStockVariantSet.add(alert.variantCode || alert.itemCode);
   });
 
   return {
@@ -646,10 +665,13 @@ export function buildLiveStockMatrix({
     activeLotsList: activeLots,
     variantBalancesMap: varMap,
     warehouseStockSummary: whSummary,
+    lowStockEvaluation,
     kpiSummary: {
       totalValuation: companyTotalValuation,
       activeSkusCount: activeVariantSet.size,
-      lowStockCount: lowStockVariantSet.size,
+      lowStockCount: lowStockEvaluation.companyAlerts.length,
+      lowStockCounts: lowStockEvaluation.summaryCounts,
+      warehouseAlertsCount: lowStockEvaluation.warehouseAlerts.length,
       activeLotsCount: activeLots.length,
     },
     isReady: true,

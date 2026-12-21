@@ -47,6 +47,7 @@ import { RowCommentButton, useRecordComments } from './comments';
 import PeacockLoader from './PeacockLoader';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import StockLifecycleSubTab from './StockLifecycleSubTab';
+import StockThresholdsTab from './StockThresholdsTab';
 import FilterToggleButton from './FilterToggleButton';
 import { buildLiveStockMatrix } from '../utils/stockResolver';
 import { matchWarehouse, getWarehouseDisplayName } from '../utils/warehouseClassifier';
@@ -82,6 +83,12 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
 
   const canViewPrices = permissions ? permissions.sensitive?.canViewPrices !== false : true;
   const canViewTotals = permissions ? permissions.sensitive?.canViewTotals !== false : true;
+  const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
+  const canManageThresholds = isGeneralAdmin || (
+    permissions?.actions?.['stock.canManageThresholds'] !== undefined
+      ? permissions.actions['stock.canManageThresholds'] === true
+      : true
+  );
 
   const { registerRowActions } = useRecordComments();
 
@@ -102,7 +109,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
   const [viewMode, setViewMode] = useState(() => {
     if (typeof window !== 'undefined') {
       const s = getScopedHashParams(['stock']).get('subTab');
-      if (s && ['consolidated', 'warehouse', 'lots', 'lifecycle'].includes(s)) {
+      if (s && ['consolidated', 'warehouse', 'lots', 'lifecycle', 'thresholds'].includes(s)) {
         return s;
       }
     }
@@ -267,7 +274,7 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
   };
 
   // Centralized Stock Matrix Engine (Single Source of Truth)
-  const { activeLotsList, variantBalancesMap, warehouseStockSummary, kpiSummary } = useMemo(() => {
+  const { activeLotsList, variantBalancesMap, warehouseStockSummary, kpiSummary, lowStockEvaluation } = useMemo(() => {
     return buildLiveStockMatrix({
       itemsMaster,
       warehouses,
@@ -804,22 +811,25 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
         categoryFilter === 'all' ||
         String(item.categoryId) === String(categoryFilter);
 
-      // Check stock status
+      // Check stock status (using usable balance excluding quarantine/scrap/excluded warehouses)
       const variations = getItemVariations(item);
       const totalItemQty = variations.reduce((sum, v) => {
         const varKey = `${item.code}_${v.resolvedCode}`;
-        return sum + (variantBalancesMap[varKey]?.totalQty || 0);
+        const vEntry = variantBalancesMap[varKey];
+        return sum + (vEntry?.usableTotalQty ?? vEntry?.totalQty ?? 0);
       }, 0);
 
-      const minStock = Number(item.reorderLevel || item.minStockLevel || item.safetyStock || 0);
+      const evalItem = lowStockEvaluation?.byItemCode?.[item.code];
       let matchesStatus = true;
       if (stockStatusFilter === 'in_stock') matchesStatus = totalItemQty > 0;
-      if (stockStatusFilter === 'out_of_stock') matchesStatus = totalItemQty === 0;
-      if (stockStatusFilter === 'low_stock') matchesStatus = minStock > 0 && totalItemQty <= minStock;
+      if (stockStatusFilter === 'out_of_stock') matchesStatus = totalItemQty <= 0;
+      if (stockStatusFilter === 'low_stock') {
+        matchesStatus = evalItem ? evalItem.severity !== 'healthy' : false;
+      }
 
       return matchesSearch && matchesCat && matchesStatus;
     });
-  }, [itemsMaster, searchQuery, categoryFilter, stockStatusFilter, variantBalancesMap]);
+  }, [itemsMaster, searchQuery, categoryFilter, stockStatusFilter, variantBalancesMap, lowStockEvaluation]);
 
   // Filtered Active Lots for Mode C (Search, Warehouse, and Category filters applied)
   const filteredLotsList = useMemo(() => {
@@ -913,13 +923,18 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
               icon: History,
               label: isAr ? 'دورة حياة وسجل حركة الخامة' : 'Material Lifecycle & Ledger',
             },
+            {
+              id: 'thresholds',
+              icon: AlertTriangle,
+              label: isAr ? 'حدود المخزون والتنبيهات' : 'Min Stock & Alerts',
+            },
           ]}
         />
 
         <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
 
       {/* Executive KPI Dashboard Bar & Filter Bar (Only for Subtabs 1, 2, and 3) */}
-      {viewMode !== 'lifecycle' && (
+      {viewMode !== 'lifecycle' && viewMode !== 'thresholds' && (
         <>
           {/* Executive KPI Dashboard Bar */}
           <div className={`grid grid-cols-1 sm:grid-cols-2 ${canViewTotals ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3`}>
@@ -1089,6 +1104,19 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
         </>
       )}
 
+      {/* VIEW MODE E: BATCH MINIMUM STOCK THRESHOLDS & MULTI-LEVEL ALERTS */}
+      {viewMode === 'thresholds' && (
+        <StockThresholdsTab
+          itemsMaster={itemsMaster}
+          warehouses={warehouses}
+          categories={categories}
+          varMap={variantBalancesMap}
+          currentUser={currentUser}
+          canManage={canManageThresholds}
+          isAr={isAr}
+        />
+      )}
+
       {/* VIEW MODE A: CONSOLIDATED ITEM GRID */}
       {viewMode === 'consolidated' && (
         <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[380px]">
@@ -1165,9 +1193,9 @@ export default function StockBalances({ currentUser = {}, permissions = null }) 
                                 <span className="font-mono font-extrabold text-slate-900 block text-xs">{item.code}</span>
                                 <span className="font-bold text-slate-800 block mt-0.5">{item.nameAr}</span>
                                 {item.nameEn && <span className="text-[10px] text-slate-400 block">{item.nameEn}</span>}
-                                {(item.reorderLevel || item.minStockLevel) && (
+                                {(item.lowStockThresholds?.reorder || item.reorderLevel || item.minStockLevel) > 0 && (
                                   <span className="text-[10px] text-amber-700 block mt-1 font-semibold">
-                                    {isAr ? 'حد الطلب:' : 'Reorder:'} {Number(item.reorderLevel || item.minStockLevel).toLocaleString()} {item.smallUnit}
+                                    {isAr ? 'حد الطلب:' : 'Reorder:'} {Number(item.lowStockThresholds?.reorder || item.reorderLevel || item.minStockLevel).toLocaleString()} {item.smallUnit}
                                   </span>
                                 )}
                               </td>

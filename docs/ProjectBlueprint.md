@@ -1,8 +1,8 @@
 # 🦚 Al-Tawoos FMCG ERP — System Architecture & Technical Master Snapshot
 
-> **Release Version**: `v5.0-banks-contracts-eta-nav`  
-> **Release Date**: `2026-12-06`  
-> **System Architecture**: React 18 (Vite) + Tailwind CSS + Firebase Auth (Custom Claims) + Cloud Functions (`me-central1` / Node 24) + Cloud Firestore (Multi-Tab IndexedDB Cache) + OneSignal Web Push SDK v16 + i18next (RTL/LTR)  
+> **Release Version**: `v4.2.0` (`appArchitecture.js` SSOT)  
+> **Release Date**: `2026-12-21`  
+> **System Architecture**: React 19 (Vite 8) + Tailwind CSS v4 + Firebase Auth (Custom Claims) + Cloud Functions (`me-central1` / Node 24) + Cloud Firestore (Multi-Tab IndexedDB Cache) + OneSignal Web Push SDK v16 + i18next (RTL/LTR)  
 > **Target Environment**: Food Manufacturing & Bottling (Vinegar, Tahina, Packaging Lines, Outer Cartons, Rice)  
 > **Single Source of Truth (SSOT)**: `src/config/appArchitecture.js`  
 
@@ -115,6 +115,15 @@
 44. [Responsive Two-Tier Navigation Bar & Global Home Module Reordering](#44-responsive-two-tier-navigation-bar--global-home-module-reordering)
 45. [Finance → Bank Accounts & Cheques (Phase 1): Natures, Configuration & Branding](#45-finance--bank-accounts--cheques-phase-1-natures-configuration--branding)
 46. [Finance → Bank Accounts & Cheques (Phase 2): Bank Transactions Journal, 3-Date Clearing & Audit Trail](#46-finance--bank-accounts--cheques-phase-2-bank-transactions-journal-3-date-clearing--audit-trail)
+47. [Unified Dues Linking (`#dues_tracking` ↔ `#banks` ↔ `#cash_safes`)](#47-unified-dues-linking-dues_tracking--banks--cash_safes)
+48. [Finished Goods Daily Working-Day Stocktake & Simple PDF (`#fg_balances`)](#48-finished-goods-daily-working-day-stocktake--simple-pdf-fg_balances)
+49. [Security Hardening, Server RBAC, Firestore Rules & Dependency Audit (2026-12-12)](#49-security-hardening-server-rbac-firestore-rules--dependency-audit-2026-12-12)
+50. [Major Dependency Upgrades: Firebase SDKs & `xlsx` Replacement (2026-12-12)](#50-major-dependency-upgrades-firebase-sdks--xlsx-replacement-2026-12-12)
+51. [End-to-End Stock, Cost Inheritance & Financial Statements Integration (Waves 1–4, 2026-12-13)](#51-end-to-end-stock-cost-inheritance--financial-statements-integration-waves-14-2026-12-13)
+52. [Mobile-Phone Deep-Link (`mobile-phone-deep-link`) & Supplier Receipt Printout Configurator (2026-12-15)](#52-mobile-phone-deep-link-mobile-phone-deep-link--supplier-receipt-printout-configurator-2026-12-15)
+53. [Finance Module `FolderTabs` UI & Multi-Level URL Routing Standardization (2026-12-15)](#53-finance-module-foldertabs-ui--multi-level-url-routing-standardization-2026-12-15)
+54. [Sequential ID Architecture, Mobile Upload QR & System Hardening (2026-12-21)](#54-sequential-id-architecture-mobile-upload-qr--system-hardening-2026-12-21)
+55. [Batch Minimum Stock Thresholds, Multi-Level Low-Stock Alerts & Warehouse Exclusion (2026-12-21)](#55-batch-minimum-stock-thresholds-multi-level-low-stock-alerts--warehouse-exclusion-2026-12-21)
 
 ---
 
@@ -2034,3 +2043,19 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
   - Fixed cheque printing (`BankChequesWorkspace.jsx`, `chequePrintEngine.js`) via isolated `createPortal(..., document.body)` `.cheque-print-portal`, added persistent `setupNotes` per bank cheque template, printed supplier `taxpayerLegalName`, defaulted tranche cheque due dates, and removed `#` framing around printed digits.
   - Cleaned up `AdminControlPanel.jsx` (removed redundant `warehouses` sub-tab, retired `OpeningStockSeederModal.jsx` & unmounted `UsersMaster.jsx`, enforced canonical `ScopedPermissionMatrixModal`).
   - Fixed `#dues_tracking` HTTP 500 in `financeReleaseDuesBatchPayment` (`duesSettlementEngine.js`) and Supplier WHT certificate upload event handling (`SupplierMaster.jsx`).
+
+---
+
+## 55. Batch Minimum Stock Thresholds, Multi-Level Low-Stock Alerts & Warehouse Exclusion (2026-12-21)
+
+- **Excluded / Non-Usable Warehouses (`src/utils/warehouseClassifier.js`, `src/components/WarehouseMaster.jsx`)**:
+  - Added `quarantine_scrap`, `returns`, and explicit `excludeFromCompanyBalance` boolean support to `isUsableWarehouse`, `getQuarantineWarehouses`, and `getRawStorageWarehouses`.
+  - Warehouses holding unusable, abandoned, or pending-return-to-supplier stock are excluded from company-wide usable balances and low-stock evaluations across `stockResolver.jsx`, `StockBalances.jsx`, and `StockThresholdsTab.jsx`.
+- **Shared Thresholds & Transition Engine (`src/utils/lowStockThresholds.js`, `src/utils/lowStockAlertSync.js`)**:
+  - Fixed 3 configurable severity levels (`watch`, `reorder`, `critical`) plus automatic `out_of_stock` (`<= 0`), validated monotonically (`watch >= reorder >= critical > 0`).
+  - Supports both `combined` (item pool total) and `per_variation` evaluation modes, keeping legacy `item.reorderLevel` synced as SSOT mirror (and aligned `functions/aggregates/rollupsEngine.js`).
+  - Supports optional per-warehouse threshold overrides (`warehouseThresholds[warehouseId]`) triggering a separate replenishment workflow.
+  - Anti-spam downward-transition state persisted in `system_config/stock_alert_states`: alerts fire once when crossing into a worse severity level and auto-resolve when restocked.
+- **Batch Editor UI & Configurable Routing (`src/components/StockThresholdsTab.jsx`, `src/utils/routingEngine.js`, `src/config/appArchitecture.js`)**:
+  - New `FolderTabs` subtab `#stock?subTab=thresholds` with live usable stock, inline `Watch` / `Reorder` / `Critical` inputs (`value=""` + `placeholder="0"`), `Small / Large Unit` entry toggle, expandable variation & warehouse override panels, and atomic batch save gated by `stock.canManageThresholds`.
+  - Added shortcut link from `ItemMaster.jsx` (`reorderLevel` field) and registered 5 configurable events in `WORKFLOW_EVENT_CATALOG` (`stock_level_watch`, `stock_level_reorder`, `stock_level_critical`, `stock_level_out_of_stock`, and `warehouse_replenishment_needed` deep-linking to `#transfers` with prefilled destination & qty).

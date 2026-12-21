@@ -32,12 +32,12 @@ test('TAB_ALLOWED_PARAMS preserves stocktakeDate & mobileStocktake for fg_balanc
   assert.equal(parsed.params.get('mobileStocktake'), '1');
 });
 
-test('FilterToggleButton enforces unified icon-only <Filter /> button contract with floating blue badge', () => {
+test('FilterToggleButton enforces unified icon-only <Filter /> button contract with floating brand badge', () => {
   const src = READ_SRC('../src/components/FilterToggleButton.jsx');
   assert.match(src, /import \{ Filter \} from 'lucide-react';/);
   assert.match(src, /data-filter-toggle="true"/);
   assert.match(src, /aria-expanded=\{isOpen\}/);
-  assert.match(src, /bg-blue-600/);
+  assert.match(src, /bg-brand-600/);
   assert.match(src, /<Filter className=\{`\$\{iconClasses\} \$\{iconToneClasses\}`\} \/>/);
 });
 

@@ -2066,6 +2066,12 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                         onChange={(e) => setFormData({ ...formData, reorderLevel: Number(e.target.value) })}
                         className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-mono"
                       />
+                      <a
+                        href="#stock?module=materials&subTab=thresholds"
+                        className="inline-block mt-1 text-[10px] font-bold text-brand-600 hover:underline"
+                      >
+                        {isAr ? 'تعديل جماعي لكل المستويات (مراقبة / طلب / حرج) ←' : 'Batch edit all levels (Watch / Reorder / Critical) →'}
+                      </a>
                     </div>
                   </div>
                 </div>

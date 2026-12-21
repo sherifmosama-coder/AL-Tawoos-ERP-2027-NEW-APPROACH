@@ -32,16 +32,19 @@ export const getRawStorageWarehouses = (warehouses = []) => {
   if (!Array.isArray(warehouses)) return [];
   return warehouses.filter(
     (w) =>
-      w.operationalClassification === 'raw_materials' ||
-      w.classification === 'raw_materials' ||
-      (!w.isFactoryLinked &&
-        w.classification !== 'factory_floor' &&
-        w.operationalClassification !== 'factory_floor' &&
-        w.classification !== 'returns' &&
-        w.classification !== 'scrap' &&
-        w.classification !== 'quarantine' &&
-        w.classification !== 'finished_goods' &&
-        w.operationalClassification !== 'finished_goods')
+      w.excludeFromCompanyBalance !== true &&
+      (w.operationalClassification === 'raw_materials' ||
+        w.classification === 'raw_materials' ||
+        (!w.isFactoryLinked &&
+          w.classification !== 'factory_floor' &&
+          w.operationalClassification !== 'factory_floor' &&
+          w.classification !== 'returns' &&
+          w.classification !== 'scrap' &&
+          w.classification !== 'quarantine' &&
+          w.classification !== 'quarantine_scrap' &&
+          w.operationalClassification !== 'quarantine_scrap' &&
+          w.classification !== 'finished_goods' &&
+          w.operationalClassification !== 'finished_goods'))
   );
 };
 
@@ -55,28 +58,25 @@ export const getFinishedGoodsWarehouses = (warehouses = []) => {
   );
 };
 
-// Returns non-usable, quarantine, or scrap warehouses (excluded from usable stock)
+// Returns non-usable, quarantine, scrap, or explicitly excluded warehouses (excluded from usable stock)
 export const getQuarantineWarehouses = (warehouses = []) => {
   if (!Array.isArray(warehouses)) return [];
-  return warehouses.filter(
-    (w) =>
-      w.classification === 'returns' ||
-      w.classification === 'scrap' ||
-      w.classification === 'quarantine' ||
-      w.operationalClassification === 'quarantine' ||
-      w.operationalClassification === 'scrap'
-  );
+  return warehouses.filter((w) => !isUsableWarehouse(w));
 };
 
-// Checks whether a warehouse holds usable active inventory
+// Checks whether a warehouse holds usable active inventory counted in company-wide balance
 export const isUsableWarehouse = (wh) => {
   if (!wh) return false;
+  if (wh.excludeFromCompanyBalance === true) return false;
   return !(
     wh.classification === 'returns' ||
     wh.classification === 'scrap' ||
     wh.classification === 'quarantine' ||
+    wh.classification === 'quarantine_scrap' ||
+    wh.operationalClassification === 'returns' ||
     wh.operationalClassification === 'quarantine' ||
-    wh.operationalClassification === 'scrap'
+    wh.operationalClassification === 'scrap' ||
+    wh.operationalClassification === 'quarantine_scrap'
   );
 };
 

@@ -30,11 +30,11 @@ test('DuesTrackingMaster uses folder-style merged subtabs and separates action t
   assert.match(urlRoutingSrc, /subSubTab/);
   assert.match(src, /params\.set\('subSubTab'/);
 
-  // 4-column KPI strip + collapsed-by-default filter & prepared drawers + Blue primary theme
+  // 4-column KPI strip + collapsed-by-default filter & prepared drawers + Brand primary theme
   assert.match(src, /lg:grid-cols-4/);
   assert.match(src, /const \[showFiltersDrawer, setShowFiltersDrawer\] = useState\(false\)/);
   assert.match(src, /const \[showPreparedDrawer, setShowPreparedDrawer\] = useState\(false\)/);
-  assert.match(src, /bg-blue-600/);
+  assert.match(src, /bg-brand-600/);
 });
 
 test('ClientReceivablesSubTab uses FolderTabs Level-2 sub-subtabs, separated header, 4-column KPIs & URL view sync', () => {
@@ -45,7 +45,7 @@ test('ClientReceivablesSubTab uses FolderTabs Level-2 sub-subtabs, separated hea
   assert.match(src, /lg:grid-cols-4/);
   assert.match(src, /const \[showFiltersDrawer, setShowFiltersDrawer\] = useState\(false\)/);
   assert.match(src, /const \[showPreparedDrawer, setShowPreparedDrawer\] = useState\(false\)/);
-  assert.match(src, /bg-blue-600/);
+  assert.match(src, /bg-brand-600/);
 });
 
 test('All Finance module workspaces standardize on FolderTabs & subTab/subSubTab URL routing', () => {
