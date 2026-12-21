@@ -2015,3 +2015,22 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
     - `#accounts` (`ChartOfAccountsMaster.jsx`): `journal|trial_balance|directory|master_links` + Trial Balance `hierarchy|flat` view mode.
     - `#party_statements` (`PartnerStatementsMaster.jsx`): `supplier|client` + `combined|control|advances` scope switcher.
     - `#financial_statements` (`FinancialStatementsMaster.jsx`): `income_statement|balance_sheet|cash_flow|cost_centers`.
+
+---
+
+## 54. Sequential ID Architecture, Mobile Upload QR & System Hardening (2026-12-21)
+
+- **Strict Sequential ID Generation & Create Collision Guards (`src/utils/sequentialId.js`)**:
+  - Added shared helpers `getNextSequentialNumber`, `formatSequentialId`, `getNextSequentialId`, and `assertDocDoesNotExist` prohibiting `Date.now()`, `Math.random()`, and `array.length + 1` document ID generators across the app.
+  - **Item Master Overwrite Bug Fixed (`ItemMaster.jsx`)**: `getNextNumber(catId)` now evaluates **both** `item.serialNum` and the numeric suffix of `item.code`/doc ID (bounded by category `base`), eliminating silent overwrites caused by missing or hardcoded `serialNum: 101` values. Edit fallback parses `editingItemCode` instead of `|| 101`, and creates/renames run `assertDocDoesNotExist(db, 'items', targetCode)` before committing.
+  - **Master Generators Hardened**: Migrated `SupplierMaster` (`SUP-XX`), `VehiclesMaster` (`VEH-XX`), `ProductionWorkersMaster` (`WRK-XX`), `WarehouseMaster` (`WH-XX`), `ChartOfAccountsMaster` (sub-accounts & top-level `max + 1`), `DeductionActionModals` (`X-MAN-XXX`), `AdminControlPanel` (`usr_XX` & supplier CSV `SUP-XX`), `ManualJournalEntryModal` (`CC-XX`), `ClientSegmentsMaster` (`SEG-XX`), `ProductionProcessesMaster` (`EMP-XX`), `FinishedProductsMaster` (`cat_XX`), `ClientMaster` (CSV `CLI-XXX`), and `OpeningTabSessionsPanel` (`OBSES-<tabId>-XXX`). Added `assertDocDoesNotExist` create guards across `ItemMaster`, `SupplierMaster`, `VehiclesMaster`, `ProductionWorkersMaster`, `CategoriesMaster`, `WarehouseMaster`, `FinishedProductsMaster`, and `ClientMaster`.
+  - **Firestore Data Normalization**: Restored `items/F-601` & `items/F-602` from backup `RP-20261121-1795286157257-sjdf`, relocated newly entered rice-bag rolls to `F-605` & `F-606`, backfilled matching `serialNum` on 73 items (leaving intentionally deleted `F-103` deleted), renamed out-of-sequence suppliers (`SUP-8942`, `SUP-2044`, `SUP-0225`, `SUP-3195` → `SUP-81`–`SUP-84`), and normalized `production_workers` (`wrk_manual_*` → `WRK-01`–`WRK-10`).
+- **Split Upload + Mobile QR Capture & Silent Compression**:
+  - Added `SplitUploadQrButton.jsx` (2/3 direct upload with inline `<PeacockLoader size="xxs" inline />` | 1/3 QR popover) and `MobileUploadCaptureScreen.jsx` (`#mobile_upload?sessionId=<id>`, backed by hardened `mobile_upload_sessions/{sessionId}` Firestore rules).
+  - Upgraded `fileToDataUrl` in `src/firebase.js` to silently compress camera images and rasterize/compress oversized PDFs (>800 KB) via `window.pdfjsLib`, with explicit `try/catch` + `showAlert` error surfacing across `GoodsReceipt`, `DuesTrackingMaster`, `StockCount`, and `ClientMaster`.
+- **UI/UX & Print Hardening**:
+  - Standardized table row actions into the portal-based `RowActionMenu.jsx` (`⋮`) across 28 views with neutral dark labels, tinted icons, and inline `RowCommentButton` retained outside.
+  - Added global Arabic-Indic/Persian numeral normalizer (`src/utils/numeralNormalizer.js`, hooked in `src/main.jsx`, `tests/numeralNormalizer.test.mjs`).
+  - Fixed cheque printing (`BankChequesWorkspace.jsx`, `chequePrintEngine.js`) via isolated `createPortal(..., document.body)` `.cheque-print-portal`, added persistent `setupNotes` per bank cheque template, printed supplier `taxpayerLegalName`, defaulted tranche cheque due dates, and removed `#` framing around printed digits.
+  - Cleaned up `AdminControlPanel.jsx` (removed redundant `warehouses` sub-tab, retired `OpeningStockSeederModal.jsx` & unmounted `UsersMaster.jsx`, enforced canonical `ScopedPermissionMatrixModal`).
+  - Fixed `#dues_tracking` HTTP 500 in `financeReleaseDuesBatchPayment` (`duesSettlementEngine.js`) and Supplier WHT certificate upload event handling (`SupplierMaster.jsx`).

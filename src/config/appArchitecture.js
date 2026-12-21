@@ -7,11 +7,12 @@
  * 4. Sensitive Field Privacy Masking
  * 5. Single Source of Truth (SSOT) Inventory Ledger Taxonomy
  * 6. Reusable Row-Level Collaborative Comments & Per-Message Task Engine
+ * 7. Strict Sequential ID Generation & Create Collision Guards (src/utils/sequentialId.js)
  */
 
 export const APP_ARCHITECTURE = {
-  version: "4.1.0",
-  lastUpdated: "2026-11-28",
+  version: "4.2.0",
+  lastUpdated: "2026-12-21",
   
   modules: {
     master_data: {
@@ -72,7 +73,7 @@ export const APP_ARCHITECTURE = {
             { key: "canDelete", labelAr: "حذف مورد", labelEn: "Delete Supplier" },
           ],
           fields: {
-            id: { labelAr: "كود المورد", labelEn: "Supplier ID", type: "string", required: true, sample: "SUP-101" },
+            id: { labelAr: "كود المورد", labelEn: "Supplier ID", type: "string", required: true, sample: "SUP-81" },
             name: { labelAr: "اسم الشهرة التجاري", labelEn: "Trade Name", type: "string", required: true, sample: "شركة الأهرام للبلاستيك والعبوات" },
             taxpayerLegalName: { labelAr: "اسم الممول القانوني", labelEn: "Legal Taxpayer Name", type: "string", sample: "شركة الأهرام لصناعة البلاستيك ش.م.م" },
             taxCardNumber: { labelAr: "البطاقة الضريبية", labelEn: "Tax Card ID", type: "string", isSensitive: true, sample: "123-456-789" },
@@ -372,7 +373,7 @@ export const APP_ARCHITECTURE = {
             { key: "canDelete", labelAr: "حذف سجل العامل", labelEn: "Delete Worker" },
           ],
           fields: {
-            workerNumber: { labelAr: "رقم العامل / الكود", labelEn: "Worker Number", type: "string", required: true, sample: "EMP-1042" },
+            workerNumber: { labelAr: "رقم العامل / الكود", labelEn: "Worker Number", type: "string", required: true, sample: "WRK-01" },
             nameAr: { labelAr: "اسم العامل (عربي)", labelEn: "Worker Name (Ar)", type: "string", required: true, sample: "محمود حسن علي" },
             nameEn: { labelAr: "اسم العامل (إنجليزي)", labelEn: "Worker Name (En)", type: "string", sample: "Mahmoud Hassan" },
             role: { labelAr: "المسمى الوظيفي / الدور", labelEn: "Role", type: "enum", options: ["operator", "maintenance_tech", "qc_inspector", "line_leader", "assistant", "forklift_driver"], sample: "operator" },
