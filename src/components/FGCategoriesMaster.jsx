@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -22,6 +23,8 @@ import {
   X,
   ArrowUpDown
 } from 'lucide-react';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 const DEFAULT_FG_CATEGORIES = [
   { id: 'white_o', key: 'white_o', sortOrder: 1, nameAr: 'خل أبيض اقتصادي وتجاري', nameEn: 'White Vinegar' },
@@ -31,6 +34,7 @@ const DEFAULT_FG_CATEGORIES = [
 ];
 
 export default function FGCategoriesMaster({ currentUser = {}, permissions = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -38,6 +42,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
   const [categories, setCategories] = useState([]);
   const [productsList, setProductsList] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCatId, setEditingCatId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -140,7 +145,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم تصنيف المنتج التام بالعربية.' : 'Please enter FG category name in Arabic.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم تصنيف المنتج التام بالعربية.' : 'Please enter FG category name in Arabic.', variant: 'warning' });
       return;
     }
 
@@ -168,7 +173,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
       showToast(isAr ? 'تم حفظ تصنيف المنتج التام بنجاح' : 'FG category saved successfully');
     } catch (err) {
       console.error('Error saving FG category:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Failed to save category.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Failed to save category.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -177,27 +182,25 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
   // Delete handler with safety check
   const handleDelete = async (catId) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'حذف تصنيفات المنتج التام مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete FG categories.');
+      showAlert({ message: isAr ? 'حذف تصنيفات المنتج التام مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete FG categories.', variant: 'warning' });
       return;
     }
 
     const count = productCountByCat[catId] || 0;
     if (count > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لأنه مرتبط بـ (${count}) منتج تام مسجل في خطوط الإنتاج.`
-          : `Cannot delete FG category. Linked to (${count}) registered finished products.`
-      );
+          : `Cannot delete FG category. Linked to (${count}) registered finished products.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Permanently delete this FG category?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Permanently delete this FG category?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'finished_product_categories', catId));
         showToast(isAr ? 'تم حذف التصنيف بنجاح' : 'FG category deleted successfully');
       } catch (err) {
         console.error('Error deleting FG category:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Failed to delete category.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Failed to delete category.', variant: 'error' });
       }
     }
   };
@@ -243,26 +246,40 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
       </div>
 
       {/* Filter and Action Bar */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-          <input
-            type="text"
-            placeholder={isAr ? 'بحث بكود الخط أو اسم التصنيف...' : 'Search by code or category name...'}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={searchTerm.trim() ? 1 : 0}
+            isAr={isAr}
+            size="sm"
           />
+
+          {isGeneralAdmin && (
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'إضافة تصنيف منتج تام' : 'Add FG Category'}</span>
+            </button>
+          )}
         </div>
 
-        {isGeneralAdmin && (
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'إضافة تصنيف منتج تام' : 'Add FG Category'}</span>
-          </button>
+        {isFiltersOpen && (
+          <div className="pt-2 border-t border-slate-100">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+              <input
+                type="text"
+                placeholder={isAr ? 'بحث بكود الخط أو اسم التصنيف...' : 'Search by code or category name...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
         )}
       </div>
 
@@ -317,20 +334,26 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
                     {isGeneralAdmin && (
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            onClick={() => handleOpenEdit(cat)}
-                            className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition"
-                            title={isAr ? 'تعديل' : 'Edit'}
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(cat.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title={isAr ? 'حذف' : 'Delete'}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل' : 'Edit',
+                                icon: Edit2,
+                                tone: 'success',
+                                onClick: () => handleOpenEdit(cat),
+                              },
+                              {
+                                key: 'delete',
+                                label: isAr ? 'حذف' : 'Delete',
+                                icon: Trash2,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                onClick: () => handleDelete(cat.id),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     )}
@@ -344,7 +367,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
 
       {/* Add / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-extrabold text-sm text-slate-900">
@@ -381,6 +404,7 @@ export default function FGCategoriesMaster({ currentUser = {}, permissions = {} 
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     value={formData.sortOrder}
                     onChange={(e) => setFormData({ ...formData, sortOrder: e.target.value })}
                     required

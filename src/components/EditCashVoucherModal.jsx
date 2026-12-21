@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import {
   X,
@@ -311,7 +312,7 @@ export default function EditCashVoucherModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <div
         className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col ${
           isAr ? 'text-right' : 'text-left'
@@ -523,17 +524,17 @@ export default function EditCashVoucherModal({
                   <Paperclip className="h-3.5 w-3.5 text-slate-400" />
                   <span>{isAr ? 'المرفقات الداعمة:' : 'Supporting Attachments:'}</span>
                 </label>
-                <label className="text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer flex items-center gap-1">
-                  <Upload className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'إضافة مستند' : 'Add File'}</span>
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/*,application/pdf"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-                </label>
+                <SplitUploadQrButton
+                  isAr={isAr}
+                  size="sm"
+                  multiple
+                  accept="image/*,application/pdf"
+                  label={isAr ? 'إضافة مستند' : 'Add File'}
+                  sessionLabel={isAr ? 'تعديل مرفقات إذن الخزينة' : 'Edit Cash Voucher Attachments'}
+                  currentUser={currentUser}
+                  onFilesSelect={(files) => handleFileChange({ target: { files, value: '' } })}
+                  className="min-w-[140px]"
+                />
               </div>
 
               {attachments.length > 0 && (

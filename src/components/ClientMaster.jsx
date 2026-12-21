@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db, fileToDataUrl, openBase64Document } from '../firebase';
+import { getNextSequentialNumber, assertDocDoesNotExist } from '../utils/sequentialId';
 import PeacockLoader from './PeacockLoader';
 import {
   collection,
@@ -65,11 +67,14 @@ import {
   SlidersHorizontal,
   ListFilter,
   CheckSquare,
-  Filter,
   RotateCcw,
   MoreVertical,
-  StickyNote
+  StickyNote,
+  Globe,
+  CalendarCheck,
+  Power
 } from 'lucide-react';
+import FilterToggleButton from './FilterToggleButton';
 import VatNumberInput from './VatNumberInput';
 import VatNumberDisplay from './VatNumberDisplay';
 import ClientProfileModal from './ClientProfileModal';
@@ -78,6 +83,7 @@ import { RowCommentButton } from './comments';
 import { PricingStrategyBadge } from './PricingStrategiesModal';
 import { DEFAULT_PRICING_STRATEGIES } from '../utils/pricingEngine';
 import { normalizeLocationUrl, extractCoordinates } from '../utils/locationUtils';
+import { useNotification } from '../context/NotificationContext';
 
 // Helper to normalize phone numbers:
 // - Strips non-digits
@@ -183,8 +189,8 @@ const DEFAULT_COL_WIDTHS = {
   segment: 130,
   pricing: 135,
   settlement: 110,
-  branches: 105,
-  latestActivity: 115,
+  branches: 155,
+  latestActivity: 120,
   actions: 95
 };
 
@@ -401,6 +407,7 @@ const parseRfcCsv = (rawText) => {
 };
 
 export default function ClientMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -469,7 +476,14 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
   const [columnWidths, setColumnWidths] = useState(() => {
     try {
       const saved = localStorage.getItem('tawoos_client_table_col_widths_v1');
-      if (saved) return { ...DEFAULT_COL_WIDTHS, ...JSON.parse(saved) };
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          ...DEFAULT_COL_WIDTHS,
+          ...parsed,
+          branches: Math.max(Number(parsed?.branches) || 0, DEFAULT_COL_WIDTHS.branches),
+        };
+      }
     } catch (e) {}
     return DEFAULT_COL_WIDTHS;
   });
@@ -546,6 +560,9 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
     weeklyHolidays: ['friday'],
     workingHoursFrom: '',
     workingHoursTo: '',
+    requiresOnlineBookingWindow: false,
+    bookingPortalUrl: '',
+    requiresDeliveryAppointment: false,
     attachments: [],
     branches: [
       {
@@ -553,6 +570,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
         nameAr: 'الفرع الرئيسي',
         nameEn: 'Main Branch',
         isMain: true,
+        isActive: true,
         region: '',
         address: '',
         contactPerson: '',
@@ -707,6 +725,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
     const reconciledBranches = (client.branches && client.branches.length > 0)
       ? client.branches.map((b) => ({
           ...b,
+          isActive: b.isActive !== false,
           phone: normalizePhone(b.phone || (b.phones && b.phones[0]) || ''),
           phones: (Array.isArray(b.phones) ? b.phones : (b.phone ? [b.phone] : [])).map(normalizePhone).filter(Boolean),
           useCustomSchedule: b.useCustomSchedule === true,
@@ -720,6 +739,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
             nameAr: 'الفرع الرئيسي',
             nameEn: 'Main Branch',
             isMain: true,
+            isActive: true,
             region: client.region || '',
             address: client.address || '',
             contactPerson: client.contactPerson || '',
@@ -756,6 +776,9 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       weeklyHolidays: Array.isArray(client.weeklyHolidays) ? client.weeklyHolidays : ['friday'],
       workingHoursFrom: client.workingHoursFrom || '',
       workingHoursTo: client.workingHoursTo || '',
+      requiresOnlineBookingWindow: Boolean(client.requiresOnlineBookingWindow),
+      bookingPortalUrl: client.bookingPortalUrl || '',
+      requiresDeliveryAppointment: Boolean(client.requiresDeliveryAppointment),
       attachments: client.attachments || [],
       branches: reconciledBranches
     });
@@ -898,16 +921,31 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
         logo: formData.logo || '',
         phones: (formData.phones || []).map((p) => normalizePhone(p)).filter(Boolean),
         phone: normalizePhone((formData.phones && formData.phones[0]) || ''),
+        mobile: '',
         emails: formData.emails || [],
         email: (formData.emails && formData.emails[0]) || '',
         weeklyHolidays: formData.weeklyHolidays || [],
         workingHoursFrom: formData.workingHoursFrom || '',
         workingHoursTo: formData.workingHoursTo || '',
-        branches: (formData.branches || []).map((b) => ({
-          ...b,
-          phone: normalizePhone((b.phones && b.phones[0]) || b.phone || ''),
-          phones: (Array.isArray(b.phones) ? b.phones : (b.phone ? [b.phone] : [])).map((p) => normalizePhone(p)).filter(Boolean)
-        })),
+        requiresOnlineBookingWindow: Boolean(formData.requiresOnlineBookingWindow),
+        bookingPortalUrl: String(formData.bookingPortalUrl || '').trim(),
+        requiresDeliveryAppointment: Boolean(formData.requiresDeliveryAppointment),
+        branches: (formData.branches || []).map((b) => {
+          const cleanPrimary = normalizePhone(b.phone || '');
+          const cleanList = (Array.isArray(b.phones) ? b.phones : [])
+            .map((p) => normalizePhone(p))
+            .filter(Boolean);
+          const mergedPhones = cleanPrimary
+            ? [cleanPrimary, ...cleanList.filter((p) => p !== cleanPrimary)]
+            : cleanList;
+          return {
+            ...b,
+            isActive: b.isActive !== false,
+            phone: cleanPrimary || mergedPhones[0] || '',
+            mobile: '',
+            phones: mergedPhones,
+          };
+        }),
         branchesCount: (formData.branches || []).length,
         attachments: formData.attachments || [],
         // Preserve latestActivityOn (strictly managed upon delivery)
@@ -916,6 +954,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       };
 
       if (!editingClient) {
+        await assertDocDoesNotExist(db, 'clients', formData.id.trim(), {
+          isAr,
+          labelAr: 'عميل',
+          labelEn: 'client',
+        });
         payload.createdAt = serverTimestamp();
       }
 
@@ -936,7 +979,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       setFormData((prev) => ({ ...prev, logo: resizedDataUrl }));
     } catch (err) {
       console.error('Error processing client logo:', err);
-      alert(isAr ? 'فشل معالجة صورة الشعار' : 'Failed to process logo image');
+      showAlert({ message: isAr ? 'فشل معالجة صورة الشعار' : 'Failed to process logo image', variant: 'error' });
     }
   };
 
@@ -953,8 +996,31 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
   const handleRemovePhone = (index) => {
     const current = [...(formData.phones || [])];
-    current.splice(index, 1);
-    setFormData({ ...formData, phones: current });
+    const [removed] = current.splice(index, 1);
+    const removedNorm = normalizePhone(removed);
+
+    const updatedBranches = (formData.branches || []).map((b) => {
+      if (!removedNorm) return b;
+      const nextPhones = (Array.isArray(b.phones) ? b.phones : [])
+        .map(normalizePhone)
+        .filter((p) => p && p !== removedNorm);
+      const nextPhone = normalizePhone(b.phone) === removedNorm ? (nextPhones[0] || '') : b.phone;
+      const nextMobile = normalizePhone(b.mobile) === removedNorm ? '' : b.mobile;
+      return {
+        ...b,
+        phone: nextPhone,
+        mobile: nextMobile,
+        phones: nextPhones,
+      };
+    });
+
+    setFormData((prev) => ({
+      ...prev,
+      phones: current,
+      phone: normalizePhone(prev.phone) === removedNorm ? (current[0] || '') : prev.phone,
+      branches: updatedBranches,
+    }));
+    if (formError) setFormError('');
   };
 
   const handleAddEmail = () => {
@@ -1001,7 +1067,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       setDeleteConfirmClient(null);
     } catch (err) {
       console.error('Error deleting client:', err);
-      alert(isAr ? 'حدث خطأ أثناء حذف العميل' : 'Error deleting client');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حذف العميل' : 'Error deleting client', variant: 'error' });
     }
   };
 
@@ -1012,6 +1078,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       nameAr: `${isAr ? 'فرع' : 'Branch'} ${(formData.branches || []).length + 1}`,
       nameEn: `Branch ${(formData.branches || []).length + 1}`,
       isMain: (formData.branches || []).length === 0,
+      isActive: true,
       region: '',
       address: '',
       contactPerson: '',
@@ -1033,7 +1100,20 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
   const handleUpdateBranch = (index, field, value) => {
     const updated = [...(formData.branches || [])];
-    updated[index] = { ...updated[index], [field]: value };
+    const nextBranch = { ...updated[index], [field]: value };
+    if (field === 'phone') {
+      const oldNorm = normalizePhone(updated[index]?.phone);
+      const newNorm = normalizePhone(value);
+      const filtered = (Array.isArray(updated[index]?.phones) ? updated[index].phones : [])
+        .map(normalizePhone)
+        .filter((p) => p && p !== oldNorm && p !== newNorm);
+      nextBranch.phones = newNorm ? [newNorm, ...filtered] : filtered;
+      if (normalizePhone(updated[index]?.mobile) === oldNorm) {
+        nextBranch.mobile = '';
+      }
+      if (formError) setFormError('');
+    }
+    updated[index] = nextBranch;
     if (field === 'isMain' && value === true) {
       updated.forEach((b, i) => {
         if (i !== index) b.isMain = false;
@@ -1069,6 +1149,11 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
         });
       } catch (err) {
         console.error('Error processing attachment:', err);
+        showAlert({
+          title: isAr ? 'تعذر إرفاق الملف' : 'Attachment Failed',
+          message: err?.message || (isAr ? 'حدث خطأ أثناء معالجة الملف.' : 'Failed to process file.'),
+          variant: 'error',
+        });
       }
     }
     setFormData({ ...formData, attachments: newAttachments });
@@ -1653,7 +1738,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       const text = evt.target.result;
       const parsedRows = parseRfcCsv(text);
       if (parsedRows.length < 2) {
-        alert(isAr ? 'الملف لا يحتوي على بيانات كافية' : 'CSV file is empty');
+        showAlert({ message: isAr ? 'الملف لا يحتوي على بيانات كافية' : 'CSV file is empty', variant: 'warning' });
         return;
       }
 
@@ -1784,7 +1869,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
           clientGroups.set(clientKey, {
             id: clientKey,
-            code: rawCode || `CLI-${Date.now() + i}`,
+            code: rawCode || `CLI-${getNextSequentialNumber(clients, { prefix: 'CLI-', field: ['id', 'code'], minNumber: 100 }) + clientGroups.size}`,
             tradeNameAr: rawNameAr,
             tradeNameEn: rawNameEn,
             legalName: (cols[colMap.legalName] || rawNameAr).trim(),
@@ -1988,7 +2073,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
   // Full 23-Column Backup CSV Generator (RFC 4180 compliant with UTF-8 BOM)
   const exportClientsBackupCsv = (clientList = [], filenamePrefix = 'tawoos_clients_backup') => {
     if (!clientList || clientList.length === 0) {
-      alert(isAr ? 'لا توجد بيانات عملاء لتصديرها' : 'No client records to export');
+      showAlert({ message: isAr ? 'لا توجد بيانات عملاء لتصديرها' : 'No client records to export', variant: 'warning' });
       return;
     }
 
@@ -2111,7 +2196,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       (r) => r.isValid && r.action !== 'skip' && r.action !== 'review_required'
     );
     if (rowsToCommit.length === 0) {
-      alert(isAr ? 'لا توجد سجلات صالحة ومعتمدة للاستيراد' : 'No valid records ready to commit');
+      showAlert({ message: isAr ? 'لا توجد سجلات صالحة ومعتمدة للاستيراد' : 'No valid records ready to commit', variant: 'warning' });
       return;
     }
 
@@ -2254,14 +2339,12 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       setImportRows([]);
       setRawImportRows([]);
       setExpandedImportClientIds(new Set());
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `تم بنجاح معالجة (${rowsToCommit.length}) عميل (${createdCount} عميل جديد، ${replacedCount} استبدال، ${mergedCount} دمج فروع) بإجمالي (${totalBranchesCount}) فرع.`
-          : `Successfully processed ${rowsToCommit.length} clients (${createdCount} new, ${replacedCount} replaced, ${mergedCount} merged) with ${totalBranchesCount} total branches.`
-      );
+          : `Successfully processed ${rowsToCommit.length} clients (${createdCount} new, ${replacedCount} replaced, ${mergedCount} merged) with ${totalBranchesCount} total branches.`, variant: 'success' });
     } catch (err) {
       console.error('Error committing bulk import:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ السجلات' : 'Error importing records');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ السجلات' : 'Error importing records', variant: 'error' });
     } finally {
       setIsCommittingImport(false);
       setCommitProgress({ current: 0, total: 0, percent: 0 });
@@ -2330,6 +2413,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
   }, [clients, selectedSegmentFilter, selectedStrategyFilter, selectedSettlementFilter, selectedRegionFilter, searchQuery]);
 
   const activeFiltersCount =
+    (searchQuery.trim() !== '' ? 1 : 0) +
     (selectedSegmentFilter !== 'all' ? 1 : 0) +
     (selectedStrategyFilter !== 'all' ? 1 : 0) +
     (selectedSettlementFilter !== 'all' ? 1 : 0) +
@@ -2587,16 +2671,14 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
         await batch.commit();
       }
 
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `تم بنجاح تحديث (${selectedList.length}) عميل.`
-          : `Successfully updated ${selectedList.length} clients.`
-      );
+          : `Successfully updated ${selectedList.length} clients.`, variant: 'success' });
       setSelectedClientIds(new Set());
       setBulkEditValue('');
     } catch (err) {
       console.error('Error applying bulk edit:', err);
-      alert(isAr ? 'حدث خطأ أثناء تطبيق التعديل الجماعي' : 'Error updating clients in bulk');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تطبيق التعديل الجماعي' : 'Error updating clients in bulk', variant: 'error' });
     } finally {
       setIsApplyingBulkEdit(false);
     }
@@ -2625,7 +2707,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       setShowBulkDeleteModal(false);
     } catch (err) {
       console.error('Error deleting clients in bulk:', err);
-      alert(isAr ? 'حدث خطأ أثناء حذف العملاء المحددين' : 'Error deleting selected clients');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حذف العملاء المحددين' : 'Error deleting selected clients', variant: 'error' });
     } finally {
       setIsDeletingBulk(false);
     }
@@ -2684,47 +2766,14 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       {/* Search, Filter and Actions Control Bar */}
       <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
         <div className="flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3">
-          {/* Search Box & Advanced Filters Toggle */}
+          {/* Filters Toggler, Group By & Count */}
           <div className="flex flex-wrap items-center gap-2.5 flex-1">
-            <div className="relative w-full sm:w-80">
-              <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isAr ? 'بحث بالاسم، الكود، البطاقة الضريبية، الهاتف...' : 'Search by name, code, tax ID, phone...'}
-                className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Advanced Filters Button (Collapsed by default) */}
-            <button
-              type="button"
+            <FilterToggleButton
+              isOpen={isFilterBarOpen}
               onClick={() => setIsFilterBarOpen(!isFilterBarOpen)}
-              className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border cursor-pointer ${
-                isFilterBarOpen || activeFiltersCount > 0
-                  ? 'bg-blue-50 border-blue-300 text-blue-700 shadow-xs'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-              }`}
-              title={isAr ? 'عرض فلاتر التخصيص المتقدمة' : 'Toggle Advanced Filters'}
-            >
-              <Filter className="w-3.5 h-3.5" />
-              <span>{isAr ? 'تصفية متقدمة' : 'Advanced Filters'}</span>
-              {activeFiltersCount > 0 && (
-                <span className="px-1.5 py-0.2 bg-blue-600 text-white rounded-full text-[10px] font-bold">
-                  {activeFiltersCount}
-                </span>
-              )}
-            </button>
+              activeCount={activeFiltersCount}
+              isAr={isAr}
+            />
 
             {activeFiltersCount > 0 && (
               <button
@@ -2808,7 +2857,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
             {canCreate && (
               <button
                 onClick={handleOpenCreateModal}
-                className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
+                className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>{isAr ? 'إضافة عميل جديد' : 'New Client'}</span>
@@ -2817,13 +2866,29 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
           </div>
         </div>
 
-        {/* Collapsible Advanced Filter Bar (Collapsed by default) */}
+        {/* Collapsible Search & Advanced Filter Bar (Collapsed by default) */}
         {isFilterBarOpen && (
-          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3 text-xs animate__animated animate__fadeInDown animate__faster">
-            <div className="flex items-center gap-1 font-bold text-slate-700">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
-              <span>{isAr ? 'الفلاتر المتقدمة:' : 'Advanced Filters:'}</span>
+          <div className="pt-3 border-t border-slate-100 space-y-2.5 text-xs animate-in fade-in duration-150">
+            <div className="relative w-full">
+              <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'بحث بالاسم، الكود، البطاقة الضريبية، الهاتف...' : 'Search by name, code, tax ID, phone...'}
+                className="w-full ps-9 pe-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer p-0.5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
+            <div className="flex flex-wrap items-center gap-3">
 
             {/* 1. Segment Filter */}
             <div className="flex items-center gap-1">
@@ -2903,6 +2968,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 <span>{isAr ? 'إعادة ضبط كل الفلاتر' : 'Reset All Filters'}</span>
               </button>
             )}
+            </div>
           </div>
         )}
       </div>
@@ -2910,8 +2976,8 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       {/* Main Table / Directory */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-400 font-bold">
-            {isAr ? 'جاري تحميل سجل العملاء...' : 'Loading clients...'}
+          <div className="p-14 text-center">
+            <PeacockLoader size="md" text={isAr ? 'جاري تحميل سجل العملاء...' : 'Loading clients...'} />
           </div>
         ) : filteredClients.length === 0 ? (
           <div className="p-12 text-center space-y-3">
@@ -3228,16 +3294,41 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                           )}
                         </td>
 
-                        {/* Branches Quick Badge */}
-                        <td className="py-3 px-3 whitespace-nowrap">
-                          <button
-                            onClick={() => setExpandedClientId(isExpanded ? null : client.id)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition cursor-pointer"
-                          >
-                            <MapPin className="w-3 h-3 text-blue-600" />
-                            <span>{(client.branches || []).length} {isAr ? 'فرع' : 'branch(es)'}</span>
-                            {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                          </button>
+                        {/* Branches Quick Badge & Workflow Pills */}
+                        <td className="py-3 px-3 break-words whitespace-normal min-w-0">
+                          <div className="flex flex-col items-start gap-1 max-w-full">
+                            <button
+                              onClick={() => setExpandedClientId(isExpanded ? null : client.id)}
+                              className="inline-flex flex-wrap items-center gap-1 px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition cursor-pointer max-w-full text-start"
+                            >
+                              <MapPin className="w-3 h-3 text-blue-600 shrink-0" />
+                              <span className="whitespace-nowrap">
+                                {(client.branches || []).length} {isAr ? 'فرع' : 'branch(es)'}
+                              </span>
+                              {(client.branches || []).some((b) => b.isActive === false) && (
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-amber-100/90 text-amber-800 border border-amber-200 text-[10px] font-black whitespace-nowrap">
+                                  {(client.branches || []).filter((b) => b.isActive === false).length} {isAr ? 'متوقف' : 'inactive'}
+                                </span>
+                              )}
+                              {isExpanded ? <ChevronUp className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
+                            </button>
+                            {(client.requiresOnlineBookingWindow || client.requiresDeliveryAppointment) && (
+                              <div className="flex flex-wrap items-center gap-1">
+                                {client.requiresOnlineBookingWindow && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold">
+                                    <Globe className="w-2.5 h-2.5" />
+                                    <span>{isAr ? 'حجز أونلاين' : 'Online Booking'}</span>
+                                  </span>
+                                )}
+                                {client.requiresDeliveryAppointment && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
+                                    <CalendarCheck className="w-2.5 h-2.5" />
+                                    <span>{isAr ? 'مواعيد تسليم' : 'Appt. Slot'}</span>
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </td>
 
                         {/* Latest Activity (Only Updated on Delivery) */}
@@ -3387,21 +3478,30 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                   <div
                                     key={b.id || idx}
                                     className={`p-3 rounded-xl border text-xs space-y-1.5 ${
-                                      b.isMain
+                                      b.isActive === false
+                                        ? 'bg-slate-100/80 border-slate-300 text-slate-500 opacity-80'
+                                        : b.isMain
                                         ? 'bg-blue-50/50 border-blue-200 text-blue-950'
                                         : 'bg-slate-50 border-slate-200 text-slate-800'
                                     }`}
                                   >
-                                    <div className="flex items-center justify-between font-bold">
-                                      <span className="flex items-center gap-1.5">
-                                        <Building2 className="w-3.5 h-3.5 text-slate-500" />
-                                        <span>{b.nameAr}</span>
+                                    <div className="flex items-center justify-between font-bold gap-1.5">
+                                      <span className="flex items-center gap-1.5 min-w-0">
+                                        <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                        <span className={b.isActive === false ? 'line-through' : ''}>{b.nameAr}</span>
                                       </span>
-                                      {b.isMain && (
-                                        <span className="text-[10px] font-black bg-blue-600 text-white px-2 py-0.5 rounded-full">
-                                          {isAr ? 'رئيسي' : 'Main'}
-                                        </span>
-                                      )}
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        {b.isActive === false && (
+                                          <span className="text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full">
+                                            {isAr ? 'غير نشط' : 'Inactive'}
+                                          </span>
+                                        )}
+                                        {b.isMain && (
+                                          <span className="text-[10px] font-black bg-brand-600 text-white px-2 py-0.5 rounded-full">
+                                            {isAr ? 'رئيسي' : 'Main'}
+                                          </span>
+                                        )}
+                                      </div>
                                     </div>
 
                                     {b.region && (
@@ -3655,7 +3755,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
               type="button"
               disabled={!bulkEditValue || isApplyingBulkEdit}
               onClick={handleApplyBulkEdit}
-              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer flex items-center gap-1.5"
+              className="px-4 py-1.5 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer flex items-center gap-1.5"
             >
               {isApplyingBulkEdit ? <PeacockLoader size="xxs" inline variant="white" /> : <Check className="w-3.5 h-3.5" />}
               <span>{isAr ? 'تطبيق' : 'Apply'}</span>
@@ -3695,7 +3795,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       {/* BULK DELETE CONFIRMATION MODAL                                            */}
       {/* ========================================================================= */}
       {showBulkDeleteModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate__animated animate__fadeInUp animate__faster p-6">
             <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-4">
               <ShieldAlert className="w-6 h-6" />
@@ -3761,12 +3861,12 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       {/* CREATE / EDIT CLIENT MODAL                                                */}
       {/* ========================================================================= */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] animate__animated animate__fadeInUp animate__faster">
             {/* Modal Header */}
             <div className="px-6 py-5 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex items-center justify-between flex-shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-md">
+                <div className="w-10 h-10 rounded-xl bg-brand-600 flex items-center justify-center shadow-md">
                   <UserCheck className="w-5 h-5 text-white" />
                 </div>
                 <div>
@@ -4091,6 +4191,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         min="0"
                         value={formData.creditLimit}
                         onChange={(e) => setFormData({ ...formData, creditLimit: e.target.value })}
@@ -4128,7 +4229,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                         <button
                           type="button"
                           onClick={handleAddPhone}
-                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shrink-0 cursor-pointer"
+                          className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shrink-0 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -4143,7 +4244,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                             <Phone className="w-3 h-3 text-blue-500" />
                             <span>{p}</span>
                             {idx === 0 && (
-                              <span className="text-[9px] bg-blue-50 text-blue-600 px-1 py-0.2 rounded font-bold">
+                              <span className="text-[10px] bg-blue-50 text-blue-600 px-1 py-0.2 rounded font-bold">
                                 {isAr ? 'رئيسي' : 'Primary'}
                               </span>
                             )}
@@ -4186,7 +4287,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                         <button
                           type="button"
                           onClick={handleAddEmail}
-                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shrink-0 cursor-pointer"
+                          className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shrink-0 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
@@ -4247,7 +4348,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                               onClick={() => handleToggleWeeklyHoliday(day.id)}
                               className={`px-3 py-1 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1 ${
                                 isSelected
-                                  ? 'bg-blue-600 text-white shadow-xs'
+                                  ? 'bg-brand-600 text-white shadow-xs'
                                   : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
                               }`}
                             >
@@ -4283,6 +4384,92 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                           onChange={(e) => setFormData({ ...formData, workingHoursTo: e.target.value })}
                           className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Client Delivery & Turn-Booking Workflows */}
+                  <div className="p-4 bg-blue-50/50 border border-blue-200 rounded-2xl space-y-3">
+                    <div className="flex items-center gap-2 border-b border-blue-200/70 pb-2">
+                      <CalendarCheck className="w-4 h-4 text-blue-600" />
+                      <span className="text-xs font-extrabold text-slate-900">
+                        {isAr ? 'إجراءات حجز الدور ومواعيد التسليم للعميل' : 'Client Booking & Delivery Appointment Workflows'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {/* Workflow 1: Online Booking Window */}
+                      <div className={`p-3 rounded-xl border transition space-y-2 ${
+                        formData.requiresOnlineBookingWindow
+                          ? 'bg-white border-blue-400 shadow-2xs'
+                          : 'bg-white/70 border-slate-200'
+                      }`}>
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(formData.requiresOnlineBookingWindow)}
+                            onChange={(e) =>
+                              setFormData({ ...formData, requiresOnlineBookingWindow: e.target.checked })
+                            }
+                            className="mt-0.5 w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                          />
+                          <div className="min-w-0">
+                            <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                              <Globe className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                              <span>{isAr ? 'يتطلب حجز دور أونلاين على نافذة العميل' : 'Requires Online Turn Booking'}</span>
+                            </span>
+                            <span className="text-[11px] text-slate-500 block mt-0.5">
+                              {isAr
+                                ? 'يتتبع حالة الحجز (لم يتم / رقم الحجز ####) على أوامر البيع وخطة التحميل.'
+                                : 'Tracks booking status (not yet / Booking # ####) on Sales Orders & Loading Plan.'}
+                            </span>
+                          </div>
+                        </label>
+
+                        {formData.requiresOnlineBookingWindow && (
+                          <div className="pt-1">
+                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                              {isAr ? 'رابط بوابة الحجز (اختياري):' : 'Booking Portal URL (Optional):'}
+                            </label>
+                            <input
+                              type="url"
+                              dir="ltr"
+                              value={formData.bookingPortalUrl || ''}
+                              onChange={(e) => setFormData({ ...formData, bookingPortalUrl: e.target.value })}
+                              placeholder="https://..."
+                              className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Workflow 2: Requested vs Confirmed Delivery Date & Time */}
+                      <div className={`p-3 rounded-xl border transition ${
+                        formData.requiresDeliveryAppointment
+                          ? 'bg-white border-indigo-400 shadow-2xs'
+                          : 'bg-white/70 border-slate-200'
+                      }`}>
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(formData.requiresDeliveryAppointment)}
+                            onChange={(e) =>
+                              setFormData({ ...formData, requiresDeliveryAppointment: e.target.checked })
+                            }
+                            className="mt-0.5 w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                          />
+                          <div className="min-w-0">
+                            <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                              <CalendarCheck className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                              <span>{isAr ? 'يتطلب طلب وتأكيد موعد وتوقيت التسليم' : 'Requires Delivery Date & Time Assignment'}</span>
+                            </span>
+                            <span className="text-[11px] text-slate-500 block mt-0.5">
+                              {isAr
+                                ? 'يبدأ أمر البيع كـ «غير مؤكد» ويتم تسجيل التاريخ والوقت المطلوب ثم المعتمد.'
+                                : 'Defaults new orders to "Not Confirmed" until confirmed delivery date & time is set.'}
+                            </span>
+                          </div>
+                        </label>
                       </div>
                     </div>
                   </div>
@@ -4335,22 +4522,43 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                       <div
                         key={branch.id || bIdx}
                         className={`p-4 rounded-2xl border space-y-3 transition ${
-                          branch.isMain
+                          branch.isActive === false
+                            ? 'bg-slate-100 border-slate-300 opacity-85'
+                            : branch.isMain
                             ? 'bg-blue-50/40 border-blue-200 shadow-sm'
                             : 'bg-slate-50 border-slate-200'
                         }`}
                       >
-                        <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/60 pb-2">
                           <div className="flex items-center gap-2">
                             <span className="w-6 h-6 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center font-mono font-bold text-xs">
                               {bIdx + 1}
                             </span>
-                            <span className="font-bold text-slate-800 text-xs">
+                            <span className={`font-bold text-slate-800 text-xs ${branch.isActive === false ? 'line-through text-slate-500' : ''}`}>
                               {branch.nameAr || `Branch #${bIdx + 1}`}
                             </span>
+                            {branch.isActive === false && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black">
+                                {isAr ? 'غير نشط (مخفي في أوامر البيع)' : 'Inactive (Hidden in Sales Orders)'}
+                              </span>
+                            )}
                           </div>
 
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateBranch(bIdx, 'isActive', branch.isActive === false)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                                branch.isActive === false
+                                  ? 'bg-white hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border-slate-300'
+                                  : 'bg-emerald-50 hover:bg-amber-50 text-emerald-800 hover:text-amber-800 border-emerald-300 hover:border-amber-300'
+                              }`}
+                              title={branch.isActive === false ? (isAr ? 'تفعيل الفرع ليظهر في أوامر البيع' : 'Activate branch') : (isAr ? 'إيقاف الفرع لإخفائه في أوامر البيع' : 'Deactivate branch')}
+                            >
+                              <Power className="w-3 h-3" />
+                              <span>{branch.isActive === false ? (isAr ? 'غير نشط — تفعيل' : 'Inactive — Enable') : (isAr ? 'نشط' : 'Active')}</span>
+                            </button>
+
                             <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer">
                               <input
                                 type="checkbox"
@@ -4516,7 +4724,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                         onClick={() => handleToggleBranchHoliday(bIdx, day.id)}
                                         className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition cursor-pointer flex items-center gap-1 ${
                                           isSelected
-                                            ? 'bg-blue-600 text-white'
+                                            ? 'bg-brand-600 text-white'
                                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                         }`}
                                       >
@@ -4576,22 +4784,22 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                       {isAr ? 'مستندات وعقود العميل' : 'Client Documents & Contracts'}
                     </h4>
 
-                    <label className="border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-2xl p-6 flex flex-col items-center justify-center cursor-pointer bg-slate-50 hover:bg-blue-50/50 transition">
-                      <UploadCloud className="w-8 h-8 text-slate-400 mb-2" />
-                      <span className="text-xs font-bold text-slate-700">
-                        {isAr ? 'انقر أو اسحب ملفات المستندات للرفع' : 'Click or drag documents to upload'}
-                      </span>
-                      <span className="text-[11px] text-slate-400 mt-1">
-                        PDF, PNG, JPG {isAr ? 'بحد أقصى' : 'up to'} 5MB
-                      </span>
-                      <input
-                        type="file"
+                    <div className="border-2 border-dashed border-slate-300 rounded-2xl p-6 flex flex-col items-center justify-center bg-slate-50 gap-2.5 text-center">
+                      <SplitUploadQrButton
+                        isAr={isAr}
+                        variant="primary"
                         multiple
                         accept="image/*,.pdf"
-                        onChange={handleFileUpload}
-                        className="hidden"
+                        label={isAr ? 'رفع مستندات وعقود العميل' : 'Upload Client Documents'}
+                        sessionLabel={isAr ? 'مستندات وعقود العميل' : 'Client Documents & Contracts'}
+                        currentUser={currentUser}
+                        onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } })}
+                        className="min-w-[230px]"
                       />
-                    </label>
+                      <span className="text-[11px] text-slate-400">
+                        PDF, PNG, JPG
+                      </span>
+                    </div>
                   </div>
 
                   {/* Uploaded Attachments List */}
@@ -4649,7 +4857,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2 bg-blue-600 text-white rounded-xl text-sm font-bold shadow-md hover:bg-blue-700 transition"
+                  className="px-6 py-2 bg-brand-600 text-white rounded-xl text-sm font-bold shadow-md hover:bg-brand-700 transition"
                 >
                   {isAr ? 'حفظ العميل' : 'Save Client'}
                 </button>
@@ -4663,7 +4871,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
       {/* BULK CSV IMPORT PREVIEW MODAL                                             */}
       {/* ========================================================================= */}
       {isBulkModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 md:p-6">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 md:p-6">
           <div className="bg-white rounded-3xl max-w-[96vw] xl:max-w-7xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[94vh] animate__animated animate__fadeInUp animate__faster">
             {/* Modal Header */}
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
@@ -4771,7 +4979,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   <button
                     type="button"
                     onClick={() => handleBatchSetExistingAction('merge')}
-                    className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                    className="px-3.5 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl flex items-center gap-1.5 shadow-sm transition cursor-pointer"
                     title={isAr ? 'الحفاظ على فروع العميل الحالية وإضافة فروع CSV الجديدة فقط' : 'Merge branches for all existing'}
                   >
                     <GitMerge className="w-3.5 h-3.5" />
@@ -4799,7 +5007,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                     type="button"
                     onClick={() => setImportViewMode('clients')}
                     className={`px-3 py-1 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                      importViewMode === 'clients' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      importViewMode === 'clients' ? 'bg-brand-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     <Boxes className="w-3.5 h-3.5" />
@@ -4809,7 +5017,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                     type="button"
                     onClick={() => setImportViewMode('raw_rows')}
                     className={`px-3 py-1 rounded-lg font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                      importViewMode === 'raw_rows' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      importViewMode === 'raw_rows' ? 'bg-brand-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -4919,7 +5127,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   type="button"
                   disabled={!batchToolValue}
                   onClick={handleApplyBatchFieldReplace}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl transition shadow-sm cursor-pointer"
+                  className="px-4 py-1.5 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white rounded-xl transition shadow-sm cursor-pointer"
                 >
                   {isAr ? 'تطبيق الاستبدال' : 'Apply Replace'}
                 </button>
@@ -4973,7 +5181,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                   onClick={() => setValidatorStatusFilter('review_required')}
                   className={`px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${
                     validatorStatusFilter === 'review_required'
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'bg-brand-600 text-white shadow-xs'
                       : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
@@ -5239,7 +5447,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                               <button
                                 type="button"
                                 onClick={handleResetValidatorFilters}
-                                className="mt-2 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                                className="mt-2 px-3.5 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
                                 <span>{isAr ? 'إعادة ضبط كل الفلاتر' : 'Reset All Filters'}</span>
@@ -5286,7 +5494,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
                                       <button
                                         type="button"
                                         onClick={() => handleUpdateRecordAction(row.id, 'merge')}
-                                        className="px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-bold cursor-pointer"
+                                        className="px-2 py-0.5 bg-brand-600 hover:bg-brand-700 text-white rounded text-[10px] font-bold cursor-pointer"
                                         title={isAr ? 'دمج الفروع الجديدة' : 'Merge Branches'}
                                       >
                                         {isAr ? 'دمج' : 'Merge'}
@@ -5753,7 +5961,7 @@ export default function ClientMaster({ currentUser = {}, permissions = null }) {
 
       {/* Delete Confirmation Modal */}
       {deleteConfirmClient && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-center">
             <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />

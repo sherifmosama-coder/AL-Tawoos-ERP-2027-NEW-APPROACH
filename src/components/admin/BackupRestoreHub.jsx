@@ -27,8 +27,10 @@ import {
   serializeForBackup,
   hydrateFromBackup,
 } from '../../utils/adminCatalogs';
+import { useNotification } from '../../context/NotificationContext';
 
 export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [restoreFilePayload, setRestoreFilePayload] = useState(null);
@@ -45,7 +47,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
   // 1. Export Targeted Multi-Collection JSON Backup File
   const handleExportBackupJson = async () => {
     if (selectedBackupCollections.length === 0) {
-      alert(isAr ? 'يرجى تحديد جدول واحد على الأقل للتصدير.' : 'Please select at least one collection to export.');
+      showAlert({ message: isAr ? 'يرجى تحديد جدول واحد على الأقل للتصدير.' : 'Please select at least one collection to export.', variant: 'warning' });
       return;
     }
 
@@ -110,7 +112,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
       setTimeout(() => setBackupRestoreMsg(''), 6000);
     } catch (err) {
       console.error('Error generating backup:', err);
-      alert(isAr ? 'حدث خطأ أثناء تصدير النسخة الاحتياطية.' : 'Error generating backup.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تصدير النسخة الاحتياطية.' : 'Error generating backup.', variant: 'error' });
     } finally {
       setIsBackingUp(false);
     }
@@ -126,11 +128,9 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
       try {
         const parsed = JSON.parse(ev.target.result);
         if (!parsed._backupHeader || !parsed.collections) {
-          alert(
-            isAr
+          showAlert({ message: isAr
               ? 'ملف النسخة الاحتياطية غير صالح أو لا يحتوي على بنية البيانات المعتمدة.'
-              : 'Invalid backup file structure.'
-          );
+              : 'Invalid backup file structure.', variant: 'error' });
           return;
         }
         setRestoreFilePayload(parsed);
@@ -138,7 +138,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
         setSelectedRestoreCollections(Object.keys(parsed.collections || {}));
       } catch (err) {
         console.error('Error parsing JSON backup file:', err);
-        alert(isAr ? 'فشل قراءة وتحليل ملف الـ JSON.' : 'Failed to parse JSON backup file.');
+        showAlert({ message: isAr ? 'فشل قراءة وتحليل ملف الـ JSON.' : 'Failed to parse JSON backup file.', variant: 'error' });
       }
     };
     reader.readAsText(file);
@@ -152,7 +152,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
     const targetCollections = selectedRestoreCollections.filter((c) => Array.isArray(collectionsMap[c]));
 
     if (targetCollections.length === 0) {
-      alert(isAr ? 'يرجى تحديد جدول واحد على الأقل للاستعادة.' : 'Please select at least one collection to restore.');
+      showAlert({ message: isAr ? 'يرجى تحديد جدول واحد على الأقل للاستعادة.' : 'Please select at least one collection to restore.', variant: 'warning' });
       return;
     }
 
@@ -162,7 +162,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
       ? `تحذير هام: أنت على وشك استعادة (${totalDocsToRestore}) مستند عبر (${targetCollections.length}) جدول مختار باستخدام استراتيجية (${restoreStrategy === 'clean_slate' ? 'مسح الجداول المحددة واستبدالها' : 'دمج وتحديث'}). هل ترغب في المتابعة؟`
       : `Warning: You are about to restore (${totalDocsToRestore}) documents across (${targetCollections.length}) selected collections using (${restoreStrategy}). Proceed?`;
 
-    if (!window.confirm(confirmMsg)) return;
+    if (!(await showConfirm({ message: confirmMsg, variant: 'warning' }))) return;
 
     setIsRestoring(true);
     setRestoreProgressText(isAr ? 'جاري بدء معالجة حزم الاستعادة...' : 'Initializing batch chunks...');
@@ -231,7 +231,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
       setTimeout(() => setBackupRestoreMsg(''), 8000);
     } catch (err) {
       console.error('Error during chunked restore execution:', err);
-      alert(isAr ? 'حدث خطأ أثناء تنفيذ عملية الاستعادة.' : 'Error executing restore.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تنفيذ عملية الاستعادة.' : 'Error executing restore.', variant: 'error' });
     } finally {
       setIsRestoring(false);
       setRestoreProgressText('');
@@ -359,7 +359,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
                                 <span className="block text-[11px] font-bold truncate">
                                   {isAr ? meta.ar || collName : meta.en || collName}
                                 </span>
-                                <span className="block font-mono text-[9px] text-slate-400 truncate">
+                                <span className="block font-mono text-[10px] text-slate-400 truncate">
                                   {collName}
                                 </span>
                               </div>
@@ -408,7 +408,7 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
                                 <span className="block text-[11px] font-bold truncate">
                                   {isAr ? meta.ar || collName : meta.en || collName}
                                 </span>
-                                <span className="block font-mono text-[9px] text-slate-400 truncate">
+                                <span className="block font-mono text-[10px] text-slate-400 truncate">
                                   {collName}
                                 </span>
                               </div>
@@ -620,10 +620,10 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
                           {isAr ? meta.ar || collName : meta.en || collName}
                         </span>
                         <div className="flex items-center justify-between gap-1 mt-0.5">
-                          <span className="font-mono text-[9px] text-slate-400 block truncate" title={collName}>
+                          <span className="font-mono text-[10px] text-slate-400 block truncate" title={collName}>
                             {collName}
                           </span>
-                          <span className={`text-[8px] font-bold px-1 rounded uppercase shrink-0 ${isMaster ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                          <span className={`text-[10px] font-bold px-1 rounded uppercase shrink-0 ${isMaster ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
                             {isMaster ? 'Master' : 'Ops'}
                           </span>
                         </div>

@@ -12,11 +12,11 @@
  * 2. Consolidated View:
  *    - The full operational and financial records.
  *    - Accessible via the discreet lock gesture using the administrator passcode.
- *    - Real-time passcode synchronization with Firestore (`system_config/ledger_security`).
+ *    - Server-side salted hash verification (`financeVerifyMasterLedgerPin` / `financeSetMasterLedgerPin`).
  */
 
-import { db } from '../firebase.js';
-import { doc, getDoc, setDoc, onSnapshot, serverTimestamp } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import { functions } from '../firebase.js';
 
 export const LEDGER_MODES = {
   OFFICIAL: 'official',
@@ -25,84 +25,55 @@ export const LEDGER_MODES = {
   CONSOLIDATED: 'master'
 };
 
-export const DEFAULT_MASTER_PIN = '7799';
-const STORAGE_KEY_PIN = 'tawoos_master_ledger_pin';
 const SESSION_KEY_UNLOCKED = 'tawoos_master_ledger_unlocked';
 const SESSION_KEY_MODE = 'tawoos_active_ledger_mode';
 const LEDGER_CHANGE_EVENT = 'tawoos_ledger_mode_changed';
 
-// In-memory synced passcode cache
-let cachedFirestorePin = DEFAULT_MASTER_PIN;
-let isFirestoreListenerInitialized = false;
-
 /**
- * Initializes real-time listener for passcode from Firestore
+ * Legacy helper retained as a safe no-op (passcodes are verified server-side only).
  */
 export function initPasscodeListener() {
-  if (isFirestoreListenerInitialized || typeof window === 'undefined' || !db) return;
-  try {
-    const docRef = doc(db, 'system_config', 'ledger_security');
-    onSnapshot(docRef, (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        if (data.passcode) {
-          cachedFirestorePin = String(data.passcode).trim();
-          localStorage.setItem(STORAGE_KEY_PIN, cachedFirestorePin);
-        }
-      }
-    }, (err) => {
-      console.warn('Note: Could not listen to ledger_security in Firestore:', err.message);
-    });
-    isFirestoreListenerInitialized = true;
-  } catch (err) {
-    console.warn('Failed to initialize passcode listener:', err);
-  }
+  // No-op: never expose passcodes to client storage or Firestore listeners
 }
 
-// Auto-initialize on module load
-if (typeof window !== 'undefined') {
-  initPasscodeListener();
+export function syncMasterPinFromFirestore() {
+  return null;
 }
 
 /**
- * Retrieves the currently configured Passcode
+ * Never exposes the configured PIN to the client bundle or browser storage.
  */
 export function getMasterPin() {
-  if (typeof window === 'undefined') return DEFAULT_MASTER_PIN;
-  return cachedFirestorePin || localStorage.getItem(STORAGE_KEY_PIN) || DEFAULT_MASTER_PIN;
+  return '';
 }
 
 /**
- * Saves a new passcode to Firestore (used in Admin Control Panel)
+ * Rotates the Master Ledger passcode via General-Admin-only Cloud Function
+ * (`system_secrets/ledger_security` salted scrypt hash).
  */
-export async function saveMasterPinToFirestore(newPin, updatedBy = 'Admin') {
-  const cleanPin = String(newPin).trim();
-  if (cleanPin.length < 4) {
-    throw new Error('Passcode must be at least 4 digits');
+export async function saveMasterPinToFirestore(newPin, currentUser = null) {
+  const cleanPin = String(newPin || '').trim();
+  if (!/^\d{4,8}$/.test(cleanPin)) {
+    throw new Error('Passcode must be 4 to 8 numeric digits');
   }
 
-  // Update in Firestore
-  const docRef = doc(db, 'system_config', 'ledger_security');
-  await setDoc(docRef, {
-    passcode: cleanPin,
-    updatedAt: serverTimestamp(),
-    updatedBy
-  }, { merge: true });
-
-  // Update locally
-  cachedFirestorePin = cleanPin;
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_KEY_PIN, cleanPin);
-  }
+  const setPinFn = httpsCallable(functions, 'financeSetMasterLedgerPin');
+  await setPinFn({
+    newPin: cleanPin,
+    ...(currentUser && typeof currentUser === 'object' ? { currentUser } : {}),
+  });
   return true;
 }
 
 /**
- * Validates entered passcode
+ * Validates entered passcode against the server-side salted hash (`financeVerifyMasterLedgerPin`).
  */
-export function verifyMasterPin(enteredPin) {
-  const currentPin = getMasterPin();
-  return String(enteredPin).trim() === currentPin;
+export async function verifyMasterPin(enteredPin) {
+  const cleanPin = String(enteredPin || '').trim();
+  if (!/^\d{4,8}$/.test(cleanPin)) return false;
+  const verifyFn = httpsCallable(functions, 'financeVerifyMasterLedgerPin');
+  const res = await verifyFn({ pin: cleanPin });
+  return Boolean(res?.data?.valid);
 }
 
 /**

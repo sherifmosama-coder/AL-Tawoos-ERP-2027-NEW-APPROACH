@@ -33,6 +33,8 @@ import {
 import { db, functions } from '../firebase.js';
 import { httpsCallable } from 'firebase/functions';
 import PeacockLoader from './PeacockLoader.jsx';
+import FolderTabs from './FolderTabs.jsx';
+import FilterToggleButton from './FilterToggleButton.jsx';
 import SalesOrderAuditModal from './SalesOrderAuditModal.jsx';
 import { RowCommentButton } from './comments';
 import { canAccessAction } from '../config/appArchitecture.js';
@@ -73,6 +75,8 @@ import { fmtCtn } from './truckDispatch/truckDispatchConstants.js';
 import TruckDispatchModal from './truckDispatch/TruckDispatchModal.jsx';
 import TruckReturnReceivingModal from './truckDispatch/TruckReturnReceivingModal.jsx';
 import ClientProfileModal from './ClientProfileModal.jsx';
+import LoadCapacityGauge from './shared/LoadCapacityGauge.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 // =========================================================================
 // MAIN TAB COMPONENT: TruckDispatchMaster
@@ -85,6 +89,7 @@ export default function TruckDispatchMaster({
   userOverrides = {},
   usersList = [],
 }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin =
@@ -113,6 +118,11 @@ export default function TruckDispatchMaster({
   const [stockTransfers, setStockTransfers] = useState([]);
   const [faultyReturns, setFaultyReturns] = useState([]);
   const [truckDispatches, setTruckDispatches] = useState([]);
+  const [fgStocktakes, setFgStocktakes] = useState([]);
+  const [bomRecipes, setBomRecipes] = useState([]);
+  const [intermediateRecipes, setIntermediateRecipes] = useState([]);
+  const [itemsMaster, setItemsMaster] = useState([]);
+  const [goodsReceipts, setGoodsReceipts] = useState([]);
   const [clients, setClients] = useState([]);
   const [segments, setSegments] = useState([]);
   const [productCategories, setProductCategories] = useState([]);
@@ -129,6 +139,7 @@ export default function TruckDispatchMaster({
   const todayStr = useMemo(() => formatDateStr(new Date()), []);
 
   // Filters: Default focus is on Today's trips; most recent trips always on top
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [dateFilter, setDateFilter] = useState('today'); // 'today' | 'all' | 'custom'
   const [customDate, setCustomDate] = useState(todayStr);
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'ready_to_load' | 'loaded' | 'return_needed' | 'pending'
@@ -186,7 +197,7 @@ export default function TruckDispatchMaster({
       );
     } catch (err) {
       console.error('Error resolving exception approval:', err);
-      alert(isAr ? `تعذر تنفيذ القرار: ${err.message}` : `Failed to resolve approval: ${err.message}`);
+      showAlert({ message: isAr ? `تعذر تنفيذ القرار: ${err.message}` : `Failed to resolve approval: ${err.message}`, variant: 'error' });
     } finally {
       setResolvingApprovalTripId(null);
     }
@@ -209,7 +220,7 @@ export default function TruckDispatchMaster({
     const win = existingWin || window.open('', '_blank', 'width=1180,height=820');
     if (win && !existingWin) {
       win.document.write(
-        `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#334155;font-weight:700;">جاري تجهيز إذن الصرف ورموز QR...</body></html>`
+        `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#1e293b;font-weight:700;">جاري تجهيز إذن الصرف ورموز QR...</body></html>`
       );
     }
 
@@ -384,7 +395,7 @@ export default function TruckDispatchMaster({
     const win = window.open('', '_blank', 'width=1180,height=820');
     if (win) {
       win.document.write(
-        `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#334155;font-weight:700;">جاري فتح النسخة المحفوظة...</body></html>`
+        `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#1e293b;font-weight:700;">جاري فتح النسخة المحفوظة...</body></html>`
       );
     }
 
@@ -458,7 +469,7 @@ export default function TruckDispatchMaster({
     const win = window.open('', '_blank', 'width=1180,height=820');
     if (win) {
       win.document.write(
-        `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#334155;font-weight:700;">جاري فتح المستند المحفوظ (${entry.docNumber || ''})...</body></html>`
+        `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#1e293b;font-weight:700;">جاري فتح المستند المحفوظ (${entry.docNumber || ''})...</body></html>`
       );
     }
 
@@ -550,7 +561,7 @@ export default function TruckDispatchMaster({
     if (isDisp) {
       if (win) {
         win.document.write(
-          `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#334155;font-weight:700;">جاري تجهيز إذن الصرف ورموز QR...</body></html>`
+          `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#1e293b;font-weight:700;">جاري تجهيز إذن الصرف ورموز QR...</body></html>`
         );
       }
 
@@ -710,7 +721,7 @@ export default function TruckDispatchMaster({
     const retWin = win || window.open('', '_blank', 'width=1180,height=820');
     if (retWin && win === null) {
       retWin.document.write(
-        `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#334155;font-weight:700;">جاري تجهيز إذن استلام المرتجع...</body></html>`
+        `<!DOCTYPE html><html lang="ar" dir="rtl"><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#1e293b;font-weight:700;">جاري تجهيز إذن استلام المرتجع...</body></html>`
       );
     }
 
@@ -837,6 +848,26 @@ export default function TruckDispatchMaster({
       setRegistryDocs(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubFgStocktakes = onSnapshot(collection(db, 'fg_daily_stocktakes'), (snap) => {
+      setFgStocktakes(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    });
+
+    const unsubBoms = onSnapshot(collection(db, 'bom_recipes'), (snap) => {
+      setBomRecipes(snap.docs.map((d) => ({ ...d.data(), id: d.id, code: d.data().code || d.id })));
+    });
+
+    const unsubIntRecipes = onSnapshot(collection(db, 'intermediate_recipes'), (snap) => {
+      setIntermediateRecipes(snap.docs.map((d) => ({ ...d.data(), id: d.id, code: d.data().code || d.id })));
+    });
+
+    const unsubItems = onSnapshot(collection(db, 'items'), (snap) => {
+      setItemsMaster(snap.docs.map((d) => ({ ...d.data(), id: d.id, code: d.data().code || d.id })));
+    });
+
+    const unsubGrns = onSnapshot(collection(db, 'goods_receipts'), (snap) => {
+      setGoodsReceipts(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    });
+
     return () => {
       unsubOrders();
       unsubDispatches();
@@ -848,6 +879,11 @@ export default function TruckDispatchMaster({
       unsubClients();
       unsubCompany();
       unsubRegistryDocs();
+      unsubFgStocktakes();
+      unsubBoms();
+      unsubIntRecipes();
+      unsubItems();
+      unsubGrns();
       orderLookupUnsubsRef.current.forEach((u) => {
         try { u(); } catch (_) {}
       });
@@ -991,9 +1027,14 @@ export default function TruckDispatchMaster({
       faultyReturns,
       salesOrders: orders,
       truckDispatches,
+      fgStocktakes,
+      bomRecipes,
+      intermediateRecipes,
+      itemsMaster,
+      goodsReceipts,
     });
     return skuMap;
-  }, [products, stagedPallets, stockTransfers, faultyReturns, orders, truckDispatches]);
+  }, [products, stagedPallets, stockTransfers, faultyReturns, orders, truckDispatches, fgStocktakes, bomRecipes, intermediateRecipes, itemsMaster, goodsReceipts]);
 
   // All Catalog Trips sorted Most Recent First + Live Post-Dispatch Plan Drift Detection
   const allTrips = useMemo(() => {
@@ -1214,100 +1255,144 @@ export default function TruckDispatchMaster({
         </div>
       </div>
 
-      {/* Filters Toolbar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Focus Date Switcher (Default: Today) */}
-          <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-extrabold">
-            <button
-              type="button"
-              onClick={() => setDateFilter('today')}
-              className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                dateFilter === 'today' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {isAr ? `اليوم (${todayStr})` : `Today (${todayStr})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDateFilter('all')}
-              className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                dateFilter === 'all' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {isAr ? 'الأحدث أولاً (الكل)' : 'Most Recent (All)'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setDateFilter('custom')}
-              className={`px-3 py-1 rounded-lg transition cursor-pointer ${
-                dateFilter === 'custom' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {isAr ? 'تاريخ محدد' : 'Pick Date'}
-            </button>
+      {/* Actions Bar & Collapsible Filter Strip */}
+      {(() => {
+        const dispatchFilterCount = [
+          searchTerm.trim() !== '',
+          dateFilter !== 'today',
+          statusFilter !== 'all',
+        ].filter(Boolean).length;
+
+        return (
+          <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-xs text-slate-600 font-bold">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-mono">
+                  {dateFilter === 'today'
+                    ? isAr ? `اليوم (${todayStr})` : `Today (${todayStr})`
+                    : dateFilter === 'all'
+                      ? isAr ? 'كل التواريخ' : 'All Dates'
+                      : customDate}
+                </span>
+                {dispatchFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setDateFilter('today');
+                      setStatusFilter('all');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>{isAr ? 'ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((prev) => !prev)}
+                  activeCount={dispatchFilterCount}
+                  isAr={isAr}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHighlightHistoryDocNumber('');
+                    setIsDocsHistoryOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold transition cursor-pointer shadow-2xs shrink-0"
+                  title={
+                    isAr
+                      ? 'عرض السجل الكامل لمستندات الصرف المطبوعة (السارية والقديمة وغير المرتبطة)'
+                      : 'View full registry of printed dispatch documents (Valid, Legacy & Unlinked)'
+                  }
+                >
+                  <FileText className="w-3.5 h-3.5 text-teal-300" />
+                  <span>{isAr ? 'سجل المستندات' : 'Docs History'}</span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-white/15 font-mono text-[11px] font-black">
+                    {dispatchDocumentsRegistry.length}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5 animate-in fade-in duration-150">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={isAr ? 'بحث برقم الرحلة، الشاحنة، السائق أو العميل...' : 'Search Trip #, truck, driver or client...'}
+                    className="w-full ps-9 pe-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-blue-600 outline-none"
+                  />
+                </div>
+
+                {/* Focus Date Switcher (Default: Today) */}
+                <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-extrabold">
+                  <button
+                    type="button"
+                    onClick={() => setDateFilter('today')}
+                    className={`px-3 py-1 rounded-lg transition cursor-pointer ${
+                      dateFilter === 'today' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {isAr ? `اليوم (${todayStr})` : `Today (${todayStr})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDateFilter('all')}
+                    className={`px-3 py-1 rounded-lg transition cursor-pointer ${
+                      dateFilter === 'all' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {isAr ? 'الأحدث أولاً (الكل)' : 'Most Recent (All)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDateFilter('custom')}
+                    className={`px-3 py-1 rounded-lg transition cursor-pointer ${
+                      dateFilter === 'custom' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {isAr ? 'تاريخ محدد' : 'Pick Date'}
+                  </button>
+                </div>
+
+                {dateFilter === 'custom' && (
+                  <input
+                    type="date"
+                    value={customDate}
+                    onChange={(e) => setCustomDate(e.target.value)}
+                    className="text-xs font-mono font-bold border border-slate-300 rounded-xl px-2.5 py-1.5 outline-none focus:border-blue-600"
+                  />
+                )}
+
+                {/* Status Filter (Aligned 5 Fulfillment Statuses + Secondary Return Actions) */}
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="text-xs font-bold border border-slate-300 rounded-xl px-3 py-1.5 bg-white outline-none focus:border-blue-600"
+                >
+                  <option value="all">{isAr ? 'كل الحالات' : 'All Fulfillment Statuses'}</option>
+                  <option value="not_yet">{isAr ? 'قيد الانتظار' : 'Pending'}</option>
+                  <option value="prepare">{isAr ? 'جاري التجهيز' : 'Preparing'}</option>
+                  <option value="shipped">{isAr ? 'جاري التوصيل' : 'Out for Delivery'}</option>
+                  <option value="delivered">{isAr ? 'تم التسليم' : 'Delivered'}</option>
+                  <option value="paid">{isAr ? 'مدفوع' : 'Paid'}</option>
+                  <option value="return_needed">{isAr ? 'يتطلب تأكيد / مطابقة مرتجع' : 'Return Inspection Needed'}</option>
+                  <option value="discrepancy">{isAr ? 'فرق مرتجعات ⚠️' : 'Return Variance ⚠️'}</option>
+                </select>
+              </div>
+            )}
           </div>
-
-          {dateFilter === 'custom' && (
-            <input
-              type="date"
-              value={customDate}
-              onChange={(e) => setCustomDate(e.target.value)}
-              className="text-xs font-mono font-bold border border-slate-300 rounded-xl px-2.5 py-1.5 outline-none focus:border-teal-600"
-            />
-          )}
-
-          {/* Status Filter (Aligned 5 Fulfillment Statuses + Secondary Return Actions) */}
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="text-xs font-bold border border-slate-300 rounded-xl px-3 py-1.5 bg-white outline-none focus:border-teal-600"
-          >
-            <option value="all">{isAr ? 'كل الحالات' : 'All Fulfillment Statuses'}</option>
-            <option value="not_yet">{isAr ? 'قيد الانتظار' : 'Pending'}</option>
-            <option value="prepare">{isAr ? 'جاري التجهيز' : 'Preparing'}</option>
-            <option value="shipped">{isAr ? 'جاري التوصيل' : 'Out for Delivery'}</option>
-            <option value="delivered">{isAr ? 'تم التسليم' : 'Delivered'}</option>
-            <option value="paid">{isAr ? 'مدفوع' : 'Paid'}</option>
-            <option value="return_needed">{isAr ? 'يتطلب تأكيد / مطابقة مرتجع' : 'Return Inspection Needed'}</option>
-            <option value="discrepancy">{isAr ? 'فرق مرتجعات ⚠️' : 'Return Variance ⚠️'}</option>
-          </select>
-        </div>
-
-        {/* Search & Full Printed Documents History Trigger */}
-        <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[260px]">
-          <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث برقم الرحلة، الشاحنة، السائق أو العميل...' : 'Search Trip #, truck, driver or client...'}
-              className="w-full ps-9 pe-3 py-1.5 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-teal-600 outline-none"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setHighlightHistoryDocNumber('');
-              setIsDocsHistoryOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold transition cursor-pointer shadow-2xs shrink-0"
-            title={
-              isAr
-                ? 'عرض السجل الكامل لمستندات الصرف المطبوعة (السارية والقديمة وغير المرتبطة)'
-                : 'View full registry of printed dispatch documents (Valid, Legacy & Unlinked)'
-            }
-          >
-            <FileText className="w-3.5 h-3.5 text-teal-300" />
-            <span>{isAr ? 'سجل المستندات' : 'Docs History'}</span>
-            <span className="px-1.5 py-0.5 rounded-md bg-white/15 font-mono text-[10.5px] font-black">
-              {dispatchDocumentsRegistry.length}
-            </span>
-          </button>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Trips List (Sorted Most Recent First) */}
       {filteredTrips.length === 0 ? (
@@ -1403,7 +1488,7 @@ export default function TruckDispatchMaster({
                           </span>
                           {trip.isWarehouseConfirmed && (
                             <span
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-100 text-teal-900 border border-teal-300 text-[10.5px] font-black"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-teal-100 text-teal-900 border border-teal-300 text-[11px] font-black"
                               title={isAr ? 'تم إصدار إذن الصرف من مخزن التام' : 'Dispatch document generated'}
                             >
                               <PackageCheck className="w-3 h-3" />
@@ -1415,13 +1500,13 @@ export default function TruckDispatchMaster({
 
                       {/* Companion Return Handshake & Discrepancy Alert Chips */}
                       {trip.returnHandshakeStatus === 'reconciled' && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-[10.5px] font-black">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 text-[11px] font-black">
                           <CheckCircle2 className="w-3 h-3" />
                           {isAr ? 'مرتجع مطابق ✓' : 'Return Reconciled ✓'}
                         </span>
                       )}
                       {hasRetDisc && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-400 text-[10.5px] font-black animate-pulse">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-400 text-[11px] font-black animate-pulse">
                           <AlertTriangle className="w-3 h-3 text-rose-600" />
                           {isAr
                             ? `⚠️ فرق مرتجع (${trip.returnDiscrepancy.netVariance > 0 ? '+' : ''}${trip.returnDiscrepancy.netVariance} كرتونة)`
@@ -1514,7 +1599,7 @@ export default function TruckDispatchMaster({
                                 </div>
                               )}
                               {dDoc?.approvalRequestReason && (
-                                <div className="text-[10.5px] text-purple-800">
+                                <div className="text-[11px] text-purple-800">
                                   {isAr ? 'السبب:' : 'Reason:'} {dDoc.approvalRequestReason}
                                 </div>
                               )}
@@ -1526,7 +1611,7 @@ export default function TruckDispatchMaster({
                                   setActiveDispatchMode('edit');
                                   setActiveDispatchTripId(trip.id);
                                 }}
-                                className="px-2.5 py-1 rounded-lg border border-purple-300 bg-white hover:bg-purple-100 text-purple-900 text-[10.5px] font-bold cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg border border-purple-300 bg-white hover:bg-purple-100 text-purple-900 text-[11px] font-bold cursor-pointer"
                               >
                                 {isAr ? 'مراجعة التفاصيل' : 'Review Details'}
                               </button>
@@ -1536,7 +1621,7 @@ export default function TruckDispatchMaster({
                                     type="button"
                                     disabled={resolvingApprovalTripId === trip.id}
                                     onClick={() => handleResolveCardApproval(trip.id, 'approve')}
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-black cursor-pointer"
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-black cursor-pointer"
                                   >
                                     {resolvingApprovalTripId === trip.id
                                       ? (isAr ? 'جاري التنفيذ...' : 'Processing...')
@@ -1546,7 +1631,7 @@ export default function TruckDispatchMaster({
                                     type="button"
                                     disabled={resolvingApprovalTripId === trip.id}
                                     onClick={() => handleResolveCardApproval(trip.id, 'reject')}
-                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[10.5px] font-black cursor-pointer"
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[11px] font-black cursor-pointer"
                                   >
                                     {isAr ? 'رفض' : 'Reject'}
                                   </button>
@@ -1564,7 +1649,7 @@ export default function TruckDispatchMaster({
                             setActiveDispatchMode('edit');
                             setActiveDispatchTripId(trip.id);
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 text-[10.5px] font-black cursor-pointer transition"
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-400 text-[11px] font-black cursor-pointer transition"
                           title={isAr ? 'انقر لتخصيص الباليتات الفعلية لهذا الإذن' : 'Click to assign actual pallets to this dispatch'}
                         >
                           <ShieldAlert className="w-3 h-3 text-amber-700" />
@@ -1574,7 +1659,7 @@ export default function TruckDispatchMaster({
 
                       {trip.pendingStockDeduction && (
                         <span
-                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300 text-[10.5px] font-black"
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-rose-100 text-rose-900 border border-rose-300 text-[11px] font-black"
                           title={isAr
                             ? 'حفظ مؤقت مع نقص الرصيد — سيتم الخصم التلقائي فور تحديث رصيد المخزون'
                             : 'Temporary save on insufficient stock — will auto-deduct when stock is updated'}
@@ -1690,6 +1775,8 @@ export default function TruckDispatchMaster({
                             0
                           );
                           const totalLoadKg = roundQty(Number(trip.totalWeightKg || 0) + extrasWeightKg);
+                          const minCapKg = Number(trip.vehicleObj?.minCapacityKg || 0);
+                          const optCapKg = Number(trip.vehicleObj?.optimumCapacityKg || 0);
                           const maxCapKg = Number(trip.vehicleObj?.maxCapacityKg || 0);
                           const totalTons = totalLoadKg / 1000;
                           const maxTons = maxCapKg / 1000;
@@ -1721,14 +1808,16 @@ export default function TruckDispatchMaster({
                               </div>
 
                               {maxCapKg > 0 && (
-                                <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                                  <div
-                                    className={`h-full transition-all ${
-                                      isOver ? 'bg-rose-500' : isHigh ? 'bg-amber-500' : 'bg-emerald-500'
-                                    }`}
-                                    style={{ width: `${capPct}%` }}
-                                  />
-                                </div>
+                                <LoadCapacityGauge
+                                  loadKg={totalLoadKg}
+                                  minCapKg={minCapKg}
+                                  optCapKg={optCapKg}
+                                  maxCapKg={maxCapKg}
+                                  isAr={isAr}
+                                  variant="light"
+                                  size="sm"
+                                  className="mt-2"
+                                />
                               )}
 
                               {/* Product Breakdown Table (No Client / Order columns) */}
@@ -1760,7 +1849,7 @@ export default function TruckDispatchMaster({
                                                 <div className="font-extrabold text-slate-900 truncate max-w-[165px]">
                                                   {isAr ? col.shortNameAr : col.shortNameEn}
                                                 </div>
-                                                <div className="text-[9px] text-indigo-700 font-bold truncate">
+                                                <div className="text-[10px] text-indigo-700 font-bold truncate">
                                                   {(() => {
                                                     const rawOpt = isAr ? col.optionNameAr : (col.optionNameEn || col.optionNameAr);
                                                     const showOpt =
@@ -1829,7 +1918,7 @@ export default function TruckDispatchMaster({
                             >
                               {isMultiClient && seqNum && (
                                 <span
-                                  className="px-1 py-0.2 rounded bg-indigo-600 text-white font-mono text-[9px] font-black leading-tight"
+                                  className="px-1 py-0.2 rounded bg-indigo-600 text-white font-mono text-[10px] font-black leading-tight"
                                   title={isAr ? `أولوية التسليم #${seqNum}` : `Delivery Priority #${seqNum}`}
                                 >
                                   #{seqNum}
@@ -2277,6 +2366,12 @@ export default function TruckDispatchMaster({
           trip={activeDispatchTrip}
           finishedProducts={products}
           stagedPallets={stagedPallets}
+          fgStocktakes={fgStocktakes}
+          faultyReturns={faultyReturns}
+          bomRecipes={bomRecipes}
+          intermediateRecipes={intermediateRecipes}
+          itemsMaster={itemsMaster}
+          goodsReceipts={goodsReceipts}
           workerPool={workerPool}
           stockMatrixSkuMap={stockMatrixSkuMap}
           currentUser={currentUser}
@@ -2379,6 +2474,8 @@ export default function TruckDispatchMaster({
 
         return (
           <div
+            role="dialog"
+            aria-modal="true"
             className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
             onClick={() => setVersionsModalTripId(null)}
           >
@@ -2410,29 +2507,25 @@ export default function TruckDispatchMaster({
               </div>
 
               {/* Tabs */}
-              <div className="px-5 pt-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setVersionsModalTab('docs')}
-                  className={`px-3.5 py-2 rounded-t-xl text-xs font-black border-b-2 transition cursor-pointer ${
-                    versionsModalTab === 'docs'
-                      ? 'border-amber-600 text-amber-900 bg-white'
-                      : 'border-transparent text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {isAr ? `مستندات الصرف المطبوعة (${docVersions.length})` : `Printed Dispatch Docs (${docVersions.length})`}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVersionsModalTab('history')}
-                  className={`px-3.5 py-2 rounded-t-xl text-xs font-black border-b-2 transition cursor-pointer ${
-                    versionsModalTab === 'history'
-                      ? 'border-indigo-600 text-indigo-900 bg-white'
-                      : 'border-transparent text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  {isAr ? `سجل بيانات الصرف السابقة (${dispHistory.length})` : `Previous Dispatch Snapshots (${dispHistory.length})`}
-                </button>
+              <div className="pt-3 bg-slate-50 border-b border-slate-200 shrink-0">
+                <FolderTabs
+                  size="sm"
+                  activeId={versionsModalTab}
+                  onChange={setVersionsModalTab}
+                  ariaLabel={isAr ? 'تبويبات سجل الإصدارات' : 'Dispatch versions tabs'}
+                  tabs={[
+                    {
+                      id: 'docs',
+                      label: isAr ? 'مستندات الصرف المطبوعة' : 'Printed Dispatch Docs',
+                      count: docVersions.length,
+                    },
+                    {
+                      id: 'history',
+                      label: isAr ? 'سجل بيانات الصرف السابقة' : 'Previous Dispatch Snapshots',
+                      count: dispHistory.length,
+                    },
+                  ]}
+                />
               </div>
 
               <div className="p-4 overflow-y-auto flex-1 space-y-3">

@@ -358,7 +358,7 @@ export default function InvoiceLogisticsChip({
                   setOpen(false);
                   window.location.hash = `#sales_orders?module=sales&orderId=${encodeURIComponent(order.id)}`;
                 }}
-                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[10.5px] cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] cursor-pointer"
               >
                 <Hash className="w-3 h-3" />
                 <span>{isAr ? 'فتح الطلب' : 'Open Order'}</span>

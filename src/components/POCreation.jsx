@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos';
 import { db, functions } from '../firebase';
 import { httpsCallable } from 'firebase/functions';
 import { 
@@ -39,11 +40,13 @@ import {
   AlertTriangle,
   MessageSquare
 } from 'lucide-react';
+import RowActionMenu from './RowActionMenu';
 import { RowCommentButton, useRecordComments } from './comments';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import FilterToggleButton from './FilterToggleButton';
 import VatNumberDisplay from './VatNumberDisplay';
 import { formatVariantLabel, resolveItemAllowFractions } from '../utils/stockResolver';
 import { useNotification } from '../context/NotificationContext';
@@ -75,6 +78,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
   const [loading, setLoading] = useState(true);
 
   // Filter & Modal States
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
@@ -180,13 +184,11 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
   }, [itemsMaster, selectedSupplierId]);
 
   // Supplier Change Handler with line reset confirmation
-  const handleSupplierChange = (newSupplierId) => {
+  const handleSupplierChange = async (newSupplierId) => {
     if (poLines.some((l) => l.itemId)) {
-      const confirmChange = window.confirm(
-        isAr
+      const confirmChange = await showConfirm({ message: isAr
           ? 'تغيير المورد سيؤدي إلى إعادة تعيين بنود الخامات لتتوافق مع قائمة خامات المورد الجديد. هل تريد المتابعة؟'
-          : 'Changing supplier will reset current line items to match new supplier. Proceed?'
-      );
+          : 'Changing supplier will reset current line items to match new supplier. Proceed?', variant: 'danger' });
       if (!confirmChange) return;
     }
 
@@ -622,15 +624,15 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
   const handleSavePo = async (targetStatus = 'draft', customLineOverrides = null) => {
     if (modalMode !== 'review_readonly') {
       if (!selectedSupplierId) {
-        alert(isAr ? 'يرجى اختيار المورد' : 'Please select a supplier');
+        showAlert({ message: isAr ? 'يرجى اختيار المورد' : 'Please select a supplier', variant: 'warning' });
         return;
       }
       if (!deliveryDate) {
-        alert(isAr ? 'يرجى تحديد تاريخ التوريد المتوقع' : 'Please select delivery date');
+        showAlert({ message: isAr ? 'يرجى تحديد تاريخ التوريد المتوقع' : 'Please select delivery date', variant: 'warning' });
         return;
       }
       if (poLines.some((l) => !l.itemId || !l.qty || l.qty <= 0)) {
-        alert(isAr ? 'يرجى استكمال بيانات جميع بنود الخامات والكميات' : 'Please complete all item lines and quantities');
+        showAlert({ message: isAr ? 'يرجى استكمال بيانات جميع بنود الخامات والكميات' : 'Please complete all item lines and quantities', variant: 'warning' });
         return;
       }
 
@@ -832,7 +834,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
       setSpecDecisionModal(null);
     } catch (error) {
       console.error('Error saving PO:', error);
-      alert(isAr ? 'حدث خطأ أثناء حفظ أمر الشراء.' : 'Error saving Purchase Order.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ أمر الشراء.' : 'Error saving Purchase Order.', variant: 'error' });
     } finally {
       setIsSavingPo(false);
     }
@@ -917,7 +919,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
       await handleSavePo(targetStatus, updatedLines);
     } catch (err) {
       console.error('Error applying spec decision:', err);
-      alert(isAr ? 'حدث خطأ أثناء تطبيق تعديل المواصفات.' : 'Error applying spec override.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تطبيق تعديل المواصفات.' : 'Error applying spec override.', variant: 'error' });
     }
   };
 
@@ -1194,44 +1196,81 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
         }
       `}} />
 
-      {/* Top Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-        <div className="flex flex-1 items-center gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث برقم أمر الشراء، المورد، أو الخامة...' : 'Search PO ID, supplier, or material...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
+      {/* Top Controls & Collapsible Filters */}
+      {(() => {
+        const poFilterCount = [searchTerm.trim() !== '', statusFilter !== 'all'].filter(Boolean).length;
+        return (
+          <div className="mb-6 bg-white border border-slate-200 rounded-2xl p-3 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-700">
+                  {isAr ? `أوامر الشراء (${filteredOrders.length})` : `Purchase Orders (${filteredOrders.length})`}
+                </span>
+                {poFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setStatusFilter('all');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    {isAr ? 'ضبط' : 'Reset'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={poFilterCount}
+                  isAr={isAr}
+                />
+
+                <button
+                  type="button"
+                  onClick={handleOpenCreate}
+                  className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>{isAr ? 'إنشاء أمر شراء جديد (PO)' : 'Create Purchase Order'}</span>
+                </button>
+              </div>
+            </div>
+
+            {isFiltersOpen && (
+              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-3 animate-in fade-in duration-150">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث برقم أمر الشراء، المورد، أو الخامة...' : 'Search PO ID, supplier, or material...'}
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="p-2 border border-slate-300 rounded-xl text-xs bg-white text-slate-700 font-medium"
+                >
+                  <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                  <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
+                  <option value="pending">{isAr ? 'معلق للاعتماد' : 'Pending Approval'}</option>
+                  <option value="pending_adjustments">{isAr ? 'مطلوب تعديلات' : 'Adjustments Required'}</option>
+                  <option value="approved">{isAr ? 'معتمد للتوريد' : 'Approved'}</option>
+                  <option value="partially_delivered">{isAr ? 'مستلم جزئياً' : 'Partially Delivered'}</option>
+                  <option value="delivered">{isAr ? 'تم التوريد' : 'Delivered'}</option>
+                  <option value="cancelled">{isAr ? 'ملغي' : 'Cancelled'}</option>
+                </select>
+              </div>
+            )}
           </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="p-2 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 font-medium"
-          >
-            <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-            <option value="draft">{isAr ? 'مسودة' : 'Draft'}</option>
-            <option value="pending">{isAr ? 'معلق للاعتماد' : 'Pending Approval'}</option>
-            <option value="pending_adjustments">{isAr ? 'مطلوب تعديلات' : 'Adjustments Required'}</option>
-            <option value="approved">{isAr ? 'معتمد للتوريد' : 'Approved'}</option>
-            <option value="partially_delivered">{isAr ? 'مستلم جزئياً' : 'Partially Delivered'}</option>
-            <option value="delivered">{isAr ? 'تم التوريد' : 'Delivered'}</option>
-            <option value="cancelled">{isAr ? 'ملغي' : 'Cancelled'}</option>
-          </select>
-        </div>
-
-        <button
-          onClick={handleOpenCreate}
-          className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-bold transition cursor-pointer shadow-xs"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{isAr ? 'إنشاء أمر شراء جديد (PO)' : 'Create Purchase Order'}</span>
-        </button>
-      </div>
+        );
+      })()}
 
       {/* Orders Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-xl shadow-xs bg-white">
@@ -1434,91 +1473,69 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                           module="purchases"
                         />
 
-                        {/* Inspection / Approval Review Icon */}
-                        {po.status === 'pending' && (
-                          <button
-                            onClick={() => handleOpenApprovalReview(po)}
-                            className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'معاينة ومراجعة أمر الشراء للاعتماد' : 'Review & Approve PO'}
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                        )}
-
-                        {/* Standard Edit Button */}
-                        {canEdit ? (
-                          <button
-                            onClick={() => handleOpenStandardEdit(po)}
-                            className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'تعديل شامل لأمر الشراء (+1.0)' : 'Standard Full Edit (+1.0)'}
-                          >
-                            <Edit3 className="h-4 w-4" />
-                          </button>
-                        ) : (
-                          <button
-                            disabled
-                            className="p-1.5 text-slate-300 cursor-not-allowed"
-                            title={isAr ? 'التعديل متاح للمسؤول العام أو معتمد الأمر فقط' : 'Edit restricted'}
-                          >
-                            <Lock className="h-4 w-4" />
-                          </button>
-                        )}
-
-                        {/* Audit Trail Button */}
-                        <button
-                          onClick={() => setAuditPoData(po)}
-                          className="p-1.5 text-slate-500 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'سجل التعديلات والاعتمادات (Audit Trail)' : 'View Audit Trail'}
-                        >
-                          <History className="h-4 w-4" />
-                        </button>
-
-                        {/* Print Button */}
-                        <button
-                          disabled={!isApproved || po.status === 'cancelled'}
-                          onClick={() => {
-                            setPrintPoData(po);
-                            setPrintLang('ar');
-                          }}
-                          className={`p-1.5 rounded-lg transition cursor-pointer ${
-                            isApproved && po.status !== 'cancelled'
-                              ? 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50'
-                              : 'text-slate-300 cursor-not-allowed'
-                          }`}
-                          title={isApproved ? (isAr ? 'معاينة وطباعة أمر الشراء' : 'Print PO') : (isAr ? 'الطباعة متاحة بعد الاعتماد فقط' : 'Print locked until approval')}
-                        >
-                          <Printer className="h-4 w-4" />
-                        </button>
-
-                        {/* Soft Deletion */}
-                        {canCancel ? (
-                          <button
-                            onClick={() => handleCancelPo(po)}
-                            className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'إلغاء أمر الشراء (Soft Delete)' : 'Cancel PO'}
-                          >
-                            <Ban className="h-4 w-4" />
-                          </button>
-                        ) : hasActiveGrns && po.status !== 'cancelled' ? (
-                          <button
-                            onClick={() => handleCancelPo(po)}
-                            className="p-1.5 text-slate-300 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'تعذر الإلغاء: توجد أذون استلام نشطة مرتبطة بأمر الشراء' : 'Cannot cancel: Active Goods Receipts linked'}
-                          >
-                            <Ban className="h-4 w-4" />
-                          </button>
-                        ) : null}
-
-                        {/* Hard Deletion */}
-                        {isGeneralAdmin && (
-                          <button
-                            onClick={() => handleHardDeletePo(po.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'حذف نهائي من قاعدة البيانات (General Admin)' : 'Permanent Delete'}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
+                        <RowActionMenu
+                          isAr={isAr}
+                          items={[
+                            {
+                              key: 'review',
+                              label: isAr ? 'معاينة ومراجعة للاعتماد' : 'Review & Approve PO',
+                              icon: Eye,
+                              tone: 'warning',
+                              hidden: po.status !== 'pending',
+                              onClick: () => handleOpenApprovalReview(po),
+                            },
+                            {
+                              key: 'edit',
+                              label: canEdit
+                                ? (isAr ? 'تعديل أمر الشراء' : 'Edit PO (+1.0)')
+                                : (isAr ? 'التعديل مقيد' : 'Edit restricted'),
+                              icon: canEdit ? Edit3 : Lock,
+                              tone: 'info',
+                              disabled: !canEdit,
+                              onClick: () => handleOpenStandardEdit(po),
+                            },
+                            {
+                              key: 'audit',
+                              label: isAr ? 'سجل التعديلات والاعتمادات' : 'View Audit Trail',
+                              icon: History,
+                              tone: 'purple',
+                              onClick: () => setAuditPoData(po),
+                            },
+                            {
+                              key: 'print',
+                              label: isApproved
+                                ? (isAr ? 'معاينة وطباعة أمر الشراء' : 'Print PO')
+                                : (isAr ? 'الطباعة بعد الاعتماد فقط' : 'Print locked until approval'),
+                              icon: Printer,
+                              tone: 'success',
+                              disabled: !isApproved || po.status === 'cancelled',
+                              onClick: () => {
+                                setPrintPoData(po);
+                                setPrintLang('ar');
+                              },
+                            },
+                            {
+                              key: 'cancel',
+                              label: canCancel
+                                ? (isAr ? 'إلغاء أمر الشراء' : 'Cancel PO')
+                                : (isAr ? 'توجد أذون استلام مرتبطة' : 'Active GRNs linked'),
+                              icon: Ban,
+                              tone: canCancel ? 'warning' : 'danger',
+                              dividerBefore: true,
+                              hidden: !(canCancel || (hasActiveGrns && po.status !== 'cancelled')),
+                              onClick: () => handleCancelPo(po),
+                            },
+                            {
+                              key: 'delete',
+                              label: isAr ? 'حذف نهائي' : 'Permanent Delete',
+                              icon: Trash2,
+                              tone: 'danger',
+                              dividerBefore: !(canCancel || (hasActiveGrns && po.status !== 'cancelled')),
+                              hidden: !isGeneralAdmin,
+                              onClick: () => handleHardDeletePo(po.id),
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -1531,7 +1548,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
       {/* PO Creation / Edit / Inspection Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             {/* Sticky Header */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
@@ -1787,6 +1804,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                               </label>
                               <input
                                 type="number"
+                                placeholder="0"
                                 step={line.allowFractions ? "0.001" : "1"}
                                 min={line.allowFractions ? "0.001" : "1"}
                                 disabled={isReadOnly}
@@ -1994,7 +2012,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                             type="button"
                             onClick={() => {
                               if (!adjustmentComment.trim()) {
-                                alert(isAr ? 'يرجى كتابة ملاحظات التعديل المطلوبة.' : 'Please enter adjustment notes.');
+                                showAlert({ message: isAr ? 'يرجى كتابة ملاحظات التعديل المطلوبة.' : 'Please enter adjustment notes.', variant: 'warning' });
                                 return;
                               }
                               handleSavePo('pending_adjustments');
@@ -2025,7 +2043,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                     <button
                       type="button"
                       onClick={() => handleSavePo('keep')}
-                      className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-bold cursor-pointer shadow-xs"
+                      className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-sm font-bold cursor-pointer shadow-xs"
                     >
                       {isAr ? `حفظ التعديلات (${formatVersionTag(getNextMajorVersion(editingPo?.version))})` : `Save Changes (${formatVersionTag(getNextMajorVersion(editingPo?.version))})`}
                     </button>
@@ -2067,7 +2085,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
       {/* General Admin Specs Decision Confirmation Dialog (High Z-Index Overlay) */}
       {specDecisionModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-[80] animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-[80] animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border-2 border-amber-300 space-y-4">
             <div className="flex items-center gap-2.5 text-amber-950 border-b border-amber-100 pb-3">
               <div className="p-2 bg-amber-100 rounded-xl text-amber-700">
@@ -2139,7 +2157,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
       {/* Localized Audit Trail & History Modal */}
       {auditPoData && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -2186,7 +2204,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
 
       {/* Ink-Friendly Clean Printable PO Modal */}
       {printPoData && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full p-8 shadow-2xl border border-slate-200 max-h-[95vh] overflow-y-auto">
             {/* Print Controls */}
             <div className="flex justify-between items-center pb-4 mb-6 border-b border-slate-200 no-print-area">
@@ -2228,8 +2246,9 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
               <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3">
                 <div className="flex items-center gap-4">
                   <img
-                    src="/logo.svg"
+                    src={getCompanyLogoSrc(printLang === 'ar')}
                     alt="Al Tawoos Logo"
+                    onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(printLang === 'ar'); }}
                     className="h-14 w-auto max-w-[180px] object-contain"
                   />
                   <div>

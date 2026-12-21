@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db, functions } from '../firebase';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import { httpsCallable } from 'firebase/functions';
 import {
   collection,
@@ -50,6 +52,8 @@ import {
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 // Lightweight Client-Side Image Compression Helper (<80KB Web-Ready Payloads)
 const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.7) => {
@@ -98,6 +102,7 @@ const DEFAULT_PRODUCT_LINES = [
 ];
 
 export default function FinishedProductsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -130,6 +135,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
   const [faultyReturnsList, setFaultyReturnsList] = useState([]);
   const [salesOrdersList, setSalesOrdersList] = useState([]);
   const [truckDispatchesList, setTruckDispatchesList] = useState([]);
+  const [fgStocktakesList, setFgStocktakesList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -140,6 +146,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
   const [isSavingCategory, setIsSavingCategory] = useState(false);
 
   // Filters State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [lineFilter, setLineFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -271,6 +278,10 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       setTruckDispatchesList(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubFgStocktakes = onSnapshot(collection(db, 'fg_daily_stocktakes'), (snap) => {
+      setFgStocktakesList(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    });
+
     const unsubClients = onSnapshot(collection(db, 'clients'), (snap) => {
       const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
       list.sort((a, b) => (a.tradeNameAr || a.name || '').localeCompare(b.tradeNameAr || b.name || '', 'ar'));
@@ -285,6 +296,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       unsubFaulty();
       unsubSales();
       unsubDispatches();
+      unsubFgStocktakes();
       unsubClients();
     };
   }, []);
@@ -320,13 +332,14 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       faultyReturns: faultyReturnsList,
       salesOrders: salesOrdersList,
       truckDispatches: truckDispatchesList,
+      fgStocktakes: fgStocktakesList,
     });
     const map = {};
     skuList.forEach((sku) => {
       map[sku.code] = sku.physicalOnHandSmall;
     });
     return map;
-  }, [products, stagedPalletsList, faultyReturnsList, salesOrdersList, truckDispatchesList]);
+  }, [products, stagedPalletsList, faultyReturnsList, salesOrdersList, truckDispatchesList, fgStocktakesList]);
 
   // Sequential Next SKU Code Generator
   const generateNextProductCode = () => {
@@ -380,15 +393,22 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
   const handleSaveCategory = async (e) => {
     e?.preventDefault();
     if (!catFormData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم التصنيف بالعربية.' : 'Please enter Arabic category name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم التصنيف بالعربية.' : 'Please enter Arabic category name.', variant: 'warning' });
       return;
     }
 
-    const catKey = (catFormData.key || catFormData.nameAr).trim().toLowerCase().replace(/[^a-z0-9_]/g, '_') || `cat_${Date.now()}`;
+    const catKey = (catFormData.key || catFormData.nameAr).trim().toLowerCase().replace(/[^a-z0-9_]/g, '_') || getNextSequentialId(categories, { prefix: 'cat_', field: ['key', 'id'], pad: 2 });
     const catDocId = editingCatId || catKey;
 
     setIsSavingCategory(true);
     try {
+      if (!editingCatId) {
+        await assertDocDoesNotExist(db, 'finished_product_categories', catDocId, {
+          isAr,
+          labelAr: 'تصنيف',
+          labelEn: 'category',
+        });
+      }
       await setDoc(
         doc(db, 'finished_product_categories', catDocId),
         {
@@ -405,7 +425,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       setCatFormData({ id: '', key: '', sortOrder: 1, nameAr: '', nameEn: '' });
     } catch (err) {
       console.error('Error saving finished product category:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Error saving category.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Error saving category.', variant: 'error' });
     } finally {
       setIsSavingCategory(false);
     }
@@ -417,15 +437,13 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
     // Safety check: Prevent deletion if any product is assigned to this production line
     const linkedProducts = products.filter((p) => p.productionLine === catId);
     if (linkedProducts.length > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لأنه مرتبط بـ (${linkedProducts.length}) منتج تام مسجل.`
-          : `Cannot delete category. It is currently assigned to (${linkedProducts.length}) finished products.`
-      );
+          : `Cannot delete category. It is currently assigned to (${linkedProducts.length}) finished products.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Delete this category permanently?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Delete this category permanently?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'finished_product_categories', catId));
         if (editingCatId === catId) {
@@ -434,7 +452,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
         }
       } catch (err) {
         console.error('Error deleting category:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Error deleting category.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Error deleting category.', variant: 'error' });
       }
     }
   };
@@ -547,26 +565,24 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
   const handleDeleteProduct = async (code, name) => {
     if (!canDelete) {
-      alert(isAr ? 'ليس لديك صلاحية حذف المنتجات التامة.' : 'You do not have permission to delete products.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حذف المنتجات التامة.' : 'You do not have permission to delete products.', variant: 'error' });
       return;
     }
 
     const currentStock = liveStockMap[code] || 0;
     if (currentStock > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف المنتج التام (${name}) لأن رصيده المخزني الحالي = ${currentStock.toLocaleString()} عبوة. يجب تصفير رصيد المخزن أولاً.`
-          : `Cannot delete product (${name}) because current stock balance is ${currentStock}. Zero out stock first.`
-      );
+          : `Cannot delete product (${name}) because current stock balance is ${currentStock}. Zero out stock first.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف المنتج التام (${name}) نهائياً؟` : `Delete product (${name}) permanently?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف المنتج التام (${name}) نهائياً؟` : `Delete product (${name}) permanently?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'finished_products', code));
       } catch (err) {
         console.error('Error deleting product:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف المنتج.' : 'Error deleting product.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف المنتج.' : 'Error deleting product.', variant: 'error' });
       }
     }
   };
@@ -629,16 +645,16 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
     e.preventDefault();
 
     if (!canCreate && !editingProductCode) {
-      alert(isAr ? 'ليس لديك صلاحية إضافة منتجات تامة.' : 'Permission denied to create products.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية إضافة منتجات تامة.' : 'Permission denied to create products.', variant: 'error' });
       return;
     }
     if (!canEdit && editingProductCode) {
-      alert(isAr ? 'ليس لديك صلاحية تعديل المنتجات التامة.' : 'Permission denied to edit products.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تعديل المنتجات التامة.' : 'Permission denied to edit products.', variant: 'error' });
       return;
     }
 
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم المنتج باللغة العربية.' : 'Please enter Arabic product name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم المنتج باللغة العربية.' : 'Please enter Arabic product name.', variant: 'warning' });
       return;
     }
 
@@ -651,7 +667,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       selectedPlClientIds.length === 0 &&
       !formData.clientName.trim()
     ) {
-      alert(isAr ? 'يرجى اختيار عميل واحد على الأقل للعلامة الخاصة.' : 'Please select at least one client for private label.');
+      showAlert({ message: isAr ? 'يرجى اختيار عميل واحد على الأقل للعلامة الخاصة.' : 'Please select at least one client for private label.', variant: 'warning' });
       return;
     }
 
@@ -671,21 +687,17 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
     const currentStock = liveStockMap[targetCode] || 0;
 
     if (formData.status === 'inactive' && currentStock > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن تعطيل المنتج (${formData.nameAr}) لأن رصيده المخزني الفعلي = ${currentStock.toLocaleString()} عبوة.\nيجب تصفير أو صرف الرصيد من المستودعات قبل إيقاف الصنف.`
-          : `Cannot deactivate product (${formData.nameAr}) because available stock balance is ${currentStock}. Zero out stock first.`
-      );
+          : `Cannot deactivate product (${formData.nameAr}) because available stock balance is ${currentStock}. Zero out stock first.`, variant: 'error' });
       return;
     }
 
     const primaryOption = formData.packagingOptions[0];
     if (!primaryOption || !primaryOption.barcodeUnit || !primaryOption.barcodeUnit.trim()) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'باركود العبوة الصغرى (EAN-13) إلزامي للعبوة الأساسية (Option A).'
-          : 'Small unit barcode (EAN-13) is mandatory for primary packaging option (Option A).'
-      );
+          : 'Small unit barcode (EAN-13) is mandatory for primary packaging option (Option A).', variant: 'warning' });
       return;
     }
 
@@ -742,6 +754,11 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       };
 
       if (!editingProductCode) {
+        await assertDocDoesNotExist(db, 'finished_products', targetCode, {
+          isAr,
+          labelAr: 'منتج تام',
+          labelEn: 'finished product',
+        });
         payload.createdAt = serverTimestamp();
       }
 
@@ -760,7 +777,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       setShowModal(false);
     } catch (err) {
       console.error('Error saving finished product:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المنتج التام.' : 'Error saving finished product.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المنتج التام.' : 'Error saving finished product.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -841,109 +858,143 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
         />
       )}
 
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {/* Discrete Category Manager Trigger Button (General Admin Only) */}
-        {isGeneralAdmin && (
-          <button
-            type="button"
-            onClick={() => {
-              handleStartAddCategory();
-              setShowCategoryModal(true);
-            }}
-            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
-            title={isAr ? 'إدارة تصنيفات وخطوط إنتاج المنتجات التامة وترتيبها' : 'Manage Product Categories & Ordering'}
-          >
-            <FolderCog className="h-4 w-4 text-slate-600" />
-            <span>{isAr ? 'إدارة التصنيفات' : 'Categories'}</span>
-          </button>
-        )}
+      {/* Top Action Bar & Collapsible Filter Panel */}
+      {(() => {
+        const fpFilterCount = [
+          searchTerm.trim() !== '',
+          lineFilter !== 'all',
+          typeFilter !== 'all',
+          brandFilter !== 'all',
+          bonusFilter !== 'all',
+        ].filter(Boolean).length;
 
-        {canCreate ? (
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'تعريف منتج تام جديد' : 'Add New Product'}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
-            <Lock className="h-3.5 w-3.5" />
-            <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+        return (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {fpFilterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setLineFilter('all');
+                    setTypeFilter('all');
+                    setBrandFilter('all');
+                    setBonusFilter('all');
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                >
+                  {isAr ? 'ضبط' : 'Reset'}
+                </button>
+              )}
+
+              <FilterToggleButton
+                isOpen={isFiltersOpen}
+                onClick={() => setIsFiltersOpen((v) => !v)}
+                activeCount={fpFilterCount}
+                isAr={isAr}
+              />
+
+              {/* Discrete Category Manager Trigger Button (General Admin Only) */}
+              {isGeneralAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleStartAddCategory();
+                    setShowCategoryModal(true);
+                  }}
+                  className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                  title={isAr ? 'إدارة تصنيفات وخطوط إنتاج المنتجات التامة وترتيبها' : 'Manage Product Categories & Ordering'}
+                >
+                  <FolderCog className="h-4 w-4 text-slate-600" />
+                  <span>{isAr ? 'إدارة التصنيفات' : 'Categories'}</span>
+                </button>
+              )}
+
+              {canCreate ? (
+                <button
+                  type="button"
+                  onClick={handleOpenCreate}
+                  className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>{isAr ? 'تعريف منتج تام جديد' : 'Add New Product'}</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+                </div>
+              )}
+            </div>
+
+            {isFiltersOpen && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs animate-in fade-in duration-150">
+                <div className="relative lg:col-span-2">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث بالكود، الاسم، الباركود، العميل...' : 'Search code, name, barcode, client...'}
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <select
+                    value={lineFilter}
+                    onChange={(e) => setLineFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                  >
+                    <option value="all">{isAr ? `🏭 كافة خطوط الإنتاج (${categories.length})` : `All Production Lines (${categories.length})`}</option>
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.key || cat.id}>
+                        {isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <select
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
+                  >
+                    <option value="all">{isAr ? '📦 جميع الأنواع' : 'All Types'}</option>
+                    <option value="main">{isAr ? 'منتج رئيسي دائم' : 'Main Standard'}</option>
+                    <option value="promotional_bundle">{isAr ? 'عروض ترويجية / مؤقت' : 'Promotional Bundle'}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <select
+                    value={brandFilter}
+                    onChange={(e) => setBrandFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
+                  >
+                    <option value="all">{isAr ? '🏷️ ملكية العلامة' : 'Brand Ownership'}</option>
+                    <option value="own_brand">{isAr ? 'علامة الشركة (الطاووس)' : 'Own Brand'}</option>
+                    <option value="private_label">{isAr ? 'تشغيل للغير (Private Label)' : 'Private Label'}</option>
+                  </select>
+                </div>
+
+                <div>
+                  <select
+                    value={bonusFilter}
+                    onChange={(e) => setBonusFilter(e.target.value)}
+                    className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
+                  >
+                    <option value="all">{isAr ? '🎁 موقف البونص' : 'Bonus Eligibility'}</option>
+                    <option value="bonus_eligible">{isAr ? 'متاح لعروض البونص' : 'Bonus Eligible'}</option>
+                    <option value="no_bonus">{isAr ? 'بدون بونص' : 'No Bonus'}</option>
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
-
-      {/* Multi-Criteria Filter Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs">
-        <div className="relative lg:col-span-2">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-          <input
-            type="text"
-            placeholder={isAr ? 'بحث بالكود، الاسم، الباركود، العميل...' : 'Search code, name, barcode, client...'}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-          />
-        </div>
-
-        {/* 1. Dynamic Production Line Filter */}
-        <div>
-          <select
-            value={lineFilter}
-            onChange={(e) => setLineFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
-          >
-            <option value="all">{isAr ? `🏭 كافة خطوط الإنتاج (${categories.length})` : `All Production Lines (${categories.length})`}</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.key || cat.id}>
-                {isAr ? cat.nameAr : (cat.nameEn || cat.nameAr)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* 2. Product Type Filter */}
-        <div>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
-          >
-            <option value="all">{isAr ? '📦 جميع الأنواع' : 'All Types'}</option>
-            <option value="main">{isAr ? 'منتج رئيسي دائم' : 'Main Standard'}</option>
-            <option value="promotional_bundle">{isAr ? 'عروض ترويجية / مؤقت' : 'Promotional Bundle'}</option>
-          </select>
-        </div>
-
-        {/* 3. Brand Ownership Filter */}
-        <div>
-          <select
-            value={brandFilter}
-            onChange={(e) => setBrandFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
-          >
-            <option value="all">{isAr ? '🏷️ ملكية العلامة' : 'Brand Ownership'}</option>
-            <option value="own_brand">{isAr ? 'علامة الشركة (الطاووس)' : 'Own Brand'}</option>
-            <option value="private_label">{isAr ? 'تشغيل للغير (Private Label)' : 'Private Label'}</option>
-          </select>
-        </div>
-
-        {/* 4. Bonus Eligibility Filter */}
-        <div>
-          <select
-            value={bonusFilter}
-            onChange={(e) => setBonusFilter(e.target.value)}
-            className="w-full p-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 cursor-pointer"
-          >
-            <option value="all">{isAr ? '🎁 موقف البونص' : 'Bonus Eligibility'}</option>
-            <option value="bonus_eligible">{isAr ? 'متاح لعروض البونص' : 'Bonus Eligible'}</option>
-            <option value="no_bonus">{isAr ? 'بدون بونص' : 'No Bonus'}</option>
-          </select>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Main Table: Grouped by Categories (Sorted by Category sortOrder) */}
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[360px]">
@@ -1164,26 +1215,28 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             {(canEdit || canDelete) && (
                               <td className="p-3 align-top text-center">
                                 <div className="flex items-center justify-center gap-1">
-                                  {canEdit && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenEdit(product)}
-                                      className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                                      title={isAr ? 'تعديل بيانات المنتج' : 'Edit Product'}
-                                    >
-                                      <Edit3 className="h-4 w-4" />
-                                    </button>
-                                  )}
-                                  {canDelete && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteProduct(product.code, product.nameAr)}
-                                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                                      title={isAr ? 'حذف المنتج' : 'Delete Product'}
-                                    >
-                                      <Trash2 className="h-4 w-4" />
-                                    </button>
-                                  )}
+                                  <RowActionMenu
+                                    isAr={isAr}
+                                    items={[
+                                      {
+                                        key: 'edit',
+                                        label: isAr ? 'تعديل المنتج' : 'Edit Product',
+                                        icon: Edit3,
+                                        tone: 'info',
+                                        hidden: !canEdit,
+                                        onClick: () => handleOpenEdit(product),
+                                      },
+                                      {
+                                        key: 'delete',
+                                        label: isAr ? 'حذف المنتج' : 'Delete Product',
+                                        icon: Trash2,
+                                        tone: 'danger',
+                                        dividerBefore: true,
+                                        hidden: !canDelete,
+                                        onClick: () => handleDeleteProduct(product.code, product.nameAr),
+                                      },
+                                    ]}
+                                  />
                                 </div>
                               </td>
                             )}
@@ -1292,7 +1345,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
       {/* DYNAMIC CATEGORY MANAGEMENT MODAL (GENERAL ADMIN ONLY) */}
       {showCategoryModal && isGeneralAdmin && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -1395,6 +1448,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="1"
                     required
                     value={catFormData.sortOrder}
@@ -1463,7 +1517,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
 
       {/* CREATE & EDIT PRODUCT MODAL */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4 my-6">
             {/* Modal Header */}
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
@@ -1741,6 +1795,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                     <label className="block font-extrabold text-blue-950 mb-1">{isAr ? 'معدل الشدة الافتراضي *' : 'Pack Ratio *'}</label>
                     <input
                       type="number"
+                      placeholder="0"
                       min="1"
                       required
                       value={formData.packagingRatio}
@@ -2057,6 +2112,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             <label className="block text-[10px] font-bold text-slate-600 mb-0.5">{isAr ? 'الشدة المخصصة:' : 'Option Pack Ratio:'}</label>
                             <input
                               type="number"
+                              placeholder="0"
                               min="1"
                               value={opt.packagingRatio}
                               onChange={(e) => handlePackagingOptionChange(optIdx, 'packagingRatio', Number(e.target.value))}
@@ -2072,7 +2128,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                               <Boxes className="h-3.5 w-3.5 text-emerald-700" />
                               <span>{isAr ? 'تسجيل رصيد افتتاحي أولي (Opening Stock - اختياري):' : 'Initial Opening Stock (Optional):'}</span>
                             </span>
-                            <span className="text-[9px] font-bold text-emerald-800 bg-white px-2 py-0.2 rounded border border-emerald-200 font-mono">
+                            <span className="text-[10px] font-bold text-emerald-800 bg-white px-2 py-0.2 rounded border border-emerald-200 font-mono">
                               OB FG Auto-Ingest
                             </span>
                           </div>
@@ -2146,7 +2202,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                           {/* Batch, Opening Cost & Auto-Populated Expiry Date */}
                           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1 border-t border-emerald-100">
                             <div>
-                              <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                 {isAr ? `تكلفة ${formData.largeUnitName} الافتتاحية (ج.م):` : `Opening Cost / ${formData.largeUnitName || 'Case'} (EGP):`}
                               </label>
                               <input
@@ -2162,14 +2218,14 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                                 className="w-full p-1 border border-emerald-300 rounded bg-white text-xs font-mono font-bold text-emerald-950"
                               />
                               {Number(opt.openingQtyLarge || 0) > 0 && Number(opt.openingCostPerLarge || 0) > 0 && (
-                                <div className="text-[8px] font-mono font-bold text-emerald-800 mt-0.5">
+                                <div className="text-[10px] font-mono font-bold text-emerald-800 mt-0.5">
                                   {isAr ? 'الإجمالي:' : 'Total:'} {(Number(opt.openingQtyLarge) * Number(opt.openingCostPerLarge)).toLocaleString()} {isAr ? 'ج.م' : 'EGP'}
                                 </div>
                               )}
                             </div>
 
                             <div>
-                              <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                 {isAr ? 'رقم التشغيلة / اللوط (اختياري):' : 'Batch / Lot # (Optional):'}
                               </label>
                               <input
@@ -2182,7 +2238,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
 
                             <div>
-                              <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                 {isAr ? 'تاريخ الإنتاج:' : 'Production Date:'}
                               </label>
                               <input
@@ -2194,10 +2250,10 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                             </div>
 
                             <div>
-                              <label className="block text-[9px] font-bold text-slate-500 mb-0.5 flex items-center justify-between">
+                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5 flex items-center justify-between">
                                 <span>{isAr ? 'تاريخ الصلاحية (تلقائي):' : 'Expiry Date (Auto):'}</span>
                                 {opt.openingExpDate && (
-                                  <span className="text-[8px] font-bold text-emerald-800 bg-emerald-100 px-1 rounded">
+                                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1 rounded">
                                     +{formData.shelfLifeMonths}m
                                   </span>
                                 )}
@@ -2287,7 +2343,7 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   <span>{editingProductCode ? (isAr ? 'حفظ التعديلات' : 'Update Product') : (isAr ? 'حفظ وتكويد المنتج' : 'Save Product')}</span>
@@ -2301,6 +2357,8 @@ export default function FinishedProductsMaster({ currentUser = {}, permissions =
       {/* High-Resolution In-App Image Preview Lightbox / Popover */}
       {imagePreviewModal && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-[99999] animate-in fade-in duration-150"
           onClick={() => setImagePreviewModal(null)}
         >

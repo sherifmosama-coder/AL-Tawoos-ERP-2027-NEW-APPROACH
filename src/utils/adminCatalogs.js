@@ -81,6 +81,7 @@ export const STATIC_GRAPH_METADATA = {
   shift_handovers: { labelAr: 'تسليم واستلام الورديات وتتبع السيريال', labelEn: 'Shift Handovers & Serials', category: 'Production', color: '#06b6d4' },
   faulty_fg_returns: { labelAr: 'مرتجعات ومعيب المنتج التام (RTN)', labelEn: 'Faulty FG Returns', category: 'Quality & Production', color: '#ef4444' },
   fg_receipts: { labelAr: 'استلام وحفظ المنتج التام (FGR)', labelEn: 'FG Receipts', category: 'Finished Goods', color: '#10b981' },
+  fg_daily_stocktakes: { labelAr: 'الجرد اليومي للمنتج التام وتسوياته', labelEn: 'FG Daily Stocktakes', category: 'Finished Goods', color: '#0d9488' },
   purchase_orders: { labelAr: 'أوامر الشراء (PO)', labelEn: 'Purchase Orders', category: 'Procurement', color: '#1d4ed8' },
   goods_receipts: { labelAr: 'أذون استلام المخزن (GRN/RTN)', labelEn: 'Goods Receipts & Returns', category: 'Inventory', color: '#0f766e' },
   stock_transfers: { labelAr: 'أذون التحويل المخزني (TRN)', labelEn: 'Stock Transfers', category: 'Inventory', color: '#6366f1' },
@@ -259,7 +260,11 @@ export const COLLECTION_DISPLAY_NAMES = {
   shift_handovers: { ar: 'تسليم واستلام الورديات', en: 'Shift Handovers' },
   faulty_fg_returns: { ar: 'مرتجعات ومعيب المنتج التام', en: 'Faulty FG Returns' },
   fg_receipts: { ar: 'استلام وحفظ المنتج التام', en: 'FG Receipts' },
+  fg_daily_stocktakes: { ar: 'الجرد اليومي للمنتج التام', en: 'FG Daily Stocktakes' },
   cash_transactions: { ar: 'سجل حركات وسندات الخزينة والبنوك', en: 'Cash & Bank Vouchers' },
+  bank_transactions: { ar: 'سجل الحركات البنكية والشيكات (3-Date Journal)', en: 'Bank Transactions & Clearing Journal' },
+  bank_statements: { ar: 'أرشيف كشوف الحساب البنكية (PDF)', en: 'Bank Statements PDF Archive' },
+  bank_statement_blobs: { ar: 'ملفات كشوف الحساب البنكية (Chunks)', en: 'Bank Statement PDF Blobs' },
   cash_count_sessions: { ar: 'محاضر جرد ومطابقة الخزينة', en: 'Cash Count Audit Sessions' },
   journal_entries: { ar: 'دفتر قيود اليومية العامة', en: 'Journal Entries Ledger' },
   custody_ledger: { ar: 'سجل العهد النقدية والسلف', en: 'Custodies & Advances Ledger' },
@@ -267,6 +272,7 @@ export const COLLECTION_DISPLAY_NAMES = {
   custodies_and_advances: { ar: 'حركات العهد والسلف المؤقتة', en: 'Custodies & Advances Records' },
   dues_settlements: { ar: 'سجل تسويات ودفعات الموردين والعملاء', en: 'Dues & Installments Settlements' },
   dues_batches: { ar: 'حافظات السداد المجمعة للموردين', en: 'Batch Payment Ledgers' },
+  client_settlements: { ar: 'تسويات وتخصيصات تحصيلات العملاء (فواتير وعقود)', en: 'Client Many-to-Many Receivable Settlements' },
   wht_notes: { ar: 'إشعارات وشهادات الخصم والإضافة (1%)', en: '1% WHT Certificates' },
   sales_orders: { ar: 'أوامر البيع والتوريد وخطط التحميل والتوزيع', en: 'Sales Orders & Dispatch Loading Plans' },
   truck_dispatches: { ar: 'رحلات التوزيع واستلام المرتجعات', en: 'Truck Dispatches & Receiving' },
@@ -274,6 +280,9 @@ export const COLLECTION_DISPLAY_NAMES = {
   price_lists: { ar: 'قوائم الأسعار وفترات التسعير', en: 'Price Lists & Periods' },
   pricing_strategies: { ar: 'استراتيجيات التسعير المخصصة', en: 'Pricing Strategies' },
   client_contracts: { ar: 'عقود وخصومات العملاء', en: 'Client Contracts & Discounts' },
+  sales_invoices: { ar: 'فواتير المبيعات وأذون التسليم', en: 'Sales Invoices & Delivery Notes' },
+  opening_balance_sessions: { ar: 'جلسات الأرصدة الافتتاحية', en: 'Opening Balance Sessions' },
+  opening_balance_records: { ar: 'سجلات ومرفقات الأرصدة الافتتاحية', en: 'Opening Balance Records & Attachments' },
   record_comments: { ar: 'التعليقات والمهام التشغيلية على السجلات', en: 'Record Comments & Tasks' },
   user_actions_queue: { ar: 'طابور المهام والاعتمادات المعلقة', en: 'Pending User Actions Queue' },
   system_notifications: { ar: 'سجل التنبيهات والإشعارات', en: 'System Notifications' },
@@ -763,6 +772,29 @@ export const PURGE_TARGETS_CATALOG = [
     descEn: 'Wipes all Finished Goods inward transfer vouchers in stock_transfers and fg_receipts, resetting staged floor pallets back to staged_on_floor status so no dangling transfer links remain.',
   },
   {
+    key: 'fg_daily_stocktakes',
+    category: 'operational',
+    labelAr: 'محاضر الجرد اليومي للمنتج التام وفروقات الإقفال (fg_daily_stocktakes)',
+    labelEn: 'FG Daily Working-Day Stocktakes & Variance Adjustments (fg_daily_stocktakes)',
+    collectionsLabel: 'fg_daily_stocktakes + Auto-Made JE-FGST-* Journal Entries',
+    primaryCollections: ['fg_daily_stocktakes'],
+    relatedCascades: [
+      {
+        collection: 'journal_entries',
+        labelAr: 'قيود اليومية لتسوية فروقات جرد المنتج التام (JE-FGST-*)',
+        labelEn: 'Auto-generated FG daily stocktake variance journal entries (journal_entries)',
+        predicate: (d, docId) => {
+          const idStr = String(docId || d.id || '');
+          return d.sourceDocType === 'fg_daily_stocktake' || idStr.startsWith('JE-FGST-') || idStr.startsWith('JE-REV-FGST-');
+        },
+      },
+      ...makeCollabCascadeEntries(['fg_daily_stocktakes'], ['fg_balances'], ['FG-ST-']),
+    ],
+    recalculate: {},
+    descAr: 'يمسح محاضر الجرد اليومي للمنتج التام وقيود التسوية المحاسبية المرتبطة بها ويعيد احتساب الأرصدة الدفترية للمنتج التام.',
+    descEn: 'Wipes all FG daily stocktake sessions and linked JE-FGST-* variance journal entries.',
+  },
+  {
     key: 'faulty_fg',
     category: 'operational',
     labelAr: 'إشعارات مرتجعات ومعيب المنتج التام وأوامر إعادة التشغيل (Faulty FG & Rework)',
@@ -797,9 +829,12 @@ export const PURGE_TARGETS_CATALOG = [
     category: 'operational',
     labelAr: 'حركات وسندات الخزائن والبنوك، العهد والسلف، ومحاضر الجرد (مع بقاء الخزائن والبنوك)',
     labelEn: 'Cash & Bank Vouchers, Custodies & Cash Audits (Preserves Safe/Bank Master Definitions)',
-    collectionsLabel: 'cash_transactions + custody_ledger + cash_count_sessions + Auto-Made JEs & Dues',
+    collectionsLabel: 'cash_transactions + bank_transactions + custody_ledger + cash_count_sessions + Auto-Made JEs & Dues',
     primaryCollections: [
       'cash_transactions',
+      'bank_transactions',
+      'bank_statements',
+      'bank_statement_blobs',
       'custody_ledger',
       'custody_advance_drafts',
       'custodies_and_advances',
@@ -814,12 +849,16 @@ export const PURGE_TARGETS_CATALOG = [
           const idStr = String(docId || d.id || '');
           const refStr = String(d.sourceDocId || d.referenceNumber || '');
           return (
-            ['cash_transactions', 'custody_ledger', 'cash_count_sessions', 'custodies_and_advances'].includes(d.sourceCollection) ||
-            ['cash_receipt', 'cash_disbursement', 'custody_advance', 'custody_liquidation', 'cash_audit', 'safe_transfer'].includes(d.originType) ||
+            ['cash_transactions', 'bank_transactions', 'custody_ledger', 'cash_count_sessions', 'custodies_and_advances'].includes(d.sourceCollection) ||
+            ['cash_receipt', 'cash_disbursement', 'custody_advance', 'custody_liquidation', 'cash_audit', 'safe_transfer', 'bank_transaction'].includes(d.originType) ||
+            d.sourceDocType === 'bank_transaction' ||
             idStr.startsWith('JE-VCH-') ||
+            idStr.startsWith('JE-BNK-') ||
+            idStr.startsWith('JE-REV-BNK-') ||
             idStr.startsWith('JE-LIQ-') ||
             idStr.startsWith('JE-CSH-') ||
             refStr.startsWith('VCH-') ||
+            refStr.startsWith('BNK-') ||
             refStr.startsWith('ADV-') ||
             refStr.startsWith('LIQ-')
           );
@@ -854,9 +893,15 @@ export const PURGE_TARGETS_CATALOG = [
     category: 'operational',
     labelAr: 'تسويات الاستحقاقات، حافظات السداد المجمعة، وشهادات الخصم 1% (Dues & WHT)',
     labelEn: 'Dues Settlements, Payment Batches & 1% WHT Certificates (dues_tracking)',
-    collectionsLabel: 'dues_settlements + dues_batches + wht_notes + Auto-Made Vouchers & JEs',
-    primaryCollections: ['dues_settlements', 'dues_batches', 'wht_notes'],
+    collectionsLabel: 'dues_settlements + dues_batches + client_settlements + wht_notes + Auto-Made Vouchers & JEs',
+    primaryCollections: ['dues_settlements', 'dues_batches', 'client_settlements', 'wht_notes'],
     relatedCascades: [
+      {
+        collection: 'bank_transactions',
+        labelAr: 'حركات البنوك المرتبطة بدفعات الموردين (bank_transactions)',
+        labelEn: 'Bank transactions created by Dues Tracking (bank_transactions)',
+        predicate: (d) => Boolean(d.duesBatchId),
+      },
       {
         collection: 'cash_transactions',
         labelAr: 'سندات الصرف والتحصيل المنشأة تلقائياً من شاشة الاستحقاقات (cash_transactions)',
@@ -912,8 +957,8 @@ export const PURGE_TARGETS_CATALOG = [
     category: 'operational',
     labelAr: 'الأرصدة الافتتاحية المخزنية والمالية فقط (Opening Stock & Financial Balances)',
     labelEn: 'Opening Stock & Financial Opening Balances Only',
-    collectionsLabel: 'stock_ledger (OB-*) + journal_entries (JE-OB-*) + items.openingQtySmall',
-    primaryCollections: [],
+    collectionsLabel: 'opening_balance_* + stock_ledger (OB-*) + journal_entries (JE-OB-*) + OB sub-ledgers (preserves opening_balances_config)',
+    primaryCollections: ['opening_balance_sessions', 'opening_balance_records'],
     relatedCascades: [
       {
         collection: 'stock_ledger',
@@ -934,13 +979,49 @@ export const PURGE_TARGETS_CATALOG = [
           String(docId || d.id || '').startsWith('JE-OB-') ||
           String(d.referenceNumber || '').startsWith('OB-'),
       },
+      {
+        collection: 'sales_invoices',
+        labelAr: 'فواتير العملاء الافتتاحية (sales_invoices: isOpeningBalance)',
+        labelEn: 'Opening pre-ERP client invoices (sales_invoices)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'client_advances',
+        labelAr: 'الدفعات المقدمة الافتتاحية للعملاء (client_advances)',
+        labelEn: 'Opening customer advances (client_advances)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'goods_receipts',
+        labelAr: 'فواتير الموردين الافتتاحية (goods_receipts: opening_balance_bill)',
+        labelEn: 'Opening pre-ERP supplier bills (goods_receipts)',
+        predicate: (d) => d.docType === 'opening_balance_bill' || Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'bank_transactions',
+        labelAr: 'شيكات الأرصدة الافتتاحية الآجلة (bank_transactions: OB-CHQ-*)',
+        labelEn: 'Opening post-dated cheques (bank_transactions)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'custodies_and_advances',
+        labelAr: 'العهد والسلف الافتتاحية للموظفين (custodies_and_advances)',
+        labelEn: 'Opening staff custodies & loans (custodies_and_advances)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
+      {
+        collection: 'liquid_tanks',
+        labelAr: 'أرصدة السوائل الافتتاحية تحت التشغيل (liquid_tanks)',
+        labelEn: 'Opening WIP liquid tanks (liquid_tanks)',
+        predicate: (d) => Boolean(d.isOpeningBalance) || d.originModule === 'opening_balances',
+      },
     ],
     recalculate: {
       clearOpeningFieldsOnItems: true,
       recalcItemsStock: true,
     },
-    descAr: 'يمسح حركات الأرصدة الافتتاحية فقط من كارت الصنف (stock_ledger) وقيود اليومية الافتتاحية، ويصفر حقول الرصيد الافتتاحي في كارت الأصناف مع إعادة احتساب المخزون الفعلي من باقي الحركات.',
-    descEn: 'Selectively removes only Opening Stock movements from stock_ledger and Opening Balance journal entries, clearing opening balance fields on Item Master variations and recalculating stock from remaining movements.',
+    descAr: 'يمسح جميع جلسات وسجلات الأرصدة الافتتاحية، وحركات المخزون الافتتاحية، وقيود JE-OB-*، والفواتير/الشيكات/العهد الافتتاحية مع الحفاظ التام (100%) على إعدادات وتفويضات الأرصدة الافتتاحية (opening_balances_config).',
+    descEn: 'Wipes Opening Balances sessions/records, OB-* stock movements, JE-OB-* journal entries, and opening sub-ledger entries while 100% preserving system_config/opening_balances_config.',
   },
   {
     key: 'all_inventory_movements',

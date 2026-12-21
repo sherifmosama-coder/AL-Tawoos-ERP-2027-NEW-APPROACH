@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
+import { assertDocDoesNotExist } from '../utils/sequentialId';
 import {
   collection,
   doc,
@@ -23,6 +25,8 @@ import {
   X,
   FileSpreadsheet
 } from 'lucide-react';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 const DEFAULT_CATEGORIES = [
   { id: 1, base: 100, nameAr: 'كرتون وفوارغ ومواد تعبئة', nameEn: 'Packaging & Empty Boxes' },
@@ -37,6 +41,7 @@ const DEFAULT_CATEGORIES = [
 ];
 
 export default function CategoriesMaster({ currentUser = {}, permissions = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -44,6 +49,7 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
   const [categories, setCategories] = useState([]);
   const [itemsList, setItemsList] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCatId, setEditingCatId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -145,7 +151,7 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم المجموعة بالعربية.' : 'Please enter category name in Arabic.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم المجموعة بالعربية.' : 'Please enter category name in Arabic.', variant: 'warning' });
       return;
     }
 
@@ -154,6 +160,13 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
 
     setIsSaving(true);
     try {
+      if (!editingCatId) {
+        await assertDocDoesNotExist(db, 'categories', String(catIdNum), {
+          isAr,
+          labelAr: 'تصنيف',
+          labelEn: 'category',
+        });
+      }
       await setDoc(
         doc(db, 'categories', String(catIdNum)),
         {
@@ -169,7 +182,7 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
       showToast(isAr ? 'تم حفظ بيانات المجموعة بنجاح' : 'Category saved successfully');
     } catch (err) {
       console.error('Error saving category:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المجموعة.' : 'Failed to save category.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المجموعة.' : 'Failed to save category.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -178,27 +191,25 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
   // Delete handler with safety check
   const handleDelete = async (catId) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'حذف المجموعات مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete categories.');
+      showAlert({ message: isAr ? 'حذف المجموعات مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete categories.', variant: 'warning' });
       return;
     }
 
     const count = itemCountByCatId[Number(catId)] || 0;
     if (count > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لأنه مرتبط بـ (${count}) خامة ومستلزم مسجل في كارت الأصناف.`
-          : `Cannot delete category. Linked to (${count}) registered raw materials.`
-      );
+          : `Cannot delete category. Linked to (${count}) registered raw materials.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Permanently delete this category?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Permanently delete this category?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'categories', String(catId)));
         showToast(isAr ? 'تم حذف التصنيف بنجاح' : 'Category deleted successfully');
       } catch (err) {
         console.error('Error deleting category:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Failed to delete category.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Failed to delete category.', variant: 'error' });
       }
     }
   };
@@ -244,26 +255,40 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
       </div>
 
       {/* Filter and Action Bar */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-          <input
-            type="text"
-            placeholder={isAr ? 'بحث برقم الفئة، كود الأساس، أو اسم المجموعة...' : 'Search category by ID, base or name...'}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={searchTerm.trim() ? 1 : 0}
+            isAr={isAr}
+            size="sm"
           />
+
+          {isGeneralAdmin && (
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'إضافة مجموعة جديدة' : 'Add Category'}</span>
+            </button>
+          )}
         </div>
 
-        {isGeneralAdmin && (
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'إضافة مجموعة جديدة' : 'Add Category'}</span>
-          </button>
+        {isFiltersOpen && (
+          <div className="pt-2 border-t border-slate-100">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+              <input
+                type="text"
+                placeholder={isAr ? 'بحث برقم الفئة، كود الأساس، أو اسم المجموعة...' : 'Search category by ID, base or name...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
         )}
       </div>
 
@@ -318,20 +343,26 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
                     {isGeneralAdmin && (
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            onClick={() => handleOpenEdit(cat)}
-                            className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition"
-                            title={isAr ? 'تعديل' : 'Edit'}
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(cat.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title={isAr ? 'حذف' : 'Delete'}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل' : 'Edit',
+                                icon: Edit2,
+                                tone: 'success',
+                                onClick: () => handleOpenEdit(cat),
+                              },
+                              {
+                                key: 'delete',
+                                label: isAr ? 'حذف' : 'Delete',
+                                icon: Trash2,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                onClick: () => handleDelete(cat.id),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     )}
@@ -345,7 +376,7 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
 
       {/* Add / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-extrabold text-sm text-slate-900">
@@ -367,6 +398,7 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     value={formData.id}
                     disabled={Boolean(editingCatId)}
                     onChange={(e) => {
@@ -388,6 +420,7 @@ export default function CategoriesMaster({ currentUser = {}, permissions = {} })
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     value={formData.base}
                     onChange={(e) => setFormData({ ...formData, base: e.target.value })}
                     required

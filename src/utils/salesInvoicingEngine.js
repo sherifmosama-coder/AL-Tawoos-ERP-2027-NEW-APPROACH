@@ -16,6 +16,7 @@ import { isProductPrivateLabel } from './pricingEngine.js';
 import { tafqeetArabic } from './tafqeet.js';
 import { parseOrderSerialParts } from './salesOrderUtils.js';
 import { getCairoTodayDateKey } from './cairoTime.js';
+import { round2 } from './numberUtils.js';
 
 export const DOC_TYPES = {
   TAWOOS: 'Tawoos',
@@ -40,8 +41,6 @@ export function isOrderInternallyTransformed(order) {
 }
 
 const INELIGIBLE_ORDER_TYPES = new Set(['admin', 'collection']);
-
-const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 
 /**
  * Returns 'tax' for Tawoos & PL invoices, 'dn' for Delivery Notes.
@@ -918,6 +917,96 @@ function auditSingleSequence(docs = [], seqConfig = {}) {
 }
 
 /**
+ * Formats skipped serials into clean display entries:
+ * - When total skipped <= `groupThreshold` (default 5), returns individual items.
+ * - When total skipped > `groupThreshold`, collapses consecutive runs into range groups.
+ */
+export function formatSkippedSerialGroups({
+  missingNumbers = [],
+  gaps = [],
+  prefix = '',
+  groupThreshold = 5,
+} = {}) {
+  const fmt = (n) => (prefix ? `${prefix}${n}` : String(n));
+
+  let rawRanges = [];
+  if (Array.isArray(gaps) && gaps.length > 0) {
+    rawRanges = gaps
+      .map((g) => ({
+        from: Number(g?.from),
+        to: Number(g?.to ?? g?.from),
+      }))
+      .filter((r) => Number.isFinite(r.from) && Number.isFinite(r.to) && r.to >= r.from)
+      .sort((a, b) => a.from - b.from);
+  } else if (Array.isArray(missingNumbers) && missingNumbers.length > 0) {
+    const sorted = Array.from(
+      new Set(missingNumbers.map((n) => Number(n)).filter((n) => Number.isFinite(n)))
+    ).sort((a, b) => a - b);
+    rawRanges = sorted.map((n) => ({ from: n, to: n }));
+  }
+
+  if (rawRanges.length === 0) return [];
+
+  // Merge overlapping or adjacent contiguous ranges
+  const merged = [];
+  for (const r of rawRanges) {
+    const prev = merged[merged.length - 1];
+    if (prev && r.from <= prev.to + 1) {
+      prev.to = Math.max(prev.to, r.to);
+    } else {
+      merged.push({ from: r.from, to: r.to });
+    }
+  }
+
+  const totalSkipped = merged.reduce((sum, r) => sum + (r.to - r.from + 1), 0);
+
+  if (totalSkipped <= groupThreshold) {
+    const singles = [];
+    for (const r of merged) {
+      for (let n = r.from; n <= r.to; n++) {
+        const code = fmt(n);
+        singles.push({
+          key: `s-${n}`,
+          start: n,
+          end: n,
+          count: 1,
+          label: `#${code}`,
+          copyValue: code,
+          isRange: false,
+        });
+      }
+    }
+    return singles;
+  }
+
+  return merged.map((r) => {
+    if (r.from === r.to) {
+      const code = fmt(r.from);
+      return {
+        key: `s-${r.from}`,
+        start: r.from,
+        end: r.from,
+        count: 1,
+        label: `#${code}`,
+        copyValue: code,
+        isRange: false,
+      };
+    }
+    const startCode = fmt(r.from);
+    const endCode = fmt(r.to);
+    return {
+      key: `r-${r.from}-${r.to}`,
+      start: r.from,
+      end: r.to,
+      count: r.to - r.from + 1,
+      label: `#${startCode} – #${endCode}`,
+      copyValue: `${startCode}-${endCode}`,
+      isRange: true,
+    };
+  });
+}
+
+/**
  * Audits both independent sequences (`tax` and `dn`).
  */
 export function auditInvoiceSequences(allActiveDocs = [], companyProfile = {}) {
@@ -1274,15 +1363,33 @@ export function buildInvoiceDocumentModel({
     client?.tradeNameEn || client?.nameEn || client?.name || order.clientName || '—';
   const rawBranchName =
     matchedBranch?.nameAr || matchedBranch?.name || order.branchName || '';
-  const rawAddress =
-    matchedBranch?.address || order.shippingAddress || client?.address || '';
+  const rawRegion = String(
+    matchedBranch?.region || order.region || client?.region || ''
+  ).trim();
+  const rawAddress = String(
+    matchedBranch?.address || order.shippingAddress || order.deliveryAddress || client?.address || ''
+  ).trim();
+  const rawContactPerson = String(
+    matchedBranch?.contactPerson || order.contactPerson || client?.contactPerson || ''
+  ).trim();
+  const rawPhone = String(
+    matchedBranch?.phone ||
+      (Array.isArray(matchedBranch?.phones) ? matchedBranch.phones[0] : '') ||
+      order.contactPhone ||
+      client?.phone ||
+      (Array.isArray(client?.phones) ? client.phones[0] : '') ||
+      ''
+  ).trim();
 
   const buyer = effectiveCashSales
     ? {
         nameAr: 'بيع نقدي',
         nameEn: 'Cash Sales',
         branchName: '',
+        region: '',
         address: '',
+        contactPerson: '',
+        phone: '',
         taxCard: '',
         commercialRegister: '',
         isCashSalesMasked: true,
@@ -1291,7 +1398,10 @@ export function buildInvoiceDocumentModel({
         nameAr: rawBuyerNameAr,
         nameEn: rawBuyerNameEn,
         branchName: rawBranchName,
+        region: rawRegion,
         address: rawAddress,
+        contactPerson: rawContactPerson,
+        phone: rawPhone,
         taxCard: rawClientTaxCard,
         commercialRegister: String(
           client?.commercialRegister || client?.crNumber || ''

@@ -46,7 +46,11 @@ export const OPERATIONAL_COLLECTIONS_COMPLETE = [
   'shift_handovers',
   'faulty_fg_returns',
   'fg_receipts',
+  'fg_daily_stocktakes',
   'cash_transactions',
+  'bank_transactions',
+  'bank_statements',
+  'bank_statement_blobs',
   'cash_count_sessions',
   'journal_entries',
   'custody_ledger',
@@ -54,14 +58,16 @@ export const OPERATIONAL_COLLECTIONS_COMPLETE = [
   'custodies_and_advances',
   'dues_settlements',
   'dues_batches',
+  'client_settlements',
+  'client_advances',
   'wht_notes',
   'sales_orders',
   'truck_dispatches',
   'dispatch_documents',
   'sales_invoices',
-  'price_lists',
-  'pricing_strategies',
-  'client_contracts',
+  'opening_balance_sessions',
+  'opening_balance_records',
+  'aggregates',
   'record_comments',
   'user_actions_queue',
   'system_notifications',
@@ -877,7 +883,7 @@ function buildTabRelationalDefinition(moduleId, tabId, architecture = APP_ARCHIT
 
   if (moduleId === 'production' && tabId === 'fg_balances') {
     return {
-      primaryCollections: ['fg_receipts', 'faulty_fg_returns', 'truck_dispatches', 'dispatch_documents'],
+      primaryCollections: ['fg_receipts', 'fg_daily_stocktakes', 'faulty_fg_returns', 'truck_dispatches', 'dispatch_documents'],
       cascadeRules: [
         {
           collection: 'sales_orders',
@@ -885,10 +891,19 @@ function buildTabRelationalDefinition(moduleId, tabId, architecture = APP_ARCHIT
           labelEn: 'Trip-linked sales orders affecting FG balances',
           predicate: isTripLinkedOrder,
         },
+        {
+          collection: 'journal_entries',
+          labelAr: 'قيود تسوية فروقات جرد المنتج التام (JE-FGST-*)',
+          labelEn: 'FG daily stocktake variance journal entries',
+          predicate: (d, docId) => {
+            const idStr = String(docId || d.id || '');
+            return d.sourceDocType === 'fg_daily_stocktake' || idStr.startsWith('JE-FGST-') || idStr.startsWith('JE-REV-FGST-');
+          },
+        },
         ...makeCollabCascadeRules(
-          ['fg_receipts', 'faulty_fg_returns', 'truck_dispatches', 'dispatch_documents'],
+          ['fg_receipts', 'fg_daily_stocktakes', 'faulty_fg_returns', 'truck_dispatches', 'dispatch_documents'],
           ['fg_balances', 'fg_inward', 'faulty_fg', 'truck_dispatch'],
-          ['FGR-', 'RTN-FG-', 'LO-', 'DD-']
+          ['FGR-', 'FG-ST-', 'RTN-FG-', 'LO-', 'DD-']
         ),
       ],
       recalculate: {},
@@ -954,30 +969,33 @@ function buildTabRelationalDefinition(moduleId, tabId, architecture = APP_ARCHIT
 
   if (moduleId === 'finance' && tabId === 'banks') {
     return {
-      primaryCollections: ['corporate_banks', 'bank_accounts'],
+      primaryCollections: ['corporate_banks', 'bank_accounts', 'bank_transactions', 'bank_statements', 'bank_statement_blobs'],
       cascadeRules: [
         {
           collection: 'cash_transactions',
           labelAr: 'حركات البنوك والشيكات في سجل السيولة',
-          labelEn: 'Bank & cheque transactions',
-          predicate: (d) => Boolean(d.bankId || d.bankAccountId),
+          labelEn: 'Bank & cheque transactions in cash ledger',
+          predicate: (d) => Boolean(d.bankId || d.bankAccountId || d.linkedBankTxId),
         },
         {
           collection: 'journal_entries',
           labelAr: 'قيود الحركات البنكية والشيكات',
           labelEn: 'Bank & cheque journal entries',
-          predicate: (d) =>
+          predicate: (d, docId) =>
             Boolean(d.bankId || d.bankAccountId) ||
-            ['corporate_banks', 'bank_accounts'].includes(d.sourceCollection),
+            d.sourceDocType === 'bank_transaction' ||
+            String(docId || d.id || '').startsWith('JE-BNK-') ||
+            String(docId || d.id || '').startsWith('JE-REV-BNK-') ||
+            ['corporate_banks', 'bank_accounts', 'bank_transactions'].includes(d.sourceCollection),
         },
         {
           collection: 'dues_settlements',
           labelAr: 'تسويات الاستحقاقات البنكية',
           labelEn: 'Bank dues settlements',
-          predicate: (d) => Boolean(d.bankId || d.bankAccountId),
+          predicate: (d) => Boolean(d.bankId || d.bankAccountId || d.bankTxId),
         },
         ...makeCollabCascadeRules(
-          ['corporate_banks', 'bank_accounts', 'cash_transactions'],
+          ['corporate_banks', 'bank_accounts', 'bank_transactions', 'cash_transactions'],
           ['banks', 'bank_accounts'],
           ['BNK-', 'CHQ-']
         ),
@@ -988,8 +1006,14 @@ function buildTabRelationalDefinition(moduleId, tabId, architecture = APP_ARCHIT
 
   if (moduleId === 'finance' && tabId === 'dues_tracking') {
     return {
-      primaryCollections: ['dues_settlements', 'dues_batches', 'wht_notes'],
+      primaryCollections: ['dues_settlements', 'dues_batches', 'client_settlements', 'wht_notes'],
       cascadeRules: [
+        {
+          collection: 'bank_transactions',
+          labelAr: 'حركات البنوك المنشأة من شاشة الاستحقاقات',
+          labelEn: 'Auto-created bank transactions from Dues Tracking',
+          predicate: (d) => Boolean(d.duesBatchId),
+        },
         {
           collection: 'cash_transactions',
           labelAr: 'سندات الخزينة المنشأة من شاشة الاستحقاقات',

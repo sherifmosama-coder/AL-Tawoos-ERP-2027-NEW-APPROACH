@@ -1,3 +1,4 @@
+import RowActionMenu from './RowActionMenu';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -47,6 +48,8 @@ import {
 } from '../schemas/personnelSchema.js';
 import PeacockLoader from './PeacockLoader.jsx';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
+import FilterToggleButton from './FilterToggleButton.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 const TAG_META_BY_ID = Object.fromEntries(OPERATIONAL_TAGS.map((t) => [t.id, t]));
 
@@ -55,6 +58,7 @@ export default function EmployeesDirectoryMaster({
   permissions = null,
   initialAccessFilter = 'all',
 }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin =
@@ -75,6 +79,7 @@ export default function EmployeesDirectoryMaster({
   const [accessFilter, setAccessFilter] = useState(initialAccessFilter || 'all'); // 'all' | 'system' | 'worker'
   const [tagFilter, setTagFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'inactive' | 'all'
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   useEffect(() => {
     setAccessFilter(initialAccessFilter || 'all');
@@ -473,10 +478,10 @@ export default function EmployeesDirectoryMaster({
   const handleDeleteEmployee = async (emp) => {
     if (!canDelete) return;
     if (emp.isGeneralAdmin) {
-      alert(isAr ? 'لا يمكن حذف حساب المدير العام.' : 'Cannot delete a General Admin record.');
+      showAlert({ message: isAr ? 'لا يمكن حذف حساب المدير العام.' : 'Cannot delete a General Admin record.', variant: 'error' });
       return;
     }
-    if (!window.confirm(isAr ? `تأكيد حذف "${emp.nameAr}" من السجل الموحد؟` : `Delete "${emp.nameEn || emp.nameAr}"?`)) {
+    if (!(await showConfirm({ message: isAr ? `تأكيد حذف "${emp.nameAr}" من السجل الموحد؟` : `Delete "${emp.nameEn || emp.nameAr}"?`, variant: 'danger' }))) {
       return;
     }
     try {
@@ -523,7 +528,7 @@ export default function EmployeesDirectoryMaster({
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-5" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="w-full p-4 sm:p-6 max-w-7xl mx-auto space-y-5" dir={isAr ? 'rtl' : 'ltr'}>
       {toastMsg && (
         <div
           className={`fixed bottom-5 end-5 z-50 px-4 py-2.5 rounded-2xl shadow-xl text-xs font-black flex items-center gap-2 border ${
@@ -564,85 +569,105 @@ export default function EmployeesDirectoryMaster({
       </div>
 
       {/* Filters Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center gap-2.5 shadow-2xs">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={isAr ? 'بحث بالاسم، الكود، الهاتف، المسمى...' : 'Search name, code, phone, title...'}
-            className="w-full ps-9 pe-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+      <div className="bg-white rounded-2xl border border-slate-200 p-3 space-y-2.5 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={
+              (searchTerm.trim() ? 1 : 0) +
+              (deptFilter !== 'all' ? 1 : 0) +
+              (accessFilter !== 'all' ? 1 : 0) +
+              (tagFilter !== 'all' ? 1 : 0) +
+              (statusFilter !== 'active' ? 1 : 0)
+            }
+            isAr={isAr}
+            size="sm"
           />
+
+          {isGeneralAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsFullMatrixOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
+              <span>{isAr ? 'مصفوفة الصلاحيات' : 'Permissions Matrix'}</span>
+            </button>
+          )}
+
+          {canCreate && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isAr ? 'إضافة موظف / عامل' : 'Add Staff / Worker'}</span>
+            </button>
+          )}
         </div>
 
-        <select
-          value={deptFilter}
-          onChange={(e) => setDeptFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
-        >
-          <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
-          <option value="unassigned">{isAr ? 'بدون قسم' : 'Unassigned'}</option>
-          {departments.map((d) => (
-            <option key={d.id} value={d.id}>
-              {isAr ? d.nameAr : d.nameEn || d.nameAr}
-            </option>
-          ))}
-        </select>
+        {isFiltersOpen && (
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'بحث بالاسم، الكود، الهاتف، المسمى...' : 'Search name, code, phone, title...'}
+                className="w-full ps-9 pe-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-teal-500"
+              />
+            </div>
 
-        <select
-          value={accessFilter}
-          onChange={(e) => setAccessFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
-        >
-          <option value="all">{isAr ? 'الكل (مستخدمين + عمالة)' : 'All Personnel'}</option>
-          <option value="system">{isAr ? 'مستخدمو النظام فقط' : 'System Users Only'}</option>
-          <option value="worker">{isAr ? 'العمالة فقط (بدون حساب)' : 'Non-System Workers Only'}</option>
-        </select>
+            <select
+              value={deptFilter}
+              onChange={(e) => setDeptFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
+            >
+              <option value="all">{isAr ? 'كل الأقسام' : 'All Departments'}</option>
+              <option value="unassigned">{isAr ? 'بدون قسم' : 'Unassigned'}</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {isAr ? d.nameAr : d.nameEn || d.nameAr}
+                </option>
+              ))}
+            </select>
 
-        <select
-          value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
-        >
-          <option value="all">{isAr ? 'كل التصنيفات التشغيلية' : 'All Operational Tags'}</option>
-          {OPERATIONAL_TAGS.map((t) => (
-            <option key={t.id} value={t.id}>
-              {isAr ? t.labelAr : t.labelEn}
-            </option>
-          ))}
-        </select>
+            <select
+              value={accessFilter}
+              onChange={(e) => setAccessFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
+            >
+              <option value="all">{isAr ? 'الكل (مستخدمين + عمالة)' : 'All Personnel'}</option>
+              <option value="system">{isAr ? 'مستخدمو النظام فقط' : 'System Users Only'}</option>
+              <option value="worker">{isAr ? 'العمالة فقط (بدون حساب)' : 'Non-System Workers Only'}</option>
+            </select>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
-        >
-          <option value="active">{isAr ? 'النشطين فقط' : 'Active Only'}</option>
-          <option value="inactive">{isAr ? 'الموقوفين' : 'Inactive'}</option>
-          <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
-        </select>
+            <select
+              value={tagFilter}
+              onChange={(e) => setTagFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
+            >
+              <option value="all">{isAr ? 'كل التصنيفات التشغيلية' : 'All Operational Tags'}</option>
+              {OPERATIONAL_TAGS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {isAr ? t.labelAr : t.labelEn}
+                </option>
+              ))}
+            </select>
 
-        {isGeneralAdmin && (
-          <button
-            type="button"
-            onClick={() => setIsFullMatrixOpen(true)}
-            className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-            <span>{isAr ? 'مصفوفة الصلاحيات' : 'Permissions Matrix'}</span>
-          </button>
-        )}
-
-        {canCreate && (
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{isAr ? 'إضافة موظف / عامل' : 'Add Staff / Worker'}</span>
-          </button>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
+            >
+              <option value="active">{isAr ? 'النشطين فقط' : 'Active Only'}</option>
+              <option value="inactive">{isAr ? 'الموقوفين' : 'Inactive'}</option>
+              <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
+            </select>
+          </div>
         )}
       </div>
 
@@ -679,7 +704,7 @@ export default function EmployeesDirectoryMaster({
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="font-mono text-[10px] font-bold text-slate-500">{emp.employeeCode || emp.id}</span>
                         {isInactive && (
-                          <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-600 text-[9px] font-bold">
+                          <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
                             {isAr ? 'موقوف' : 'Inactive'}
                           </span>
                         )}
@@ -777,48 +802,44 @@ export default function EmployeesDirectoryMaster({
 
                     <td className="py-3 px-4">
                       <div className="flex items-center justify-end gap-1.5">
-                        {emp.isSystemUser && emp.linkedUserId && (emp.email || emp.secondaryEmail) && isGeneralAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => openProvisionAuthModal(emp)}
-                            className="px-2 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[10px] font-black inline-flex items-center gap-1 transition cursor-pointer"
-                            title={isAr ? 'تعيين كلمة مرور لبريد الشركة/الدخول' : 'Set Email/Password login'}
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'كلمة المرور' : 'Pass'}</span>
-                          </button>
-                        )}
-                        {emp.isSystemUser && emp.linkedUserId && !emp.isGeneralAdmin && isGeneralAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => setPermModalUserId(emp.linkedUserId)}
-                            className="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-black inline-flex items-center gap-1 transition cursor-pointer"
-                            title={isAr ? 'تخصيص صلاحيات هذا المستخدم' : 'Customize User Permissions'}
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>{isAr ? 'صلاحيات' : 'Perms'}</span>
-                          </button>
-                        )}
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(emp)}
-                            className="p-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
-                            title={isAr ? 'تعديل' : 'Edit'}
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {canDelete && !emp.isGeneralAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEmployee(emp)}
-                            className="p-1.5 rounded-xl bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-500 hover:text-rose-600 cursor-pointer"
-                            title={isAr ? 'حذف' : 'Delete'}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <RowActionMenu
+                          isAr={isAr}
+                          items={[
+                            {
+                              key: 'password',
+                              label: isAr ? 'تعيين كلمة المرور' : 'Set Password',
+                              icon: KeyRound,
+                              tone: 'warning',
+                              hidden: !(emp.isSystemUser && emp.linkedUserId && (emp.email || emp.secondaryEmail) && isGeneralAdmin),
+                              onClick: () => openProvisionAuthModal(emp),
+                            },
+                            {
+                              key: 'perms',
+                              label: isAr ? 'تخصيص الصلاحيات' : 'Customize Permissions',
+                              icon: ShieldCheck,
+                              tone: 'primary',
+                              hidden: !(emp.isSystemUser && emp.linkedUserId && !emp.isGeneralAdmin && isGeneralAdmin),
+                              onClick: () => setPermModalUserId(emp.linkedUserId),
+                            },
+                            {
+                              key: 'edit',
+                              label: isAr ? 'تعديل' : 'Edit',
+                              icon: Edit2,
+                              tone: 'info',
+                              hidden: !canEdit,
+                              onClick: () => openEditModal(emp),
+                            },
+                            {
+                              key: 'delete',
+                              label: isAr ? 'حذف' : 'Delete',
+                              icon: Trash2,
+                              tone: 'danger',
+                              dividerBefore: true,
+                              hidden: !(canDelete && !emp.isGeneralAdmin),
+                              onClick: () => handleDeleteEmployee(emp),
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -832,6 +853,8 @@ export default function EmployeesDirectoryMaster({
       {/* Add / Edit Employee Modal */}
       {isModalOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !isSaving && setIsModalOpen(false)}
         >
@@ -1302,7 +1325,7 @@ export default function EmployeesDirectoryMaster({
 
       {/* Email/Password Provisioning Modal (Custom Domain & Gmail Password Setup) */}
       {authModalEmp && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setAuthModalEmp(null)}>
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setAuthModalEmp(null)}>
           <form
             dir={isAr ? 'rtl' : 'ltr'}
             onSubmit={handleProvisionAuthPassword}

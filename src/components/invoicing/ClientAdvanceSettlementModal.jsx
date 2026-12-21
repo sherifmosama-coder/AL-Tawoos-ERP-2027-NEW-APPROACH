@@ -80,6 +80,10 @@ export default function ClientAdvanceSettlementModal({
 
   const handleAmountChange = (docId, rawVal, maxInvRemaining) => {
     setErrorMsg('');
+    if (rawVal === '') {
+      setSelectedMap((prev) => ({ ...prev, [docId]: '' }));
+      return;
+    }
     const parsed = Math.max(0, Math.min(maxInvRemaining, Number(rawVal) || 0));
     setSelectedMap((prev) => ({
       ...prev,
@@ -152,7 +156,7 @@ export default function ClientAdvanceSettlementModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
       <div
         className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto max-h-[90vh] flex flex-col ${
           isAr ? 'text-right' : 'text-left'
@@ -274,7 +278,7 @@ export default function ClientAdvanceSettlementModal({
                     : 'No open unpaid invoices or delivery notes found for this client.'}
                 </div>
               ) : (
-                <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+                <div className="max-h-60 overflow-y-auto space-y-1.5 pe-1">
                   {openInvoices.map((inv) => {
                     const isSelected = selectedMap[inv.docId] !== undefined;
                     const isDN = inv.docType === DOC_TYPES.DELIVERY_NOTE;
@@ -326,10 +330,12 @@ export default function ClientAdvanceSettlementModal({
                           {isSelected && (
                             <input
                               type="number"
+                              inputMode="decimal"
                               step="0.01"
                               min="0.01"
                               max={Number(inv.remainingAmount || 0)}
-                              value={selectedMap[inv.docId]}
+                              value={selectedMap[inv.docId] === 0 || selectedMap[inv.docId] === '' || selectedMap[inv.docId] === undefined ? '' : selectedMap[inv.docId]}
+                              placeholder="0.00"
                               onChange={(e) =>
                                 handleAmountChange(inv.docId, e.target.value, Number(inv.remainingAmount || 0))
                               }
@@ -372,7 +378,7 @@ export default function ClientAdvanceSettlementModal({
             <button
               type="submit"
               disabled={isSubmitting || totalAllocated <= 0 || remainingAfter < -0.05}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-black shadow-sm cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-black shadow-sm cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>

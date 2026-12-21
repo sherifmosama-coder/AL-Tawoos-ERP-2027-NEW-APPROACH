@@ -1388,7 +1388,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 <span>{isAr ? mat.nameAr : (mat.nameEn || mat.nameAr)}</span>
                 
                 {/* Visual M & F Usage Flags Badges */}
-                <div className="flex items-center gap-0.5 text-[9px] font-black font-mono">
+                <div className="flex items-center gap-0.5 text-[10px] font-black font-mono">
                   <span className={`px-1 py-0.2 rounded ${isSelected ? 'bg-cyan-800 text-cyan-200' : 'bg-blue-100 text-blue-800'}`}>M</span>
                   <span className={`px-1 py-0.2 rounded ${isSelected ? 'bg-cyan-900 text-emerald-300' : 'bg-emerald-100 text-emerald-800'}`}>F</span>
                 </div>
@@ -1764,7 +1764,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                       />
 
                       {/* Borosilicate Vertical Sight Glass Column with Physical Graduation Ticks */}
-                      <div className="absolute top-0 bottom-0 start-1.5 w-3 z-30 pointer-events-none flex flex-col justify-between py-2 text-[8px] font-mono text-slate-400 select-none">
+                      <div className="absolute top-0 bottom-0 start-1.5 w-3 z-30 pointer-events-none flex flex-col justify-between py-2 text-[10px] font-mono text-slate-400 select-none">
                         <div className="flex items-center gap-0.5"><span className="w-1.5 h-px bg-slate-400" /><span>3k</span></div>
                         <div className="flex items-center gap-0.5"><span className="w-1.5 h-px bg-slate-500" /><span>2k</span></div>
                         <div className="flex items-center gap-0.5"><span className="w-1.5 h-px bg-slate-500" /><span>1k</span></div>
@@ -1823,7 +1823,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                               />
 
                               {sliceHeightPct >= 8 && (
-                                <span className="font-mono text-[9px] font-black text-white drop-shadow z-10 flex items-center gap-1">
+                                <span className="font-mono text-[10px] font-black text-white drop-shadow z-10 flex items-center gap-1">
                                   <span>#{t.tankNumber}</span>
                                   {isOldest && (
                                     <span className="text-[7px] text-amber-200 bg-amber-950/70 border border-amber-400/40 px-1 py-0.2 rounded font-sans">
@@ -1901,7 +1901,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                       />
 
                       {/* Borosilicate Vertical Sight Glass Column with Physical Graduation Ticks */}
-                      <div className="absolute top-0 bottom-0 end-1.5 w-3 z-30 pointer-events-none flex flex-col justify-between py-2 text-[8px] font-mono text-slate-400 select-none text-end">
+                      <div className="absolute top-0 bottom-0 end-1.5 w-3 z-30 pointer-events-none flex flex-col justify-between py-2 text-[10px] font-mono text-slate-400 select-none text-end">
                         <div className="flex items-center justify-end gap-0.5"><span>3k</span><span className="w-1.5 h-px bg-slate-400" /></div>
                         <div className="flex items-center justify-end gap-0.5"><span>2k</span><span className="w-1.5 h-px bg-slate-500" /></div>
                         <div className="flex items-center justify-end gap-0.5"><span>1k</span><span className="w-1.5 h-px bg-slate-500" /></div>
@@ -1960,7 +1960,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                               />
 
                               {sliceHeightPct >= 8 && (
-                                <span className="font-mono text-[9px] font-black text-white drop-shadow z-10 flex items-center gap-1">
+                                <span className="font-mono text-[10px] font-black text-white drop-shadow z-10 flex items-center gap-1">
                                   <span>#{t.tankNumber}</span>
                                   {isOldest && (
                                     <span className="text-[7px] text-amber-200 bg-amber-950/70 border border-amber-400/40 px-1 py-0.2 rounded font-sans">
@@ -2060,7 +2060,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   />
 
                   {/* Sight Glass */}
-                  <div className="absolute top-0 bottom-0 start-2 w-3 z-30 pointer-events-none flex flex-col justify-between py-2 text-[8px] font-mono text-slate-400 select-none">
+                  <div className="absolute top-0 bottom-0 start-2 w-3 z-30 pointer-events-none flex flex-col justify-between py-2 text-[10px] font-mono text-slate-400 select-none">
                     <div className="flex items-center gap-0.5"><span className="w-2 h-px bg-slate-400" /><span>{maxCapacity}L</span></div>
                     <div className="flex items-center gap-0.5"><span className="w-2 h-px bg-slate-500" /><span>{Math.round(maxCapacity * 0.66)}L</span></div>
                     <div className="flex items-center gap-0.5"><span className="w-2 h-px bg-slate-500" /><span>{Math.round(maxCapacity * 0.33)}L</span></div>
@@ -2274,13 +2274,13 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                         {isAr ? `تانك #${tank.tankNumber}` : `Tank #${tank.tankNumber}`}
                       </span>
                       {idx === 0 && (
-                        <span className="px-1.5 py-0.2 bg-amber-100 text-amber-900 rounded font-bold text-[9px] flex items-center gap-1">
+                        <span className="px-1.5 py-0.2 bg-amber-100 text-amber-900 rounded font-bold text-[10px] flex items-center gap-1">
                           <span>↓</span>
                           <span>{isAr ? 'أسبقية السحب (قاع الخزان)' : 'First Feeding (Bottom Sump)'}</span>
                         </span>
                       )}
                       {idx === activeTanksList.length - 1 && activeTanksList.length > 1 && (
-                        <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-900 rounded font-bold text-[9px] flex items-center gap-1">
+                        <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-900 rounded font-bold text-[10px] flex items-center gap-1">
                           <span>↑</span>
                           <span>{isAr ? 'الأحدث (أعلى الخزان)' : 'Latest Inflow (Top Layer)'}</span>
                         </span>
@@ -2333,7 +2333,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                         <Boxes className="h-3 w-3 text-indigo-600" />
                         <span>{isAr ? 'أرقام تشغيلات الخامات المكونة (LOT Codes):' : 'Constituent LOT Codes:'}</span>
                       </span>
-                      <span className="text-[9px] text-slate-400 font-mono">
+                      <span className="text-[10px] text-slate-400 font-mono">
                         {rLots.length} {isAr ? 'تشغيلة' : 'LOTs'}
                       </span>
                     </div>
@@ -2672,7 +2672,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
       {/* MODAL: STORAGE CAPACITY & VESSEL TOPOLOGY CONFIGURATION (ADMIN ONLY)       */}
       {/* ========================================================================= */}
       {showConfigModal && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
           <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden my-auto">
             {/* Modal Header (Pinned at Top) */}
             <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
@@ -2743,6 +2743,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       min="1"
                       max="4"
                       required
@@ -2758,6 +2759,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       min="500"
                       step="100"
                       required
@@ -2831,6 +2833,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   <div className="relative">
                     <input
                       type="number"
+                      placeholder="0"
                       readOnly
                       tabIndex={-1}
                       value={configFormData.singleBatchVolume || 1000}
@@ -2872,6 +2875,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="100"
                     step="50"
                     required
@@ -2908,7 +2912,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
       {/* MODAL: CIP CLEANOUT, SCRAP QUARANTINE & TANK FLUSH (ADMIN ONLY)            */}
       {/* ========================================================================= */}
       {showCleanoutModal && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -3150,7 +3154,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
         const isCurrentActive = !!t.isCurrentActive;
 
         return (
-          <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
             <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col overflow-hidden my-auto">
               {/* Header */}
               <div className="p-5 border-b border-slate-100 flex items-center justify-between shrink-0">
@@ -3296,7 +3300,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
       {/* 6. GENERAL ADMIN INTERLINKED TANK DEPENDENCY MODAL (Phase 2)              */}
       {/* ========================================================================= */}
       {adminDependencyModal.open && adminDependencyModal.tank && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-rose-400 space-y-4 text-slate-800">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -3343,7 +3347,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
                 </div>
 
                 {/* Vessel Level */}
-                <div className="flex items-center gap-2 pl-3 rtl:pr-3 text-slate-400">
+                <div className="flex items-center gap-2 ps-3 rtl:pe-3 text-slate-400">
                   <CornerDownRight className="h-3.5 w-3.5" />
                   <div className="flex-1 flex items-center gap-2 p-2 bg-white rounded-xl border border-slate-200 text-slate-600 shadow-2xs">
                     <span className="px-1.5 py-0.5 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded text-[10px] font-bold font-sans">
@@ -3355,7 +3359,7 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
 
                 {/* Pallet Blocker Rows */}
                 {(adminDependencyModal.blockers || []).map((b, bIdx) => (
-                  <div key={bIdx} className="flex items-center gap-2 pl-6 rtl:pr-6 text-rose-500">
+                  <div key={bIdx} className="flex items-center gap-2 ps-6 rtl:pe-6 text-rose-500">
                     <CornerDownRight className="h-3.5 w-3.5" />
                     <div className="flex-1 p-2.5 bg-rose-50 rounded-xl border border-rose-200 text-rose-950 font-sans text-xs shadow-2xs">
                       <div className="font-bold flex items-center justify-between">

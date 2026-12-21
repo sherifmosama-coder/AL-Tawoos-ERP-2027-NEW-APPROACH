@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import { 
@@ -10,6 +11,7 @@ import {
   writeBatch,
   serverTimestamp 
 } from 'firebase/firestore';
+import { getNextSequentialNumber, assertDocDoesNotExist } from '../utils/sequentialId';
 import SearchableSelect from './SearchableSelect';
 import PeacockLoader from './PeacockLoader';
 import VariantIdentifierChip, { VARIANT_PALETTE, DEFAULT_VARIANT_COLOR, getVariantIdentifierText } from './VariantIdentifierChip';
@@ -48,8 +50,11 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { RowCommentButton, useRecordComments } from './comments';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 export default function ItemMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -139,6 +144,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'active' | 'inactive'
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [expandedItems, setExpandedItems] = useState({}); // { 'F-101': true }
   
   const [showModal, setShowModal] = useState(false);
@@ -286,13 +292,26 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     return Array.from(labels);
   }, [items, selectedCatId]);
 
-  // Sequential Number Generator for new parent items (Fully Dynamic)
+  // Sequential Number Generator for new parent items (reads BOTH serialNum AND code suffix)
   const getNextNumber = (catId) => {
     const targetCat = categories.find((c) => Number(c.id) === Number(catId));
     const base = targetCat ? Number(targetCat.base) : (Number(catId) * 100);
     const catItems = items.filter((item) => Number(item.categoryId) === Number(catId));
     if (catItems.length === 0) return base + 1;
-    const maxNum = Math.max(...catItems.map((i) => Number(i.serialNum) || base));
+    let maxNum = base;
+    for (const item of catItems) {
+      const sNum = Number(item.serialNum);
+      if (Number.isFinite(sNum) && sNum >= base && sNum > maxNum) {
+        maxNum = sNum;
+      }
+      const codeMatch = String(item.code || '').match(/-(\d+)$/);
+      if (codeMatch) {
+        const cNum = parseInt(codeMatch[1], 10);
+        if (Number.isFinite(cNum) && cNum >= base && cNum > maxNum) {
+          maxNum = cNum;
+        }
+      }
+    }
     return maxNum + 1;
   };
 
@@ -321,7 +340,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   const handleSaveCategory = async (e) => {
     e?.preventDefault();
     if (!catFormData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم التصنيف بالعربية.' : 'Please enter Arabic category name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم التصنيف بالعربية.' : 'Please enter Arabic category name.', variant: 'warning' });
       return;
     }
 
@@ -345,7 +364,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       setCatFormData({ id: '', base: '', nameAr: '', nameEn: '' });
     } catch (err) {
       console.error('Error saving category:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Error saving category.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التصنيف.' : 'Error saving category.', variant: 'error' });
     } finally {
       setIsSavingCategory(false);
     }
@@ -357,15 +376,13 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     // Safety check: Prevent deletion if any items are linked to this category
     const linkedItems = items.filter((i) => Number(i.categoryId) === Number(catId));
     if (linkedItems.length > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لأنه مرتبط بـ (${linkedItems.length}) خامة في قاعدة البيانات.`
-          : `Cannot delete category. It is currently linked to (${linkedItems.length}) materials.`
-      );
+          : `Cannot delete category. It is currently linked to (${linkedItems.length}) materials.`, variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Delete this category permanently?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا التصنيف نهائياً؟' : 'Delete this category permanently?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'categories', String(catId)));
         if (editingCatId === catId) {
@@ -374,7 +391,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
         }
       } catch (err) {
         console.error('Error deleting category:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Error deleting category.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف.' : 'Error deleting category.', variant: 'error' });
       }
     }
   };
@@ -485,9 +502,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     setVariations([...variations, newVariant]);
   };
 
-  const handleRemoveVariation = (index) => {
+  const handleRemoveVariation = async (index) => {
     if (variations.length === 1) {
-      if (window.confirm(isAr ? 'حذف هذا التنوع سيجعل الخامة غير نشطة (Inactive). هل تريد المتابعة؟' : 'Removing the only variation will make the material inactive. Proceed?')) {
+      if (await showConfirm({ message: isAr ? 'حذف هذا التنوع سيجعل الخامة غير نشطة (Inactive). هل تريد المتابعة؟' : 'Removing the only variation will make the material inactive. Proceed?', variant: 'danger' })) {
         setVariations([]);
       }
       return;
@@ -663,7 +680,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   // Delete Handler
   const handleDeleteItem = async (codeToDelete) => {
     if (!canDelete) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية حذف الخامات من النظام.' : 'You do not have permission to delete items.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية حذف الخامات من النظام.' : 'You do not have permission to delete items.', variant: 'error' });
       return;
     }
 
@@ -671,12 +688,12 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       ? `هل أنت متأكد من حذف الخامة (${codeToDelete}) وجميع تنوعاتها نهائياً من قاعدة البيانات؟`
       : `Are you sure you want to permanently delete (${codeToDelete}) and its variations?`;
 
-    if (window.confirm(confirmMsg)) {
+    if (await showConfirm({ message: confirmMsg, variant: 'warning' })) {
       try {
         await deleteDoc(doc(db, 'items', codeToDelete));
       } catch (error) {
         console.error('Error deleting item:', error);
-        alert(isAr ? 'حدث خطأ أثناء حذف الخامة.' : 'Error deleting item.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف الخامة.' : 'Error deleting item.', variant: 'error' });
       }
     }
   };
@@ -686,17 +703,17 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     e?.preventDefault();
 
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم الخامة بالعربية.' : 'Please enter Arabic name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم الخامة بالعربية.' : 'Please enter Arabic name.', variant: 'warning' });
       return;
     }
     if (!formData.smallUnit.trim() || !formData.largeUnitName.trim()) {
-      alert(isAr ? 'يرجى تحديد الوحدة الصغرى واسم الوحدة الكبرى.' : 'Please enter small and large unit names.');
+      showAlert({ message: isAr ? 'يرجى تحديد الوحدة الصغرى واسم الوحدة الكبرى.' : 'Please enter small and large unit names.', variant: 'warning' });
       return;
     }
 
     const activeFlagsList = Object.keys(flags).filter((k) => flags[k]);
     if (activeFlagsList.length === 0) {
-      alert(isAr ? 'يجب اختيار طريقة استخدام واحدة على الأقل (F / M / R / X)' : 'Select at least one usage flag');
+      showAlert({ message: isAr ? 'يجب اختيار طريقة استخدام واحدة على الأقل (F / M / R / X)' : 'Select at least one usage flag', variant: 'warning' });
       return;
     }
 
@@ -754,19 +771,17 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   // Direct Save as Inactive (Skip Step 2)
   const handleSaveAsInactive = async () => {
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم الخامة بالعربية.' : 'Please enter Arabic name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم الخامة بالعربية.' : 'Please enter Arabic name.', variant: 'warning' });
       return;
     }
     if (!formData.smallUnit.trim() || !formData.largeUnitName.trim()) {
-      alert(isAr ? 'يرجى تحديد الوحدة الصغرى واسم الوحدة الكبرى.' : 'Please enter small and large unit names.');
+      showAlert({ message: isAr ? 'يرجى تحديد الوحدة الصغرى واسم الوحدة الكبرى.' : 'Please enter small and large unit names.', variant: 'warning' });
       return;
     }
 
-    const confirmInactive = window.confirm(
-      isAr
+    const confirmInactive = await showConfirm({ message: isAr
         ? 'هل ترغب في حفظ هذه الخامة كـ "غير نشطة" (Inactive) بدون تنوعات أو موردين؟\n(يمكنك تفعيلها لاحقاً في أي وقت بإضافة تنوع ومورد)'
-        : 'Save this material as "Inactive" without variations or suppliers?'
-    );
+        : 'Save this material as "Inactive" without variations or suppliers?', variant: 'warning' });
 
     if (confirmInactive) {
       await finalizeSaveItem([], 'inactive');
@@ -776,11 +791,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
   // Final Atomic Save (Single Firestore Document Execution)
   const finalizeSaveItem = async (variationsListToSave, enforcedStatus = null) => {
     if (editingItemCode && !canEdit) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية تعديل بيانات الخامات.' : 'You do not have permission to edit items.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية تعديل بيانات الخامات.' : 'You do not have permission to edit items.', variant: 'error' });
       return;
     }
     if (!editingItemCode && !canCreate) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية إضافة خامات جديدة.' : 'You do not have permission to create items.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية إضافة خامات جديدة.' : 'You do not have permission to create items.', variant: 'error' });
       return;
     }
 
@@ -792,11 +807,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     if (variationsListToSave.length > 0) {
       for (const v of variationsListToSave) {
         if (!v.supplierId) {
-          alert(
-            isAr
+          showAlert({ message: isAr
               ? `يرجى اختيار المورد المعتمد للتنوع (${v.suffix}) أو حذف هذا التنوع.`
-              : `Please select a supplier for variation (${v.suffix}) or remove it.`
-          );
+              : `Please select a supplier for variation (${v.suffix}) or remove it.`, variant: 'warning' });
           return;
         }
       }
@@ -812,11 +825,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
             const v1SpecsStr = v1.specs.map((s) => `${s.label}:${s.value}`).join('|');
             const v2SpecsStr = v2.specs.map((s) => `${s.label}:${s.value}`).join('|');
             if (v1SpecsStr === v2SpecsStr && v1.packagingRatio === v2.packagingRatio) {
-              alert(
-                isAr
+              showAlert({ message: isAr
                   ? `تنبيه: التنوعان (${v1.suffix}) و (${v2.suffix}) متطابقان تماماً لنفس المورد. يرجى تعديل المواصفات أو معدل الشدة للتمييز بينهما.`
-                  : `Notice: Variations (${v1.suffix}) and (${v2.suffix}) are identical for the same supplier.`
-              );
+                  : `Notice: Variations (${v1.suffix}) and (${v2.suffix}) are identical for the same supplier.`, variant: 'warning' });
               return;
             }
           }
@@ -840,11 +851,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
         const openQty = Number(v.openingQtySmall || 0);
         if (openQty > 0) {
           if (!v.openingWarehouse) {
-            alert(isAr ? `يرجى تحديد مستودع الرصيد الافتتاحي للتنوع (${v.suffix}).` : `Please select target warehouse for variation (${v.suffix}) opening stock.`);
+            showAlert({ message: isAr ? `يرجى تحديد مستودع الرصيد الافتتاحي للتنوع (${v.suffix}).` : `Please select target warehouse for variation (${v.suffix}) opening stock.`, variant: 'warning' });
             return;
           }
           if (v.openingUnitCost === '' || v.openingUnitCost === undefined || Number(v.openingUnitCost) < 0) {
-            alert(isAr ? `يرجى إدخال تكلفة الوحدة للرصيد الافتتاحي للتنوع (${v.suffix}) لحساب تقييم المخزون بدقة (حقل إلزامي).` : `Please enter unit cost for opening stock of variation (${v.suffix}) to ensure accurate FIFO valuation.`);
+            showAlert({ message: isAr ? `يرجى إدخال تكلفة الوحدة للرصيد الافتتاحي للتنوع (${v.suffix}) لحساب تقييم المخزون بدقة (حقل إلزامي).` : `Please enter unit cost for opening stock of variation (${v.suffix}) to ensure accurate FIFO valuation.`, variant: 'warning' });
             return;
           }
         }
@@ -889,9 +900,11 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     });
 
     const totalStock = processedVariations.reduce((sum, v) => sum + (v.stock || 0), 0);
+    const codeSuffixMatch = String(editingItemCode || targetCode || '').match(/-(\d+)$/);
+    const parsedCodeSerial = codeSuffixMatch ? parseInt(codeSuffixMatch[1], 10) : null;
     const nextNum = (!editingItemCode || isCatChanged)
       ? getNextNumber(selectedCatId)
-      : (originalItem?.serialNum || 101);
+      : (Number(originalItem?.serialNum) || parsedCodeSerial || getNextNumber(selectedCatId));
 
     const itemPayload = {
       code: targetCode,
@@ -925,6 +938,15 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
     }
 
     try {
+      // Strict collision guard: never silently overwrite an existing item on create or rename
+      if (!editingItemCode || (isCatChanged && targetCode !== editingItemCode)) {
+        await assertDocDoesNotExist(db, 'items', targetCode, {
+          isAr,
+          labelAr: 'خامة',
+          labelEn: 'item',
+        });
+      }
+
       const batch = writeBatch(db);
 
       // Development Mode: Full Resequencing of Source and Destination Categories
@@ -1070,7 +1092,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       setShowModal(false);
     } catch (error) {
       console.error('Error saving item to Firestore:', error);
-      alert(isAr ? 'حدث خطأ أثناء حفظ الخامة في السحابة.' : 'Error saving item.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ الخامة في السحابة.' : 'Error saving item.', variant: 'error' });
     }
   };
 
@@ -1231,29 +1253,14 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       </datalist>
 
       {/* Top Header Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div className="flex flex-1 items-center gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث بالكود، اسم الخامة، المورد، أو المواصفات...' : 'Search code, name, supplier, or specs...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-            />
-          </div>
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="p-2 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 font-medium"
-          >
-            <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-            <option value="active">{isAr ? 'خامات نشطة' : 'Active Materials'}</option>
-            <option value="inactive">{isAr ? 'خامات موقوفة / بدون تنوعات' : 'Inactive Materials'}</option>
-          </select>
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2 mb-4">
+        <FilterToggleButton
+          isOpen={isFiltersOpen}
+          onClick={() => setIsFiltersOpen((prev) => !prev)}
+          activeCount={(searchTerm.trim() ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0)}
+          isAr={isAr}
+          size="md"
+        />
 
         <div className="flex items-center gap-2">
           {/* Master Category Management (General Admin Only) */}
@@ -1289,6 +1296,31 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
           )}
         </div>
       </div>
+
+      {isFiltersOpen && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-6 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+            <input
+              type="text"
+              placeholder={isAr ? 'بحث بالكود، اسم الخامة، المورد، أو المواصفات...' : 'Search code, name, supplier, or specs...'}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+            />
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="p-2 border border-slate-300 rounded-lg text-xs bg-white text-slate-700 font-medium"
+          >
+            <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+            <option value="active">{isAr ? 'خامات نشطة' : 'Active Materials'}</option>
+            <option value="inactive">{isAr ? 'خامات موقوفة / بدون تنوعات' : 'Inactive Materials'}</option>
+          </select>
+        </div>
+      )}
 
       {/* Master Items Hierarchical Grid */}
       <div className="overflow-x-auto border border-slate-200 rounded-xl shadow-xs bg-white">
@@ -1509,24 +1541,28 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                             tab="items"
                             module="master_data"
                           />
-                          {canEdit && (
-                            <button
-                              onClick={() => handleOpenEdit(item)}
-                              className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'تعديل بيانات وتنوعات الخامة' : 'Edit Material & Variations'}
-                            >
-                              <Edit3 className="h-4 w-4" />
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              onClick={() => handleDeleteItem(item.code)}
-                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'حذف الخامة نهائياً' : 'Delete Material'}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل الخامة' : 'Edit Material',
+                                icon: Edit3,
+                                tone: 'success',
+                                hidden: !canEdit,
+                                onClick: () => handleOpenEdit(item),
+                              },
+                              {
+                                key: 'delete',
+                                label: isAr ? 'حذف الخامة' : 'Delete Material',
+                                icon: Trash2,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                hidden: !canDelete,
+                                onClick: () => handleDeleteItem(item.code),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -1657,7 +1693,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
       {/* 2-Step Wizard Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             {/* Sticky Modal Header & Step Indicator */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex flex-wrap items-center justify-between gap-3 pb-3 mb-5 border-b border-slate-100">
@@ -2253,7 +2289,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                               title={isAr ? p.labelAr : p.labelEn}
                                             >
                                               <span className="w-5 h-5 rounded-full border border-black/10 shadow-2xs" style={{ backgroundColor: p.color }} />
-                                              <span className="text-[9px] font-bold text-slate-600 truncate max-w-full">
+                                              <span className="text-[10px] font-bold text-slate-600 truncate max-w-full">
                                                 {isAr ? p.labelAr.split(' ')[0] : p.labelEn.split(' ')[0]}
                                               </span>
                                             </button>
@@ -2534,7 +2570,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                               {/* Optional Batch & Expiry */}
                               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-emerald-100">
                                 <div>
-                                  <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                     {isAr ? 'رقم تشغيلة / لوط المورد (اختياري):' : 'Batch / Lot # (Optional):'}
                                   </label>
                                   <input
@@ -2546,7 +2582,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                   />
                                 </div>
                                 <div>
-                                  <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                     {isAr ? 'تاريخ الإنتاج (اختياري):' : 'Production Date:'}
                                   </label>
                                   <input
@@ -2557,7 +2593,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                                   />
                                 </div>
                                 <div>
-                                  <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                                     {isAr ? 'تاريخ الصلاحية (اختياري):' : 'Expiry Date:'}
                                   </label>
                                   <input
@@ -2673,7 +2709,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
 
       {/* DYNAMIC CATEGORY MANAGEMENT MODAL (GENERAL ADMIN ONLY) */}
       {showCategoryModal && isGeneralAdmin && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-5">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2773,6 +2809,7 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     required
                     disabled={Boolean(editingCatId)}
                     value={catFormData.id}
@@ -2845,6 +2882,8 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
       {/* High-Resolution Image Lightbox Popover */}
       {imagePreviewModal && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-[99999] animate-in fade-in duration-150"
           onClick={() => setImagePreviewModal(null)}
         >

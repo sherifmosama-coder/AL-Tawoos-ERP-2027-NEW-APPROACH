@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -68,6 +69,7 @@ import {
 import PeacockLoader from './PeacockLoader';
 import { buildLiveStockMatrix, matchWarehouse, getFactoryFloorWarehouse, resolveItemOrLotCost } from '../utils/stockResolver';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
 import { useNotification } from '../context/NotificationContext';
 import {
   createActionRequired,
@@ -262,6 +264,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
   // Filter State (Date Range Defaults to Today)
   const getTodayIso = () => new Date().toISOString().split('T')[0];
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [fromDate, setFromDate] = useState(getTodayIso());
   const [toDate, setToDate] = useState(getTodayIso());
   const [searchTerm, setSearchTerm] = useState('');
@@ -724,7 +727,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
   const handleSaveSerialConfig = async (e) => {
     e.preventDefault();
     if (!canConfigureSerial) {
-      alert(isAr ? 'ليس لديك صلاحية ضبط السيريال وترتيب الخامات.' : 'Permission denied.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية ضبط السيريال وترتيب الخامات.' : 'Permission denied.', variant: 'error' });
       return;
     }
 
@@ -747,7 +750,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       setShowConfigModal(false);
     } catch (err) {
       console.error('Error saving tanks configuration:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ الإعدادات.' : 'Error saving settings.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ الإعدادات.' : 'Error saving settings.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -763,29 +766,27 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
     const cleanTankNum = isTankSerialized ? Number(normalizeArabicNumerals(tankNumber)) : null;
 
     if (!selectedItemCode) {
-      alert(isAr ? 'يرجى اختيار نوع الخامة.' : 'Please select material.');
+      showAlert({ message: isAr ? 'يرجى اختيار نوع الخامة.' : 'Please select material.', variant: 'warning' });
       return;
     }
 
     if (isTankSerialized) {
       if (!cleanTankNum || isNaN(cleanTankNum)) {
-        alert(isAr ? 'يرجى إدخال رقم تانك صحيح.' : 'Please enter valid tank number.');
+        showAlert({ message: isAr ? 'يرجى إدخال رقم تانك صحيح.' : 'Please enter valid tank number.', variant: 'warning' });
         return;
       }
       if (isDuplicateTank) {
-        alert(isAr ? 'هذا التانك مسجل مسبقاً (سيريال مكرر).' : 'This tank serial is already recorded.');
+        showAlert({ message: isAr ? 'هذا التانك مسجل مسبقاً (سيريال مكرر).' : 'This tank serial is already recorded.', variant: 'warning' });
         return;
       }
       if (!editingTank && isSkippingSerial) {
-        const proceed = window.confirm(
-          isAr
+        const proceed = await showConfirm({ message: isAr
             ? `تنبيه تخطي السيريال:\nالسيريال المتوقع التالي هو (#${nextRecommendedSerial}) بينما أدخلت (#${cleanTankNum}).\n\nهل ترغب في المتابعة بهذا الرقم وتخطي التسلسل؟`
-            : `Serial gap: Expected #${nextRecommendedSerial}, but entered #${cleanTankNum}. Proceed?`
-        );
+            : `Serial gap: Expected #${nextRecommendedSerial}, but entered #${cleanTankNum}. Proceed?`, variant: 'warning' });
         if (!proceed) return;
       }
       if (!tankImage) {
-        alert(isAr ? 'يرجى التقاط أو رفع صورة التانك (حقل إلزامي).' : 'Tank image is required.');
+        showAlert({ message: isAr ? 'يرجى التقاط أو رفع صورة التانك (حقل إلزامي).' : 'Tank image is required.', variant: 'warning' });
         return;
       }
     }
@@ -800,11 +801,9 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
         const deficitSummary = deficits
           .map((d) => `• ${d.nameAr} [${d.itemId}]: المطلوب (${d.requiredQty.toLocaleString()} ${d.unit}) | المتاح بمخزن الصرف (${d.availableInSource.toLocaleString()} ${d.unit}) [عجز: -${d.deficit.toLocaleString()} ${d.unit}]`)
           .join('\n');
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `🚫 لا يمكن تسجيل التانك لنقص خامات التحضير في مخزن الصرف:\n\n${deficitSummary}\n\nيرجى تحويل الخامات الناقصة لمخزن التحضير أولاً.`
-            : `Insufficient raw materials in source warehouse:\n\n${deficitSummary}`
-        );
+            : `Insufficient raw materials in source warehouse:\n\n${deficitSummary}`, variant: 'error' });
         return;
       }
     }
@@ -1018,7 +1017,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       setShowRegisterModal(false);
     } catch (err) {
       console.error('Error saving tank:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التانك.' : 'Error saving tank.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التانك.' : 'Error saving tank.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -1031,12 +1030,12 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
     const cleanConc = normalizeArabicNumerals(qaFormData.concentration);
     if (!cleanConc || isNaN(Number(cleanConc)) || Number(cleanConc) <= 0) {
-      alert(isAr ? 'يرجى إدخال نسبة تركيز صحيحة (حقل إلزامي).' : 'Please enter valid concentration % (Required).');
+      showAlert({ message: isAr ? 'يرجى إدخال نسبة تركيز صحيحة (حقل إلزامي).' : 'Please enter valid concentration % (Required).', variant: 'warning' });
       return;
     }
 
     if (!qaFormData.labImage) {
-      alert(isAr ? 'يرجى التقاط أو إرفاق صورة فحص المعمل (حقل إلزامي).' : 'Lab test photo is required.');
+      showAlert({ message: isAr ? 'يرجى التقاط أو إرفاق صورة فحص المعمل (حقل إلزامي).' : 'Lab test photo is required.', variant: 'warning' });
       return;
     }
 
@@ -1044,7 +1043,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
     if (qaFormData.oxidation !== '' && qaFormData.oxidation !== null && qaFormData.oxidation !== undefined) {
       const oxNum = Number(normalizeArabicNumerals(qaFormData.oxidation));
       if (isNaN(oxNum) || oxNum < 500 || oxNum > 1500) {
-        alert(isAr ? 'درجة الأكسدة يجب أن تكون رقماً بين 500 و 1500.' : 'Oxidation value must be between 500 and 1500.');
+        showAlert({ message: isAr ? 'درجة الأكسدة يجب أن تكون رقماً بين 500 و 1500.' : 'Oxidation value must be between 500 and 1500.', variant: 'warning' });
         return;
       }
       cleanOxidation = oxNum;
@@ -1123,7 +1122,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
   // Lifting / Pumping Lifecycle with Net Duration Tracking (Excluding Pauses)
   const handlePumpAction = async (tank, actionType) => {
     if (tank.needsQA && tank.qaStatus !== 'passed' && tank.qaStatus !== 'bypassed') {
-      alert(isAr ? 'لا يمكن تشغيل طلمبة الرفع قبل اعتماد فحص الجودة (QA) بنجاح.' : 'Cannot pump before QA verification.');
+      showAlert({ message: isAr ? 'لا يمكن تشغيل طلمبة الرفع قبل اعتماد فحص الجودة (QA) بنجاح.' : 'Cannot pump before QA verification.', variant: 'error' });
       return;
     }
 
@@ -1378,11 +1377,11 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
     const cleanSerial = Number(normalizeArabicNumerals(handoverData.enteredSerial));
 
     if (!cleanSerial || isNaN(cleanSerial)) {
-      alert(isAr ? 'يرجى إدخال رقم السيريال الموجود على الملصق.' : 'Please enter sticker serial number.');
+      showAlert({ message: isAr ? 'يرجى إدخال رقم السيريال الموجود على الملصق.' : 'Please enter sticker serial number.', variant: 'warning' });
       return;
     }
     if (!handoverData.labelImage) {
-      alert(isAr ? 'يرجى التقاط صورة ملصق السيريال التالي.' : 'Please capture label image.');
+      showAlert({ message: isAr ? 'يرجى التقاط صورة ملصق السيريال التالي.' : 'Please capture label image.', variant: 'warning' });
       return;
     }
 
@@ -1407,14 +1406,12 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       setShowHandoverModal(false);
       setHandoverData({ labelImage: '', enteredSerial: '', notes: '' });
 
-      alert(
-        isAligned
+      showAlert({ message: isAligned
           ? (isAr ? 'تم تسليم الوردية وتأكيد مطابقة ملصق السيريال بنجاح.' : 'Shift handed over with verified serial sticker.')
-          : (isAr ? `تم توثيق تسليم الوردية مع وجود عدم تطابق (المدخل: #${cleanSerial} | المتوقع: #${nextRecommendedSerial}).` : 'Shift handed over with recorded discrepancy.')
-      );
+          : (isAr ? `تم توثيق تسليم الوردية مع وجود عدم تطابق (المدخل: #${cleanSerial} | المتوقع: #${nextRecommendedSerial}).` : 'Shift handed over with recorded discrepancy.'), variant: 'success' });
     } catch (err) {
       console.error('Error logging shift handover:', err);
-      alert(isAr ? 'حدث خطأ أثناء توثيق تسليم الوردية.' : 'Error documenting handover.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء توثيق تسليم الوردية.' : 'Error documenting handover.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -1829,11 +1826,9 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                 const activePumpingTanks = tanks.filter((t) => t.pumpStatus === 'pumping');
                 if (activePumpingTanks.length > 0) {
                   const runningTanksStr = activePumpingTanks.map((t) => `#${t.tankNumber} (${t.shortName})`).join('، ');
-                  alert(
-                    isAr
+                  showAlert({ message: isAr
                       ? `🚫 لا يمكن تسليم الوردية أثناء تشغيل الطلمبة!\n\nالتانكات التالية قيد الرفع الفعلي الآن:\n${runningTanksStr}\n\nيرجى إيقاف الرفع مؤقتاً (إيقاف مؤقت) أو إنهاء الرفع بالكامل قبل تسليم الوردية.`
-                      : `Cannot handover shift while lifting is active on tanks: ${runningTanksStr}. Please pause or complete lifting first.`
-                  );
+                      : `Cannot handover shift while lifting is active on tanks: ${runningTanksStr}. Please pause or complete lifting first.`, variant: 'error' });
                   return;
                 }
 
@@ -1865,7 +1860,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
             <button
               type="button"
               onClick={handleOpenRegister}
-              className="flex-1 sm:flex-initial px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-extrabold transition shadow-md shadow-blue-600/30 flex items-center justify-center gap-1.5 cursor-pointer"
+              className="flex-1 sm:flex-initial px-4 py-2 bg-brand-600 hover:bg-blue-500 text-white rounded-xl text-xs font-extrabold transition shadow-md shadow-blue-600/30 flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Plus className="h-4 w-4 shrink-0" />
               <span>{isAr ? 'تسجيل تانك جديد' : 'Register Tank'}</span>
@@ -1874,112 +1869,128 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
         </div>
       </div>
 
-      {/* Filter Bar with Date Range, Quick Presets & Status */}
-      <div className="bg-[#131722] p-3.5 rounded-3xl border border-slate-800 space-y-2.5 text-xs">
-        {/* Row 1: Search, Status & Next Serial */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
-          {/* Search Input */}
-          <div className="sm:col-span-5 relative">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث برقم التانك، الصنف، طريقة التحضير...' : 'Search tank #, item, prep code...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-8 pe-3 py-2 bg-[#1c2233] border border-slate-700 rounded-xl text-xs font-medium text-slate-100 placeholder-slate-500 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            />
-          </div>
+      {/* Collapsible Filter Bar with Date Range, Quick Presets & Status */}
+      {(() => {
+        const tanksFilterCount = [
+          searchTerm.trim() !== '',
+          statusFilter !== 'all',
+          fromDate !== getTodayIso() || toDate !== getTodayIso(),
+        ].filter(Boolean).length;
 
-          {/* Status Filter */}
-          <div className="sm:col-span-4">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full p-2 bg-[#1c2233] border border-slate-700 rounded-xl font-bold text-slate-200 focus:ring-2 focus:ring-blue-500 cursor-pointer"
-            >
-              <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-              <option value="pumping">{isAr ? 'جاري الرفع الآن' : 'Lifting Now'}</option>
-              <option value="paused">{isAr ? 'الرفع متوقف مؤقتاً' : 'Lifting Paused'}</option>
-              <option value="completed">{isAr ? 'مكتمل الرفع' : 'Lifting Completed'}</option>
-              <option value="pending_qa">{isAr ? 'بانتظار فحص QA' : 'Pending QA'}</option>
-              <option value="qa_passed">{isAr ? 'فحص QA مطابق' : 'QA Passed'}</option>
-              <option value="reversed">{isAr ? 'ملغاة (Reversed)' : 'Reversed Tanks'}</option>
-            </select>
-          </div>
+        return (
+          <div className="bg-[#131722] p-3.5 rounded-3xl border border-slate-800 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="px-3 py-1.5 bg-[#1c2233] border border-slate-700 rounded-xl flex items-center gap-2 text-[11px]">
+                <span className="text-slate-400 font-bold flex items-center gap-1">
+                  <Hash className="h-3.5 w-3.5 text-blue-400" />
+                  <span>{isAr ? 'السيريال المتوقع:' : 'Next Serial:'}</span>
+                </span>
+                <span className="font-mono font-extrabold text-blue-400 bg-[#131722] px-2 py-0.5 rounded border border-slate-700">
+                  #{nextRecommendedSerial}
+                </span>
+              </div>
 
-          {/* Next Expected Serial */}
-          <div className="sm:col-span-3 flex items-center justify-end">
-            <div className="w-full px-3 py-1.5 bg-[#1c2233] border border-slate-700 rounded-xl flex items-center justify-between gap-2 text-[11px]">
-              <span className="text-slate-400 font-bold flex items-center gap-1">
-                <Hash className="h-3.5 w-3.5 text-blue-400" />
-                <span>{isAr ? 'السيريال المتوقع:' : 'Next Serial:'}</span>
-              </span>
-              <span className="font-mono font-extrabold text-blue-400 bg-[#131722] px-2 py-0.5 rounded border border-slate-700">
-                #{nextRecommendedSerial}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Row 2: Date Range Pickers & Quick Assignment Chips */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-800/80">
-          {/* From / To Inputs */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-[#1c2233] px-2.5 py-1 rounded-xl border border-slate-700">
-              <Calendar className="h-3.5 w-3.5 text-blue-400" />
-              <span className="text-[10px] text-slate-400 font-bold">{isAr ? 'من:' : 'From:'}</span>
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
-                className="bg-transparent text-white font-mono text-xs font-bold focus:outline-none cursor-pointer"
+              <FilterToggleButton
+                size="sm"
+                isOpen={isFiltersOpen}
+                onClick={() => setIsFiltersOpen((v) => !v)}
+                activeCount={tanksFilterCount}
+                isAr={isAr}
               />
             </div>
 
-            <div className="flex items-center gap-1.5 bg-[#1c2233] px-2.5 py-1 rounded-xl border border-slate-700">
-              <span className="text-[10px] text-slate-400 font-bold">{isAr ? 'إلى:' : 'To:'}</span>
-              <input
-                type="date"
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
-                className="bg-transparent text-white font-mono text-xs font-bold focus:outline-none cursor-pointer"
-              />
-            </div>
-          </div>
+            {isFiltersOpen && (
+              <div className="space-y-2.5 pt-2.5 border-t border-slate-800/80 animate-in fade-in duration-150">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+                  <div className="sm:col-span-6 relative">
+                    <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-500" />
+                    <input
+                      type="text"
+                      placeholder={isAr ? 'بحث برقم التانك، الصنف، طريقة التحضير...' : 'Search tank #, item, prep code...'}
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="w-full ps-8 pe-3 py-2 bg-[#1c2233] border border-slate-700 rounded-xl text-xs font-medium text-slate-100 placeholder-slate-500 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    />
+                  </div>
 
-          {/* Quick Assignment Chips */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleSetDatePreset('today')}
-              className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
-            >
-              {isAr ? 'اليوم' : 'Today'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetDatePreset('yesterday')}
-              className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
-            >
-              {isAr ? 'أمس' : 'Yesterday'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetDatePreset('last7')}
-              className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
-            >
-              {isAr ? 'آخر ٧ أيام' : 'Last 7 Days'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSetDatePreset('thisMonth')}
-              className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
-            >
-              {isAr ? 'هذا الشهر' : 'This Month'}
-            </button>
+                  <div className="sm:col-span-6">
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      className="w-full p-2 bg-[#1c2233] border border-slate-700 rounded-xl font-bold text-slate-200 focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                      <option value="pumping">{isAr ? 'جاري الرفع الآن' : 'Lifting Now'}</option>
+                      <option value="paused">{isAr ? 'الرفع متوقف مؤقتاً' : 'Lifting Paused'}</option>
+                      <option value="completed">{isAr ? 'مكتمل الرفع' : 'Lifting Completed'}</option>
+                      <option value="pending_qa">{isAr ? 'بانتظار فحص QA' : 'Pending QA'}</option>
+                      <option value="qa_passed">{isAr ? 'فحص QA مطابق' : 'QA Passed'}</option>
+                      <option value="reversed">{isAr ? 'ملغاة (Reversed)' : 'Reversed Tanks'}</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Date Range Pickers & Quick Assignment Chips */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-800/80">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5 bg-[#1c2233] px-2.5 py-1 rounded-xl border border-slate-700">
+                      <Calendar className="h-3.5 w-3.5 text-blue-400" />
+                      <span className="text-[10px] text-slate-400 font-bold">{isAr ? 'من:' : 'From:'}</span>
+                      <input
+                        type="date"
+                        value={fromDate}
+                        onChange={(e) => setFromDate(e.target.value)}
+                        className="bg-transparent text-white font-mono text-xs font-bold focus:outline-none cursor-pointer"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5 bg-[#1c2233] px-2.5 py-1 rounded-xl border border-slate-700">
+                      <span className="text-[10px] text-slate-400 font-bold">{isAr ? 'إلى:' : 'To:'}</span>
+                      <input
+                        type="date"
+                        value={toDate}
+                        onChange={(e) => setToDate(e.target.value)}
+                        className="bg-transparent text-white font-mono text-xs font-bold focus:outline-none cursor-pointer"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSetDatePreset('today')}
+                      className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      {isAr ? 'اليوم' : 'Today'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetDatePreset('yesterday')}
+                      className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      {isAr ? 'أمس' : 'Yesterday'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetDatePreset('last7')}
+                      className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      {isAr ? 'آخر ٧ أيام' : 'Last 7 Days'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetDatePreset('thisMonth')}
+                      className="px-2.5 py-1 bg-[#1c2233] hover:bg-[#252c3d] text-slate-300 hover:text-white rounded-lg border border-slate-700 text-[11px] font-bold transition cursor-pointer"
+                    >
+                      {isAr ? 'هذا الشهر' : 'This Month'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Period Analytics Dashboard */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -2000,7 +2011,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
               <span className="text-[10px] text-slate-500 italic">{isAr ? 'لا توجد خامات' : 'None'}</span>
             ) : (
               Object.entries(periodAnalytics.itemCountsMap).map(([name, count]) => (
-                <span key={name} className="px-1.5 py-0.2 rounded bg-[#1c2233] text-blue-300 border border-blue-500/30 text-[9px] font-bold font-mono">
+                <span key={name} className="px-1.5 py-0.2 rounded bg-[#1c2233] text-blue-300 border border-blue-500/30 text-[10px] font-bold font-mono">
                   {name}: {count}
                 </span>
               ))
@@ -2015,7 +2026,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
               <BarChart3 className="h-3.5 w-3.5 text-indigo-400" />
               <span>{isAr ? 'متوسط التركيز:' : 'Avg Concentration:'}</span>
             </span>
-            <span className="font-mono text-[9px] text-slate-500">
+            <span className="font-mono text-[10px] text-slate-500">
               {periodAnalytics.analyzedCount} {isAr ? 'مفحوص' : 'tested'}
             </span>
           </div>
@@ -2127,7 +2138,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                           />
                         </div>
                       ) : (
-                        <div className="w-11 h-11 rounded-2xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
+                        <div className="w-11 h-11 rounded-2xl bg-brand-600/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
                           <FlaskConical className="h-6 w-6" />
                         </div>
                       )}
@@ -2147,7 +2158,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                     </div>
 
                     <div className="text-end space-y-1">
-                      <span className="px-3.5 py-1 bg-blue-600 text-white rounded-xl font-black text-sm shadow-md shadow-blue-600/20 inline-block">
+                      <span className="px-3.5 py-1 bg-brand-600 text-white rounded-xl font-black text-sm shadow-md shadow-blue-600/20 inline-block">
                         {tank.shortName}
                       </span>
                       {tank.prepCode && (
@@ -2243,7 +2254,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                           <Boxes className="h-3 w-3 text-cyan-400" />
                           <span>{isAr ? 'الخامات الأولية المستهلكة (R-Materials LOTs):' : 'Consumed R-Materials LOTs:'}</span>
                         </span>
-                        <span className="text-[9px] px-1.5 py-0.2 bg-cyan-950/80 text-cyan-300 rounded border border-cyan-800/50 font-mono font-bold">
+                        <span className="text-[10px] px-1.5 py-0.2 bg-cyan-950/80 text-cyan-300 rounded border border-cyan-800/50 font-mono font-bold">
                           {tank.rMaterialLots.length} {isAr ? 'خامات' : 'items'}
                         </span>
                       </div>
@@ -2259,7 +2270,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                               {r.lotNumber || '—'}
                             </span>
                             {r.qtySmallUnits > 0 && (
-                              <span className="text-slate-400 font-sans text-[9px]">
+                              <span className="text-slate-400 font-sans text-[10px]">
                                 ({Number(r.qtySmallUnits).toLocaleString()} {r.smallUnit || 'كجم'})
                               </span>
                             )}
@@ -2289,48 +2300,46 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                     )}
 
                     {/* Secondary Actions (Audit, Edit, Delete, Admin) */}
-                    <div className="flex items-center gap-1">
-                      {isGeneralAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenAdminTankReversal(tank)}
-                          className="p-1 text-purple-400 hover:text-purple-300 hover:bg-purple-950/60 rounded border border-purple-500/40 transition cursor-pointer"
-                          title={isAr ? 'خيارات الإدارة العامة (إلغاء واسترجاع التانك)' : 'General Admin Reversal & Stock Rollback'}
-                        >
-                          <ShieldAlert className="h-4 w-4" />
-                        </button>
-                      )}
-                      {canViewAudit && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAuditModal(tank)}
-                          className="p-1 text-slate-400 hover:text-blue-400 rounded transition cursor-pointer"
-                          title={isAr ? 'سجل التدقيق والتتبع الزمني' : 'Audit Timeline'}
-                        >
-                          <History className="h-4 w-4" />
-                        </button>
-                      )}
-                      {canEdit && !isCompleted && !tank.isReversed && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(tank)}
-                          className="p-1 text-slate-400 hover:text-amber-400 rounded transition cursor-pointer"
-                          title={isAr ? 'تعديل التانك واستبدال الصورة' : 'Edit Tank'}
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
-                      )}
-                      {canDelete && !tank.isReversed && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteTank(tank)}
-                          className="p-1 text-slate-500 hover:text-rose-400 rounded transition cursor-pointer"
-                          title={isAr ? 'حذف السجل وعكس الحركات المخزنية' : 'Delete & Roll Back Stock'}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
+                    <RowActionMenu
+                      isAr={isAr}
+                      size="xs"
+                      className="bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white"
+                      items={[
+                        {
+                          key: 'audit',
+                          label: isAr ? 'سجل التدقيق والتتبع' : 'Audit Timeline',
+                          icon: History,
+                          tone: 'info',
+                          hidden: !canViewAudit,
+                          onClick: () => setShowAuditModal(tank),
+                        },
+                        {
+                          key: 'edit',
+                          label: isAr ? 'تعديل التانك' : 'Edit Tank',
+                          icon: Edit3,
+                          tone: 'warning',
+                          hidden: !(canEdit && !isCompleted && !tank.isReversed),
+                          onClick: () => handleOpenEdit(tank),
+                        },
+                        {
+                          key: 'reverse',
+                          label: isAr ? 'إلغاء واسترجاع إداري' : 'Admin Reversal & Rollback',
+                          icon: ShieldAlert,
+                          tone: 'purple',
+                          dividerBefore: true,
+                          hidden: !isGeneralAdmin,
+                          onClick: () => handleOpenAdminTankReversal(tank),
+                        },
+                        {
+                          key: 'delete',
+                          label: isAr ? 'حذف وعكس الحركات' : 'Delete & Roll Back Stock',
+                          icon: Trash2,
+                          tone: 'danger',
+                          hidden: !(canDelete && !tank.isReversed),
+                          onClick: () => handleDeleteTank(tank),
+                        },
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -2380,7 +2389,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                           type="button"
                           disabled={!canPauseResumePump}
                           onClick={() => handlePumpAction(tank, 'resume')}
-                          className="py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black transition shadow-md shadow-blue-600/20 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                          className="py-3 bg-brand-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black transition shadow-md shadow-blue-600/20 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
                         >
                           <Play className="h-4 w-4 text-white shrink-0" />
                           <span>{isAr ? 'استئناف الرفع' : 'Resume'}</span>
@@ -2403,7 +2412,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                         type="button"
                         disabled={!isQAPassed || !canStartPump}
                         onClick={() => handlePumpAction(tank, 'start')}
-                        className="w-full py-3.5 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black transition shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
+                        className="w-full py-3.5 bg-brand-600 hover:bg-blue-500 text-white rounded-2xl text-xs font-black transition shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
                       >
                         <Play className="h-5 w-5 shrink-0" />
                         <span>{isAr ? 'بدء الرفع (تشغيل الطلمبة)' : 'Start Lifting Pump'}</span>
@@ -2427,12 +2436,12 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 1. DARK THEME TANK REGISTRATION & EDIT MODAL                              */}
       {/* ========================================================================= */}
       {showRegisterModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-600/20 text-blue-400 border border-blue-500/30 rounded-xl">
+                <div className="p-2 bg-brand-600/20 text-blue-400 border border-blue-500/30 rounded-xl">
                   {editingTank ? <Edit3 className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
                 </div>
                 <div>
@@ -2478,7 +2487,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                         }}
                         className={`py-3 px-1 rounded-xl text-xs font-extrabold transition-all cursor-pointer text-center truncate ${
                           isSelected
-                            ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400 scale-102'
+                            ? 'bg-brand-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400 scale-102'
                             : 'bg-[#1c2233] text-slate-300 hover:bg-[#252c3d] border border-slate-700/60'
                         }`}
                       >
@@ -2507,7 +2516,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                           onClick={() => setSelectedPrepCode(rec.prepCode)}
                           className={`py-2.5 px-1 rounded-xl text-xs font-extrabold transition-all cursor-pointer text-center ${
                             isSelected
-                              ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400 scale-102'
+                              ? 'bg-brand-600 text-white shadow-lg shadow-blue-500/30 border border-blue-400 scale-102'
                               : 'bg-[#1c2233] text-slate-300 hover:bg-[#252c3d] border border-slate-700/60'
                           }`}
                         >
@@ -2661,7 +2670,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 2. SHIFT HANDOVER MODAL (تسليم الوردية ومطابقة ملصق السيريال)              */}
       {/* ========================================================================= */}
       {showHandoverModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
@@ -2809,11 +2818,11 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 3. TANK AUDIT TRAIL TIMELINE MODAL                                        */}
       {/* ========================================================================= */}
       {showAuditModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[85vh] flex flex-col justify-between overflow-hidden">
             <div className="flex justify-between items-center pb-2 border-b border-slate-800">
               <div className="flex items-center gap-2">
-                <div className="p-2 bg-blue-600/20 text-blue-400 border border-blue-500/30 rounded-xl">
+                <div className="p-2 bg-brand-600/20 text-blue-400 border border-blue-500/30 rounded-xl">
                   <History className="h-5 w-5" />
                 </div>
                 <div>
@@ -2842,7 +2851,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                     <Boxes className="h-3.5 w-3.5 text-cyan-400" />
                     <span>{isAr ? 'الخامات الأولية المكونة للتشغيلة (R-Materials):' : 'Formulating Raw Materials:'}</span>
                   </span>
-                  <span className="text-[9px] px-1.5 py-0.2 bg-cyan-950/80 text-cyan-300 rounded border border-cyan-800/50 font-mono font-bold">
+                  <span className="text-[10px] px-1.5 py-0.2 bg-cyan-950/80 text-cyan-300 rounded border border-cyan-800/50 font-mono font-bold">
                     {showAuditModal.rMaterialLots.length} {isAr ? 'خامات' : 'items'}
                   </span>
                 </div>
@@ -2857,7 +2866,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                         {r.lotNumber || '—'}
                       </span>
                       {r.qtySmallUnits > 0 && (
-                        <span className="text-slate-400 font-sans text-[9px]">
+                        <span className="text-slate-400 font-sans text-[10px]">
                           ({Number(r.qtySmallUnits).toLocaleString()} {r.smallUnit || 'كجم'})
                         </span>
                       )}
@@ -2911,12 +2920,12 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 4. COMPREHENSIVE CONFIGURATOR MODAL (SERIAL, M-ITEMS & RECIPES ORDER)     */}
       {/* ========================================================================= */}
       {showConfigModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-600/20 text-blue-400 border border-blue-500/30 rounded-xl shrink-0">
+                <div className="p-2 bg-brand-600/20 text-blue-400 border border-blue-500/30 rounded-xl shrink-0">
                   <Settings2 className="h-5 w-5" />
                 </div>
                 <div>
@@ -3032,7 +3041,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                         onClick={() => setConfigSelectedMItemCode(item.code)}
                         className={`py-1.5 px-1 rounded-xl text-[11px] font-bold transition text-center truncate ${
                           isSelected
-                            ? 'bg-blue-600 text-white border border-blue-400 shadow-sm'
+                            ? 'bg-brand-600 text-white border border-blue-400 shadow-sm'
                             : 'bg-[#131722] text-slate-400 hover:text-white border border-slate-700'
                         }`}
                       >
@@ -3080,7 +3089,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                                   {isAr ? `طريقة: ${rec.prepCode || rec.nameAr}` : `Prep: ${rec.prepCode || rec.nameAr}`}
                                 </span>
                                 {rec.prepCode && (
-                                  <span className="font-mono text-[9px] text-blue-400 bg-blue-950/60 px-1.5 py-0.2 rounded border border-blue-500/30 font-bold">
+                                  <span className="font-mono text-[10px] text-blue-400 bg-blue-950/60 px-1.5 py-0.2 rounded border border-blue-500/30 font-bold">
                                     {rec.prepCode}
                                   </span>
                                 )}
@@ -3128,7 +3137,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow-md shadow-blue-600/30 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 bg-brand-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow-md shadow-blue-600/30 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
                   <span>{isAr ? 'حفظ وضبط الترتيب والسيريال' : 'Save Configuration'}</span>
@@ -3143,7 +3152,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 5. QA ANALYSIS MODAL                                                      */}
       {/* ========================================================================= */}
       {showQAModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-800 pb-2.5">
               <div className="flex items-center gap-2">
@@ -3185,7 +3194,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                 <div>
                   <label className="block font-bold text-slate-300 mb-1 flex items-center justify-between">
                     <span>{isAr ? 'الأكسدة (اختياري):' : 'Oxidation (Opt):'}</span>
-                    <span className="text-[9px] text-slate-400 font-mono">500-1500</span>
+                    <span className="text-[10px] text-slate-400 font-mono">500-1500</span>
                   </label>
                   <input
                     type="text"
@@ -3292,7 +3301,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* 6. R-ITEMS STOCK BALANCES MODAL (SOURCE WH VS COMPANY TOTAL)              */}
       {/* ========================================================================= */}
       {showRStockModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-3xl w-full p-5 sm:p-6 shadow-2xl border border-slate-800 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
@@ -3397,6 +3406,8 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
       {/* ========================================================================= */}
       {imagePreviewModal && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4 z-[99999] animate-in fade-in duration-150"
           onClick={() => setImagePreviewModal(null)}
         >
@@ -3449,7 +3460,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
       {/* 1. ADMIN DEPENDENCY BLOCKER MODAL (Strict LIFO Cascade) */}
       {adminDependencyModal.open && adminDependencyModal.tank && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-rose-500/40 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">
@@ -3496,7 +3507,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
                 </div>
 
                 {/* Vessel Level */}
-                <div className="flex items-center gap-2 pl-3 rtl:pr-3 text-slate-500">
+                <div className="flex items-center gap-2 ps-3 rtl:pe-3 text-slate-500">
                   <CornerDownRight className="h-3.5 w-3.5" />
                   <div className="flex-1 flex items-center gap-2 p-2 bg-[#131722] rounded-xl border border-slate-800 text-slate-300">
                     <span className="px-1.5 py-0.5 bg-indigo-950/80 text-indigo-300 border border-indigo-800/50 rounded text-[10px] font-bold font-sans">
@@ -3508,7 +3519,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
                 {/* Pallet Blocker Rows */}
                 {(adminDependencyModal.blockers || []).map((b, bIdx) => (
-                  <div key={bIdx} className="flex items-center gap-2 pl-6 rtl:pr-6 text-rose-400">
+                  <div key={bIdx} className="flex items-center gap-2 ps-6 rtl:pe-6 text-rose-400">
                     <CornerDownRight className="h-3.5 w-3.5" />
                     <div className="flex-1 p-2 bg-rose-950/30 rounded-xl border border-rose-800/40 text-rose-200 font-sans text-xs">
                       <div className="font-bold flex items-center justify-between">
@@ -3563,7 +3574,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
       {/* 2. ADMIN TANK REVERSAL CONFIRMATION MODAL */}
       {adminReversalModal.open && adminReversalModal.tank && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-[#131722] text-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-purple-500/40 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2.5">

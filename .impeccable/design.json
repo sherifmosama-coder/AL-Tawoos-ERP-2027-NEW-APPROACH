@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T18:27:00.000Z",
+  "title": "Design System: Al Tawoos ERP",
+  "extensions": {
+    "colorMeta": {
+      "tawoos-royal": {
+        "role": "primary",
+        "displayName": "Tawoos Royal Blue",
+        "canonical": "#014EA8",
+        "tonalRamp": ["#eef5fd", "#d9e8fa", "#b8d4f5", "#87b7ee", "#4f92e4", "#216fd6", "#014EA8", "#013f8a", "#023471", "#082c5c", "#051c3d"]
+      },
+      "tawoos-brand": {
+        "role": "primary",
+        "displayName": "Tawoos Brand Blue",
+        "canonical": "#0D6CBA"
+      },
+      "tawoos-sky": {
+        "role": "accent",
+        "displayName": "Tawoos Sky Highlight",
+        "canonical": "#38BDF8"
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Workspace Canvas",
+        "canonical": "#f8fafc"
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Pure Surface",
+        "canonical": "#ffffff"
+      }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Headline", "purpose": "Page titles and modal headers." },
+      "title": { "displayName": "Title", "purpose": "Section headers, active tabs, and primary entity names." },
+      "body": { "displayName": "Body", "purpose": "Table cells, forms, and operational UI copy." },
+      "label": { "displayName": "Label", "purpose": "Column headers, form labels, and secondary metadata tags." },
+      "chip": { "displayName": "Chip", "purpose": "Compact status badges, workflow pills, count tags, and dense ERP metadata chips (10px)." },
+      "mono": { "displayName": "Mono", "purpose": "IDs, invoice serials, dates, booking refs, and currency." }
+    },
+    "shadows": [
+      { "name": "surface-rest", "value": "0 1px 2px rgba(15, 23, 42, 0.05)", "purpose": "TopNavbar, sidebar, and workspace cards." },
+      { "name": "active-tab-lip", "value": "0 -2px 10px rgba(15, 23, 42, 0.04)", "purpose": "Active FolderTabs seam lift." },
+      { "name": "boot-stage", "value": "0 24px 64px -16px rgba(1, 78, 168, 0.18)", "purpose": "Frosted PeacockLoader boot card over static shell skeleton." }
+    ],
+    "motion": [
+      { "name": "peacock-assemble", "value": "cubic-bezier(0.22, 1, 0.36, 1)", "purpose": "5-piece assembling PeacockLoader fan motion (3s loop)." },
+      { "name": "boot-slide", "value": "cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "Hairline progress glide bar under boot loader (1.5s loop)." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary action button used for creating or saving ERP records.",
+      "html": "<button class=\"ds-btn-primary\">Save Changes</button>",
+      "css": ".ds-btn-primary { background: #014EA8; color: #fff; border: none; border-radius: 12px; padding: 8px 16px; font-weight: 700; font-size: 12px; cursor: pointer; } .ds-btn-primary:hover { background: #013f8a; }"
+    },
+    {
+      "name": "Active Module Chip",
+      "kind": "chip",
+      "refersTo": "module-chip-active",
+      "description": "Selected ERP module pill in the global TopNavbar row 2.",
+      "html": "<button class=\"ds-chip-active\">Finance</button>",
+      "css": ".ds-chip-active { background: #014EA8; color: #fff; border: 1px solid #014EA8; border-radius: 9999px; padding: 4px 12px; font-weight: 700; font-size: 12px; min-height: 32px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Royal Ledger",
+    "overview": "Al Tawoos ERP is an operational workspace designed for calm precision, high scanability, and instant bilingual clarity across Arabic (RTL) and English (LTR). Every screen anchors on a bright, airy slate canvas (#f8fafc) framed by crisp white working surfaces (#ffffff) and unified by Al Tawoos Royal Blue (#014EA8).",
+    "keyCharacteristics": [
+      "Royal Tawoos Blue (#014EA8 / #0D6CBA) as sole primary brand accent.",
+      "Uniform Cairo typography across Arabic and English UI.",
+      "Seamless Folder Tab hierarchy (FolderTabs) merging active tabs into the panel below.",
+      "Logical CSS properties for clean RTL/LTR mirroring.",
+      "Semantic pastel status pills instead of heavy saturated blocks."
+    ],
+    "rules": [
+      { "name": "The Brand Blue Rule", "body": "Never revert primary navigation tabs, module pills, or main action buttons back to emerald green — emerald is reserved strictly for positive financial/fulfillment statuses.", "section": "colors" },
+      { "name": "The Quiet Surface Rule", "body": "Status colors live in soft pastel pills (-50 bg, -200/-300 border, -700/-900 ink) or subtle row gradients — never loud saturated card fills.", "section": "colors" }
+    ],
+    "dos": [
+      "Do use brand-600 (#014EA8) for primary actions, active module pills, and primary focus rings.",
+      "Do use logical spacing/positioning (start/end, ps-/pe-, ms-/me-) for clean RTL/LTR mirroring.",
+      "Do use PeacockLoader for all loading spinners and NotificationContext for all alerts/confirms/prompts.",
+      "Do use FolderTabs for multi-level subtabs paired with deep URL hash parameters.",
+      "Do wrap table cell content cleanly on fixed-layout tables so pills never overflow adjacent columns.",
+      "Do use placeholder=\"0\" with empty value=\"\" on numeric inputs instead of pre-filling a literal 0.",
+      "Do switch printout logos dynamically with getCompanyLogoSrc(isAr)."
+    ],
+    "donts": [
+      "Don't use emerald green for navigation bars, tabs, or primary action buttons.",
+      "Don't use window.alert, window.confirm, or window.prompt.",
+      "Don't use Loader2 or plain text-only loading placeholders instead of PeacockLoader.",
+      "Don't close input-heavy modals on accidental Escape presses.",
+      "Don't pre-fill numeric inputs with a literal editable 0 value that forces users to delete or overwrite it.",
+      "Don't surround initial app refresh with a flat dark grey dimmed modal overlay."
+    ]
+  }
+}

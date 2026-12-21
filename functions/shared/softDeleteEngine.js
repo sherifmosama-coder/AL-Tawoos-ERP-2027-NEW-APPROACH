@@ -8,7 +8,9 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import {
+  ALLOWED_CORS_ORIGINS,
   assertErpCaller,
+  hasServerModuleAction,
   resolveActorIdentity,
   writeAuditLogInTx,
 } from "./serverAuthAndAudit.js";
@@ -16,7 +18,7 @@ import {
 const BLOCKED_FULFILLMENT_STATUSES = new Set(["shipped", "delivered", "paid"]);
 
 export const systemSoftDeleteDocument = onCall(
-  { region: "me-central1", cors: true, maxInstances: 10 },
+  { region: "me-central1", cors: ALLOWED_CORS_ORIGINS, maxInstances: 10 },
   async (request) => {
     const caller = assertErpCaller(request);
     const data = request.data || {};
@@ -38,14 +40,59 @@ export const systemSoftDeleteDocument = onCall(
         "Valid target collectionName and docId are required."
       );
     }
-    if (collectionName === "corporate_banks" && !caller.isGeneralAdmin) {
-      throw new HttpsError(
-        "permission-denied",
-        "Deleting corporate bank accounts requires General Admin privileges."
+    const db = getFirestore();
+
+    if (!caller.isGeneralAdmin) {
+      if (collectionName === "corporate_banks") {
+        throw new HttpsError(
+          "permission-denied",
+          "Deleting corporate bank accounts requires General Admin privileges."
+        );
+      }
+
+      const [userSnap, permsSnap] = await Promise.all([
+        db.collection("users").doc(caller.erpUserId).get(),
+        db.collection("system_config").doc("permissions").get(),
+      ]);
+      const userDoc = userSnap.exists ? userSnap.data() || {} : {};
+      const userDeptIds = Array.from(
+        new Set([
+          ...(Array.isArray(caller.departmentIds) ? caller.departmentIds : []),
+          ...(Array.isArray(userDoc.departmentIds) ? userDoc.departmentIds : []),
+        ])
       );
+      const callerWithDepts = { ...caller, departmentIds: userDeptIds };
+      const permsData = permsSnap.exists ? permsSnap.data() || {} : {};
+
+      const isAdminDoc = Boolean(userDoc.isGeneralAdmin);
+      let allowed = isAdminDoc;
+      if (!allowed && collectionName === "sales_orders") {
+        allowed =
+          userDeptIds.includes("sales") ||
+          hasServerModuleAction(permsData, callerWithDepts, "sales_orders", ["canDelete"]);
+      } else if (!allowed && collectionName === "purchase_orders") {
+        allowed =
+          userDeptIds.some((d) =>
+            ["purchasing", "procurement", "supply_chain"].includes(d)
+          ) ||
+          hasServerModuleAction(permsData, callerWithDepts, "purchase_orders", [
+            "canCancel",
+            "canHardDelete",
+          ]);
+      } else if (!allowed && collectionName === "work_orders") {
+        allowed =
+          userDeptIds.some((d) => ["production", "operations"].includes(d)) ||
+          hasServerModuleAction(permsData, callerWithDepts, "work_orders", ["canCancel"]);
+      }
+
+      if (!allowed) {
+        throw new HttpsError(
+          "permission-denied",
+          `You do not have permission to delete records from ${collectionName}.`
+        );
+      }
     }
 
-    const db = getFirestore();
     const nowIso = new Date().toISOString();
 
     await db.runTransaction(async (tx) => {

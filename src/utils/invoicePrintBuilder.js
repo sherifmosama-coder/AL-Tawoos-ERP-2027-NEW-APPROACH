@@ -11,6 +11,7 @@
  */
 
 import { DOC_TYPES, formatSerialWithPrefix } from './salesInvoicingEngine.js';
+import { getCompanyLogoSrc } from './brandLogos.js';
 
 const escapeHtml = (val) => {
   if (val === null || val === undefined) return '';
@@ -32,6 +33,21 @@ const fmtMoney = (n) => {
   const num = Number(n || 0);
   if (!Number.isFinite(num)) return '0.00';
   return num < 0 ? `(${Math.abs(num).toFixed(2)})` : num.toFixed(2);
+};
+
+const fmtPct = (n) => {
+  const num = Number(n || 0);
+  if (!Number.isFinite(num) || num <= 0) return '0';
+  return num.toFixed(2).replace(/\.?0+$/, '');
+};
+
+const resolveEffectiveDiscountPct = (explicitPct, amount, baseTotal) => {
+  const exp = Number(explicitPct || 0);
+  if (Number.isFinite(exp) && exp > 0) return exp;
+  const amt = Math.abs(Number(amount || 0));
+  const base = Number(baseTotal || 0);
+  if (amt > 0 && base > 0) return (amt / base) * 100;
+  return 0;
 };
 
 // GS1 / ISO-15420 EAN-13 encoding tables
@@ -166,11 +182,16 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
   const sellerCr = profile.commercialRegister || m.seller?.commercialRegister || '';
   const sellerAddress = profile.registeredAddress || m.seller?.address || '';
   const sellerPhone = profile.contactPhone || m.seller?.phone || '';
-  const defaultLogoUrl =
+  const originUrl =
     typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
-      ? `${window.location.origin}/logo.svg`
-      : '/logo.svg';
-  const sellerLogo = profile.logoUrl || profile.logoDataUrl || m.seller?.logoUrl || defaultLogoUrl;
+      ? window.location.origin
+      : '';
+  const defaultLogoUrl = getCompanyLogoSrc(isAr, originUrl);
+  const rawProfileLogo = profile.logoUrl || profile.logoDataUrl || m.seller?.logoUrl || '';
+  const sellerLogo =
+    !isAr && (!rawProfileLogo || rawProfileLogo.endsWith('/logo.svg'))
+      ? defaultLogoUrl
+      : rawProfileLogo || defaultLogoUrl;
 
   const buyer = m.buyer || {};
   const buyerName = isAr ? buyer.nameAr || buyer.nameEn || '—' : buyer.nameEn || buyer.nameAr || '—';
@@ -201,6 +222,8 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     crNum: isAr ? 'السجل التجاري' : 'Commercial Reg #',
     branch: isAr ? 'الفرع' : 'Branch',
     address: isAr ? 'العنوان' : 'Address',
+    contact: isAr ? 'المسؤول' : 'Contact',
+    phone: isAr ? 'الهاتف' : 'Phone',
     item: isAr ? 'الصنف / الوصف' : 'Product / Description',
     barcode: isAr ? 'الباركود' : 'Barcode',
     unit: isAr ? 'الوحدة' : 'Unit',
@@ -209,8 +232,9 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
     unitPrice: isAr ? 'سعر الوحدة' : 'Unit Price',
     total: isAr ? 'الإجمالي' : 'Total',
     promoDiscount: isAr ? 'خصم ترويجي' : 'Promo Discount',
-    contractDiscount: isAr ? 'خصم تعاقد' : 'Contract Discount',
+    contractDiscount: isAr ? 'خصم فاتورة' : 'Invoice Discount',
     manualDiscount: isAr ? 'خصم إضافي' : 'Additional Discount',
+    netPriceAfterDiscount: isAr ? 'السعر الصافي بعد الخصم' : 'Net Price after Discount',
     sub14: isAr ? 'خاضع 14%' : 'Taxable (14% VAT)',
     sub0: isAr ? 'معفى 0%' : 'Exempt (0% VAT)',
     grossTotal: isAr ? 'الإجمالي قبل الخصم' : 'Gross Total',
@@ -255,8 +279,25 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
         .map((line, i) => {
           const itemName = isAr ? line.nameAr || line.nameEn : line.nameEn || line.nameAr;
           const unitLabel = isAr ? line.unitAr || 'كرتونة' : line.unitEn || 'Carton';
-          const paidNetAfterDiscounts = Number(line.netAmount ?? line.grossLineTotal ?? 0);
-          return `
+          const grossLine = Number(line.grossLineTotal ?? 0);
+          const paidQty = Number(line.qty || 0);
+          const promoAmt = Number(line.promotionalDiscountAmount || 0);
+          const contractAmt = Number(line.contractDiscountAmount || 0);
+          const manualAmt = Number(line.manualDiscountAmount || 0);
+          const showPromo = Boolean(line.hasPromotionalDiscount && promoAmt > 0);
+          const showContract = Boolean(line.hasContractDiscount && contractAmt > 0);
+          const showManual = Boolean(line.hasManualDiscount && manualAmt > 0);
+          const hasAnyLineDisc = showPromo || showContract || showManual;
+          const totalLineDisc = promoAmt + contractAmt + manualAmt;
+          const netLineTotal = Number(
+            line.netAmount !== undefined && line.netAmount !== null
+              ? line.netAmount
+              : Math.max(0, grossLine - totalLineDisc)
+          );
+          const netUnitPrice = paidQty > 0 ? netLineTotal / paidQty : 0;
+          const dnLabelColspan = showDnBonusCol ? 4 : 3;
+
+          let out = `
             <tr>
               <td class="num-cell muted">${i + 1}</td>
               <td class="item-cell">
@@ -264,31 +305,71 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
                 ${line.productCode ? `<div class="item-code">${escapeHtml(line.productCode)}</div>` : ''}
               </td>
               <td>${escapeHtml(unitLabel)}</td>
-              <td class="num-cell strong">${fmtNum(line.qty, 0)}</td>
+              <td class="num-cell strong">${fmtNum(paidQty, 0)}</td>
               ${showDnBonusCol ? `<td class="num-cell bonus-cell">${Number(line.bonus || 0) > 0 ? `+${fmtNum(line.bonus, 0)}` : '—'}</td>` : ''}
               <td class="num-cell">${fmtNum(line.baseUnitPrice, 2)}</td>
-              <td class="num-cell strong">${fmtNum(line.grossLineTotal, 2)}</td>
+              <td class="num-cell strong">${fmtNum(grossLine, 2)}</td>
             </tr>
-            ${
-              line.hasManualDiscount
-                ? `<tr class="discount-row">
-                    <td></td>
-                    <td colspan="${showDnBonusCol ? 5 : 4}" class="discount-label">↳ ${labels.manualDiscount} (${escapeHtml(itemName)})</td>
-                    <td class="num-cell discount-val">${fmtMoney(-line.manualDiscountAmount)}</td>
-                  </tr>`
-                : ''
-            }
-            ${
-              paidNetAfterDiscounts !== Number(line.grossLineTotal || 0) &&
-              (line.hasPromotionalDiscount || line.hasContractDiscount)
-                ? `<tr class="discount-row">
-                    <td></td>
-                    <td colspan="${showDnBonusCol ? 5 : 4}" class="discount-label">↳ ${labels.promoDiscount} / ${labels.contractDiscount}</td>
-                    <td class="num-cell discount-val">${fmtMoney(-(line.promotionalDiscountAmount + line.contractDiscountAmount))}</td>
-                  </tr>`
-                : ''
-            }
           `;
+
+          if (showPromo) {
+            const promoPct = resolveEffectiveDiscountPct(line.promotionalDiscountPct, promoAmt, grossLine);
+            const perUnit = paidQty > 0 ? -promoAmt / paidQty : 0;
+            out += `
+              <tr class="discount-row">
+                <td></td>
+                <td colspan="${dnLabelColspan}" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.promoDiscount} (${fmtPct(promoPct)}%)</td>
+                <td class="num-cell discount-val">${fmtMoney(perUnit)}</td>
+                <td class="num-cell discount-val">${fmtMoney(-promoAmt)}</td>
+              </tr>
+            `;
+          }
+          if (showContract) {
+            const contractBase = Math.max(0, grossLine - promoAmt);
+            const contractPct = resolveEffectiveDiscountPct(
+              line.contractDiscountPct,
+              contractAmt,
+              contractBase > 0 ? contractBase : grossLine
+            );
+            const perUnit = paidQty > 0 ? -contractAmt / paidQty : 0;
+            out += `
+              <tr class="discount-row">
+                <td></td>
+                <td colspan="${dnLabelColspan}" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.contractDiscount} (${fmtPct(contractPct)}%)</td>
+                <td class="num-cell discount-val">${fmtMoney(perUnit)}</td>
+                <td class="num-cell discount-val">${fmtMoney(-contractAmt)}</td>
+              </tr>
+            `;
+          }
+          if (showManual) {
+            const manualBase = Math.max(0, grossLine - promoAmt - contractAmt);
+            const manualPct = resolveEffectiveDiscountPct(
+              line.manualDiscountPct,
+              manualAmt,
+              manualBase > 0 ? manualBase : grossLine
+            );
+            const perUnit = paidQty > 0 ? -manualAmt / paidQty : 0;
+            out += `
+              <tr class="discount-row">
+                <td></td>
+                <td colspan="${dnLabelColspan}" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.manualDiscount} (${fmtPct(manualPct)}%)</td>
+                <td class="num-cell discount-val">${fmtMoney(perUnit)}</td>
+                <td class="num-cell discount-val">${fmtMoney(-manualAmt)}</td>
+              </tr>
+            `;
+          }
+          if (hasAnyLineDisc) {
+            out += `
+              <tr class="net-after-discount-row">
+                <td></td>
+                <td colspan="${dnLabelColspan}" class="net-after-discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.netPriceAfterDiscount}</td>
+                <td class="num-cell net-after-discount-val">${fmtNum(netUnitPrice, 2)}</td>
+                <td class="num-cell net-after-discount-val">${fmtNum(netLineTotal, 2)}</td>
+              </tr>
+            `;
+          }
+
+          return out;
         })
         .join('');
     }
@@ -329,36 +410,74 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
             </tr>
           `;
 
-          if (line.hasPromotionalDiscount) {
-            const perUnit = displayQty > 0 ? -line.promotionalDiscountAmount / displayQty : 0;
+          const promoAmt = Number(line.promotionalDiscountAmount || 0);
+          const contractAmt = Number(line.contractDiscountAmount || 0);
+          const manualAmt = Number(line.manualDiscountAmount || 0);
+          const showPromo = Boolean(line.hasPromotionalDiscount && promoAmt > 0);
+          const showContract = Boolean(line.hasContractDiscount && contractAmt > 0);
+          const showManual = Boolean(line.hasManualDiscount && manualAmt > 0);
+          const hasAnyLineDisc = showPromo || showContract || showManual;
+
+          if (showPromo) {
+            const promoPct = resolveEffectiveDiscountPct(line.promotionalDiscountPct, promoAmt, grossLine);
+            const perUnit = displayQty > 0 ? -promoAmt / displayQty : 0;
             out += `
               <tr class="discount-row">
                 <td></td>
-                <td colspan="4" class="discount-label">↳ ${labels.promoDiscount} (${fmtNum(line.promotionalDiscountPct, 1)}%)</td>
+                <td colspan="4" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.promoDiscount} (${fmtPct(promoPct)}%)</td>
                 <td class="num-cell discount-val">${fmtMoney(perUnit)}</td>
-                <td class="num-cell discount-val">${fmtMoney(-line.promotionalDiscountAmount)}</td>
+                <td class="num-cell discount-val">${fmtMoney(-promoAmt)}</td>
               </tr>
             `;
           }
-          if (line.hasContractDiscount) {
-            const perUnit = displayQty > 0 ? -line.contractDiscountAmount / displayQty : 0;
+          if (showContract) {
+            const contractBase = Math.max(0, grossLine - promoAmt);
+            const contractPct = resolveEffectiveDiscountPct(
+              line.contractDiscountPct,
+              contractAmt,
+              contractBase > 0 ? contractBase : grossLine
+            );
+            const perUnit = displayQty > 0 ? -contractAmt / displayQty : 0;
             out += `
               <tr class="discount-row">
                 <td></td>
-                <td colspan="4" class="discount-label">↳ ${labels.contractDiscount} (${fmtNum(line.contractDiscountPct, 1)}%)</td>
+                <td colspan="4" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.contractDiscount} (${fmtPct(contractPct)}%)</td>
                 <td class="num-cell discount-val">${fmtMoney(perUnit)}</td>
-                <td class="num-cell discount-val">${fmtMoney(-line.contractDiscountAmount)}</td>
+                <td class="num-cell discount-val">${fmtMoney(-contractAmt)}</td>
               </tr>
             `;
           }
-          if (line.hasManualDiscount) {
-            const perUnit = displayQty > 0 ? -line.manualDiscountAmount / displayQty : 0;
+          if (showManual) {
+            const manualBase = Math.max(0, grossLine - promoAmt - contractAmt);
+            const manualPct = resolveEffectiveDiscountPct(
+              line.manualDiscountPct,
+              manualAmt,
+              manualBase > 0 ? manualBase : grossLine
+            );
+            const perUnit = displayQty > 0 ? -manualAmt / displayQty : 0;
             out += `
               <tr class="discount-row">
                 <td></td>
-                <td colspan="4" class="discount-label">↳ ${labels.manualDiscount}</td>
+                <td colspan="4" class="discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.manualDiscount} (${fmtPct(manualPct)}%)</td>
                 <td class="num-cell discount-val">${fmtMoney(perUnit)}</td>
-                <td class="num-cell discount-val">${fmtMoney(-line.manualDiscountAmount)}</td>
+                <td class="num-cell discount-val">${fmtMoney(-manualAmt)}</td>
+              </tr>
+            `;
+          }
+          if (hasAnyLineDisc) {
+            const totalLineDisc = promoAmt + contractAmt + manualAmt;
+            const netLineTotal = Number(
+              line.netAmount !== undefined && line.netAmount !== null
+                ? line.netAmount
+                : Math.max(0, grossLine - totalLineDisc)
+            );
+            const netUnitPrice = displayQty > 0 ? netLineTotal / displayQty : 0;
+            out += `
+              <tr class="net-after-discount-row">
+                <td></td>
+                <td colspan="4" class="net-after-discount-label"><span class="discount-arrow" aria-hidden="true">↳</span>${labels.netPriceAfterDiscount}</td>
+                <td class="num-cell net-after-discount-val">${fmtNum(netUnitPrice, 2)}</td>
+                <td class="num-cell net-after-discount-val">${fmtNum(netLineTotal, 2)}</td>
               </tr>
             `;
           }
@@ -618,7 +737,19 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
       font-size: 10.5px !important;
     }
     .discount-label { text-align: start !important; color: #334155; font-weight: 700; padding-inline-start: 18px !important; }
+    .discount-arrow { display: inline-block; margin-inline-end: 5px; font-style: normal; }
+    [dir="rtl"] .discount-arrow { transform: scaleX(-1); }
     .discount-val { color: #0f172a; font-weight: 800; }
+
+    .net-after-discount-row td {
+      background: #f8fafc;
+      border-top: 1px dashed #94a3b8 !important;
+      border-bottom: 1.5px solid #cbd5e1 !important;
+      padding: 4px 6px !important;
+      font-size: 10.5px !important;
+    }
+    .net-after-discount-label { text-align: start !important; color: #0f172a; font-weight: 800; padding-inline-start: 18px !important; }
+    .net-after-discount-val { color: #0f172a; font-weight: 900; }
 
     .subtotal-row td {
       background: #ffffff;
@@ -781,7 +912,26 @@ export function renderInvoiceDocumentHtml(model, companyProfile = {}, options = 
         <div class="info-card-body">
           <div class="val" style="font-size:13px; margin-bottom:4px;">${escapeHtml(buyerName)}</div>
           ${buyer.branchName ? `<div><span class="lbl">${labels.branch}:</span> ${escapeHtml(buyer.branchName)}</div>` : ''}
-          ${buyer.address ? `<div><span class="lbl">${labels.address}:</span> ${escapeHtml(buyer.address)}</div>` : ''}
+          ${
+            isDN
+              ? (() => {
+                  const locText = [buyer.region, buyer.address].filter(Boolean).join(' — ');
+                  const contactParts = [];
+                  if (buyer.contactPerson) {
+                    contactParts.push(`<span class="lbl">${labels.contact}:</span> ${escapeHtml(buyer.contactPerson)}`);
+                  }
+                  if (buyer.phone) {
+                    contactParts.push(`<span class="lbl">${labels.phone}:</span> <span class="val ltr-num">${escapeHtml(buyer.phone)}</span>`);
+                  }
+                  return `
+                    ${locText ? `<div><span class="lbl">${labels.address}:</span> ${escapeHtml(locText)}</div>` : ''}
+                    ${contactParts.length > 0 ? `<div>${contactParts.join(' &bull; ')}</div>` : ''}
+                  `;
+                })()
+              : buyer.address
+                ? `<div><span class="lbl">${labels.address}:</span> ${escapeHtml(buyer.address)}</div>`
+                : ''
+          }
           ${!isDN && buyer.taxCard ? `<div><span class="lbl">${labels.taxReg}:</span> <span class="val ltr-num">${escapeHtml(buyer.taxCard)}</span></div>` : ''}
           ${!isDN && buyer.commercialRegister ? `<div><span class="lbl">${labels.crNum}:</span> <span class="val ltr-num">${escapeHtml(buyer.commercialRegister)}</span></div>` : ''}
         </div>

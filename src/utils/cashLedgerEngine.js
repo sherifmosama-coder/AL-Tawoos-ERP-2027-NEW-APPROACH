@@ -21,7 +21,14 @@ import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase.js';
 import { createActionRequired, completeActionRequired } from './notificationEngine.js';
 import { buildAccountsCSVString, UPLOADED_CHART_OF_ACCOUNTS_ROWS } from './preconfiguredChartOfAccounts.js';
+import {
+  PRECONFIGURED_COA_MAP,
+  inferParentCodeFromHierarchy,
+  detectMisplacedHierarchyAccounts
+} from './coaHierarchyHelpers.js';
 import { getCairoTodayDateKey } from './cairoTime.js';
+
+export { PRECONFIGURED_COA_MAP, inferParentCodeFromHierarchy, detectMisplacedHierarchyAccounts };
 
 async function callFinanceCallable(functionName, payload = {}) {
   try {
@@ -555,10 +562,12 @@ export function normalizeAccountAttributes(rawAcc = {}) {
   const c1 = code.charAt(0);
   const c2 = code.slice(0, 2);
 
-  // Sanitize parentCode (prevent self-parenting loops such as 20203 -> 20203)
+  // Sanitize parentCode (prevent self-parenting loops or unparented standard/prefixed child codes)
   let parentCode = String(rawAcc.parentCode ?? rawAcc.parentAccountId ?? '').trim();
   if (parentCode === code) {
-    parentCode = code.length > 3 ? code.slice(0, 3) : (code.length > 1 ? code.slice(0, 1) : '');
+    parentCode = inferParentCodeFromHierarchy(code) || (code.length > 3 ? code.slice(0, 3) : (code.length > 1 ? code.slice(0, 1) : ''));
+  } else if (!parentCode && code.length > 1) {
+    parentCode = inferParentCodeFromHierarchy(code);
   }
 
   // 1. Resolve Statement (Strictly preserve explicit 'balance_sheet' | 'income_statement')
@@ -625,7 +634,7 @@ export function normalizeAccountAttributes(rawAcc = {}) {
   if (!['operating', 'investing', 'financing', 'cash_equivalent'].includes(cashFlowCategory)) {
     if (rawAcc.subType === 'safe' || rawAcc.subType === 'bank' || c2 === '11' || code.startsWith('10201')) cashFlowCategory = 'cash_equivalent';
     else if (reportCategory === 'fixed_asset' || c2 === '15' || code.startsWith('101')) cashFlowCategory = 'investing';
-    else if (reportCategory === 'equity' || reportCategory === 'long_term_liability' || code.startsWith('201') || code.startsWith('20204')) cashFlowCategory = 'financing';
+    else if (reportCategory === 'equity' || reportCategory === 'long_term_liability' || code.startsWith('201') || code.startsWith('20204') || code.startsWith('203')) cashFlowCategory = 'financing';
     else cashFlowCategory = 'operating';
   }
 
@@ -643,12 +652,16 @@ export function normalizeAccountAttributes(rawAcc = {}) {
   }
 
   // 8. Resolve Hierarchy Level (1..5+)
+  // Accounts that belong under a parent prefix must never stay pinned at Level 1.
+  const presetMeta = PRECONFIGURED_COA_MAP.get(code);
   let level = Number(rawAcc.level);
-  if (!Number.isFinite(level) || level < 1) {
+  if (!Number.isFinite(level) || level < 1 || (parentCode && level <= 1)) {
     if (!parentCode) level = 1;
+    else if (presetMeta?.level && presetMeta.level > 1) level = presetMeta.level;
     else if (code.length <= 3) level = 2;
     else if (code.length <= 5 && !code.includes('-')) level = 3;
-    else level = 4;
+    else if (code.length <= 7 && !code.includes('-')) level = 4;
+    else level = 5;
   }
 
   // 9. Resolve Display Order
@@ -694,6 +707,17 @@ export function buildAccountHierarchyMap(accountsList = []) {
     }
   });
 
+  // Auto-link any remaining unparented/orphan child codes against live chart codes
+  byCode.forEach((acc) => {
+    if (!acc.parentCode || !byCode.has(acc.parentCode) || acc.parentCode === acc.code) {
+      const inferred = inferParentCodeFromHierarchy(acc.code, (c) => c !== acc.code && byCode.has(c));
+      if (inferred) {
+        acc.parentCode = inferred;
+        acc.parentAccountId = inferred;
+      }
+    }
+  });
+
   // Link parents & children and compute exact tree depth
   byCode.forEach((acc) => {
     const ancestors = [];
@@ -706,9 +730,9 @@ export function buildAccountHierarchyMap(accountsList = []) {
       currParent = parentObj?.parentCode || '';
     }
     acc.ancestorCodes = ancestors;
-    // Tree depth is 1 + number of existing ancestors (or explicit acc.level if parent is missing)
+    // Tree depth is 1 + number of existing ancestors (never stays L1 if ancestors exist)
     acc.treeLevel = ancestors.length > 0 ? ancestors.length + 1 : (acc.level || 1);
-    acc.level = acc.level || acc.treeLevel;
+    acc.level = ancestors.length > 0 ? acc.treeLevel : (acc.level || 1);
 
     if (acc.parentCode && byCode.has(acc.parentCode) && acc.parentCode !== acc.code) {
       byCode.get(acc.parentCode).childrenCodes.push(acc.code);
@@ -755,7 +779,7 @@ export function resolveCashTransactionPostingLegs(tx = {}, accountingLinks = {},
   };
 
   const defaultSafeCode = hasAcc('1020101') ? '1020101' : (hasAcc('10201') ? '10201' : '1110');
-  const defaultBankCode = hasAcc('1020102') ? '1020102' : (hasAcc('10201') ? '10201' : '1130');
+  const defaultBankCode = hasAcc('1020103') ? '1020103' : (hasAcc('1020102') ? '1020102' : (hasAcc('10201') ? '10201' : '1130'));
 
   const configuredSafeCode = accountingLinks?.cashSafesAccount?.primaryCode || accountingLinks?.cashSafesAccount?.code || defaultSafeCode;
   const configuredBankCode = accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || defaultBankCode;
@@ -1560,6 +1584,11 @@ export function generateAdvanceInstallmentId(parentAdvanceId, installmentNumber 
 /**
  * Posts a Cash Voucher transaction atomically into Firestore
  */
+export function isCashVoucherGlActive(vOrStatus) {
+  const st = typeof vOrStatus === 'string' ? vOrStatus : vOrStatus?.status;
+  return st === 'posted' || st === 'draft_pending_banknotes';
+}
+
 export async function postCashVoucher({
   safeId,
   type, // e.g. 'disbursement', 'collection', 'custody_issue', etc.
@@ -1584,6 +1613,7 @@ export async function postCashVoucher({
   currentUser,
   targetSafeId = null, // for inter-safe transfers
   requiresApproval = false,
+  draftMode = '', // '' | 'final_je_posted' | 'future_unposted'
   customVoucherId = null,
   ssotId = null,
   targetCustodyId = null,
@@ -1595,7 +1625,8 @@ export async function postCashVoucher({
   }
 
   const isBank = Boolean(safeId?.startsWith('BANK-'));
-  if (currency === 'EGP' && !isBank && !validateBanknoteMatch(numAmount, denominations)) {
+  const cleanDraftMode = draftMode === 'final_je_posted' || draftMode === 'future_unposted' ? draftMode : '';
+  if (currency === 'EGP' && !isBank && !cleanDraftMode && !validateBanknoteMatch(numAmount, denominations)) {
     const actualCounted = calculateBanknoteTotal(denominations);
     throw new Error(
       `إجمالي تفقيط الفئات الورقية (${actualCounted.toLocaleString()} ج.م) لا يتطابق مع إجمالي السند (${numAmount.toLocaleString()} ج.م)`
@@ -1658,6 +1689,7 @@ export async function postCashVoucher({
     currentUser: serializeActorUser(currentUser),
     targetSafeId,
     requiresApproval,
+    draftMode: cleanDraftMode,
     customVoucherId,
     ssotId,
     targetCustodyId,
@@ -1680,6 +1712,17 @@ export async function postCashVoucher({
   }
 
   return result;
+}
+
+/**
+ * Aligns banknotes and promotes a Cash Draft (`draft` or `draft_pending_banknotes`) to `posted`.
+ */
+export async function finalizeCashDraft({ voucherId, denominations = {}, currentUser }) {
+  return callFinanceCallable('financeFinalizeCashDraft', {
+    voucherId,
+    denominations,
+    currentUser: serializeActorUser(currentUser),
+  });
 }
 
 /**
@@ -2422,7 +2465,7 @@ export function resolveAccountMasterRole(accountCodeOrId, accountsMaster = [], a
 
       if (linkedCodes.includes(cleanId) || primary === cleanId || cleanId === linkConfig.role) {
         return linkConfig.subType || (
-          key === 'suppliersAccount' ? 'supplier' :
+          (key === 'suppliersAccount' || key === 'supplierAdvancesAccount') ? 'supplier' :
           (key === 'clientsAccount' || key === 'customerAdvancesAccount') ? 'client' :
           key === 'workersCustodyAccount' ? 'worker' :
           key === 'cashSafesAccount' ? 'safe' :
@@ -2434,6 +2477,7 @@ export function resolveAccountMasterRole(accountCodeOrId, accountsMaster = [], a
     }
   }
   if (cleanId === '2020205') return 'client';
+  if (cleanId === '1020407') return 'supplier';
 
   // 2. Check directly against Chart of Accounts account definition (Tab 3)
   const acc = Array.isArray(accountsMaster)
@@ -2524,6 +2568,20 @@ export const DEFAULT_ACCOUNTING_LINKS = {
     descAr: 'حسابات المراقبة لالتزامات الموردين؛ يُقيد فيها دائن بقيمة صافي الفواتير، ومدين عند سداد السندات أو المرتجعات.',
     subType: 'supplier'
   },
+  // 1.1 Supplier Advances / Prepayments (Current Asset)
+  supplierAdvancesAccount: {
+    primaryCode: '1020407',
+    linkedCodes: ['1020407'],
+    code: '1020407',
+    nameAr: 'دفعات مقدمة للموردين',
+    nameEn: 'Supplier Advances (Prepayments)',
+    masterCollection: 'suppliers',
+    role: 'supplier_advances',
+    labelAr: 'دفعات مقدمة للموردين (تحت التسوية المخزنية)',
+    labelEn: 'Supplier Advances (In-Advance Prepayments)',
+    descAr: 'أصل متداول يتتبع المبالغ المدفوعة مقدماً للموردين قبل استلام البضاعة ويُقفل مقابل أذون الاستلام من متابعة المستحقات.',
+    subType: 'supplier'
+  },
   // 2. Clients Master (Accounts Receivable)
   clientsAccount: {
     primaryCode: '1020301',
@@ -2566,18 +2624,74 @@ export const DEFAULT_ACCOUNTING_LINKS = {
     descAr: 'حساب مراقبة النقدية السائلة بالخزائن الفعلية للمصنع.',
     subType: 'safe'
   },
-  // 5. Corporate Banks Control
+  // 5. Corporate Banks Control (Current & Saving)
   corporateBanksAccount: {
-    primaryCode: '1020102',
-    linkedCodes: ['1020102'],
-    code: '1020102',
-    nameAr: 'البنوك',
-    nameEn: 'Corporate Banks',
+    primaryCode: '1020103',
+    linkedCodes: ['1020103'],
+    code: '1020103',
+    nameAr: 'النقدية بالبنوك',
+    nameEn: 'Cash at Banks (Current & Saving)',
     masterCollection: 'corporate_banks',
     role: 'corporate_banks',
-    labelAr: 'الحسابات والودائع البنكية',
-    labelEn: 'Corporate Bank Accounts',
-    descAr: 'حساب مراقبة أرصدة الحسابات الجارية والودائع بالبنوك المعتمدة.',
+    labelAr: 'الحسابات الجارية والودائع البنكية',
+    labelEn: 'Corporate Current & Saving Bank Accounts',
+    descAr: 'حساب مراقبة أرصدة الحسابات الجارية والادخارية بالبنوك (كل بنك حساب تحليلي).',
+    subType: 'bank'
+  },
+  // 5.1 Short-Term Investment Funds Control
+  investmentFundsAccount: {
+    primaryCode: '1020104',
+    linkedCodes: ['1020104'],
+    code: '1020104',
+    nameAr: 'استثمارات قصيرة الأجل — صناديق استثمار',
+    nameEn: 'Short-Term Investment Funds',
+    masterCollection: 'corporate_banks',
+    role: 'investment_funds',
+    labelAr: 'صناديق الاستثمار النقدية والقصيرة الأجل',
+    labelEn: 'Money-Market & Bank Investment Funds',
+    descAr: 'حساب مراقبة وثائق صناديق الاستثمار البنكية القصيرة الأجل (مستقل عن النقدية الجارية).',
+    subType: 'bank'
+  },
+  // 5.2 Bank Overdrafts Control
+  bankOverdraftsAccount: {
+    primaryCode: '2020401',
+    linkedCodes: ['2020401'],
+    code: '2020401',
+    nameAr: 'تسهيلات جاري مدين بنكي',
+    nameEn: 'Bank Overdrafts',
+    masterCollection: 'corporate_banks',
+    role: 'bank_overdrafts',
+    labelAr: 'تسهيلات السحب على المكشوف (جاري مدين)',
+    labelEn: 'Revolving Bank Overdraft Facilities',
+    descAr: 'حساب مراقبة تسهيلات الجاري المدين تحت الالتزامات المتداولة.',
+    subType: 'bank'
+  },
+  // 5.3 Short-Term Bank Loans Control (<= 12 Months)
+  shortTermLoansAccount: {
+    primaryCode: '2020402',
+    linkedCodes: ['2020402'],
+    code: '2020402',
+    nameAr: 'قروض بنكية قصيرة الأجل (≤ ١٢ شهراً)',
+    nameEn: 'Short-Term Bank Loans (<= 12 Months)',
+    masterCollection: 'corporate_banks',
+    role: 'short_term_loans',
+    labelAr: 'القروض والأقساط البنكية المستحقة خلال ١٢ شهراً',
+    labelEn: 'Short-Term Bank Loans (<= 12m Maturity)',
+    descAr: 'حساب مراقبة القروض والأقساط البنكية قصيرة الأجل تحت الالتزامات المتداولة.',
+    subType: 'bank'
+  },
+  // 5.4 Long-Term Bank Loans Control (> 12 Months)
+  longTermLoansAccount: {
+    primaryCode: '20301',
+    linkedCodes: ['20301'],
+    code: '20301',
+    nameAr: 'قروض بنكية طويلة الأجل (> ١٢ شهراً)',
+    nameEn: 'Long-Term Bank Loans (> 12 Months)',
+    masterCollection: 'corporate_banks',
+    role: 'long_term_loans',
+    labelAr: 'القروض البنكية طويلة الأجل (أكثر من ١٢ شهراً)',
+    labelEn: 'Long-Term Bank Loans (> 12m Maturity)',
+    descAr: 'حساب مراقبة أصل القروض والأقساط البنكية المستحقة بعد أكثر من ١٢ شهراً تحت الالتزامات غير المتداولة.',
     subType: 'bank'
   },
   // 6. Raw Materials Inventory (GRN Debit)
@@ -2833,10 +2947,16 @@ export function buildGrnJournalEntry({
   attachments = []
 }) {
   const isReturn = docType === 'return' || String(grnId).startsWith('RTN');
-  const subtotal = Number(computedTotals.subtotal) || 0;
-  const totalVat = isTaxOfficial ? (Number(computedTotals.totalVat) || 0) : 0;
-  const totalWht = isTaxOfficial ? (Number(computedTotals.totalWht) || 0) : 0;
-  const netPayable = (subtotal + totalVat - totalWht);
+  const currency = String(computedTotals.currency || 'EGP').trim().toUpperCase();
+  const exchangeRate = currency === 'EGP' ? 1 : Math.max(0.0001, Number(computedTotals.exchangeRate) || 1);
+  const landedCostTotal = Math.max(0, Math.round((Number(computedTotals.landedCostTotal) || 0) * 100) / 100);
+  const roundAmt = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
+  const baseSubtotalEgp = roundAmt((Number(computedTotals.subtotal) || 0) * exchangeRate);
+  const subtotal = roundAmt(baseSubtotalEgp + (!isReturn ? landedCostTotal : 0));
+  const totalVat = isTaxOfficial ? roundAmt((Number(computedTotals.totalVat) || 0) * exchangeRate) : 0;
+  const totalWht = isTaxOfficial ? roundAmt((Number(computedTotals.totalWht) || 0) * exchangeRate) : 0;
+  const netPayable = roundAmt(baseSubtotalEgp + totalVat - totalWht);
 
   // Helper to resolve account name
   const findName = (code, fallback) => {
@@ -2920,6 +3040,19 @@ export function buildGrnJournalEntry({
       subledgerType: 'supplier',
       notes: `صافي المستحق للمورد ${supplierName || supplierId} عن إذن ${grnId}`
     });
+
+    // 5. Credit Accrued Landed Costs (Freight / Customs Clearing) if landedCostTotal > 0
+    if (landedCostTotal > 0) {
+      lines.push({
+        accountCode: '2020199',
+        accountNameAr: findName('2020199', 'مصاريف استيراد وشحن وجمارك مستحقة'),
+        nature: 'credit',
+        debit: 0,
+        credit: landedCostTotal,
+        subledgerType: 'landed_cost',
+        notes: `رسملة تكاليف شحن/جمارك على مخزون إذن ${grnId}`
+      });
+    }
   } else {
     // Return: Reverse the legs
     // Debit Supplier for net payable
@@ -2996,6 +3129,11 @@ export function buildGrnJournalEntry({
     supplierName: supplierName || '',
     status: 'posted',
     financials: {
+      currency: 'EGP',
+      originalCurrency: currency,
+      exchangeRate,
+      landedCostTotal,
+      baseSubtotalEgp,
       subtotal,
       totalVat,
       totalWht,
@@ -3111,7 +3249,8 @@ export async function approveCashVoucher({
   voucherId,
   currentUser,
   approvalNotes = '',
-  allowOverdraft = false
+  allowOverdraft = false,
+  denominations = null
 }) {
   if (!voucherId) throw new Error('رقم السند مطلوب');
   if (!currentUser?.id) throw new Error('بيانات المستخدم المعتمِد مطلوبة');
@@ -3120,6 +3259,7 @@ export async function approveCashVoucher({
     voucherId,
     approvalNotes,
     allowOverdraft,
+    ...(denominations ? { denominations } : {}),
     currentUser: serializeActorUser(currentUser)
   });
 

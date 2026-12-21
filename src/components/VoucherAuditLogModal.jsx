@@ -73,7 +73,7 @@ export default function VoucherAuditLogModal({
   const auditLog = Array.isArray(voucher.auditLog) ? voucher.auditLog : [];
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div
         className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-3xl overflow-hidden my-auto max-h-[90vh] flex flex-col ${
           isAr ? 'text-right' : 'text-left'
@@ -425,7 +425,7 @@ export default function VoucherAuditLogModal({
                       <div className="text-[10px] text-slate-500 font-mono">{d} ج</div>
                       <div className="text-xs font-mono font-black mt-0.5">{count}</div>
                       {isNegative && (
-                        <div className="text-[9px] font-bold text-amber-800">{isAr ? 'فكة' : 'chg'}</div>
+                        <div className="text-[10px] font-bold text-amber-800">{isAr ? 'فكة' : 'chg'}</div>
                       )}
                     </div>
                   );

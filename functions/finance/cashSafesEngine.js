@@ -17,6 +17,7 @@ import {
   EGP_DENOMINATIONS,
   CASH_TRANSACTION_TYPES,
   CORPORATE_BANK_ACCOUNTS,
+  round2,
   calculateBanknoteTotal,
   validateBanknoteMatch,
   checkSufficientBanknotes,
@@ -32,6 +33,7 @@ import {
   applyClientReversalWritesInTx,
 } from "./clientReceivablesEngine.js";
 import { ensureCustomerAdvancesCoaExists } from "../sales/salesAccountingEngine.js";
+import { restoreDuesBatchTranchesInTx, ensureSupplierAdvancesCoaExists } from "./duesSettlementEngine.js";
 
 const CUSTODY_VOUCHER_TYPES = new Set([
   "custody_issue",
@@ -63,6 +65,7 @@ function validateAndComputeSafeMutation({
   isOutflow,
   isInflow,
   allowOverdraft = false,
+  skipBanknotes = false,
 }) {
   const currWallet = safeData.balances?.[currency] || {
     currentBalance: 0,
@@ -78,7 +81,7 @@ function validateAndComputeSafeMutation({
         `رصيد الخزينة الحالي (${currentBal.toLocaleString()} ${currency}) لا يكفي لصرف مبلغ (${numAmount.toLocaleString()} ${currency})`
       );
     }
-    if (currency === "EGP") {
+    if (currency === "EGP" && !skipBanknotes) {
       const denomSum = calculateBanknoteTotal(denominations);
       if (denomSum > 0) {
         const sufficiency = checkSufficientBanknotes(currentDenoms, denominations, true);
@@ -93,7 +96,7 @@ function validateAndComputeSafeMutation({
         }
       }
     }
-  } else if (isInflow && currency === "EGP") {
+  } else if (isInflow && currency === "EGP" && !skipBanknotes) {
     const sufficiency = checkSufficientBanknotes(currentDenoms, denominations, false);
     if (!sufficiency.isSufficient) {
       const detailStr = sufficiency.shortages
@@ -113,7 +116,7 @@ function validateAndComputeSafeMutation({
       : currentBal;
 
   const newDenoms = { ...currentDenoms };
-  if (currency === "EGP") {
+  if (currency === "EGP" && !skipBanknotes) {
     for (const denom of EGP_DENOMINATIONS) {
       const count = Number(denominations?.[denom]) || 0;
       const existing = Number(newDenoms[denom]) || 0;
@@ -173,7 +176,20 @@ export const financePostCashVoucher = onCall(
     }
 
     const isBank = safeId.startsWith("BANK-");
-    if (currency === "EGP" && !isBank && !validateBanknoteMatch(numAmount, denominations)) {
+    const typeConfig =
+      CASH_TRANSACTION_TYPES.find((t) => t.id === type) || CASH_TRANSACTION_TYPES[0];
+    const isOutflow = typeConfig.direction === "out";
+    const isInflow = typeConfig.direction === "in";
+
+    const rawDraftMode = String(data.draftMode || "").trim();
+    const draftMode =
+      isOutflow &&
+      !isBank &&
+      (rawDraftMode === "final_je_posted" || rawDraftMode === "future_unposted")
+        ? rawDraftMode
+        : "";
+
+    if (currency === "EGP" && !isBank && !draftMode && !validateBanknoteMatch(numAmount, denominations)) {
       const actualCounted = calculateBanknoteTotal(denominations);
       throw new HttpsError(
         "invalid-argument",
@@ -191,25 +207,47 @@ export const financePostCashVoucher = onCall(
     });
     const finalSsotId = data.ssotId || voucherId;
 
-    const typeConfig =
-      CASH_TRANSACTION_TYPES.find((t) => t.id === type) || CASH_TRANSACTION_TYPES[0];
-    const isOutflow = typeConfig.direction === "out";
-    const isInflow = typeConfig.direction === "in";
     const fiscalYear = now.getFullYear();
     const fiscalPeriod = nowIso.slice(0, 7);
 
     const db = getFirestore();
 
+    const preparedDuesBatchId = String(data.preparedDuesBatchId || "").trim();
+    const preBatchSnap = preparedDuesBatchId
+      ? await db.collection("dues_batches").doc(preparedDuesBatchId).get()
+      : null;
+    const preBatchData = preBatchSnap?.exists ? preBatchSnap.data() || null : null;
+
+    let effectiveClientAllocInput = data.clientAllocation || null;
+    if (
+      !effectiveClientAllocInput &&
+      preBatchData?.voucherKind === "client_collection" &&
+      Array.isArray(preBatchData.allocations) &&
+      preBatchData.allocations.length > 0
+    ) {
+      effectiveClientAllocInput = {
+        mode: "invoices",
+        clientId: preBatchData.clientId || subAccountId,
+        allocations: preBatchData.allocations.map((a) => ({
+          docId: a.docId,
+          amount: Number(a.amount) || 0,
+        })),
+      };
+    }
+
     const hasCustodySideEffect = Boolean(subAccountId && CUSTODY_VOUCHER_TYPES.has(type));
     const clientPrefetch =
-      type === "collection" && data.clientAllocation
+      type === "collection" && effectiveClientAllocInput
         ? await prefetchClientAllocationContext(db, {
-            ...data.clientAllocation,
-            clientId: data.clientAllocation.clientId || subAccountId,
+            ...effectiveClientAllocInput,
+            clientId: effectiveClientAllocInput.clientId || subAccountId,
           })
         : null;
     if (clientPrefetch) {
       await ensureCustomerAdvancesCoaExists(db);
+    }
+    if (mainAccount === "1020407") {
+      await ensureSupplierAdvancesCoaExists(db);
     }
 
     // Resolve COA hierarchy attributes server-side
@@ -259,7 +297,10 @@ export const financePostCashVoucher = onCall(
       currency,
       exchangeRate,
       amountInEGP: currency === "EGP" ? numAmount : numAmount * exchangeRate,
-      denominations: isBank ? {} : denominations,
+      denominations: isBank || draftMode ? {} : denominations,
+      banknotesPending: Boolean(draftMode),
+      draftKind: draftMode || null,
+      jePosted: draftMode === "future_unposted" ? false : !requiresApproval,
       mainAccount: effectiveMainAccount,
       parentAccountCode: effectiveParentAccountCode,
       mainAccountAr: isDirectClientAdvance
@@ -279,9 +320,19 @@ export const financePostCashVoucher = onCall(
       subAccountId,
       subAccountName,
       supplierAllocation: data.supplierAllocation || null,
-      clientAllocation: data.clientAllocation || null,
+      clientAllocation: effectiveClientAllocInput || null,
+      duesBatchId: preparedDuesBatchId || null,
+      allocatedAmount: 0,
+      unallocatedAmount: round2(currency === "EGP" ? numAmount : numAmount * exchangeRate),
+      settlementRefs: [],
       taxDocumentType: data.taxDocumentType || "no_document",
       taxDetails: data.taxDetails || {},
+      isTaxOfficial:
+        data.isTaxOfficial !== undefined
+          ? Boolean(data.isTaxOfficial)
+          : data.taxDocumentType === "taxable" ||
+            Boolean(data.taxDetails?.invoiceNumber) ||
+            Boolean(data.supplierAllocation?.isTaxOfficial),
       description,
       attachments,
       targetSafeId,
@@ -295,7 +346,9 @@ export const financePostCashVoucher = onCall(
 
     const resultStatus = await db.runTransaction(async (tx) => {
       const voucherRef = db.collection("cash_transactions").doc(voucherId);
-      const safeRef = !isBank ? db.collection("cash_safes").doc(safeId) : null;
+      const safeRef = isBank
+        ? db.collection("corporate_banks").doc(safeId)
+        : db.collection("cash_safes").doc(safeId);
       const targetSafeRef =
         !isBank && type === "safe_transfer" && targetSafeId
           ? db.collection("cash_safes").doc(targetSafeId)
@@ -321,6 +374,10 @@ export const financePostCashVoucher = onCall(
       const safeSnap = safeRef ? await tx.get(safeRef) : null;
       const targetSafeSnap = targetSafeRef ? await tx.get(targetSafeRef) : null;
       const custodySnap = custodyRef ? await tx.get(custodyRef) : null;
+      const preparedBatchRef = preparedDuesBatchId
+        ? db.collection("dues_batches").doc(preparedDuesBatchId)
+        : null;
+      const preparedBatchSnap = preparedBatchRef ? await tx.get(preparedBatchRef) : null;
       const clientPreRead =
         clientPrefetch && (isBank || !requiresApproval)
           ? await readClientAllocationSnapsInTx(tx, db, {
@@ -329,15 +386,49 @@ export const financePostCashVoucher = onCall(
             })
           : null;
 
+      let preparedBatchData = null;
+      if (preparedBatchRef) {
+        if (!preparedBatchSnap?.exists) {
+          throw new HttpsError("not-found", `Prepared voucher ${preparedDuesBatchId} not found.`);
+        }
+        preparedBatchData = preparedBatchSnap.data() || {};
+        if (preparedBatchData.executionStatus !== "prepared_for_treasury") {
+          throw new HttpsError(
+            "failed-precondition",
+            `Prepared voucher ${preparedDuesBatchId} is already ${preparedBatchData.executionStatus}.`
+          );
+        }
+        const expectedPartner =
+          preparedBatchData.voucherKind === "client_collection"
+            ? preparedBatchData.clientId
+            : preparedBatchData.supplierId;
+        if (expectedPartner && subAccountId && String(expectedPartner) !== String(subAccountId)) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Prepared voucher ${preparedDuesBatchId} belongs to another partner (${expectedPartner}).`
+          );
+        }
+        if (Math.abs(round2(baseVoucherFields.amountInEGP) - round2(Number(preparedBatchData.netReleaseAmount) || 0)) > 0.05) {
+          throw new HttpsError(
+            "failed-precondition",
+            `Voucher amount (${baseVoucherFields.amountInEGP}) must match Prepared Voucher net amount (${preparedBatchData.netReleaseAmount}).`
+          );
+        }
+      }
+
       if (isBank) {
-        const bankAccount = CORPORATE_BANK_ACCOUNTS.find((b) => b.id === safeId);
+        const liveBankDoc = safeSnap?.exists ? safeSnap.data() : null;
+        const bankAccount =
+          liveBankDoc || CORPORATE_BANK_ACCOUNTS.find((b) => b.id === safeId);
+        const bankDisplayAr = bankAccount?.bankNameAr || bankAccount?.accountLabel || bankAccount?.bankNameEn || safeId;
+        const bankDisplayEn = bankAccount?.bankNameEn || bankAccount?.accountLabel || bankAccount?.bankNameAr || safeId;
         const appliedClientAlloc =
           clientPrefetch && clientPreRead
             ? applyClientAllocationWritesInTx(tx, db, {
                 voucherId,
                 voucherDate,
                 safeId,
-                safeName: bankAccount?.bankNameAr || safeId,
+                safeName: bankDisplayAr,
                 amountInEGP: baseVoucherFields.amountInEGP,
                 clientId: subAccountId,
                 clientName: subAccountName,
@@ -347,12 +438,26 @@ export const financePostCashVoucher = onCall(
                 nowIso,
               })
             : null;
+        const clientAllocHasTax = Array.isArray(appliedClientAlloc?.allocations)
+          ? appliedClientAlloc.allocations.some((a) => a.docType !== "DeliveryNote")
+          : false;
+        const effectiveIsTax =
+          clientAllocHasTax ||
+          (appliedClientAlloc?.mode === "invoices" && appliedClientAlloc.allocations?.length > 0
+            ? false
+            : baseVoucherFields.isTaxOfficial);
         const voucherDoc = {
           ...baseVoucherFields,
+          isTaxOfficial: effectiveIsTax,
+          taxDocumentType: effectiveIsTax
+            ? "taxable"
+            : baseVoucherFields.taxDocumentType === "taxable" && appliedClientAlloc?.mode === "invoices"
+            ? "non_taxable"
+            : baseVoucherFields.taxDocumentType,
           clientAllocation: appliedClientAlloc || baseVoucherFields.clientAllocation || null,
           bankAccountId: safeId,
-          bankAccountNameAr: bankAccount?.bankNameAr || safeId,
-          bankAccountNameEn: bankAccount?.bankNameEn || safeId,
+          bankAccountNameAr: bankDisplayAr,
+          bankAccountNameEn: bankDisplayEn,
           isBank: true,
           status: "posted",
         };
@@ -388,12 +493,59 @@ export const financePostCashVoucher = onCall(
         return "posted";
       }
 
+      const isPreparedSupplierVoucher = Boolean(
+        preparedBatchData && preparedBatchData.voucherKind !== "client_collection"
+      );
+
+      if (draftMode === "future_unposted") {
+        const safeCurr = safeSnap?.exists
+          ? Number(safeSnap.data()?.balances?.[currency]?.currentBalance) || 0
+          : 0;
+        const futureDoc = {
+          ...baseVoucherFields,
+          allocatedAmount: 0,
+          unallocatedAmount: round2(baseVoucherFields.amountInEGP),
+          status: "draft",
+          draftKind: "future_unposted",
+          banknotesPending: true,
+          jePosted: false,
+          balanceAfter: safeCurr,
+        };
+        tx.set(voucherRef, futureDoc);
+        writeAuditLogInTx(tx, db, {
+          action: "cash_voucher_saved_draft_future",
+          module: "finance",
+          collectionName: "cash_transactions",
+          docId: voucherId,
+          actor,
+          summary: `Saved future cash draft ${voucherId} (0 GL / 0 Safe impact): ${numAmount} ${currency}`,
+          after: futureDoc,
+        });
+        return "draft";
+      }
+
       if (requiresApproval) {
         const pendingDoc = {
           ...baseVoucherFields,
+          allocatedAmount: isPreparedSupplierVoucher ? round2(baseVoucherFields.amountInEGP) : 0,
+          unallocatedAmount: isPreparedSupplierVoucher ? 0 : round2(baseVoucherFields.amountInEGP),
           status: "pending_approval",
         };
         tx.set(voucherRef, pendingDoc);
+        if (preparedBatchRef && preparedBatchData) {
+          tx.set(
+            preparedBatchRef,
+            {
+              executionStatus: "pending_execution",
+              linkedCashTxId: voucherId,
+              sourceSafeId: safeId,
+              paymentMethod: "cash",
+              sourceLabel: safeSnap?.data()?.nameAr || safeId,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
         writeAuditLogInTx(tx, db, {
           action: "cash_voucher_staged_approval",
           module: "finance",
@@ -418,9 +570,12 @@ export const financePostCashVoucher = onCall(
         denominations,
         isOutflow,
         isInflow,
+        skipBanknotes: draftMode === "final_je_posted",
       });
 
       tx.update(safeRef, buildSafeUpdatePayload(currency, newBal, newDenoms, nowIso));
+
+      const finalStatus = draftMode === "final_je_posted" ? "draft_pending_banknotes" : "posted";
 
       const safeDataObj = safeSnap.data() || {};
       const appliedClientAlloc =
@@ -440,16 +595,62 @@ export const financePostCashVoucher = onCall(
             })
           : null;
 
+      const clientAllocHasTax = Array.isArray(appliedClientAlloc?.allocations)
+        ? appliedClientAlloc.allocations.some((a) => a.docType !== "DeliveryNote")
+        : false;
+      const effectiveIsTax =
+        clientAllocHasTax ||
+        (appliedClientAlloc?.mode === "invoices" && appliedClientAlloc.allocations?.length > 0
+          ? false
+          : baseVoucherFields.isTaxOfficial);
+      const clientAllocatedEgp = appliedClientAlloc
+        ? round2(
+            Math.min(
+              baseVoucherFields.amountInEGP,
+              (Number(appliedClientAlloc.totalAllocated) || 0) +
+                (Number(appliedClientAlloc.advanceAmount) || 0)
+            )
+          )
+        : 0;
+      const totalVoucherAllocatedEgp = isPreparedSupplierVoucher
+        ? round2(baseVoucherFields.amountInEGP)
+        : clientAllocatedEgp;
       const postedDoc = {
         ...baseVoucherFields,
+        isTaxOfficial: effectiveIsTax,
+        taxDocumentType: effectiveIsTax
+          ? "taxable"
+          : baseVoucherFields.taxDocumentType === "taxable" && appliedClientAlloc?.mode === "invoices"
+          ? "non_taxable"
+          : baseVoucherFields.taxDocumentType,
         clientAllocation: appliedClientAlloc || baseVoucherFields.clientAllocation || null,
-        status: "posted",
+        allocatedAmount: totalVoucherAllocatedEgp,
+        unallocatedAmount: round2(Math.max(0, baseVoucherFields.amountInEGP - totalVoucherAllocatedEgp)),
+        status: finalStatus,
         approvedByUserId: actor.effectiveUserId,
         approvedByName: actor.effectiveUserName,
         approvedAt: nowIso,
         balanceAfter: newBal,
       };
       tx.set(voucherRef, postedDoc);
+
+      if (preparedBatchRef && preparedBatchData) {
+        tx.set(
+          preparedBatchRef,
+          {
+            executionStatus: "completed",
+            linkedCashTxId: voucherId,
+            executedCashVoucherId: voucherId,
+            sourceSafeId: safeId,
+            paymentMethod: "cash",
+            sourceLabel: safeDataObj.nameAr || safeId,
+            executedAt: nowIso,
+            executedBy: actor.effectiveUserName,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+      }
 
       if (targetSafeRef && targetSafeSnap?.exists) {
         const targetData = targetSafeSnap.data();
@@ -492,19 +693,160 @@ export const financePostCashVoucher = onCall(
       }
 
       writeAuditLogInTx(tx, db, {
-        action: "cash_voucher_posted",
+        action:
+          finalStatus === "draft_pending_banknotes"
+            ? "cash_voucher_saved_draft_final"
+            : "cash_voucher_posted",
         module: "finance",
         collectionName: "cash_transactions",
         docId: voucherId,
         actor,
-        summary: `Posted voucher ${voucherId} on ${safeId}: ${numAmount} ${currency}`,
+        summary:
+          finalStatus === "draft_pending_banknotes"
+            ? `Posted cash voucher ${voucherId} on ${safeId} pending banknote alignment: ${numAmount} ${currency}`
+            : `Posted voucher ${voucherId} on ${safeId}: ${numAmount} ${currency}`,
         after: postedDoc,
       });
 
-      return "posted";
+      return finalStatus;
     });
 
-    return { success: true, voucherId, status: resultStatus };
+    return { success: true, voucherId, status: resultStatus, draftKind: draftMode || null };
+  }
+);
+
+export const financeFinalizeCashDraft = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const voucherId = String(data.voucherId || "").trim();
+    const denominations = data.denominations || {};
+
+    if (!voucherId) {
+      throw new HttpsError("invalid-argument", "رقم المسودة مطلوب");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    const preSnap = await db.collection("cash_transactions").doc(voucherId).get();
+    if (!preSnap.exists) {
+      throw new HttpsError("not-found", "السند غير موجود");
+    }
+    const preData = preSnap.data() || {};
+    const currency = String(preData.currency || "EGP").trim() || "EGP";
+    const numAmount = Number(preData.amount) || 0;
+    const isFutureDraft = preData.status === "draft";
+    const isFinalPendingNotes = preData.status === "draft_pending_banknotes";
+    if (!isFutureDraft && !isFinalPendingNotes) {
+      throw new HttpsError(
+        "failed-precondition",
+        `لا يمكن اعتماد مطابقة الفئات لسند بحالة (${preData.status})`
+      );
+    }
+
+    if (currency === "EGP" && !validateBanknoteMatch(numAmount, denominations)) {
+      const actualCounted = calculateBanknoteTotal(denominations);
+      throw new HttpsError(
+        "invalid-argument",
+        `إجمالي تفقيط الفئات الورقية (${actualCounted.toLocaleString()} ج.م) لا يتطابق مع قيمة السند (${numAmount.toLocaleString()} ج.م)`
+      );
+    }
+
+    const res = await db.runTransaction(async (tx) => {
+      const voucherRef = db.collection("cash_transactions").doc(voucherId);
+      const voucherSnap = await tx.get(voucherRef);
+      if (!voucherSnap.exists) {
+        throw new HttpsError("not-found", "السند غير موجود");
+      }
+      const v = voucherSnap.data() || {};
+      const liveIsFuture = v.status === "draft";
+      const liveIsFinalPending = v.status === "draft_pending_banknotes";
+      if (!liveIsFuture && !liveIsFinalPending) {
+        throw new HttpsError("failed-precondition", `السند تم تحديث حالته مسبقاً (${v.status})`);
+      }
+
+      const safeRef = db.collection("cash_safes").doc(v.safeId);
+      const safeSnap = await tx.get(safeRef);
+      if (!safeSnap.exists) {
+        throw new HttpsError("not-found", `الخزينة (${v.safeId}) غير موجودة`);
+      }
+      const safeData = safeSnap.data() || {};
+      const currWallet = safeData.balances?.[currency] || { currentBalance: 0, denominations: {} };
+      const currentBal = Number(currWallet.currentBalance) || 0;
+      const currentDenoms = { ...(currWallet.denominations || {}) };
+
+      if (currency === "EGP") {
+        const sufficiency = checkSufficientBanknotes(currentDenoms, denominations, true);
+        if (!sufficiency.isSufficient) {
+          const detailStr = sufficiency.shortages
+            .map((s) => `فئة ${s.denom} ج (المطلوب: ${s.requested}، المتوفر: ${s.available})`)
+            .join("، ");
+          throw new HttpsError(
+            "failed-precondition",
+            `الفئات الورقية المتوفرة بالخزينة لا تكفي لإتمام الصرف: ${detailStr}`
+          );
+        }
+      }
+
+      const nextDenoms = { ...currentDenoms };
+      if (currency === "EGP") {
+        for (const denom of EGP_DENOMINATIONS) {
+          const count = Number(denominations?.[denom]) || 0;
+          const existing = Number(nextDenoms[denom]) || 0;
+          nextDenoms[denom] = Math.max(0, existing - count);
+        }
+      }
+
+      let finalBal = currentBal;
+      if (liveIsFuture) {
+        if (currentBal < numAmount) {
+          throw new HttpsError(
+            "failed-precondition",
+            `رصيد الخزينة الحالي (${currentBal.toLocaleString()} ${currency}) لا يكفي لصرف مبلغ (${numAmount.toLocaleString()} ${currency})`
+          );
+        }
+        finalBal = currentBal - numAmount;
+      }
+
+      tx.update(safeRef, buildSafeUpdatePayload(currency, finalBal, nextDenoms, nowIso));
+
+      const finalizePatch = {
+        status: "posted",
+        banknotesPending: false,
+        denominations: currency === "EGP" ? denominations : v.denominations || {},
+        jePosted: true,
+        banknotesAlignedAt: nowIso,
+        banknotesAlignedBy: actor.effectiveUserName,
+        updatedAt: nowIso,
+        ...(liveIsFuture
+          ? {
+              balanceAfter: finalBal,
+              approvedByUserId: actor.effectiveUserId,
+              approvedByName: actor.effectiveUserName,
+              approvedAt: nowIso,
+            }
+          : {}),
+      };
+      tx.set(voucherRef, finalizePatch, { merge: true });
+
+      writeAuditLogInTx(tx, db, {
+        action: "cash_draft_finalized",
+        module: "finance",
+        collectionName: "cash_transactions",
+        docId: voucherId,
+        actor,
+        summary: `Finalized cash draft ${voucherId} (${v.status} -> posted) with aligned banknotes`,
+        before: { status: v.status, denominations: v.denominations || {} },
+        after: finalizePatch,
+      });
+
+      return { previousStatus: v.status, balanceAfter: finalBal };
+    });
+
+    return { success: true, voucherId, status: "posted", ...res };
   }
 );
 
@@ -572,22 +914,45 @@ export const financeApproveCashVoucher = onCall(
         ? db.collection("custodies_and_advances").doc(ssotRefId)
         : null;
       const custodySnap = custodyRef ? await tx.get(custodyRef) : null;
-      const clientPreRead = clientPrefetch
-        ? await readClientAllocationSnapsInTx(tx, db, {
-            voucherId,
-            prefetch: clientPrefetch,
-          })
+      const duesBatchRef = voucherData.duesBatchId
+        ? db.collection("dues_batches").doc(voucherData.duesBatchId)
         : null;
+      const duesQueueRef = voucherData.duesBatchId
+        ? db.collection("user_actions_queue").doc(`dues_cash_payment_finalize_${voucherId}`)
+        : null;
+      const [clientPreRead, duesBatchSnap, duesQueueSnap] = await Promise.all([
+        clientPrefetch
+          ? readClientAllocationSnapsInTx(tx, db, {
+              voucherId,
+              prefetch: clientPrefetch,
+            })
+          : Promise.resolve(null),
+        duesBatchRef ? tx.get(duesBatchRef) : Promise.resolve(null),
+        duesQueueRef ? tx.get(duesQueueRef) : Promise.resolve(null),
+      ]);
 
       const currency = voucherData.currency || "EGP";
       const numAmount = Number(voucherData.amount) || 0;
       const safeDataObj = safeSnap.data() || {};
+      const storedDenomTotal = calculateBanknoteTotal(voucherData.denominations || {});
+      const incomingDenomTotal = calculateBanknoteTotal(data.denominations || {});
+      let effectiveDenominations = voucherData.denominations || {};
+      if (storedDenomTotal <= 0 && incomingDenomTotal > 0) {
+        if (currency === "EGP" && Math.abs(incomingDenomTotal - numAmount) > 0.01) {
+          throw new HttpsError(
+            "invalid-argument",
+            `إجمالي الفئات الورقية المدخلة (${incomingDenomTotal}) لا يطابق مبلغ السند (${numAmount})`
+          );
+        }
+        effectiveDenominations = data.denominations;
+      }
+
       const { newBal, newDenoms } = validateAndComputeSafeMutation({
         safeData: safeDataObj,
         safeId: voucherData.safeId,
         currency,
         numAmount,
-        denominations: voucherData.denominations || {},
+        denominations: effectiveDenominations,
         isOutflow: voucherData.direction === "out",
         isInflow: voucherData.direction === "in",
         allowOverdraft,
@@ -614,6 +979,19 @@ export const financeApproveCashVoucher = onCall(
             })
           : null;
 
+      const grossAmtEgp = round2(
+        Number(voucherData.amountInEGP) ||
+          numAmount * (Number(voucherData.exchangeRate) || 1)
+      );
+      const clientAllocatedEgp = appliedClientAlloc
+        ? round2(
+            (Number(appliedClientAlloc.totalAllocated) || 0) +
+              (Number(appliedClientAlloc.advanceAmount) || 0)
+          )
+        : 0;
+      const nextAllocatedEgp = round2(
+        Math.min(grossAmtEgp, (Number(voucherData.allocatedAmount) || 0) + clientAllocatedEgp)
+      );
       const updatePayload = {
         status: "posted",
         approvedByUserId: actor.effectiveUserId,
@@ -621,10 +999,40 @@ export const financeApproveCashVoucher = onCall(
         approvedAt: nowIso,
         balanceAfter: newBal,
         approvalNotes,
+        denominations: effectiveDenominations,
+        allocatedAmount: nextAllocatedEgp,
+        unallocatedAmount: round2(Math.max(0, grossAmtEgp - nextAllocatedEgp)),
         updatedAt: nowIso,
         ...(appliedClientAlloc ? { clientAllocation: appliedClientAlloc } : {}),
       };
       tx.update(voucherRef, updatePayload);
+
+      if (voucherData.duesBatchId && duesBatchSnap?.exists) {
+        tx.set(
+          duesBatchRef,
+          {
+            executionStatus: "completed",
+            executedCashVoucherId: voucherId,
+            executedAt: nowIso,
+            executedBy: actor.effectiveUserName,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+        if (duesQueueSnap?.exists) {
+          tx.set(
+            duesQueueRef,
+            {
+              status: "resolved",
+              resolutionOutcome: "approved",
+              resolvedAt: nowIso,
+              resolvedBy: actor.effectiveUserName,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
 
       if (hasCustodySideEffect) {
         applyCustodyLedgerUpdateInTx(tx, db, {
@@ -695,6 +1103,29 @@ export const financeRejectCashVoucher = onCall(
         );
       }
 
+      const duesBatchRef = voucherData.duesBatchId
+        ? db.collection("dues_batches").doc(voucherData.duesBatchId)
+        : null;
+      const duesQueueRef = voucherData.duesBatchId
+        ? db.collection("user_actions_queue").doc(`dues_cash_payment_finalize_${voucherId}`)
+        : null;
+      const [duesBatchSnap, duesQueueSnap] = await Promise.all([
+        duesBatchRef ? tx.get(duesBatchRef) : Promise.resolve(null),
+        duesQueueRef ? tx.get(duesQueueRef) : Promise.resolve(null),
+      ]);
+      const duesTrancheIds = duesBatchSnap?.exists
+        ? Array.from(
+            new Set(
+              (duesBatchSnap.data()?.allocatedItems || [])
+                .map((it) => it?.trancheId)
+                .filter(Boolean)
+            )
+          )
+        : [];
+      const duesSnaps = duesTrancheIds.length
+        ? await Promise.all(duesTrancheIds.map((id) => tx.get(db.collection("dues_settlements").doc(id))))
+        : [];
+
       const updateFields = {
         status: "rejected",
         rejectedByUserId: actor.effectiveUserId,
@@ -704,6 +1135,29 @@ export const financeRejectCashVoucher = onCall(
         updatedAt: nowIso,
       };
       tx.update(voucherRef, updateFields);
+      if (voucherData.duesBatchId && duesBatchSnap?.exists) {
+        restoreDuesBatchTranchesInTx(tx, db, {
+          batchSnap: duesBatchSnap,
+          duesSnaps,
+          targetStatus: "rejected",
+          reason: cleanReason,
+          actor,
+          nowIso,
+        });
+        if (duesQueueSnap?.exists) {
+          tx.set(
+            duesQueueRef,
+            {
+              status: "resolved",
+              resolutionOutcome: "rejected",
+              resolvedAt: nowIso,
+              resolvedBy: actor.effectiveUserName,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
       writeAuditLogInTx(tx, db, {
         action: "cash_voucher_rejected",
         module: "finance",
@@ -738,6 +1192,15 @@ export const financeReverseCashVoucher = onCall(
 
     const preVoucherSnap = await db.collection("cash_transactions").doc(voucherId).get();
     const preVoucherData = preVoucherSnap.exists ? preVoucherSnap.data() : null;
+    const hasExternalM2mRefs =
+      Array.isArray(preVoucherData?.settlementRefs) &&
+      preVoucherData.settlementRefs.some((r) => r && typeof r === "object" && (r.settlementId || r.supplierAllocId));
+    if (hasExternalM2mRefs && (Number(preVoucherData?.allocatedAmount) || 0) > 0.01) {
+      throw new HttpsError(
+        "failed-precondition",
+        `هذا السند مخصص منه مبلغ (${Number(preVoucherData.allocatedAmount).toFixed(2)} ج.م) في متابعة المستحقات. يجب عكس التسوية في متابعة المستحقات أولاً.`
+      );
+    }
     const clientRevPrefetch = preVoucherData
       ? await prefetchClientReversalContext(db, voucherId, preVoucherData)
       : null;
@@ -749,8 +1212,32 @@ export const financeReverseCashVoucher = onCall(
         throw new HttpsError("not-found", "السند غير موجود");
       }
       const v = voucherSnap.data();
-      if (v.status !== "posted") {
+      if (!["posted", "draft_pending_banknotes", "draft"].includes(v.status)) {
         throw new HttpsError("failed-precondition", `لا يمكن إلغاء سند بحالة (${v.status})`);
+      }
+
+      if (v.status === "draft") {
+        const cancelFields = {
+          status: "cancelled",
+          isReversed: true,
+          reversalReason: reason || "إلغاء مسودة مستقبلية",
+          reversedByUserId: actor.effectiveUserId,
+          reversedByName: actor.effectiveUserName,
+          reversedAt: nowIso,
+          updatedAt: nowIso,
+        };
+        tx.update(voucherRef, cancelFields);
+        writeAuditLogInTx(tx, db, {
+          action: "cash_draft_cancelled",
+          module: "finance",
+          collectionName: "cash_transactions",
+          docId: voucherId,
+          actor,
+          summary: `Cancelled future cash draft ${voucherId}: ${reason || "Cancelled"}`,
+          before: { status: v.status, amount: v.amount },
+          after: cancelFields,
+        });
+        return;
       }
 
       const isBank = Boolean(v.isBank || String(v.safeId || "").startsWith("BANK-"));
@@ -762,9 +1249,27 @@ export const financeReverseCashVoucher = onCall(
           throw new HttpsError("not-found", "الخزينة غير موجودة");
         }
       }
-      const clientRevPreRead = clientRevPrefetch
-        ? await readClientReversalSnapsInTx(tx, db, clientRevPrefetch)
+      const duesBatchRef = v.duesBatchId ? db.collection("dues_batches").doc(v.duesBatchId) : null;
+      const duesQueueRef = v.duesBatchId
+        ? db.collection("user_actions_queue").doc(`dues_cash_payment_finalize_${voucherId}`)
         : null;
+      const [clientRevPreRead, duesBatchSnap, duesQueueSnap] = await Promise.all([
+        clientRevPrefetch ? readClientReversalSnapsInTx(tx, db, clientRevPrefetch) : Promise.resolve(null),
+        duesBatchRef ? tx.get(duesBatchRef) : Promise.resolve(null),
+        duesQueueRef ? tx.get(duesQueueRef) : Promise.resolve(null),
+      ]);
+      const duesTrancheIds = duesBatchSnap?.exists
+        ? Array.from(
+            new Set(
+              (duesBatchSnap.data()?.allocatedItems || [])
+                .map((it) => it?.trancheId)
+                .filter(Boolean)
+            )
+          )
+        : [];
+      const duesSnaps = duesTrancheIds.length
+        ? await Promise.all(duesTrancheIds.map((id) => tx.get(db.collection("dues_settlements").doc(id))))
+        : [];
 
       if (safeRef && safeSnap) {
         const safeData = safeSnap.data();
@@ -784,7 +1289,7 @@ export const financeReverseCashVoucher = onCall(
             ? currentBal - Number(v.amount)
             : currentBal;
 
-        if (currency === "EGP" && v.denominations) {
+        if (currency === "EGP" && v.denominations && v.status !== "draft_pending_banknotes" && !v.banknotesPending) {
           for (const denom of EGP_DENOMINATIONS) {
             const count = Number(v.denominations[denom]) || 0;
             const currentCount = Number(currentDenoms[denom]) || 0;
@@ -819,6 +1324,29 @@ export const financeReverseCashVoucher = onCall(
         updatedAt: nowIso,
       };
       tx.update(voucherRef, revFields);
+      if (v.duesBatchId && duesBatchSnap?.exists) {
+        restoreDuesBatchTranchesInTx(tx, db, {
+          batchSnap: duesBatchSnap,
+          duesSnaps,
+          targetStatus: "reversed",
+          reason: reason || "عكس سند الصرف النقدي",
+          actor,
+          nowIso,
+        });
+        if (duesQueueSnap?.exists) {
+          tx.set(
+            duesQueueRef,
+            {
+              status: "resolved",
+              resolutionOutcome: "reversed",
+              resolvedAt: nowIso,
+              resolvedBy: actor.effectiveUserName,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        }
+      }
       writeAuditLogInTx(tx, db, {
         action: "cash_voucher_reversed",
         module: "finance",
@@ -901,6 +1429,9 @@ export const financeUpdateCashVoucher = onCall(
             diff[field] = { before: oldVal, after: newVal };
           }
         }
+      }
+      if (sanitizedUpdates.taxDocumentType !== undefined) {
+        sanitizedUpdates.isTaxOfficial = sanitizedUpdates.taxDocumentType === "taxable";
       }
 
       const entry = {
@@ -1459,6 +1990,8 @@ export const financeExecuteSafeCountAudit = onCall(
           typeAr: isSurplus ? "تظبيط رصيد (زيادة خزينة)" : "تظبيط رصيد (عجز خزينة)",
           direction: isSurplus ? "in" : "out",
           status: "posted",
+          isTaxOfficial: false,
+          taxDocumentType: "no_document",
           amount: absVariance,
           currency: "EGP",
           exchangeRate: 1,

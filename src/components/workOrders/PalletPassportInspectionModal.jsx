@@ -70,7 +70,7 @@ export default function PalletPassportInspectionModal({
         const staffing = Array.isArray(pallet.stepStaffing) ? pallet.stepStaffing : [];
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
               {/* Header */}
               <div className="flex justify-between items-start border-b border-slate-100 pb-3">
@@ -251,7 +251,7 @@ export default function PalletPassportInspectionModal({
                             {liquidInfo.displayStr || '—'}
                           </span>
                           {liquidInfo.source && (
-                            <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-300 font-sans">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 border border-cyan-300 font-sans">
                               {liquidInfo.source === 'explicit'
                                 ? (isAr ? 'معتمد ومحفوظ بالجواز' : 'Committed')
                                 : liquidInfo.source === 'consumed_records'
@@ -349,7 +349,7 @@ export default function PalletPassportInspectionModal({
                     {isAr ? 'لا يوجد تفصيل لخطوات الطاقم المسجلة على هذه الباليتة' : 'No step staffing details recorded.'}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pe-1">
                     {staffing.map((step) => {
                       const workersList = Array.isArray(step.workers) ? step.workers : [];
                       return (
@@ -362,7 +362,7 @@ export default function PalletPassportInspectionModal({
                               <span>{step.stepName}</span>
                             </span>
                             {step.mandatory && (
-                              <span className="text-[9px] font-bold px-1.5 py-0.2 bg-amber-50 text-amber-800 border border-amber-200 rounded">
+                              <span className="text-[10px] font-bold px-1.5 py-0.2 bg-amber-50 text-amber-800 border border-amber-200 rounded">
                                 {isAr ? 'إلزامي' : 'Req'}
                               </span>
                             )}

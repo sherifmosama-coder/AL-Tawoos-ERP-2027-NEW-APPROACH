@@ -37,7 +37,7 @@ export default function ReworkReconcileModal({
   return (
     <>
       {showReworkReconcileModal && reconcilingOrder && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div
             className="bg-white rounded-3xl max-w-5xl w-full p-5 sm:p-7 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto"
             onClick={() => setPinnedMatrixTooltip(null)}
@@ -136,7 +136,7 @@ export default function ReworkReconcileModal({
                             {/* Variant */}
                             {variations.length > 0 ? (
                               <div>
-                                <label className="text-[9px] text-slate-500 font-bold block mb-0.5">{isAr ? 'النوع / المتغير:' : 'Variant:'}</label>
+                                <label className="text-[10px] text-slate-500 font-bold block mb-0.5">{isAr ? 'النوع / المتغير:' : 'Variant:'}</label>
                                 <VariantComboBox
                                   variations={variations}
                                   value={col.variantCode || ''}
@@ -148,7 +148,7 @@ export default function ReworkReconcileModal({
                                 />
                               </div>
                             ) : col.variantCode ? (
-                              <div className="flex items-center justify-between text-[9px]">
+                              <div className="flex items-center justify-between text-[10px]">
                                 <span className="text-slate-500 font-bold">{isAr ? 'النوع:' : 'Var:'}</span>
                                 <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200 text-slate-700 font-bold">
                                   {col.variantCode}
@@ -158,7 +158,7 @@ export default function ReworkReconcileModal({
 
                             {/* LOT */}
                             <div>
-                              <label className="text-[9px] text-slate-500 font-bold block mb-0.5">{isAr ? 'رقم التشغيلة (LOT):' : 'LOT Number:'}</label>
+                              <label className="text-[10px] text-slate-500 font-bold block mb-0.5">{isAr ? 'رقم التشغيلة (LOT):' : 'LOT Number:'}</label>
                               <select
                                 value={col.lotNumber || ''}
                                 onChange={(e) => {
@@ -169,7 +169,7 @@ export default function ReworkReconcileModal({
                                     handleUpdateMatrixField(col.itemId, 'unitCost', matched.unitCost);
                                   }
                                 }}
-                                className="w-full text-[9px] p-1 bg-white border border-slate-200 rounded font-mono text-slate-800"
+                                className="w-full text-[10px] p-1 bg-white border border-slate-200 rounded font-mono text-slate-800"
                               >
                                 <option value="">{isAr ? 'FIFO (تلقائي حسب أقدم تشغيلة)' : 'FIFO (Auto Oldest Lot)'}</option>
                                 {itemLots.map((l) => (
@@ -211,6 +211,7 @@ export default function ReworkReconcileModal({
                         <div className="flex items-center justify-center gap-1">
                           <input
                             type="number"
+                            placeholder="0"
                             min="0"
                             step={col.allowFractions ? "0.001" : "1"}
                             value={col.fractionTopUpQty}
@@ -247,6 +248,7 @@ export default function ReworkReconcileModal({
                         <div className="flex items-center justify-center gap-1">
                           <input
                             type="number"
+                            placeholder="0"
                             min="0"
                             step={col.allowFractions ? "0.001" : "1"}
                             value={col.replaceDefectQty}
@@ -284,6 +286,7 @@ export default function ReworkReconcileModal({
                           <div className="flex items-center justify-center gap-1">
                             <input
                               type="number"
+                              placeholder="0"
                               min="0"
                               step={col.allowFractions ? "0.001" : "1"}
                               value={col.scrappedQty}
@@ -342,6 +345,7 @@ export default function ReworkReconcileModal({
                         <div className="flex items-center justify-center gap-1">
                           <input
                             type="number"
+                            placeholder="0"
                             min="0"
                             step={col.allowFractions ? "0.001" : "1"}
                             value={col.preservedQty}
@@ -395,7 +399,7 @@ export default function ReworkReconcileModal({
                               <button
                                 type="button"
                                 onClick={() => handleAutoBalanceMatrixRow(key)}
-                                className="block mx-auto text-[9px] font-bold text-blue-700 hover:text-blue-900 underline cursor-pointer"
+                                className="block mx-auto text-[10px] font-bold text-blue-700 hover:text-blue-900 underline cursor-pointer"
                               >
                                 {isAr ? 'موازنة تلقائية' : 'Auto-balance'}
                               </button>
@@ -536,7 +540,7 @@ export default function ReworkReconcileModal({
                       ({reconcilingOrder.plannedQtySmall} {reconcilingOrder.outputSmallUnit || 'عبوة'}) مطابق
                     </div>
                   </div>
-                  <div className="text-[9px] text-center text-blue-600 font-bold">
+                  <div className="text-[10px] text-center text-blue-600 font-bold">
                     {isAr ? '✅ منتج تام سليم' : '✅ Sound FG'}
                   </div>
                 </div>

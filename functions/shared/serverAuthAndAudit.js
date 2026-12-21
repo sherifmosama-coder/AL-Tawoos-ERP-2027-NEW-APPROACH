@@ -6,6 +6,58 @@
 import { HttpsError } from "firebase-functions/v2/https";
 import { FieldValue } from "firebase-admin/firestore";
 
+export const ALLOWED_CORS_ORIGINS = [
+  "https://al-tawoos-erp.web.app",
+  "https://al-tawoos-erp.firebaseapp.com",
+  /^http:\/\/localhost(:\d+)?$/,
+  /^http:\/\/127\.0\.0\.1(:\d+)?$/,
+];
+
+/**
+ * Evaluates whether an ERP caller has ANY of `actionKeys` for `tabId` under
+ * `system_config/permissions` (`departmentOverrides` merged with `userOverrides`),
+ * matching client 3-layer precedence and module-hide cascade.
+ */
+export function hasServerModuleAction(permsData = {}, caller = {}, tabId = "", actionKeys = []) {
+  if (!permsData || !tabId || !Array.isArray(actionKeys) || actionKeys.length === 0) {
+    return false;
+  }
+  const userId = String(caller.erpUserId || "").trim();
+  const deptIds = Array.isArray(caller.departmentIds) ? caller.departmentIds : [];
+  const deptOverrides = permsData.departmentOverrides || {};
+  const userOverrides = permsData.userOverrides || {};
+
+  const mergedModules = {};
+  const mergedActions = {};
+  for (const dId of deptIds) {
+    const dLayer = deptOverrides[dId];
+    if (!dLayer || typeof dLayer !== "object") continue;
+    if (dLayer.modules && typeof dLayer.modules === "object") {
+      Object.assign(mergedModules, dLayer.modules);
+    }
+    if (dLayer.actions && typeof dLayer.actions === "object") {
+      for (const [k, v] of Object.entries(dLayer.actions)) {
+        if (v === true) mergedActions[k] = true;
+        else if (mergedActions[k] === undefined) mergedActions[k] = v;
+      }
+    }
+  }
+
+  const uLayer = userId && userOverrides[userId] ? userOverrides[userId] : {};
+  if (uLayer.modules && typeof uLayer.modules === "object") {
+    Object.assign(mergedModules, uLayer.modules);
+  }
+  if (uLayer.actions && typeof uLayer.actions === "object") {
+    Object.assign(mergedActions, uLayer.actions);
+  }
+
+  if (mergedModules[tabId] === false) {
+    return false;
+  }
+
+  return actionKeys.some((ak) => mergedActions[`${tabId}.${ak}`] === true);
+}
+
 export function assertErpCaller(request) {
   const token = request.auth?.token || {};
   if (!request.auth?.uid || token.erpActive !== true) {

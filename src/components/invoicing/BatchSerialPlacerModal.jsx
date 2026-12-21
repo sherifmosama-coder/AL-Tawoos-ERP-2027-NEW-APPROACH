@@ -123,8 +123,7 @@ export default function BatchSerialPlacerModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    const nextSuggested = String(activeAudit?.suggestedNextSerial || 1);
-    setStartingSerialInput(nextSuggested);
+    setStartingSerialInput('');
     setFillMissingFirst(false);
     setManualSerialOverrides({});
     setDateOverrides({});
@@ -134,15 +133,6 @@ export default function BatchSerialPlacerModal({
     });
     setCheckedKeys(initialChecked);
   }, [isOpen, seqType, activeAudit?.suggestedNextSerial, eligibleSlots.length]);
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
 
   const checkedSlots = useMemo(
     () => eligibleSlots.filter((sl) => checkedKeys[sl.rowKey]),
@@ -232,6 +222,8 @@ export default function BatchSerialPlacerModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
@@ -328,13 +320,16 @@ export default function BatchSerialPlacerModal({
               </label>
               <input
                 type="number"
+                inputMode="numeric"
                 min="1"
                 dir="ltr"
+                placeholder="1"
                 value={startingSerialInput}
                 onChange={(e) => {
                   setStartingSerialInput(e.target.value);
                   setManualSerialOverrides({});
                 }}
+                placeholder={String(activeAudit?.suggestedNextSerial || 1)}
                 className="w-36 px-3 py-1.5 rounded-xl border border-slate-300 font-mono font-black text-slate-900"
               />
             </div>
@@ -470,7 +465,7 @@ export default function BatchSerialPlacerModal({
                         className="w-4 h-4 accent-indigo-600"
                       />
                       <span className="font-mono font-black text-slate-900">SO-#{sl.orderNo}</span>
-                      <span className="px-2 py-0.5 rounded-md border bg-white border-slate-200 font-bold text-[10.5px] text-slate-700">
+                      <span className="px-2 py-0.5 rounded-md border bg-white border-slate-200 font-bold text-[11px] text-slate-700">
                         {sl.docType === DOC_TYPES.PL
                           ? isAr
                             ? 'ضريبية (خاصة)'

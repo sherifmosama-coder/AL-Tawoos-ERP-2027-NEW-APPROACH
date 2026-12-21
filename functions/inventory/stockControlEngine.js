@@ -12,6 +12,14 @@ import {
   prepareSequentialCounterFromSnap,
 } from "../shared/serverAuthAndAudit.js";
 import { assertBalancedJournalEntryServer, round2 } from "../finance/financeValidators.js";
+import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
+import {
+  buildDirectRawAdjustmentJournalEntry,
+  buildRawStockCountBatchJournalEntry,
+  buildSparePartsConsumptionJournalEntry,
+  buildFloorCleanoutJournalEntry,
+  buildFaultyFgScrapJournalEntry,
+} from "./stockAdjustmentHelpers.js";
 import { reconcilePendingStockDispatchesCore } from "../sales/truckDispatchEngine.js";
 
 export const inventoryCreateStockTransfer = onCall(
@@ -231,11 +239,42 @@ export const inventoryExecuteFloorCleanout = onCall(
 
     await db.runTransaction(async (tx) => {
       const vesselRef = db.collection("floor_liquid_vessels").doc(materialCode);
-      const vesselSnap = await tx.get(vesselRef);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const itemRef = db.collection("items").doc(materialCode);
+      const [vesselSnap, linksSnap, itemSnap] = await Promise.all([
+        tx.get(vesselRef),
+        tx.get(linksRef),
+        tx.get(itemRef),
+      ]);
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+      const itemData = itemSnap.exists ? itemSnap.data() : {};
       const vesselData = vesselSnap.exists ? vesselSnap.data() : {};
       const existingHistory = Array.isArray(vesselData.historyTanks)
         ? vesselData.historyTanks
         : [];
+      const fallbackTankCost =
+        Number(data.unitCost || 0) ||
+        Number(vesselData.activeTanks?.find((t) => Number(t?.unitCost) > 0)?.unitCost || 0) ||
+        Number(itemData.openingUnitCost || itemData.unitCost || 0);
+
+      const cleanoutJe = buildFloorCleanoutJournalEntry({
+        cleanoutId: trnId || `${materialCode}-${Date.now()}`,
+        materialCode,
+        materialNameAr: itemData.nameAr || vesselData.materialNameAr || materialCode,
+        retiredActiveTanks:
+          retiredActiveTanks.length > 0
+            ? retiredActiveTanks
+            : Array.isArray(vesselData.activeTanks)
+            ? vesselData.activeTanks
+            : [],
+        scrappedVolume: scrappedVol,
+        flushedVolume: flushedVol,
+        fallbackUnitCost: fallbackTankCost,
+        reason: data.reason || "CIP Cleanout",
+        accountingLinks,
+        actorName: actor.effectiveUserName,
+        nowIso,
+      });
 
       if (trnId && transferDoc) {
         tx.set(db.collection("stock_transfers").doc(trnId), {
@@ -244,6 +283,11 @@ export const inventoryExecuteFloorCleanout = onCall(
           createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
+      }
+
+      if (cleanoutJe) {
+        assertBalancedJournalEntryServer(cleanoutJe);
+        tx.set(db.collection("journal_entries").doc(cleanoutJe.id), cleanoutJe);
       }
 
       tx.set(
@@ -261,6 +305,7 @@ export const inventoryExecuteFloorCleanout = onCall(
           lastCleanoutFlushedVolume: flushedVol,
           lastCleanoutScrapWarehouseId: scrappedVol > 0 ? data.targetWarehouseId || null : null,
           lastCleanoutTransferDocId: trnId,
+          lastCleanoutJeId: cleanoutJe?.id || null,
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
@@ -272,8 +317,8 @@ export const inventoryExecuteFloorCleanout = onCall(
         collectionName: "floor_liquid_vessels",
         docId: materialCode,
         actor,
-        summary: `CIP Cleanout ${materialCode}: scrapped=${scrappedVol}L, flushed=${flushedVol}L`,
-        after: { trnId, scrappedVol, flushedVol },
+        summary: `CIP Cleanout ${materialCode}: scrapped=${scrappedVol}L, flushed=${flushedVol}L${cleanoutJe ? ` (GL ${cleanoutJe.id})` : ""}`,
+        after: { trnId, scrappedVol, flushedVol, jeId: cleanoutJe?.id || null },
       });
     });
 
@@ -299,23 +344,46 @@ export const inventoryPostDirectStockAdjustment = onCall(
     const affectSupplierBalance = Boolean(data.affectSupplierBalance);
     const supplierId = String(data.supplierId || "").trim();
     const financialImpact = Number(data.financialImpact) || 0;
+    const nowIso = new Date().toISOString();
 
     await db.runTransaction(async (tx) => {
       const receiptRef = db.collection("goods_receipts").doc(adjId);
-      const existingSnap = await tx.get(receiptRef);
-      if (existingSnap.exists) {
-        throw new HttpsError("already-exists", `Adjustment ${adjId} already exists.`);
-      }
-
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const jeRef = db.collection("journal_entries").doc(`JE-RADJ-${adjId}`);
       const supRef =
         affectSupplierBalance && supplierId
           ? db.collection("suppliers").doc(supplierId)
           : null;
-      const supSnap = supRef ? await tx.get(supRef) : null;
+
+      const [existingSnap, linksSnap, jeSnap, supSnap] = await Promise.all([
+        tx.get(receiptRef),
+        tx.get(linksRef),
+        tx.get(jeRef),
+        supRef ? tx.get(supRef) : Promise.resolve(null),
+      ]);
+      if (existingSnap.exists) {
+        throw new HttpsError("already-exists", `Adjustment ${adjId} already exists.`);
+      }
+
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+      const adjJePayload = !jeSnap.exists
+        ? buildDirectRawAdjustmentJournalEntry({
+            adjId,
+            receiptPayload,
+            ledgerPayload,
+            financialImpact,
+            affectSupplierBalance,
+            supplierId,
+            accountingLinks,
+            actorName: actor.effectiveUserName,
+            nowIso,
+          })
+        : null;
 
       tx.set(receiptRef, {
         ...receiptPayload,
         id: adjId,
+        jeId: adjJePayload?.id || "",
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -325,6 +393,11 @@ export const inventoryPostDirectStockAdjustment = onCall(
         grnId: adjId,
         timestamp: FieldValue.serverTimestamp(),
       });
+
+      if (adjJePayload) {
+        assertBalancedJournalEntryServer(adjJePayload);
+        tx.set(jeRef, adjJePayload);
+      }
 
       if (supSnap?.exists && financialImpact !== 0) {
         const currentBal = Number(supSnap.data()?.currentBalance || 0);
@@ -345,11 +418,12 @@ export const inventoryPostDirectStockAdjustment = onCall(
         collectionName: "goods_receipts",
         docId: adjId,
         actor,
-        summary: `Direct stock adjustment ${adjId}: variance=${ledgerPayload.variance || 0}`,
+        summary: `Direct stock adjustment ${adjId}: variance=${ledgerPayload.variance || 0}${adjJePayload ? ` (GL ${adjJePayload.id})` : ""}`,
         after: {
           itemId: ledgerPayload.itemId,
           variance: ledgerPayload.variance || 0,
           affectSupplierBalance,
+          jeId: adjJePayload?.id || null,
         },
       });
     });
@@ -387,16 +461,23 @@ export const inventoryApproveStockCountLines = onCall(
 
     const nextStatus = await db.runTransaction(async (tx) => {
       const sessionRef = db.collection("stock_counts").doc(sessionId);
-      const sessionSnap = await tx.get(sessionRef);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const [sessionSnap, linksSnap] = await Promise.all([
+        tx.get(sessionRef),
+        tx.get(linksRef),
+      ]);
       if (!sessionSnap.exists) {
         throw new HttpsError("not-found", `Stock count session ${sessionId} not found.`);
       }
 
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
       const session = sessionSnap.data();
       const updatedLines = Array.isArray(session.lines)
         ? session.lines.map((l) => ({ ...l }))
         : [];
       let approvedNow = 0;
+      let surplusTotal = 0;
+      let shortageTotal = 0;
 
       for (const idx of indicesToApprove) {
         const line = updatedLines[idx];
@@ -413,6 +494,9 @@ export const inventoryApproveStockCountLines = onCall(
           const adjId = `ADJ-${todayCompact}-${session.id}-${line.lotNumber}`;
           const isSurplus = variance > 0;
           const varianceAbs = Math.abs(variance);
+          const lineImpact = round2(varianceAbs * (Number(line.unitCost) || 0));
+          if (isSurplus) surplusTotal = round2(surplusTotal + lineImpact);
+          else shortageTotal = round2(shortageTotal + lineImpact);
 
           tx.set(db.collection("goods_receipts").doc(adjId), {
             id: adjId,
@@ -487,6 +571,22 @@ export const inventoryApproveStockCountLines = onCall(
       const anyApproved = updatedLines.some((l) => l.status === "approved");
       const finalStatus = allApproved ? "done" : anyApproved ? "under-review" : session.status;
 
+      const rawCountJe = buildRawStockCountBatchJournalEntry({
+        sessionId,
+        todayCompact,
+        todayStr,
+        surplusTotal,
+        shortageTotal,
+        approvedCount: approvedNow,
+        accountingLinks,
+        actorName: actor.effectiveUserName,
+        nowIso,
+      });
+      if (rawCountJe) {
+        assertBalancedJournalEntryServer(rawCountJe);
+        tx.set(db.collection("journal_entries").doc(rawCountJe.id), rawCountJe);
+      }
+
       const approveLog = {
         action: "lines_approved",
         userName: actor.effectiveUserName,
@@ -495,6 +595,7 @@ export const inventoryApproveStockCountLines = onCall(
         noteEn: `Approved and reconciled (${approvedNow}) inventory line(s)`,
         approvedCount: approvedNow,
         allCompleted: allApproved,
+        jeId: rawCountJe?.id || null,
       };
 
       tx.set(
@@ -502,6 +603,7 @@ export const inventoryApproveStockCountLines = onCall(
         {
           lines: updatedLines,
           status: finalStatus,
+          ...(rawCountJe ? { lastVarianceJeId: rawCountJe.id } : {}),
           auditLogs: [...(Array.isArray(session.auditLogs) ? session.auditLogs : []), approveLog],
           updatedAt: FieldValue.serverTimestamp(),
         },
@@ -514,8 +616,8 @@ export const inventoryApproveStockCountLines = onCall(
         collectionName: "stock_counts",
         docId: sessionId,
         actor,
-        summary: `Reconciled ${approvedNow} line(s) on Stock Count ${sessionId} -> ${finalStatus}`,
-        after: { status: finalStatus, approvedNow },
+        summary: `Reconciled ${approvedNow} line(s) on Stock Count ${sessionId} -> ${finalStatus}${rawCountJe ? ` (GL ${rawCountJe.id})` : ""}`,
+        after: { status: finalStatus, approvedNow, jeId: rawCountJe?.id || null },
       });
 
       return finalStatus;
@@ -537,12 +639,50 @@ export const inventoryPostSparePartsConsumption = onCall(
     }
 
     const db = getFirestore();
-    const todayCompact = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const nowIso = new Date().toISOString();
+    const todayCompact = nowIso.slice(0, 10).replace(/-/g, "");
     const counterId = `spare_parts_${todayCompact}`;
+
+    const needsServerCostLookup = lines.some((l) => !(Number(l?.unitCost) > 0));
+    const serverCostMap = {};
+    if (needsServerCostLookup) {
+      const [itemsSnap, grnsSnap] = await Promise.all([
+        db.collection("items").get(),
+        db.collection("goods_receipts").get(),
+      ]);
+      itemsSnap.docs.forEach((d) => {
+        const it = d.data() || {};
+        const uc = Number(it.openingUnitCost || it.unitCost || 0);
+        if (uc > 0) serverCostMap[d.id] = uc;
+        (Array.isArray(it.variations) ? it.variations : []).forEach((v) => {
+          const vUc = Number(v?.openingUnitCost || uc || 0);
+          if (v?.variantCode && vUc > 0) serverCostMap[v.variantCode] = vUc;
+        });
+      });
+      const grnsSorted = grnsSnap.docs
+        .map((d) => d.data() || {})
+        .filter((g) => !["cancelled", "rejected", "reversed"].includes(String(g.status || "").toLowerCase()) && g.docType !== "return")
+        .sort((a, b) => String(b.receiptDate || "").localeCompare(String(a.receiptDate || "")));
+      grnsSorted.forEach((g) => {
+        (Array.isArray(g.lines) ? g.lines : []).forEach((ln) => {
+          const p = Number(ln?.unitPrice || 0);
+          if (p <= 0) return;
+          const vKey = ln.variantCode || ln.code || "";
+          const iKey = ln.itemId || "";
+          if (vKey && serverCostMap[vKey] === undefined) serverCostMap[vKey] = p;
+          if (iKey && serverCostMap[iKey] === undefined) serverCostMap[iKey] = p;
+        });
+      });
+    }
 
     const voucherId = await db.runTransaction(async (tx) => {
       const counterRef = db.collection("system_counters").doc(counterId);
-      const counterSnap = await tx.get(counterRef);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const [counterSnap, linksSnap] = await Promise.all([
+        tx.get(counterRef),
+        tx.get(linksRef),
+      ]);
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
       const counter = prepareSequentialCounterFromSnap(
         counterSnap,
         counterRef,
@@ -557,6 +697,10 @@ export const inventoryPostSparePartsConsumption = onCall(
         if (!line.itemId || qty <= 0) {
           throw new HttpsError("invalid-argument", `Invalid spare parts line #${lIdx + 1}.`);
         }
+        const resolvedUnitCost =
+          Number(line.unitCost) > 0
+            ? Number(line.unitCost)
+            : Number(serverCostMap[line.variantCode || ""] || serverCostMap[line.itemId] || 0);
         const lineLotNo = `XISS-LOT-${vId}-${String(lIdx + 1).padStart(2, "0")}`;
         tx.set(db.collection("stock_ledger").doc(), {
           grnId: vId,
@@ -571,9 +715,11 @@ export const inventoryPostSparePartsConsumption = onCall(
           materialNameEn: line.materialNameEn || "",
           qty: -qty,
           unit: line.unit || "قطعة",
+          unitPrice: resolvedUnitCost,
+          financialImpact: -round2(qty * resolvedUnitCost),
           warehouse: line.targetWarehouse || "",
           purpose: String(line.notes || "").trim(),
-          receiptDate: line.issueDate || new Date().toISOString().slice(0, 10),
+          receiptDate: line.issueDate || nowIso.slice(0, 10),
           receivedBy: actor.effectiveUserName,
           timestamp: FieldValue.serverTimestamp(),
         });
@@ -587,17 +733,33 @@ export const inventoryPostSparePartsConsumption = onCall(
           materialNameEn: line.materialNameEn || "",
           targetWarehouse: line.targetWarehouse || "",
           qty,
+          unitCost: resolvedUnitCost,
+          totalCost: round2(qty * resolvedUnitCost),
           unit: line.unit || "قطعة",
           notes: String(line.notes || "").trim(),
-          issueDate: line.issueDate || new Date().toISOString().slice(0, 10),
+          issueDate: line.issueDate || nowIso.slice(0, 10),
         });
       });
+
+      const xissJe = buildSparePartsConsumptionJournalEntry({
+        voucherId: vId,
+        processedLines,
+        accountingLinks,
+        actorName: actor.effectiveUserName,
+        nowIso,
+      });
+      if (xissJe) {
+        assertBalancedJournalEntryServer(xissJe);
+        tx.set(db.collection("journal_entries").doc(xissJe.id), xissJe);
+      }
 
       tx.set(db.collection("spare_parts_issues").doc(vId), {
         id: vId,
         voucherNumber: vId,
         status: "completed",
         linesCount: processedLines.length,
+        totalCost: xissJe?.totalDebit || 0,
+        jeId: xissJe?.id || null,
         lines: processedLines,
         issuedBy: {
           uid: actor.effectiveUserId,
@@ -616,8 +778,8 @@ export const inventoryPostSparePartsConsumption = onCall(
         collectionName: "spare_parts_issues",
         docId: vId,
         actor,
-        summary: `Issued Spare Parts Voucher ${vId} (${processedLines.length} lines)`,
-        after: { linesCount: processedLines.length },
+        summary: `Issued Spare Parts Voucher ${vId} (${processedLines.length} lines)${xissJe ? ` (GL ${xissJe.id})` : ""}`,
+        after: { linesCount: processedLines.length, jeId: xissJe?.id || null },
       });
 
       return vId;
@@ -644,13 +806,34 @@ export const inventoryCancelSparePartsConsumption = onCall(
 
     await db.runTransaction(async (tx) => {
       const voucherRef = db.collection("spare_parts_issues").doc(voucherId);
-      const voucherSnap = await tx.get(voucherRef);
+      const xissJeRef = db.collection("journal_entries").doc(`JE-XISS-${voucherId}`);
+      const xissRevRef = db.collection("journal_entries").doc(`JE-REV-XISS-${voucherId}`);
+      const [voucherSnap, xissJeSnap, xissRevSnap] = await Promise.all([
+        tx.get(voucherRef),
+        tx.get(xissJeRef),
+        tx.get(xissRevRef),
+      ]);
       if (!voucherSnap.exists) {
         throw new HttpsError("not-found", `Voucher ${voucherId} not found.`);
       }
       const voucher = voucherSnap.data();
       if (voucher.status === "cancelled") {
         throw new HttpsError("failed-precondition", `Voucher ${voucherId} is already cancelled.`);
+      }
+
+      if (xissJeSnap.exists && !xissRevSnap.exists && xissJeSnap.data()?.status !== "reversed") {
+        const revXiss = buildServerReversalJournalEntry(
+          { id: xissJeSnap.id, ...xissJeSnap.data() },
+          `إلغاء إذن صرف قطع غيار ${voucherId}`,
+          actor.effectiveUserName
+        );
+        if (revXiss) {
+          revXiss.id = `JE-REV-XISS-${voucherId}`;
+          revXiss.entryNumber = revXiss.id;
+          revXiss.sourceDocType = "spare_parts_issue_reversal";
+          assertBalancedJournalEntryServer(revXiss);
+          tx.set(xissRevRef, revXiss);
+        }
       }
 
       for (const line of voucher.lines || []) {
@@ -1043,5 +1226,139 @@ export const inventoryAcceptFgTransfer = onCall(
     });
 
     return { success: true, transferId, ...txResult, autoReconcile };
+  }
+);
+
+export const inventoryResolveFaultyFgReturn = onCall(
+  { region: "me-central1", cors: true, maxInstances: 10 },
+  async (request) => {
+    const caller = assertErpCaller(request);
+    const data = request.data || {};
+    const actor = resolveActorIdentity(caller, data.currentUser);
+    const voucherId = String(data.voucherId || "").trim();
+    const resolutionType = String(data.resolutionType || "").trim(); // 'reworked' | 'scrapped'
+    const notes = String(data.notes || "").trim();
+
+    if (!voucherId || !["reworked", "scrapped"].includes(resolutionType)) {
+      throw new HttpsError("invalid-argument", "Valid voucherId and resolutionType ('reworked' | 'scrapped') are required.");
+    }
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+
+    await db.runTransaction(async (tx) => {
+      const voucherRef = db.collection("faulty_fg_returns").doc(voucherId);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const scrapJeRef = db.collection("journal_entries").doc(`JE-FLT-SCRAP-${voucherId}`);
+
+      const [voucherSnap, linksSnap, scrapJeSnap, prodsSnap, palletsSnap] = await Promise.all([
+        tx.get(voucherRef),
+        tx.get(linksRef),
+        tx.get(scrapJeRef),
+        resolutionType === "scrapped" ? tx.get(db.collection("finished_products")) : Promise.resolve(null),
+        resolutionType === "scrapped" ? tx.get(db.collection("staged_floor_pallets")) : Promise.resolve(null),
+      ]);
+
+      if (!voucherSnap.exists) {
+        throw new HttpsError("not-found", `Faulty FG voucher ${voucherId} not found.`);
+      }
+
+      const voucher = voucherSnap.data() || {};
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
+
+      let resolvedCostTotal = 0;
+      if (resolutionType === "scrapped" && voucher.sourceType === "fg_warehouse") {
+        const palletCostMap = {};
+        const prodCostMap = {};
+        if (palletsSnap) {
+          palletsSnap.docs.forEach((pDoc) => {
+            const p = pDoc.data() || {};
+            const c = Number(p.costPerLarge || 0);
+            if (c > 0) {
+              palletCostMap[pDoc.id] = c;
+              const sku = String(p.finishedProductId || p.productCode || "").trim();
+              if (sku && !prodCostMap[sku]) prodCostMap[sku] = c;
+            }
+          });
+        }
+        if (prodsSnap) {
+          prodsSnap.docs.forEach((prDoc) => {
+            const pr = prDoc.data() || {};
+            const code = String(pr.code || prDoc.id || "").trim();
+            (Array.isArray(pr.packagingOptions) ? pr.packagingOptions : []).forEach((opt) => {
+              const oc = Number(opt?.openingCostPerLarge || 0);
+              if (oc > 0 && code) {
+                prodCostMap[`${code}::${opt?.suffix || "A"}`] = prodCostMap[`${code}::${opt?.suffix || "A"}`] || oc;
+                if (!prodCostMap[code]) prodCostMap[code] = oc;
+              }
+            });
+          });
+        }
+
+        const items = Array.isArray(voucher.items) && voucher.items.length > 0 ? voucher.items : [voucher];
+        items.forEach((it) => {
+          const sku = String(it?.finishedProductId || it?.productCode || "").trim();
+          const sfx = String(it?.packagingOptionSuffix || it?.optionSuffix || "A").trim();
+          const ratio = Math.max(1, Number(it?.packagingRatio || 1));
+          const qtyL = Number(it?.qtyLarge || 0) > 0 ? Number(it.qtyLarge) : Number(it?.qtySmall || 0) / ratio;
+          const uc =
+            Number(it?.costPerLarge || it?.unitCost || 0) ||
+            Number(it?.palletId ? palletCostMap[it.palletId] : 0) ||
+            Number(prodCostMap[`${sku}::${sfx}`] || prodCostMap[sku] || 0);
+          if (qtyL > 0 && uc > 0) {
+            resolvedCostTotal = round2(resolvedCostTotal + round2(qtyL * uc));
+          }
+        });
+      }
+
+      const scrapJe =
+        resolutionType === "scrapped" && !scrapJeSnap.exists
+          ? buildFaultyFgScrapJournalEntry({
+              voucherId,
+              voucher,
+              resolvedCostTotal,
+              accountingLinks,
+              actorName: actor.effectiveUserName,
+              nowIso,
+            })
+          : null;
+
+      if (scrapJe) {
+        assertBalancedJournalEntryServer(scrapJe);
+        tx.set(scrapJeRef, scrapJe);
+      }
+
+      tx.set(
+        voucherRef,
+        {
+          status: resolutionType,
+          ...(scrapJe ? { scrapJeId: scrapJe.id } : {}),
+          resolution: {
+            type: resolutionType,
+            resolvedBy: {
+              userId: actor.effectiveUserId,
+              userName: actor.effectiveUserName,
+            },
+            resolvedAt: nowIso,
+            notes,
+          },
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      writeAuditLogInTx(tx, db, {
+        action: `resolve_faulty_fg_${resolutionType}`,
+        module: "inventory",
+        collectionName: "faulty_fg_returns",
+        docId: voucherId,
+        actor,
+        summary: `Resolved Faulty FG Voucher ${voucherId} as ${resolutionType}${scrapJe ? ` (GL ${scrapJe.id})` : ""}`,
+        before: { status: voucher.status || "pending" },
+        after: { status: resolutionType, jeId: scrapJe?.id || null },
+      });
+    });
+
+    return { success: true, voucherId, status: resolutionType };
   }
 );

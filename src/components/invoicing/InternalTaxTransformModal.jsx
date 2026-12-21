@@ -23,8 +23,7 @@ import {
 } from '../../utils/salesInvoicingEngine';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { formatDateKey } from '../../utils/pricingEngine';
-
-const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+import { round2 } from '../../utils/numberUtils';
 
 export default function InternalTaxTransformModal({
   isOpen,
@@ -203,7 +202,7 @@ export default function InternalTaxTransformModal({
   const updateSliceLine = (sIdx, productId, field, rawVal) => {
     const base = packResult.baseLines.find((b) => b.productId === productId);
     const maxVal = field === 'qty' ? Number(base?.maxQty || 0) : Number(base?.maxBonus || 0);
-    const val = Math.max(0, Math.min(maxVal, Math.floor(Number(rawVal) || 0)));
+    const val = rawVal === '' ? '' : Math.max(0, Math.min(maxVal, Math.floor(Number(rawVal) || 0)));
 
     setSlices((prev) =>
       prev.map((sl, idx) =>
@@ -257,6 +256,8 @@ export default function InternalTaxTransformModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4`}
       onClick={onClose}
     >
@@ -285,7 +286,7 @@ export default function InternalTaxTransformModal({
                     ? `تحويل ضريبي داخلي #${order.serial || order.id}`
                     : `Tax Transformation #${order.serial || order.id}`}
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[10.5px] font-bold text-indigo-800">
+                <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[11px] font-bold text-indigo-800">
                   {isAr
                     ? `شامل 14% • حد ${capEgp.toLocaleString()} ج.م`
                     : `14% Incl • ≤${capEgp.toLocaleString()} EGP`}
@@ -578,7 +579,7 @@ export default function InternalTaxTransformModal({
                         >
                           {sliceGrand.toLocaleString('en-US', { minimumFractionDigits: 2 })} EGP
                           {cashSales && (
-                            <span className="text-[10.5px] font-bold text-slate-500 ms-1">
+                            <span className="text-[11px] font-bold text-slate-500 ms-1">
                               / {capEgp.toLocaleString()} ({pct}%)
                             </span>
                           )}
@@ -699,10 +700,12 @@ export default function InternalTaxTransformModal({
                               <td className="py-1.5 px-2 text-center">
                                 <input
                                   type="number"
+                                  inputMode="numeric"
                                   min={0}
                                   max={base?.maxQty || 0}
                                   disabled={Boolean(committed) || mode === 'full'}
-                                  value={slLine.qty}
+                                  value={slLine.qty === 0 || slLine.qty === '' || slLine.qty === undefined ? '' : slLine.qty}
+                                  placeholder="0"
                                   onChange={(e) =>
                                     updateSliceLine(sIdx, slLine.productId, 'qty', e.target.value)
                                   }
@@ -712,10 +715,12 @@ export default function InternalTaxTransformModal({
                               <td className="py-1.5 px-2 text-center">
                                 <input
                                   type="number"
+                                  inputMode="numeric"
                                   min={0}
                                   max={base?.maxBonus || 0}
                                   disabled={Boolean(committed) || mode === 'full' || Number(base?.maxBonus || 0) === 0}
-                                  value={slLine.bonus}
+                                  value={slLine.bonus === 0 || slLine.bonus === '' || slLine.bonus === undefined ? '' : slLine.bonus}
+                                  placeholder="0"
                                   onChange={(e) =>
                                     updateSliceLine(sIdx, slLine.productId, 'bonus', e.target.value)
                                   }

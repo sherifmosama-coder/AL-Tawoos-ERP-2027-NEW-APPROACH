@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { db } from '../../firebase';
+import PeacockLoader from '../PeacockLoader';
 
 function formatAuditTimestamp(ts, isAr) {
   if (!ts) return '—';
@@ -358,6 +359,8 @@ export default function InvoiceAuditTrailModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5`}
       onClick={onClose}
     >
@@ -421,10 +424,7 @@ export default function InvoiceAuditTrailModal({
           </div>
 
           {loadingLogs && (
-            <span className="text-[11px] font-bold text-indigo-600 inline-flex items-center gap-1">
-              <RefreshCw className="w-3 h-3 animate-spin" />
-              <span>{isAr ? 'جاري تحميل السجل...' : 'Syncing server logs...'}</span>
-            </span>
+            <PeacockLoader size="xxs" inline text={isAr ? 'جاري تحميل السجل...' : 'Syncing server logs...'} />
           )}
         </div>
 
@@ -451,7 +451,7 @@ export default function InvoiceAuditTrailModal({
                         <span className="font-black text-xs text-slate-900">
                           {isAr ? ev.titleAr : ev.titleEn}
                         </span>
-                        <span className="inline-flex items-center gap-1 text-[10.5px] font-mono text-slate-500">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500">
                           <Clock className="w-3 h-3" />
                           <span>{formatAuditTimestamp(ev.ts, isAr)}</span>
                         </span>
@@ -464,7 +464,7 @@ export default function InvoiceAuditTrailModal({
                       )}
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                        <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-slate-600">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600">
                           <User className="w-3 h-3 text-slate-400" />
                           <span>{ev.actor}</span>
                         </span>

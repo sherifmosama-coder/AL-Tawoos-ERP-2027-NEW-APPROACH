@@ -3,9 +3,9 @@
  * Compatible with both browser hooks and Node.js verification tests.
  */
 
-export const PRESENCE_HEARTBEAT_MS = 45 * 1000; // 45s heartbeat
-export const PRESENCE_IDLE_MS = 3 * 60 * 1000; // 3m user inactivity -> idle
-export const PRESENCE_STALE_MS = 2 * 60 * 1000; // 2m without heartbeat -> offline
+export const PRESENCE_HEARTBEAT_MS = 45 * 1000; // Legacy constant kept for test compatibility
+export const PRESENCE_IDLE_MS = 10 * 60 * 1000;
+export const PRESENCE_STALE_MS = 30 * 60 * 1000; // 30m check-in window when polled manually
 
 const SPECIAL_TAB_LABELS = {
   landing: { ar: 'الشاشة الرئيسية', en: 'Home' },

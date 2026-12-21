@@ -26,6 +26,7 @@ import {
   aggregateSalesOrderTotals,
   allocateIntegersProportionally
 } from '../utils/salesOrderUtils';
+import LoadCapacityGauge from './shared/LoadCapacityGauge.jsx';
 
 /**
  * Interactive Order Splitting Matrix Modal
@@ -157,14 +158,6 @@ export default function OrderSplitModal({
     ]);
   }, [isOpen, order, sortedExistingChildren]);
 
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === 'Escape' && isOpen && !isSaving) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, isSaving, onClose]);
-
   // Row target totals & alignment check
   const rowStats = useMemo(() => {
     return lines.map((line, lineIdx) => {
@@ -204,8 +197,10 @@ export default function OrderSplitModal({
       });
 
       const veh = vehicles.find((v) => v.id === col.vehicleId) || null;
+      const minCapKg = Number(veh?.minCapacityKg) || 0;
+      const optCapKg = Number(veh?.optimumCapacityKg) || 0;
       const maxCapKg = Number(veh?.maxCapacityKg) || 0;
-      const pct = maxCapKg > 0 ? Math.min(130, Math.round((totalWeightKg / maxCapKg) * 100)) : 0;
+      const pct = maxCapKg > 0 ? Math.round((totalWeightKg / maxCapKg) * 100) : 0;
       const isOverweight = maxCapKg > 0 && totalWeightKg > maxCapKg;
       const isNearCapacity = maxCapKg > 0 && !isOverweight && pct >= 85;
 
@@ -214,6 +209,8 @@ export default function OrderSplitModal({
         totalCartons,
         totalWeightKg,
         veh,
+        minCapKg,
+        optCapKg,
         maxCapKg,
         pct,
         isOverweight,
@@ -264,7 +261,7 @@ export default function OrderSplitModal({
 
   const handleCellChange = (colIdx, lineIdx, rawVal) => {
     if (columns[colIdx]?.isLocked) return;
-    const num = Math.max(0, parseInt(rawVal, 10) || 0);
+    const num = rawVal === '' ? '' : Math.max(0, parseInt(rawVal, 10) || 0);
     setColumns((prev) =>
       prev.map((col, idx) =>
         idx === colIdx
@@ -758,7 +755,7 @@ export default function OrderSplitModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-sans">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-sans">
       <div className="bg-white rounded-3xl max-w-6xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] my-4 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="px-6 py-4 ltr:bg-gradient-to-r rtl:bg-gradient-to-l from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between shrink-0">
@@ -1075,31 +1072,21 @@ export default function OrderSplitModal({
                             </div>
 
                             {cStat.maxCapKg > 0 && (
-                              <div className="space-y-0.5">
-                                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                                  <div
-                                    className={`h-full rounded-full transition-all ${
-                                      cStat.isOverweight
-                                        ? 'bg-rose-500'
-                                        : cStat.isNearCapacity
-                                        ? 'bg-amber-500'
-                                        : 'bg-emerald-500'
-                                    }`}
-                                    style={{ width: `${Math.min(100, cStat.pct)}%` }}
-                                  />
-                                </div>
-                                <div className={`text-[9px] font-bold flex items-center justify-between ${
-                                  cStat.isOverweight ? 'text-rose-600' : cStat.isNearCapacity ? 'text-amber-700' : 'text-emerald-700'
-                                }`}>
-                                  <span>
-                                    {cStat.isOverweight
-                                      ? (isAr ? '⚠️ حمولة زائدة' : '⚠️ Overweight')
-                                      : `${cStat.pct}% ${isAr ? 'سعة' : 'cap'}`}
-                                  </span>
-                                  <span className="font-mono text-slate-400">
-                                    {isAr ? `الحد الأقصى ${(cStat.maxCapKg / 1000).toFixed(1)} طن` : `Max ${(cStat.maxCapKg / 1000).toFixed(1)} Ton`}
-                                  </span>
-                                </div>
+                              <div className="space-y-1">
+                                <LoadCapacityGauge
+                                  loadKg={cStat.totalWeightKg}
+                                  minCapKg={cStat.minCapKg}
+                                  optCapKg={cStat.optCapKg}
+                                  maxCapKg={cStat.maxCapKg}
+                                  isAr={isAr}
+                                  variant="light"
+                                  size="sm"
+                                />
+                                {cStat.isOverweight && (
+                                  <div className="text-[10px] font-bold text-rose-600">
+                                    {isAr ? '⚠️ حمولة زائدة' : '⚠️ Overweight'}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1135,7 +1122,7 @@ export default function OrderSplitModal({
                           {r.targetCartons} {isAr ? 'كرتونة' : 'ctn'}
                         </span>
                         {r.bonusQty > 0 && (
-                          <span className="text-[9px] text-emerald-700 font-bold">
+                          <span className="text-[10px] text-emerald-700 font-bold">
                             ({r.paidQty}+{r.bonusQty}b)
                           </span>
                         )}
@@ -1153,12 +1140,14 @@ export default function OrderSplitModal({
                           <div className="flex items-center justify-center gap-1.5">
                             <input
                               type="number"
+                              inputMode="numeric"
                               min="0"
                               max={r.targetCartons}
                               step="1"
                               disabled={col.isLocked}
-                              value={val}
+                              value={val === 0 ? '' : val}
                               onChange={(e) => handleCellChange(colIdx, r.lineIdx, e.target.value)}
+                              placeholder="0"
                               className={`w-24 py-1.5 px-2 text-center font-mono font-black text-sm rounded-xl border focus:outline-none focus:ring-2 ${
                                 col.isLocked
                                   ? 'bg-slate-100 border-slate-300 text-slate-500 cursor-not-allowed'

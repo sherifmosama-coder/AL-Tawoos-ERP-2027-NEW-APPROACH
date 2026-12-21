@@ -114,6 +114,7 @@
 43. [Truck Dispatch Exceptions: Pallet-Bypass (`needsPalletizing`) & Insufficient-Stock Temp Save](#43-truck-dispatch-exceptions-pallet-bypass-needspalletizing--insufficient-stock-temp-save)
 44. [Responsive Two-Tier Navigation Bar & Global Home Module Reordering](#44-responsive-two-tier-navigation-bar--global-home-module-reordering)
 45. [Finance → Bank Accounts & Cheques (Phase 1): Natures, Configuration & Branding](#45-finance--bank-accounts--cheques-phase-1-natures-configuration--branding)
+46. [Finance → Bank Accounts & Cheques (Phase 2): Bank Transactions Journal, 3-Date Clearing & Audit Trail](#46-finance--bank-accounts--cheques-phase-2-bank-transactions-journal-3-date-clearing--audit-trail)
 
 ---
 
@@ -1885,3 +1886,151 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
     2. **Bank Group Logos & Color Schemes (`BankBrandingSection.jsx`, `BankGroupAvatar.jsx`)**: Logo image upload (`<=160px` compressed PNG/SVG) or URL, monogram mark, 8 coordinated palettes, and custom color pickers synced live across Overview and Master Data.
     3. **3-Date & Fee/Clearing Rules Engine (`BankFeeRuleEditorRow.jsx`)**: Models `postingDate`, `expectedValueDate`, and `valueDate` with rule precedence (`Transaction > Account Override > Counterparty Override > Bank Rule`), `Fixed`, `% (Min/Max)`, and `Fixed + %` formulas, Egypt Sun–Thu working-day clearing offsets, and a live interactive **3-Date & Fee Simulator**.
     4. **Cheque Book Serial Ranges & Counterparty Banks Directory**: Overlap-validated cheque serial range registry (`checkChequeRangeOverlap`) and counterparty bank catalog (`البنوك الأخرى`).
+
+---
+
+## 46. Finance → Bank Accounts & Cheques (Phase 2): Bank Transactions Journal, 3-Date Clearing & Audit Trail
+
+- **Server-Owned Transactional Journal (`bank_transactions` via `me-central1` Callables)**:
+  - `functions/finance/bankTransactionsEngine.js` & `functions/finance/bankTransactionHelpers.js` implement `financePostBankTransaction`, `financeUpdateBankTransaction`, `financeToggleBankTxRevised`, and `financeReverseBankTransaction` inside atomic `runTransaction` blocks (all `tx.get` reads executed strictly before writes).
+  - **Cleared vs. Projected Accounting**: Only `status === 'done'` (with confirmed `valueDate`) updates `corporate_banks.currentBalance` and posts Cash-at-Bank / Facility GL (`journal_entries/JE-BNK-{txId}` using account `glAccountCode` or nature default `1020102` / `20204`). `not_yet` and `expected` entries aggregate into Pending / Projected balances (`computeAccountLiveAndProjectedMetrics`) with optional Notes Receivable (`1020302`) / Notes Payable (`2020103`) transit entries (`JE-BNK-{txId}-TRANSIT`).
+  - **Auto-Linked `.2` Bank Fees & `.3` Own-Account Mirrors + Cash Safe Sync**: Entering `feeAmount > 0` atomically generates/syncs a linked `.2` Bank Charges row (`3020301`); selecting `toOwnAccountId` atomically generates/syncs a mirrored `.3` sibling row on the counter-bank without GL double-posting; `cash_deposit` / `cash_withdrawal` supports optional `linkedSafeId` syncing with `cash_transactions` & `cash_safes` without redundant `JE-BNK-*` creation.
+  - **Client / Supplier Integration**: Supports optional Client (`clientReceivablesEngine.js`) and Supplier (`dues_settlements`) allocation on `done` settlements.
+- **Compact Smart-Chip Journal UI, Hybrid Inline Editing & Complete Audit Trail (`src/components/banks/`)**:
+  - **6-Column Compact Rows (`BankTransactionsJournal.jsx`)** with `#banks?subTab=journal` URL sync, `<RowCommentButton>` / `<RowCommentMenuItem>`, and **3 clickable Smart Chips** opening viewport-aware portal popovers (`BankSmartChipPopover.jsx`): (1) **3-Date Lifecycle & Quick Done Clear**, (2) **Counterparty / Ref / Own Mirror Jump**, and (3) **GL / Partner / Fee / Evidence**.
+  - **Hybrid Inline Quick-Row (`BankJournalInlineRow.jsx`) + Full Modal (`BankTransactionModal.jsx`)**: Live rule calculation (`resolveTransactionRuleDefaults`), `SearchableSelect` for GL/Partners/Cost Centers, cheque book leaf serial picker, and seamless inline-to-modal expansion.
+  - **Audit Trail Timeline & `Revised` Lock (`BankTxAuditModal.jsx`)**: Every mutation appends to `audit_logs` and structured `auditTrail[]` with **Before → After field diffs** (`computeBankTxFieldDiffs`); toggling `isRevised` (`canMarkRevised`) locks inline edits until unlocked.
+- **Granular RBAC & Purge/Restore Immunity**:
+  - Added `canCreateBankTx`, `canEditBankTx`, `canMarkRevised`, `canReverseOrCancelBankTx`, and `canViewBankAudit` under `finance.tabs.banks.actions`, and registered `bank_transactions` in `adminCatalogs.js`, `systemRestoreScopeCatalog.js`, `systemRestoreEngine.js`, `FactoryResetHub.jsx`, and `firestore.rules`.
+
+---
+
+## 47. Unified Dues Linking (`#dues_tracking` ↔ `#banks` ↔ `#cash_safes`)
+
+- **Asymmetric Flows Matching Accounting Controls**:
+  1. **Suppliers (Initiated in `#dues_tracking` → Finalized via Action Queue in `#banks` / `#cash_safes`)**:
+     - `DuesTrackingMaster.jsx` reads live `corporate_banks` (Current non-CPS first via `sortBankAccountsCurrentNonCpsFirst`, searchable `AdaptiveSelect` for `> 10` choices, and cheque-book leaf picker from `system_config/bank_configuration`).
+     - Releasing a batch (`financeReleaseDuesBatchPayment`) reserves `dues_settlements` tranches (`dues_batches` `executionStatus: 'pending_execution'`) and creates either a pending `bank_transactions` row (`status: 'not_yet'`, `duesBatchId`) + `user_actions_queue/dues_bank_payment_finalize_{txId}`, or a pending `cash_transactions` voucher (`status: 'pending_approval'`, `mainAccount: '2020101'`, `duesBatchId`) + `user_actions_queue/dues_cash_payment_finalize_{voucherId}`.
+     - Finalizing in `#banks` (`Done` + `valueDate`) or `#cash_safes` (`CashVoucherApprovalModal` with optional banknote breakdown) completes the batch (`executionStatus: 'completed'`) and resolves the queue task; rejecting, cancelling, or reversing automatically calls `restoreDuesBatchTranchesInTx` to reopen `dues_settlements` tranches.
+  2. **Clients (Recorded in `#banks` / `#cash_safes` → Settled Many-to-Many in `#dues_tracking → Clients`)**:
+     - Client receipts track `allocatedAmount`, `unallocatedAmount`, and `settlementRefs[]` across `bank_transactions` and `cash_transactions`, surfaced via `Unallocated` / `Settled ✓` badges with 1-click **"Allocate in Dues Tracking"** navigation (`#dues_tracking?subTab=clients&clientId=...`).
+     - `ClientManyToManySettlementModal.jsx` + `functions/finance/clientManyToManyEngine.js` (`financeApplyClientManyToManySettlement` / `financeReverseClientManyToManySettlement`) atomically settle 1..N Cleared Bank Receipts (`done`), Posted Cash Collections, Open `client_advances` (`2020205`), and Open Contract Deductions (`client_contracts` `recordType === 'deduction'` → `3020108`) across 1..N open `sales_invoices` (`1→N`, `N→1`, `N→M`), displaying un-cleared cheques as **Awaiting Clearing**, persisting `client_settlements` (`STL-YYYYMMDD-NNN`), rolling up `sales_orders`, posting balanced `JE-STL-{stlId}` entries when advances/deductions apply, and supporting full atomic reversal.
+     - Registered `client_settlements` in `firestore.rules`, `appArchitecture.js`, `adminCatalogs.js`, and `systemRestoreScopeCatalog.js`.
+
+---
+
+## 48. Finished Goods Daily Working-Day Stocktake & Simple PDF (`#fg_balances`)
+
+- **Daily Working-Day Stocktake Workflow (`FgDailyStocktakePanel.jsx`, `FgBalancesMaster.jsx`, `fgStockEngine.js`)**:
+  - Supports daily physical counts keyed by `FG-ST-{YYYYMMDD}` with an Egypt Sun–Thu working-day calendar strip (flagging weekend overtime dates if chosen).
+  - Expands all active SKUs into one row per SKU, or **one row per active packaging option when a product has `> 1` option** (`buildDailyStocktakeTemplateLines`), accepting **Cartons + Loose Units** inputs and comparing them against end-of-day **Expected Closure** computed from `buildFgStockMatrix`.
+  - Automatically flags surpluses/shortages (`discrepancy_pending`), permits pre-approval count adjustments (`inventorySaveFgDailyStocktake`), and enqueues `user_actions_queue/fg_stocktake_variance_{stocktakeId}` notifications (`fg_stocktake_variance`).
+- **Admin Inconsistency Approval, FG Ledger Adjustment & GL Integration (`functions/inventory/fgStocktakeEngine.js`)**:
+  - General Admins (or users granted `canApproveDailyStocktake`) review, optionally adjust final counts, and approve (`inventoryApproveFgDailyStocktake`): activates `STOCKTAKE_ADJUST` in `fgStockEngine.js` (propagated to `FgBalancesMaster.jsx`, `TruckDispatchMaster.jsx`, `FinishedProductsMaster.jsx`, and Kardex) and posts a balanced `JE-FGST-{YYYYMMDD}` journal entry (`1020203 Finished Goods Inventory` vs `3020210 FG Stocktake Shortage Expense` / `4010205 FG Stocktake Surplus Revenue`). General Admins may also reopen (`inventoryReopenFgDailyStocktake`) with GL reversal.
+- **Simple PDF Export**: Generates an A4 print-to-PDF sheet listing each active product (or packaging option if `> 1`), with **Expected Closure** and **Actual (Stocktake) Closure** displayed clearly side-by-side in front of the item.
+- **Governance & Purge/Restore**: Registered `fg_daily_stocktakes` in `firestore.rules` (server-owned), `appArchitecture.js`, `adminCatalogs.js`, `systemRestoreScopeCatalog.js`, and `routingEngine.js`.
+
+---
+
+## 49. Security Hardening, Server RBAC, Firestore Rules & Dependency Audit (2026-12-12)
+
+- **Server-Side Dual-Ledger PIN (`functions/finance/dualLedgerSecurityEngine.js`, `dualLedgerEngine.js`, `SecretDoorModal.jsx`, `AdminControlPanel.jsx`)**:
+  - Eliminated client hardcoded default PIN, browser `localStorage` caching, and client-readable `system_config/ledger_security` (`allow read, write: if false;` in `firestore.rules`).
+  - Passcodes (4–8 digits) are salted + hashed with `crypto.scryptSync` and verified via `crypto.timingSafeEqual` inside `financeVerifyMasterLedgerPin` / rotated via General-Admin-only `financeSetMasterLedgerPin` in server-only `system_secrets/ledger_security`, with 5-attempt/5-minute rate limiting in `_system_rate_limits/` (`allow read, write: if false;`) and automatic one-time migration from legacy plaintext config.
+- **Public Auth & Attachment XSS / SSRF / CORS Hardening**:
+  - `prepareErpPasswordReset` (`functions/auth/userClaimsEngine.js`, `AuthLoginGate.jsx`) returns neutral responses without leaking corporate SMTP account existence and enforces a 120-second Firestore cooldown per email hash in `_system_rate_limits/`.
+  - Replaced `win.document.write` HTML interpolation in `SalesOrderEditorModal.jsx` with `isSafeAttachmentPreviewUrl` (`src/utils/urlSecurity.js`, allowing only `https:` and explicit PDF/image base64 data URLs) + DOM `iframe` construction with `sandbox="allow-same-origin"` and `win.opener = null`.
+  - Added `assertSafeHttpsUrl` SSRF guard (`functions/finance/facilitiesAndFundsEngine.js`) requiring public HTTPS endpoints and blocking `localhost`, internal suffixes, credentials, and raw/private/metadata IP literals for `custom_openai` NAV providers.
+  - Replaced `cors: true` with `ALLOWED_CORS_ORIGINS` (`https://al-tawoos-erp.web.app`, `firebaseapp.com`, and local dev) across hardened auth, soft-delete, statement sign-off, dual-ledger, and aggregate rebuild callables (`functions/shared/serverAuthAndAudit.js`).
+- **Server-Side RBAC & Firestore Rules (`firestore.rules`, `functions/`)**:
+  - Consolidated 3-layer permission evaluation on server via `hasServerModuleAction` (`functions/shared/serverAuthAndAudit.js`) and `assertFinanceOrBankPermission` (`functions/finance/bankTransactionHelpers.js`), fixing the broken `actionOverrides["finance.banks"]` user-doc lookup to evaluate `system_config/permissions` (`departmentOverrides` + `userOverrides`) under tab `"banks"`.
+  - Enforced `assertFinanceOrBankPermission` on `financeSignOffBankStatement`, module/department RBAC in `systemSoftDeleteDocument`, and `isGeneralAdmin` on `aggregatesRebuildAll`.
+  - Tightened `firestore.rules`: locked `system_config/ledger_security`, `system_private_config`, `system_secrets`, and `_system_rate_limits` to `if false;`; blocked client hard-deletes (`allow delete: if false;`) on 14 core financial/transactional collections (`corporate_banks`, `bank_transactions`, `bank_statements`, `sales_orders`, `purchase_orders`, `work_orders`, `sales_invoices`, `dues_settlements`, `journal_entries`, `cash_transactions`, `truck_dispatches`, `dispatch_documents`, `goods_receipts`, `stock_transfers`); restricted sensitive master deletes to `isGeneralAdmin()`, retaining `isSignedIn()` delete only on operational floor/scratch collections (`staged_floor_pallets`, `production_shifts`, `production_transformations`, `custody_advance_drafts`).
+- **Dependency Hygiene, Shared Helpers & Test Suite**:
+  - Removed 5 unused root packages (`express`, `@types/express`, `dotenv`, `motion`, `@google/genai`) and stale `bun.lock`; applied patch/minor updates and resolved Critical (`websocket-driver`) and all non-breaking High/Moderate `npm audit` advisories (deferring `firebase` v13, `firebase-admin` v14, `firebase-functions` v7, and `xlsx` replacement for dedicated major-upgrade review).
+  - Consolidated shared `round2` (`src/utils/numberUtils.js`) and server `getCairoTodayIso` (`bankTransactionHelpers.js`), added `onSnapshot` error callbacks (`App.jsx`, `BanksMaster.jsx`, `SalesOrdersMaster.jsx`), wired `npm test` (`node --test tests/*.test.mjs`), and added `tests/securityAuditHelpers.test.mjs` (14 total passing tests).
+
+---
+
+## 50. Major Dependency Upgrades: Firebase SDKs & `xlsx` Replacement (2026-12-12)
+
+- **Firebase Major SDK Upgrades (`firebase@13.5.0`, `firebase-admin@14.6.0`, `firebase-functions@7.4.0`)**:
+  - Upgraded modular Web SDK (`firebase` `12.19.0 → 13.5.0`) and Cloud Functions v2 backend (`firebase-admin` `12.7.0 → 14.6.0`, `firebase-functions` `5.1.1 → 7.4.0`), plus removed unused root `esbuild` devDependency.
+  - Eliminated all Firebase/`@grpc/grpc-js`/`uuid` audit advisories: `functions/` `npm audit` reports **0 vulnerabilities**, and `firebase deploy --only functions --dry-run` validates all 87+ functions cleanly.
+- **ExcelJS / SheetJS Replacement (`src/utils/excelWorkbook.js`, `tests/excelWorkbook.test.mjs`)**:
+  - Removed unmaintained/vulnerable `xlsx` (`0.18.5`) and migrated all 4 callers (`ProductionPerformanceReports.jsx`, `workOrderUtils.js`, `StockLifecycleSubTab.jsx`, `StockCount.jsx`) to lazy-loaded `write-excel-file/universal` (`4.1.13`) and `read-excel-file/universal` (`9.3.26`) via dynamic imports (`~30 kB` gzipped chunks, pure in-memory `fflate`).
+  - Zero High/Critical advisories remain anywhere in root or `functions/` (root retains only 4 Moderate advisories in Node-only `archiver-node -> minimatch` which is never bundled into Vite `dist/`). Added round-trip unit test `tests/excelWorkbook.test.mjs` (15/15 tests passing).
+- **UI & Tooling Major Upgrades (`framer-motion@15.0.2`, `i18next@27.2.12`, `react-i18next@18.0.3`, `lucide-react@1.91.0`, `@types/node@26.6.12`)**:
+  - Upgraded all remaining root UI/tooling packages to current majors with zero outdated packages left in root or `functions/`, verified all 158 `lucide-react` import sites resolve cleanly against `lucide-react@1.91.0` exports (0 missing symbols), and verified `i18next@27` / `react-i18next@18`, `tsc --noEmit`, `npm test`, and `vite build`.
+
+---
+
+## 51. End-to-End Stock, Cost Inheritance & Financial Statements Integration (Waves 1–4, 2026-12-13)
+
+- **Wave 1 (`I13`, `I14`, `I15`, `I16` — Direct Inventory JEs, Stock Counts, Opening FG GL & COGS Fallback)**:
+  - Atomic GL posting on `inventoryExecuteFloorCleanout` (`JE-CLN-*`, `3020212` vs `1020201`), `inventoryPostDirectStockAdjustment` (`JE-ADJ-*`), and `inventoryApproveStockCountLines` (`JE-CNT-*`).
+  - `financeSyncOpeningFgInventoryGl` (`JE-OB-FG-INIT` debiting `1020203` vs `20102`) and same-SKU 4-tier COGS/valuation fallback (`resolveBestSameSkuCostPerLarge`: explicit -> historical/depleted pallets -> catalog opening cost -> active BOM estimate).
+- **Wave 2 (`I1`, `I2`, `I7`, `I8` — Delivery COGS Sync, Production Waste, Overheads & Dual-Ledger Return Guard)**:
+  - Delivery Note (`DeliveryNote`) stock movement / dispatch confirmation posts `JE-COGS-*` & updates `salesOrders.deliveredCost` (even without tax invoice conversion); partial Delivery Note conversion posts proportional residual revenue + COGS.
+  - Work Order finish & pallet acceptance capture process-loss waste (`wasteQty`, `wasteValue`, `yieldPct`, `JE-WST-*`) and optional overhead allocation (`laborPerHourRate`, `overheadPerLargeUnit` -> `3010201` / `1020202` -> `1020203`).
+  - Sales Return Orders (`return_deduct` / `return_no_deduct`) write immediate `JE-SRET-ORD-*` Client Credit Notes on `sales_orders` without waiting for `sales_invoices`.
+- **Wave 3 (`I9`, `I19`, `I20`, `I3` — Negative FG Stocktakes, Faulty Returns, WIP Variance & Tax Return JEs)**:
+  - Negative FG stocktake adjustments and `faulty_fg_returns` (`inventoryResolveFaultyFgReturn`, scrap `3020213` vs `1020203` or BOM rework re-staging) integrate directly into FIFO `buildAvailableLotsByCol`.
+  - Work Order finish settles WIP clearing (`JE-WIP-VAR-*`) against actual accepted pallet output; `truckDispatchEngine` enforces `sales_orders.status === 'delivered'` on return handshakes and emits `JE-WRITEOFF-*` (`3020210`/`4010205`) for unresolved shortages/surpluses.
+- **Wave 4 (`I4`, `I5`, `I6`, `I10`, `I11`, `I12`, `I17`, `I18` — Multi-Currency GRN, Work Order Tanks, Future Returns & Treasury Opening)**:
+  - GRN (`goodsReceiptEngine`, `GoodsReceipt`, `cashLedgerEngine`): multi-currency `exchangeRate` + optional EGP `landedCostTotal` capitalization (`2020199`) flow into `stock_ledger` & `JE-{grnId}`; approved GRN edits emit delta-only `stock_ledger` rows and unapproval posts `JE-REV-{grnId}`.
+  - Work Orders (`WorkOrdersMaster`, `palletCogsHelpers`): discrete materials inherit oldest FIFO lot and multi-tank liquid splits blend weighted-average unit cost.
+  - FG Stocktakes (`fgStocktakeEngine`): unpriced surpluses inherit `resolveBestSameSkuCostPerLarge / ratio` so `JE-FGST-*` is never skipped.
+  - Returns & COGS (`truckDispatchEngine`, `palletCogsHelpers`, `salesAccountingHelpers`, `salesAccountingEngine`): `RET-PAL-*` carries `availableFromDate` (blocked before return date); COGS builders check `accountingLinks.cogsAccount` first; `openingQtySmall / ratio` normalized everywhere.
+  - Treasury & Trial Balance (`bankTransactionsEngine`, `rollupsEngine`, `ChartOfAccountsMaster`): `not_yet -> done` transitions execute deferred `clientAllocation` / `duesItems` settlements; `computeMonthlyTrialBalanceRollup` includes native `cash_transactions`; `financeSyncOpeningTreasuryGl` posts idempotent `JE-OB-TREASURY-INIT` (`1020101` + `1020102` vs `20102`).
+
+
+
+
+
+
+---
+
+## 52. Mobile-Phone Deep-Link (`mobile-phone-deep-link`) & Supplier Receipt Printout Configurator (2026-12-15)
+
+- **Mobile-Phone-Deep-Link Architecture (`MobileDeepLinkQrButton.jsx`, `urlRouting.js`, `App.jsx`, `.agent/skills/mobile-phone-deep-link/SKILL.md`)**:
+  - Formalized as an ERP-wide handoff pattern allowing any desktop workspace to render a scannable `<MobileDeepLinkQrButton />` targeting its exact hash-routed modal/record (`/#banks?module=finance&subTab=journal&recordId=<id>&printVoucher=1` or `/#dues_tracking?module=finance&subTab=suppliers&printVoucher=<id>&printSrc=<src>`).
+  - Combines whitelisted `TAB_ALLOWED_PARAMS`, `App.jsx` hash routing (`window.__appFocus*` + delayed `CustomEvent`), mount-time `getScopedHashParams` cold-load recovery (after Firebase Auth initialization), cleanup on modal close via `syncTabHashParams`, and live `onSnapshot` listeners so mobile camera uploads appear immediately on desktop.
+- **Supplier Payment Receipt Printout & Frame Capture (`SupplierPaymentPrintSlip.jsx`, `ChequeFrameCaptureModal.jsx`, `supplierVoucherPrintHelpers.js`, `financeAttachChequeCopy`)**:
+  - Added optional **Recipient National ID Front & Back** capture (`recipient_id_front` / `recipient_id_back`, `1.585:1` frame) across all supplier payment types (Cheques, Bank Transfers, Cash Disbursements, Prepared Vouchers) with a sequential Front -> optional Back capture flow.
+  - Enforced **Company Copy Only** rendering for Cheque & National ID images (Supplier Copy excludes all captured media) and simplified Company Copy signatures to two boxes (**Recipient Signature** prominent + **Hander Signature**) while retaining **Accountant** & **Approved By** on the Supplier Copy.
+  - Added an **In-Modal `عربي | EN` Language Switcher**, a **Page Split Configurator (`2:1` Company/Supplier default for Cheques vs `1:1` equal split default for Cash/Transfers)** fitting strictly on one A4 page, hierarchical configurator toolbar grouping, EXIF orientation normalization (`createImageBitmap(..., { imageOrientation: 'from-image' })`), and fixed the `BankTransactionsJournal.jsx` hook initialization ordering bug.
+
+---
+
+## 53. Finance Module `FolderTabs` UI & Multi-Level URL Routing Standardization (2026-12-15)
+
+- **Shared Folder-Tab Standard (`src/components/FolderTabs.jsx`)**:
+  - Locked in two unified tiers: `size="md"` (Level-1 workspace subtabs with rounded top folders, `-mb-px z-20` bottom-seam merge, and recessed back layer) and `size="sm"` (Level-2 view switchers / sub-subtabs merged seamlessly into white workspace cards).
+- **Full Financial Module Rollout & Deep URL Routing (`subTab` + `subSubTab`)**:
+  - Updated `TAB_ALLOWED_PARAMS` in `src/utils/urlRouting.js` and hash forwarding in `src/App.jsx` so every Finance tab (`#cash_safes`, `#banks`, `#dues_tracking`, `#accounts`, `#party_statements`, `#financial_statements`) preserves and restores multi-level navigation via `subTab` and `subSubTab`:
+    - `#dues_tracking` (`DuesTrackingMaster.jsx`, `ClientReceivablesSubTab.jsx`): `suppliers|clients` + `tranches|all_payments` / `invoices|clients_forecast|all_receipts`.
+    - `#banks` (`BanksMaster.jsx`, `BankStatementsWorkspace.jsx`, `BankChequesWorkspace.jsx`, `BanksConfigTab.jsx`): `journal|overview|facilities|statements|cheques|configuration` + `DONE|UPCOMING|ALL|FORECAST`, `register|books|studio`, and `accounts|rules|cheque_books|facilities|counterparties`.
+    - `#cash_safes` (`CashSafesMaster.jsx`): Safe vaults (`SAFE-*`) + `custodies` unified into the folder-tab strip.
+    - `#accounts` (`ChartOfAccountsMaster.jsx`): `journal|trial_balance|directory|master_links` + Trial Balance `hierarchy|flat` view mode.
+    - `#party_statements` (`PartnerStatementsMaster.jsx`): `supplier|client` + `combined|control|advances` scope switcher.
+    - `#financial_statements` (`FinancialStatementsMaster.jsx`): `income_statement|balance_sheet|cash_flow|cost_centers`.
+
+---
+
+## 54. Sequential ID Architecture, Mobile Upload QR & System Hardening (2026-12-21)
+
+- **Strict Sequential ID Generation & Create Collision Guards (`src/utils/sequentialId.js`)**:
+  - Added shared helpers `getNextSequentialNumber`, `formatSequentialId`, `getNextSequentialId`, and `assertDocDoesNotExist` prohibiting `Date.now()`, `Math.random()`, and `array.length + 1` document ID generators across the app.
+  - **Item Master Overwrite Bug Fixed (`ItemMaster.jsx`)**: `getNextNumber(catId)` now evaluates **both** `item.serialNum` and the numeric suffix of `item.code`/doc ID (bounded by category `base`), eliminating silent overwrites caused by missing or hardcoded `serialNum: 101` values. Edit fallback parses `editingItemCode` instead of `|| 101`, and creates/renames run `assertDocDoesNotExist(db, 'items', targetCode)` before committing.
+  - **Master Generators Hardened**: Migrated `SupplierMaster` (`SUP-XX`), `VehiclesMaster` (`VEH-XX`), `ProductionWorkersMaster` (`WRK-XX`), `WarehouseMaster` (`WH-XX`), `ChartOfAccountsMaster` (sub-accounts & top-level `max + 1`), `DeductionActionModals` (`X-MAN-XXX`), `AdminControlPanel` (`usr_XX` & supplier CSV `SUP-XX`), `ManualJournalEntryModal` (`CC-XX`), `ClientSegmentsMaster` (`SEG-XX`), `ProductionProcessesMaster` (`EMP-XX`), `FinishedProductsMaster` (`cat_XX`), `ClientMaster` (CSV `CLI-XXX`), and `OpeningTabSessionsPanel` (`OBSES-<tabId>-XXX`). Added `assertDocDoesNotExist` create guards across `ItemMaster`, `SupplierMaster`, `VehiclesMaster`, `ProductionWorkersMaster`, `CategoriesMaster`, `WarehouseMaster`, `FinishedProductsMaster`, and `ClientMaster`.
+  - **Firestore Data Normalization**: Restored `items/F-601` & `items/F-602` from backup `RP-20261121-1795286157257-sjdf`, relocated newly entered rice-bag rolls to `F-605` & `F-606`, backfilled matching `serialNum` on 73 items (leaving intentionally deleted `F-103` deleted), renamed out-of-sequence suppliers (`SUP-8942`, `SUP-2044`, `SUP-0225`, `SUP-3195` → `SUP-81`–`SUP-84`), and normalized `production_workers` (`wrk_manual_*` → `WRK-01`–`WRK-10`).
+- **Split Upload + Mobile QR Capture & Silent Compression**:
+  - Added `SplitUploadQrButton.jsx` (2/3 direct upload with inline `<PeacockLoader size="xxs" inline />` | 1/3 QR popover) and `MobileUploadCaptureScreen.jsx` (`#mobile_upload?sessionId=<id>`, backed by hardened `mobile_upload_sessions/{sessionId}` Firestore rules).
+  - Upgraded `fileToDataUrl` in `src/firebase.js` to silently compress camera images and rasterize/compress oversized PDFs (>800 KB) via `window.pdfjsLib`, with explicit `try/catch` + `showAlert` error surfacing across `GoodsReceipt`, `DuesTrackingMaster`, `StockCount`, and `ClientMaster`.
+- **UI/UX & Print Hardening**:
+  - Standardized table row actions into the portal-based `RowActionMenu.jsx` (`⋮`) across 28 views with neutral dark labels, tinted icons, and inline `RowCommentButton` retained outside.
+  - Added global Arabic-Indic/Persian numeral normalizer (`src/utils/numeralNormalizer.js`, hooked in `src/main.jsx`, `tests/numeralNormalizer.test.mjs`).
+  - Fixed cheque printing (`BankChequesWorkspace.jsx`, `chequePrintEngine.js`) via isolated `createPortal(..., document.body)` `.cheque-print-portal`, added persistent `setupNotes` per bank cheque template, printed supplier `taxpayerLegalName`, defaulted tranche cheque due dates, and removed `#` framing around printed digits.
+  - Cleaned up `AdminControlPanel.jsx` (removed redundant `warehouses` sub-tab, retired `OpeningStockSeederModal.jsx` & unmounted `UsersMaster.jsx`, enforced canonical `ScopedPermissionMatrixModal`).
+  - Fixed `#dues_tracking` HTTP 500 in `financeReleaseDuesBatchPayment` (`duesSettlementEngine.js`) and Supplier WHT certificate upload event handling (`SupplierMaster.jsx`).

@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import { getRecordDepartmentIds } from '../../utils/personnelDirectory';
 import PeacockLoader from '../PeacockLoader';
+import { useNotification } from '../../context/NotificationContext';
 
 /**
  * Client-side Canvas Image Compression helper.
@@ -120,6 +121,7 @@ async function processFileForComment(file, isAr = false) {
 }
 
 export default function CommentThreadPopover() {
+  const { showConfirm } = useNotification();
   const {
     popoverState,
     closeCommentPopover,
@@ -710,11 +712,9 @@ export default function CommentThreadPopover() {
 
   const handleDeleteThread = async () => {
     if (!thread) return;
-    const confirmDelete = window.confirm(
-      isAr
+    const confirmDelete = await showConfirm({ message: isAr
         ? 'هل أنت متأكد من حذف هذه المحادثة بالكامل؟ لا يمكن التراجع عن هذا الإجراء.'
-        : 'Are you sure you want to permanently delete this entire conversation? This action cannot be undone.'
-    );
+        : 'Are you sure you want to permanently delete this entire conversation? This action cannot be undone.', variant: 'danger' });
     if (!confirmDelete) return;
 
     setIsSubmitting(true);
@@ -872,7 +872,7 @@ export default function CommentThreadPopover() {
                 : `Task marked done by ${msg.resolvedByName || 'User'}`}
             </span>
             {msg.resolvedAt && (
-              <span className="text-[9px] text-emerald-700/80 font-mono">
+              <span className="text-[10px] text-emerald-700/80 font-mono">
                 ({new Date(msg.resolvedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
               </span>
             )}
@@ -883,7 +883,7 @@ export default function CommentThreadPopover() {
               type="button"
               onClick={() => handleReopenMessageTask(msg.id)}
               disabled={isResolvingTask[msg.id]}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[9px] font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
               title={isAr ? 'إعادة فتح المهمة' : 'Reopen task'}
             >
               <RotateCcw className="h-2.5 w-2.5" />
@@ -961,7 +961,7 @@ export default function CommentThreadPopover() {
                 {target.docNumber || target.docId}
               </span>
               {target.isSensitive && (
-                <span className="inline-flex items-center gap-1 text-[9px] bg-amber-50 text-amber-700 font-bold px-1.5 py-0.5 rounded-md">
+                <span className="inline-flex items-center gap-1 text-[10px] bg-amber-50 text-amber-700 font-bold px-1.5 py-0.5 rounded-md">
                   <ShieldAlert className="h-2.5 w-2.5" />
                   {isAr ? 'حساس' : 'Sensitive'}
                 </span>
@@ -1041,7 +1041,7 @@ export default function CommentThreadPopover() {
                       </span>
                       <span>{isAr ? (msg.authorNameAr || msg.authorName || 'User') : (msg.authorName || 'User')}</span>
                       {msg.authorRole && (
-                        <span className="text-[9px] font-normal text-slate-400">({msg.authorRole})</span>
+                        <span className="text-[10px] font-normal text-slate-400">({msg.authorRole})</span>
                       )}
                     </div>
                     <span className="text-[10px] text-slate-400 flex items-center gap-1 font-mono">
@@ -1092,7 +1092,7 @@ export default function CommentThreadPopover() {
                               <span className="truncate max-w-[110px] font-medium" title={att.name}>
                                 {att.name}
                               </span>
-                              <span className="text-[9px] text-slate-400 font-mono">({att.size})</span>
+                              <span className="text-[10px] text-slate-400 font-mono">({att.size})</span>
                               <Maximize2 className="h-2.5 w-2.5 text-slate-400 opacity-0 group-hover/att:opacity-100 transition" />
                             </button>
 
@@ -1112,9 +1112,9 @@ export default function CommentThreadPopover() {
                                     />
                                     <div className="flex items-center justify-between text-[10px] text-slate-300 px-0.5">
                                       <span className="truncate max-w-[150px] font-medium">{att.name}</span>
-                                      <span className="text-[9px] text-slate-400 font-mono">{att.size}</span>
+                                      <span className="text-[10px] text-slate-400 font-mono">{att.size}</span>
                                     </div>
-                                    <div className="text-[9px] text-emerald-400 font-semibold text-center pt-0.5">
+                                    <div className="text-[10px] text-emerald-400 font-semibold text-center pt-0.5">
                                       {isAr ? 'انقر لفتح الصورة بملء الشاشة' : 'Click to open in fullscreen'}
                                     </div>
                                   </div>
@@ -1122,8 +1122,8 @@ export default function CommentThreadPopover() {
                                   <div className="p-3 text-center space-y-1.5">
                                     <FileText className="h-8 w-8 text-rose-400 mx-auto" />
                                     <div className="text-[11px] font-bold text-white truncate">{att.name}</div>
-                                    <div className="text-[9px] text-slate-400 font-mono">{att.size}</div>
-                                    <div className="text-[9px] text-emerald-400 font-medium">
+                                    <div className="text-[10px] text-slate-400 font-mono">{att.size}</div>
+                                    <div className="text-[10px] text-emerald-400 font-medium">
                                       {isAr ? 'انقر لفتح ملف PDF بملء الشاشة' : 'Click to view PDF in fullscreen'}
                                     </div>
                                   </div>
@@ -1194,7 +1194,7 @@ export default function CommentThreadPopover() {
           <div className="mx-3 mb-1 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden max-h-44 overflow-y-auto">
             {departmentMentionSuggestions.length > 0 && (
               <>
-                <div className="px-2.5 py-1 text-[9px] font-bold text-indigo-600 bg-indigo-50/70 border-b border-indigo-100">
+                <div className="px-2.5 py-1 text-[10px] font-bold text-indigo-600 bg-indigo-50/70 border-b border-indigo-100">
                   {isAr ? 'الأقسام (توجيه جماعي لأعضاء القسم المصرح لهم):' : 'Departments (notify/assign authorized dept members):'}
                 </div>
                 {departmentMentionSuggestions.map(({ dept, members }) => (
@@ -1219,7 +1219,7 @@ export default function CommentThreadPopover() {
             )}
             {mentionSuggestions.length > 0 && (
               <>
-                <div className="px-2.5 py-1 text-[9px] font-bold text-slate-400 bg-slate-50 border-b border-slate-100">
+                <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 bg-slate-50 border-b border-slate-100">
                   {isAr ? 'أعضاء مصرح لهم بهذه الشاشة للإشارة والتعيين:' : 'Authorized tab users to mention & assign:'}
                 </div>
                 {mentionSuggestions.map((user) => (
@@ -1259,7 +1259,7 @@ export default function CommentThreadPopover() {
                 <button
                   type="button"
                   onClick={handleSelectAllNotify}
-                  className="px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 hover:bg-emerald-100 rounded-md transition cursor-pointer"
+                  className="px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 rounded-md transition cursor-pointer"
                   title={isAr ? 'تحديد الكل للإشعار' : 'All Notify'}
                 >
                   {isAr ? 'الكل إشعار' : 'All Notify'}
@@ -1267,7 +1267,7 @@ export default function CommentThreadPopover() {
                 <button
                   type="button"
                   onClick={handleClearAllAudience}
-                  className="px-1.5 py-0.5 text-[9px] font-medium text-slate-500 hover:bg-slate-200 rounded-md transition cursor-pointer"
+                  className="px-1.5 py-0.5 text-[10px] font-medium text-slate-500 hover:bg-slate-200 rounded-md transition cursor-pointer"
                   title={isAr ? 'إلغاء تحديد الجميع' : 'Clear All'}
                 >
                   {isAr ? 'مسح' : 'Clear'}
@@ -1316,7 +1316,7 @@ export default function CommentThreadPopover() {
                           <div className="font-semibold text-slate-800 text-xs truncate">
                             {isAr ? (user.nameAr || user.name) : (user.name || user.nameAr)}
                           </div>
-                          <div className="text-[9px] text-slate-400 truncate">
+                          <div className="text-[10px] text-slate-400 truncate">
                             {user.role || 'user'}
                           </div>
                         </div>
@@ -1423,7 +1423,7 @@ export default function CommentThreadPopover() {
                   <span className="truncate max-w-[110px]" title={att.name}>
                     {att.name}
                   </span>
-                  <span className="text-[9px] text-slate-400 font-mono">({att.size})</span>
+                  <span className="text-[10px] text-slate-400 font-mono">({att.size})</span>
                   <button
                     type="button"
                     onClick={() => setPendingAttachments((prev) => prev.filter((a) => a.id !== att.id))}

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import {
   Truck,
   Plus,
@@ -32,6 +34,12 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
+import FilterToggleButton from './FilterToggleButton.jsx';
+import {
+  buildUnifiedPersonnelPool,
+  formatOperationalTagsSubtitle,
+} from '../utils/personnelDirectory.js';
+import { useNotification } from '../context/NotificationContext';
 
 const VEHICLE_TYPES = [
   { id: 'van', labelAr: 'سيارة فان / توزيع', labelEn: 'Distribution Van', icon: Car },
@@ -74,6 +82,7 @@ function CopyButton({ text, title, isAr = true, className = '' }) {
 }
 
 export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
+  const { showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
@@ -83,6 +92,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
   const [workersList, setWorkersList] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -140,22 +150,40 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
     setTimeout(() => setToastMsg(''), 4000);
   };
 
-  // Unified Drivers List (Users + Production Workers)
+  // Unified Drivers List (deduplicated employees + unlinked users, preserving actual operational tags)
   const availableDrivers = useMemo(() => {
-    const list = [];
-    usersList.forEach((u) => {
-      list.push({ id: u.id, name: u.nameAr || u.name, subtitle: u.department || (isAr ? 'موظف' : 'Staff') });
+    const pool = buildUnifiedPersonnelPool({
+      employees: workersList,
+      users: usersList,
+      isAr,
     });
-    workersList.forEach((w) => {
-      list.push({ id: w.id, name: w.nameAr || w.nameEn || w.id, subtitle: isAr ? 'فني إنتاج / سائق' : 'Worker / Driver' });
-    });
-    return list;
+    return pool.map((person) => ({
+      ...person,
+      subtitle: formatOperationalTagsSubtitle(person, isAr),
+      isDriver: Array.isArray(person.operationalTags) && person.operationalTags.includes('driver'),
+    }));
   }, [usersList, workersList, isAr]);
+
+  const { taggedDrivers, otherPersonnel } = useMemo(() => {
+    const drivers = [];
+    const others = [];
+    availableDrivers.forEach((d) => {
+      if (d.isDriver) drivers.push(d);
+      else others.push(d);
+    });
+    return { taggedDrivers: drivers, otherPersonnel: others };
+  }, [availableDrivers]);
+
+  const resolveAssignedDriver = (driverUserId) => {
+    if (!driverUserId) return null;
+    return (
+      availableDrivers.find((d) => d.id === driverUserId || d.linkedUserId === driverUserId) || null
+    );
+  };
 
   // Open Create Modal
   const handleOpenCreate = () => {
-    const nextNum = vehiclesList.length + 1;
-    const nextCode = `VEH-${String(nextNum).padStart(2, '0')}`;
+    const nextCode = getNextSequentialId(vehiclesList, { prefix: 'VEH-', field: ['code', 'id'], pad: 2 });
     setVehicleModal({
       isOpen: true,
       isEdit: false,
@@ -183,6 +211,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
   // Open Edit Modal
   const handleOpenEdit = (v) => {
+    const matchedDriver = resolveAssignedDriver(v.driverUserId);
     setVehicleModal({
       isOpen: true,
       isEdit: true,
@@ -191,8 +220,8 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
       plateNumber: v.plateNumber || '',
       vehicleModel: v.vehicleModel || '',
       vehicleType: v.vehicleType || 'van',
-      driverUserId: v.driverUserId || '',
-      driverName: v.driverName || '',
+      driverUserId: matchedDriver ? matchedDriver.id : (v.driverUserId || ''),
+      driverName: matchedDriver ? matchedDriver.name : (v.driverName || ''),
       fuelType: v.fuelType || 'gasoline_92',
       licenseExpiryDate: v.licenseExpiryDate || '',
       chassisNumber: v.chassisNumber || '',
@@ -223,11 +252,23 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
     setIsSubmitting(true);
     setErrorMsg('');
     try {
+      if (!vehicleModal.isEdit) {
+        await assertDocDoesNotExist(db, 'vehicles', vehicleModal.id, {
+          isAr,
+          labelAr: 'مركبة',
+          labelEn: 'vehicle',
+        });
+      }
       const nowIso = new Date().toISOString();
       const vehicleRef = doc(db, 'vehicles', vehicleModal.id);
 
-      const resolvedDriver = availableDrivers.find((d) => d.id === vehicleModal.driverUserId);
-      const driverName = resolvedDriver ? resolvedDriver.name : vehicleModal.driverName;
+      const resolvedDriver = resolveAssignedDriver(vehicleModal.driverUserId);
+      const driverUserId = resolvedDriver ? resolvedDriver.id : (vehicleModal.driverUserId || '');
+      const driverName = !driverUserId
+        ? ''
+        : resolvedDriver
+        ? resolvedDriver.name
+        : vehicleModal.driverName;
 
       const payload = {
         id: vehicleModal.id,
@@ -235,8 +276,8 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
         plateNumber: vehicleModal.plateNumber.trim(),
         vehicleModel: vehicleModal.vehicleModel.trim(),
         vehicleType: vehicleModal.vehicleType,
-        driverUserId: vehicleModal.driverUserId || '',
-        driverName: driverName || '',
+        driverUserId,
+        driverName,
         fuelType: vehicleModal.fuelType,
         licenseExpiryDate: vehicleModal.licenseExpiryDate,
         chassisNumber: vehicleModal.chassisNumber.trim(),
@@ -274,7 +315,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
   // Delete Vehicle
   const handleDeleteVehicle = async (vehId) => {
     if (!isGeneralAdmin) return;
-    if (!window.confirm(isAr ? `هل تريد حذف المركبة (${vehId}) نهائياً؟` : `Delete vehicle (${vehId})?`)) {
+    if (!(await showConfirm({ message: isAr ? `هل تريد حذف المركبة (${vehId}) نهائياً؟` : `Delete vehicle (${vehId})?`, variant: 'danger' }))) {
       return;
     }
     try {
@@ -356,32 +397,16 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
       </div>
 
       {/* Search & Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
-          <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث برقم اللوحة، الموديل، أو السائق...' : 'Search by plate, model, driver...'}
-              className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
-          </div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={(searchTerm.trim() ? 1 : 0) + (typeFilter !== 'all' ? 1 : 0)}
+            isAr={isAr}
+            size="sm"
+          />
 
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كافة فئات المركبات' : 'All Vehicle Types'}</option>
-            {VEHICLE_TYPES.map((t) => (
-              <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-3">
           <span className="text-xs font-bold text-slate-500">
             {filteredVehicles.length} {isAr ? 'مركبة' : 'vehicles'}
           </span>
@@ -397,6 +422,32 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
             </button>
           )}
         </div>
+
+        {isFiltersOpen && (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'بحث برقم اللوحة، الموديل، أو السائق...' : 'Search by plate, model, driver...'}
+                className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كافة فئات المركبات' : 'All Vehicle Types'}</option>
+              {VEHICLE_TYPES.map((t) => (
+                <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Vehicle Cards Grid */}
@@ -413,6 +464,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
             const typeConfig = VEHICLE_TYPES.find((t) => t.id === veh.vehicleType) || VEHICLE_TYPES[0];
             const fuelConfig = FUEL_TYPES.find((f) => f.id === veh.fuelType) || FUEL_TYPES[0];
             const licStatus = getLicenseStatus(veh.licenseExpiryDate);
+            const isPrivateCar = veh.vehicleType === 'car';
 
             return (
               <div
@@ -423,12 +475,17 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   {/* Plate Number & Status Header */}
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      {/* Egyptian License Plate Badge */}
-                      <div className="inline-flex items-center border-2 border-slate-900 rounded-lg overflow-hidden shadow-2xs bg-white">
-                        <div className="bg-sky-600 px-2 py-0.5 text-[9px] font-black text-white uppercase tracking-wider">
-                          مصر
+                      {/* Realistic 2-row Egyptian License Plate Badge (blue for private cars, red for trucks/commercial) */}
+                      <div className="inline-flex flex-col border-[1.5px] border-slate-800 rounded-md overflow-hidden shadow-2xs bg-white min-w-[96px]">
+                        <div
+                          dir="ltr"
+                          className={`${isPrivateCar ? 'bg-sky-600' : 'bg-red-600'} px-2 py-[1px] text-[10px] font-medium text-white tracking-wider flex items-center justify-between gap-2 border-b border-slate-800`}
+                        >
+                          <span>EGYPT</span>
+                          <span className="opacity-70">|</span>
+                          <span>مصر</span>
                         </div>
-                        <div className="px-2.5 py-0.5 font-black text-sm font-sans tracking-wide text-slate-900 flex items-center gap-1.5">
+                        <div className="px-2 py-0.5 text-xs font-medium font-sans tracking-wide text-slate-900 flex items-center justify-center gap-1.5">
                           <span>{veh.plateNumber}</span>
                           <CopyButton text={veh.plateNumber} title={isAr ? 'نسخ رقم اللوحة' : 'Copy Plate #'} isAr={isAr} />
                         </div>
@@ -441,7 +498,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
                     <div className="flex flex-col items-end gap-1">
                       <span
-                        className={`text-[9px] font-black px-2 py-0.5 rounded-full ${
+                        className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
                           veh.status === 'active'
                             ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                             : veh.status === 'maintenance'
@@ -466,7 +523,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                         <span>{isAr ? 'السائق المكلف:' : 'Assigned Driver:'}</span>
                       </span>
                       <span className="font-bold text-slate-900">
-                        {veh.driverName || (isAr ? 'غير محدد' : 'Unassigned')}
+                        {resolveAssignedDriver(veh.driverUserId)?.name || veh.driverName || (isAr ? 'غير محدد' : 'Unassigned')}
                       </span>
                     </div>
 
@@ -490,7 +547,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                           <span className="font-mono font-bold text-slate-700">{veh.licenseExpiryDate}</span>
                           {licStatus && (
                             <span
-                              className={`text-[9px] font-black px-1.5 py-0.2 rounded ${
+                              className={`text-[10px] font-black px-1.5 py-0.2 rounded ${
                                 licStatus.status === 'expired'
                                   ? 'bg-rose-100 text-rose-800'
                                   : licStatus.status === 'warning'
@@ -534,23 +591,27 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
                 {/* Card Actions */}
                 {isGeneralAdmin && (
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteVehicle(veh.id)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
-                      title={isAr ? 'حذف المركبة' : 'Delete Vehicle'}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(veh)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
-                    >
-                      <Edit2 className="h-3.5 w-3.5" />
-                      <span>{isAr ? 'تعديل البيانات' : 'Edit Details'}</span>
-                    </button>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+                    <RowActionMenu
+                      isAr={isAr}
+                      items={[
+                        {
+                          key: 'edit',
+                          label: isAr ? 'تعديل البيانات' : 'Edit Details',
+                          icon: Edit2,
+                          tone: 'info',
+                          onClick: () => handleOpenEdit(veh),
+                        },
+                        {
+                          key: 'delete',
+                          label: isAr ? 'حذف المركبة' : 'Delete Vehicle',
+                          icon: Trash2,
+                          tone: 'danger',
+                          dividerBefore: true,
+                          onClick: () => handleDeleteVehicle(veh.id),
+                        },
+                      ]}
+                    />
                   </div>
                 )}
               </div>
@@ -561,7 +622,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
 
       {/* CREATE / EDIT VEHICLE MODAL */}
       {vehicleModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden my-8 max-h-[90vh] flex flex-col text-start">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -653,16 +714,35 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   {isAr ? 'السائق المكلف بالمركبة:' : 'Assigned Driver:'}
                 </label>
                 <select
-                  value={vehicleModal.driverUserId}
+                  value={resolveAssignedDriver(vehicleModal.driverUserId)?.id || vehicleModal.driverUserId}
                   onChange={(e) => setVehicleModal((prev) => ({ ...prev, driverUserId: e.target.value }))}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500"
                 >
                   <option value="">{isAr ? 'غير محدد' : 'Unassigned'}</option>
-                  {availableDrivers.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.subtitle})
-                    </option>
-                  ))}
+                  {taggedDrivers.length > 0 && otherPersonnel.length > 0 ? (
+                    <>
+                      <optgroup label={isAr ? 'السائقون (تصنيف سائق)' : 'Drivers (Driver Tag)'}>
+                        {taggedDrivers.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.subtitle})
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label={isAr ? 'موظفون آخرون' : 'Other Personnel'}>
+                        {otherPersonnel.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} ({d.subtitle})
+                          </option>
+                        ))}
+                      </optgroup>
+                    </>
+                  ) : (
+                    availableDrivers.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.subtitle})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -685,6 +765,7 @@ export default function VehiclesMaster({ currentUser = {}, permissions = {} }) {
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="0"
                     value={vehicleModal.currentOdometerKm}
                     onChange={(e) => setVehicleModal((prev) => ({ ...prev, currentOdometerKm: e.target.value }))}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Upload, Trash2, RotateCcw, Plus, Check, Palette } from 'lucide-react';
 import {
   BANK_BRAND_COLOR_PRESETS,
+  BANK_INSTITUTION_OPTIONS,
   DEFAULT_BANK_BRANDS,
   resolveBankGroupBrand,
   compressBankLogoFile,
@@ -53,6 +54,8 @@ export default function BankBrandingSection({
       const nextBrands = {
         ...(bankConfig?.bankBrands || {}),
         [code]: {
+          nameAr: String(brand.nameAr || '').trim() || code,
+          nameEn: String(brand.nameEn || '').trim() || code,
           primaryColor: brand.primaryColor,
           secondaryColor: brand.secondaryColor,
           textColor: brand.textColor,
@@ -98,6 +101,7 @@ export default function BankBrandingSection({
     e.preventDefault();
     const clean = normalizeBankCode(newGroupCode);
     if (!clean || !canEditConfig) return;
+    const fallbackBrand = resolveBankGroupBrand(clean, bankConfig);
     const preset = DEFAULT_BANK_BRANDS[clean] || {
       primaryColor: '#4338CA',
       secondaryColor: '#EEF2FF',
@@ -107,7 +111,11 @@ export default function BankBrandingSection({
     };
     const nextBrands = {
       ...(bankConfig?.bankBrands || {}),
-      [clean]: bankConfig?.bankBrands?.[clean] || preset,
+      [clean]: bankConfig?.bankBrands?.[clean] || {
+        ...preset,
+        nameAr: fallbackBrand.nameAr || clean,
+        nameEn: fallbackBrand.nameEn || clean,
+      },
     };
     await onSaveBrandsMap(nextBrands);
     setNewGroupCode('');
@@ -116,7 +124,11 @@ export default function BankBrandingSection({
   };
 
   const allCodes = Array.from(
-    new Set([...availableBankGroups, ...Object.keys(bankConfig?.bankBrands || {})])
+    new Set([
+      ...BANK_INSTITUTION_OPTIONS.filter((o) => o.code !== 'OTHER').map((o) => o.code),
+      ...availableBankGroups,
+      ...Object.keys(bankConfig?.bankBrands || {}),
+    ])
   ).sort();
 
   return (
@@ -125,12 +137,12 @@ export default function BankBrandingSection({
         <div>
           <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-2">
             <Palette className="h-4 w-4 text-indigo-600 shrink-0" />
-            <span>{isAr ? 'شعارات وألوان المجموعات المصرفية' : 'Bank Group Logos & Color Schemes'}</span>
+            <span>{isAr ? 'أسماء وشعارات وألوان البنوك (عربي / إنجليزي)' : 'Bank Institution Names, Logos & Color Schemes (AR/EN)'}</span>
           </h4>
           <p className="text-[11px] text-slate-500 mt-0.5">
             {isAr
-              ? 'خصص شعاراً ولوناً موحداً لكل مؤسسة مصرفية لينعكس تلقائياً على بطاقات الحسابات في المالية والبيانات الأساسية.'
-              : 'Customize logo and coordinated color schemes per bank group; reflected live across Finance Overview and Master Data.'}
+              ? 'عدّل اسم البنك بالعربية والإنجليزية والرمز المختصر والشعار والألوان؛ ينعكس التعديل فوراً على كل البطاقات والقوائم في المالية والبيانات الأساسية.'
+              : 'Edit each bank’s Arabic & English name, short badge, logo, and theme; updates reflect live across Finance and Master Data.'}
           </p>
         </div>
 
@@ -181,8 +193,7 @@ export default function BankBrandingSection({
           return (
             <div
               key={code}
-              style={{ borderTopColor: brand.primaryColor }}
-              className="bg-white border border-slate-200 border-t-4 rounded-2xl p-4 space-y-3.5 shadow-2xs"
+              className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3.5 shadow-2xs"
             >
               {/* Live Preview Header */}
               <div
@@ -201,14 +212,14 @@ export default function BankBrandingSection({
                         }}
                         className="font-mono font-black text-xs px-2 py-0.5 rounded-lg border"
                       >
-                        {code}
+                        {brand.shortMark || code}
                       </span>
                       <span className="text-[11px] font-bold text-slate-500">
-                        {isAr ? 'معاينة البطاقة' : 'Card Preview'}
+                        {code}
                       </span>
                     </div>
                     <div className="text-xs font-extrabold text-slate-900 mt-1 truncate">
-                      {code} — {isAr ? 'نموذج حساب جاري / تمويل' : 'Sample Current / Loan Account'}
+                      {isAr ? brand.nameAr : brand.nameEn}
                     </div>
                   </div>
                 </div>
@@ -218,6 +229,36 @@ export default function BankBrandingSection({
                     {isAr ? 'مخصص' : 'Custom'}
                   </span>
                 )}
+              </div>
+
+              {/* Editable Bank Names (Arabic / English) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                    {isAr ? 'اسم البنك (عربي):' : 'Bank Name (Arabic):'}
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEditConfig}
+                    value={brand.nameAr || ''}
+                    onChange={(e) => patchDraft(code, { nameAr: e.target.value })}
+                    placeholder={code}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-900 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                    {isAr ? 'اسم البنك (إنجليزي):' : 'Bank Name (English):'}
+                  </label>
+                  <input
+                    type="text"
+                    disabled={!canEditConfig}
+                    value={brand.nameEn || ''}
+                    onChange={(e) => patchDraft(code, { nameEn: e.target.value })}
+                    placeholder={code}
+                    className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-900 focus:bg-white"
+                  />
+                </div>
               </div>
 
               {/* Logo Upload & URL & Short Mark */}
@@ -367,7 +408,7 @@ export default function BankBrandingSection({
                     type="button"
                     disabled={!isDirty || savingCode === code}
                     onClick={() => handleSaveBrand(code)}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
                   >
                     <Check className="h-3.5 w-3.5" />
                     <span>{savingCode === code ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ الهوية' : 'Save Theme')}</span>

@@ -380,7 +380,7 @@ export default function ShiftAnalyticsSubTab({
                                 <span>{p.qtyLarge} كرتونة</span>
                                 <span>أمر #{p.orderNumber}</span>
                               </div>
-                              <div className="text-[9px] text-emerald-400 font-bold">
+                              <div className="text-[10px] text-emerald-400 font-bold">
                                 {p.isPrinted ? '✓ مطبوع الاستيكر' : '⚠ بانتظار الطباعة'}
                               </div>
                             </div>
@@ -405,7 +405,7 @@ export default function ShiftAnalyticsSubTab({
                           title={isAr ? `توقف غير مجدول: ${g.durationMins} دقيقة (${g.startTime} - ${g.endTime})` : `Unplanned gap: ${g.durationMins}m`}
                         >
                           {width > 4 && (
-                            <span className="text-[9px] font-mono font-bold text-rose-800 truncate px-1">
+                            <span className="text-[10px] font-mono font-bold text-rose-800 truncate px-1">
                               {g.durationMins}د
                             </span>
                           )}
@@ -428,7 +428,7 @@ export default function ShiftAnalyticsSubTab({
                           title={isAr ? `استراحة: ${b.name || 'راحة'} (${b.durationMins} دقيقة)` : `Break: ${b.durationMins}m`}
                         >
                           {width > 3 && (
-                            <div className="flex items-center gap-1 text-[9px] font-bold text-amber-950 px-1 truncate">
+                            <div className="flex items-center gap-1 text-[10px] font-bold text-amber-950 px-1 truncate">
                               <Coffee className="h-3 w-3 shrink-0" />
                               <span>{b.name || 'راحة'}</span>
                             </div>
@@ -456,7 +456,7 @@ export default function ShiftAnalyticsSubTab({
                             <span className="opacity-90">{seg.productNameAr}</span>
                           </span>
                           {width > 6 && (
-                            <span className="font-mono text-[9px] opacity-80 shrink-0 ms-1">
+                            <span className="font-mono text-[10px] opacity-80 shrink-0 ms-1">
                               {seg.durationMins}د
                             </span>
                           )}

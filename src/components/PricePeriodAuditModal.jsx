@@ -36,9 +36,7 @@ export default function PricePeriodAuditModal({
   const [searchTerm, setSearchTerm] = useState('');
   const [actionFilter, setActionFilter] = useState('all');
 
-  if (!isOpen || !period) return null;
-
-  const auditTrail = Array.isArray(period.auditTrail) ? period.auditTrail : [];
+  const auditTrail = Array.isArray(period?.auditTrail) ? period.auditTrail : [];
 
   // Filtered timeline entries (newest first)
   const filteredEntries = useMemo(() => {
@@ -103,6 +101,8 @@ export default function PricePeriodAuditModal({
       return true;
     });
   }, [auditTrail, actionFilter, searchTerm]);
+
+  if (!isOpen || !period) return null;
 
   // Strategy lookup
   const strategyObj = strategies.find((s) => s.id === period.strategyId);
@@ -177,7 +177,7 @@ export default function PricePeriodAuditModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate__animated animate__fadeIn">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate__animated animate__fadeIn">
       <div className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] animate__animated animate__fadeInUp animate__faster">
         {/* Modal Header */}
         <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between shrink-0">
@@ -501,13 +501,13 @@ export default function PricePeriodAuditModal({
                                         <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-mono font-bold text-[10px] border border-amber-200">
                                           <ArrowUpRight className="w-3 h-3 text-amber-600" />
                                           <span>+{pc.diff.toFixed(2)}</span>
-                                          {pc.percentDiff && <span className="text-[9px]">({pc.percentDiff})</span>}
+                                          {pc.percentDiff && <span className="text-[10px]">({pc.percentDiff})</span>}
                                         </span>
                                       ) : isDecrease ? (
                                         <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 font-mono font-bold text-[10px] border border-emerald-200">
                                           <ArrowDownRight className="w-3 h-3 text-emerald-600" />
                                           <span>{pc.diff.toFixed(2)}</span>
-                                          {pc.percentDiff && <span className="text-[9px]">({pc.percentDiff})</span>}
+                                          {pc.percentDiff && <span className="text-[10px]">({pc.percentDiff})</span>}
                                         </span>
                                       ) : (
                                         <span className="text-slate-400 font-mono text-[11px]">—</span>

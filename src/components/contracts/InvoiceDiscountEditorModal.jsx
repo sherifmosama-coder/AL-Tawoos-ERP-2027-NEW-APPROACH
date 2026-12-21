@@ -355,7 +355,7 @@ export default function InvoiceDiscountEditorModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-emerald-50/80 via-white to-slate-50 flex items-center justify-between gap-3">
@@ -552,6 +552,7 @@ export default function InvoiceDiscountEditorModal({
               <div className="flex items-center gap-1.5">
                 <input
                   type="number"
+                  inputMode="decimal"
                   min="0"
                   max="100"
                   step="0.5"
@@ -598,10 +599,11 @@ export default function InvoiceDiscountEditorModal({
                     <div className="relative w-28 shrink-0">
                       <input
                         type="number"
+                        inputMode="decimal"
                         min="0"
                         max="100"
                         step="0.5"
-                        value={val}
+                        value={val === 0 || val === '0' ? '' : val}
                         onChange={(e) => handleProductPctChange(p.id, e.target.value)}
                         placeholder="0.00"
                         className="w-full px-2.5 py-1.5 text-center font-mono text-xs font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-emerald-500"

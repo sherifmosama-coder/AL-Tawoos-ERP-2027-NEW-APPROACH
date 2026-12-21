@@ -81,7 +81,7 @@ export default function AdminPalletAndEndShiftModals({
       {/* MODAL: GENERAL ADMIN OVERRIDE LINKED LIQUID TANKS                         */}
       {/* ========================================================================= */}
       {tankOverridePallet && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -195,7 +195,7 @@ export default function AdminPalletAndEndShiftModals({
 
       {/* 1. ADMIN PALLET ACTIONS MENU MODAL */}
       {adminPalletActionsMenuModal.open && adminPalletActionsMenuModal.pallet && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-purple-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -327,7 +327,7 @@ export default function AdminPalletAndEndShiftModals({
 
       {/* 2. ADMIN DEPENDENCY BLOCKER MODAL (Strict LIFO Cascade) */}
       {adminDependencyModal.open && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-rose-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -372,7 +372,7 @@ export default function AdminPalletAndEndShiftModals({
                   <span className="text-slate-400">({adminDependencyModal.order?.productNameAr})</span>
                 </div>
 
-                <div className="flex items-center gap-2 pl-3 rtl:pr-3 text-slate-400">
+                <div className="flex items-center gap-2 ps-3 rtl:pe-3 text-slate-400">
                   <CornerDownRight className="h-3.5 w-3.5" />
                   <div className="flex-1 flex items-center gap-2 p-2 bg-white rounded-xl border border-slate-200 text-slate-900">
                     <span className="px-1.5 py-0.5 bg-indigo-50 text-indigo-700 rounded text-[10px] font-bold">
@@ -384,7 +384,7 @@ export default function AdminPalletAndEndShiftModals({
                 </div>
 
                 {(adminDependencyModal.blockers || []).map((b, bIdx) => (
-                  <div key={bIdx} className="flex items-center gap-2 pl-6 rtl:pr-6 text-rose-500">
+                  <div key={bIdx} className="flex items-center gap-2 ps-6 rtl:pe-6 text-rose-500">
                     <CornerDownRight className="h-3.5 w-3.5" />
                     <div className="flex-1 p-2 bg-rose-50 rounded-xl border border-rose-200 text-rose-900 font-sans text-xs">
                       <div className="font-bold flex items-center justify-between">
@@ -435,7 +435,7 @@ export default function AdminPalletAndEndShiftModals({
 
       {/* 3. ADMIN PALLET REVERSAL CONFIRMATION MODAL */}
       {adminReversalModal.open && adminReversalModal.pallet && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-rose-300 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -531,7 +531,7 @@ export default function AdminPalletAndEndShiftModals({
 
       {/* 4. ADMIN TRANSFER GUIDANCE MODAL */}
       {adminTransferGuidanceModal.open && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-amber-300 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -624,7 +624,7 @@ export default function AdminPalletAndEndShiftModals({
 
       {/* 4.5 WAITING MATERIALS PROMPT MODAL */}
       {waitingMaterialsPromptModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-amber-300 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -735,7 +735,7 @@ export default function AdminPalletAndEndShiftModals({
 
       {/* 5. ADMIN ORDER STATUS PROMPT MODAL */}
       {adminOrderStatusPromptModal.open && adminOrderStatusPromptModal.order && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-indigo-200 space-y-4">
             <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
               <div className="p-2 bg-indigo-100 text-indigo-700 rounded-xl">
@@ -812,7 +812,7 @@ export default function AdminPalletAndEndShiftModals({
 
       {/* 3-Option Completion Prompt Modal */}
       {completePromptModal.open && completePromptModal.order && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
               <div className="flex items-center gap-2 text-indigo-950 font-black text-base">
@@ -908,7 +908,7 @@ export default function AdminPalletAndEndShiftModals({
           });
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-5 my-auto max-h-[92vh] flex flex-col">
               {/* Header */}
               <div className="flex justify-between items-center border-b border-slate-100 pb-3 shrink-0">

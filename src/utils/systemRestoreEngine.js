@@ -691,15 +691,22 @@ async function recalculateItemsStockFromLedger() {
 
 async function recalculateSafesAndBanksFromCashTx() {
   const zeroDenominations = { 200: 0, 100: 0, 50: 0, 20: 0, 10: 0, 5: 0, 1: 0, '0.5': 0 };
-  const [safesSnap, banksSnap, txSnap] = await Promise.all([
+  const [safesSnap, banksSnap, txSnap, bankTxSnap] = await Promise.all([
     getDocs(collection(db, 'cash_safes')),
     getDocs(collection(db, 'corporate_banks')),
     getDocs(collection(db, 'cash_transactions')),
+    getDocs(collection(db, 'bank_transactions')),
   ]);
 
   const safeBalances = {};
   const safeDenoms = {};
   const bankBalances = {};
+
+  banksSnap.docs.forEach((bankDoc) => {
+    const bData = bankDoc.data() || {};
+    const opening = Number(bData.openingBalance) || 0;
+    bankBalances[bankDoc.id] = opening;
+  });
 
   const ensureSafeDenoms = (sId) => {
     if (!safeDenoms[sId]) safeDenoms[sId] = { ...zeroDenominations };
@@ -771,9 +778,18 @@ async function recalculateSafesAndBanksFromCashTx() {
         addDenomMap(sourceSafe, tx.denominations, isInflow ? 1 : -1);
       }
     }
-    if (targetBank) {
+    if (targetBank && !tx.linkedBankTxId) {
       bankBalances[targetBank] = (bankBalances[targetBank] || 0) + signedAmt;
     }
+  });
+
+  bankTxSnap.docs.forEach((bDoc) => {
+    const bTx = bDoc.data() || {};
+    if (bTx.isDeleted || bTx.status !== 'done') return;
+    const bId = bTx.bankAccountId || bTx.bankId;
+    if (!bId) return;
+    const delta = (Number(bTx.debit) || 0) - (Number(bTx.credit) || 0);
+    bankBalances[bId] = (bankBalances[bId] || 0) + delta;
   });
 
   if (!safesSnap.empty) {
@@ -956,141 +972,6 @@ export async function executeRestoreOperation({
     logEntry,
     safetyPoint,
     diffPlan,
-  };
-}
-
-// =========================================================================
-// SILENT IN-APP HYBRID AUTO-SCHEDULER (SINGLE-WRITER LEASE TRANSACTION)
-// =========================================================================
-
-export function startAutoRestoreScheduler({ currentUser = null } = {}) {
-  if (typeof window === 'undefined' || !currentUser?.id) {
-    return () => {};
-  }
-
-  const holderId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  let lastActivityMs = Date.now();
-  let stopped = false;
-  let runningTick = false;
-
-  const markActivity = () => {
-    lastActivityMs = Date.now();
-  };
-
-  window.addEventListener('pointerdown', markActivity, { passive: true });
-  window.addEventListener('keydown', markActivity, { passive: true });
-  window.addEventListener('hashchange', markActivity, { passive: true });
-
-  const runTick = async () => {
-    if (stopped || runningTick) return;
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-
-    runningTick = true;
-    let leaseAcquired = false;
-
-    try {
-      const nowMs = Date.now();
-      const todayKey = formatLocalDateKey(nowMs);
-
-      const quickCfgSnap = await getDoc(SCHEDULER_DOC_REF());
-      const quickCfg = quickCfgSnap.exists()
-        ? { ...DEFAULT_RESTORE_CONFIG, ...quickCfgSnap.data() }
-        : { ...DEFAULT_RESTORE_CONFIG };
-
-      if (!quickCfg.enabled) return;
-
-      const dailyReads = quickCfg.dailyReadCounterDate === todayKey ? Number(quickCfg.dailyReadsUsed || 0) : 0;
-      if (dailyReads >= Number(quickCfg.maxDailyReadBudget || 35000)) return;
-
-      const intervalMs = Math.max(5, Number(quickCfg.intervalMinutes || 15)) * 60 * 1000;
-      const heartbeatMs = Math.max(15, Number(quickCfg.idleHeartbeatMinutes || 60)) * 60 * 1000;
-      const lastAutoMs = Number(quickCfg.lastAutoSnapshotAtMs || 0);
-      const elapsedSinceLast = nowMs - lastAutoMs;
-
-      if (elapsedSinceLast < intervalMs) return;
-      if (quickCfg.skipWhenIdle && lastActivityMs <= lastAutoMs && elapsedSinceLast < heartbeatMs) {
-        return;
-      }
-
-      // Atomic transaction lease ensures ONLY ONE active browser tab across all devices captures this slot
-      let captureKind = 'auto';
-      await runTransaction(db, async (tx) => {
-        const snap = await tx.get(SCHEDULER_DOC_REF());
-        const cfg = snap.exists()
-          ? { ...DEFAULT_RESTORE_CONFIG, ...snap.data() }
-          : { ...DEFAULT_RESTORE_CONFIG };
-
-        if (!cfg.enabled) {
-          throw new Error('SKIP_DISABLED');
-        }
-        const txLastMs = Number(cfg.lastAutoSnapshotAtMs || 0);
-        if (nowMs - txLastMs < intervalMs) {
-          throw new Error('SKIP_NOT_DUE');
-        }
-        if (Number(cfg.leaseExpiresAtMs || 0) > nowMs && cfg.leaseHolderId && cfg.leaseHolderId !== holderId) {
-          throw new Error('SKIP_LOCKED');
-        }
-        captureKind = cfg.lastDailySnapshotDate !== todayKey ? 'daily' : 'auto';
-        tx.set(
-          SCHEDULER_DOC_REF(),
-          {
-            ...DEFAULT_RESTORE_CONFIG,
-            ...cfg,
-            leaseHolderId: holderId,
-            leaseExpiresAtMs: nowMs + 3 * 60 * 1000,
-          },
-          { merge: true }
-        );
-        leaseAcquired = true;
-      });
-
-      if (stopped) return;
-
-      await createRestorePoint({
-        kind: captureKind,
-        source: 'in_app_scheduler',
-        pinned: false,
-        actor: currentUser,
-      });
-    } catch (err) {
-      const msg = String(err?.message || '');
-      if (!msg.startsWith('SKIP_')) {
-        console.debug('Auto-restore scheduler tick skipped:', msg);
-      }
-    } finally {
-      if (leaseAcquired) {
-        try {
-          await setDoc(SCHEDULER_DOC_REF(), { leaseHolderId: '', leaseExpiresAtMs: 0 }, { merge: true });
-        } catch {
-          // Ignore lease release failure; TTL expires cleanly in 3 minutes
-        }
-      }
-      runningTick = false;
-    }
-  };
-
-  const initialTimer = setTimeout(runTick, 15000);
-  const pollTimer = setInterval(runTick, 60000);
-  const onVisible = () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-      markActivity();
-      runTick();
-    }
-  };
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', onVisible);
-  }
-
-  return () => {
-    stopped = true;
-    clearTimeout(initialTimer);
-    clearInterval(pollTimer);
-    window.removeEventListener('pointerdown', markActivity);
-    window.removeEventListener('keydown', markActivity);
-    window.removeEventListener('hashchange', markActivity);
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', onVisible);
-    }
   };
 }
 

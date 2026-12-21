@@ -7,7 +7,6 @@
  */
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore } from "firebase-admin/firestore";
 import {
   assertErpCaller,
@@ -20,10 +19,14 @@ import {
   computeAllExistingStockWeightedCost,
   computePalletDeltaMap,
   computeTripSkuWeightedCost,
-  resolveProductCatalogCost,
+  resolveBestSameSkuCostPerLarge,
   roundMoney,
   roundQty,
 } from "./palletCogsHelpers.js";
+import { buildReturnWriteOffJournalEntry } from "./salesAccountingHelpers.js";
+import { syncOrderDeliveryGlCore } from "./salesAccountingEngine.js";
+import { assertBalancedJournalEntryServer } from "../finance/financeValidators.js";
+import { buildServerReversalJournalEntry } from "../finance/journalEngine.js";
 
 function formatSeqDocNumber(prefix, seq, padLen = 5) {
   const n = Math.max(1, Math.floor(Number(seq) || 0));
@@ -72,6 +75,39 @@ function mergeAllocationsList(existingAllocs = [], extraAllocs = []) {
   return order.map((pid) => byId.get(pid));
 }
 
+function partitionPalletDeltas(palletDeltaMap = {}) {
+  const all = Object.values(palletDeltaMap).filter((d) => Math.abs(d.deltaQtyLarge) > 0.0001);
+  return {
+    floorDeltas: all.filter((d) => !d.palletId.startsWith("OB-") && !d.palletId.startsWith("ST::")),
+    obDeltas: all.filter((d) => d.palletId.startsWith("OB-")),
+    stDeltas: all.filter((d) => d.palletId.startsWith("ST::")),
+  };
+}
+
+function resolveStocktakeLineEffectiveCap(stData = {}, optCode = "") {
+  const lines = Array.isArray(stData?.lines) ? stData.lines : [];
+  const matched = lines.find((l) => {
+    const lCode = String(l?.optionCode || `${l?.skuCode || ""}-${l?.optionSuffix || "A"}`).trim();
+    return lCode === optCode;
+  });
+  if (!matched) return 0;
+  const ratio = Math.max(1, Number(matched.packagingRatio || 1));
+  const varLarge =
+    matched.varianceLarge !== undefined &&
+    matched.varianceLarge !== null &&
+    Number.isFinite(Number(matched.varianceLarge))
+      ? roundQty(Number(matched.varianceLarge))
+      : roundQty((Number(matched.varianceSmall) || 0) / ratio);
+  if (varLarge <= 0) return 0;
+  const hasActual =
+    matched.actualLargeQty !== undefined &&
+    matched.actualLargeQty !== null &&
+    Number.isFinite(Number(matched.actualLargeQty));
+  return hasActual
+    ? Math.max(0, roundQty(Math.min(varLarge, Number(matched.actualLargeQty))))
+    : varLarge;
+}
+
 function applyStockDeltasInTx({
   tx,
   db,
@@ -79,6 +115,8 @@ function applyStockDeltasInTx({
   floorSnapsById,
   obDeltas,
   obProdSnapsById,
+  stDeltas = [],
+  stSnapsById = {},
   tripId,
   nowIso,
 }) {
@@ -118,7 +156,12 @@ function applyStockDeltasInTx({
     ).find(
       (o) => String(o.optionCode || `${pData.code || prodKey}-${o.suffix || "A"}`) === optCode
     );
-    const obQtyLarge = Number(matchedOpt?.openingQtyLarge || 0);
+    const obQtyLarge =
+      Number(matchedOpt?.openingQtyLarge || 0) > 0
+        ? Number(matchedOpt.openingQtyLarge)
+        : Number(matchedOpt?.openingQtySmall || 0) > 0
+        ? roundQty(Number(matchedOpt.openingQtySmall) / Math.max(1, Number(matchedOpt?.packagingRatio || pData.packagingRatio || 1)))
+        : 0;
     const prevTr = prevTrackingAll[optCode] || {};
     const prevDisp = Number(prevTr.dispatchedQtyLarge || 0);
     const prevRet = Number(prevTr.returnedQtyLarge || 0);
@@ -139,6 +182,41 @@ function applyStockDeltasInTx({
       lastDispatchedAt: nowIso,
     };
     updatedObTrackingByProdId[prodKey] = prevTrackingAll;
+  });
+
+  const updatedStTrackingByStId = {};
+  stDeltas.forEach((d) => {
+    const parts = String(d.palletId || "").split("::");
+    const stId = String(d.stocktakeId || parts[1] || "").trim();
+    const optCode = String(d.optionCode || parts[2] || "").trim();
+    const entry = stSnapsById[stId];
+    if (!entry || !entry.snap.exists) {
+      throw new HttpsError("not-found", `Selected stocktake lot ${d.palletId} does not exist.`);
+    }
+    const stData = entry.snap.data() || {};
+    const prevTrackingAll =
+      updatedStTrackingByStId[stId] || { ...(stData.stocktakeLotTracking || {}) };
+    const prevTr = prevTrackingAll[optCode] || {};
+    const prevDisp = Number(prevTr.dispatchedQtyLarge || 0);
+    const prevRet = Number(prevTr.returnedQtyLarge || 0);
+    const lineCap = resolveStocktakeLineEffectiveCap(stData, optCode);
+    const currRem =
+      prevTr.remainingQtyLarge !== undefined
+        ? Number(prevTr.remainingQtyLarge)
+        : roundQty(Math.max(0, lineCap - prevDisp + prevRet));
+    if (d.deltaQtyLarge > 0 && d.deltaQtyLarge - currRem > 0.001) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Insufficient Stocktake Balance on ${stId} (${optCode}): remaining ${currRem}, requested delta ${d.deltaQtyLarge}.`
+      );
+    }
+    prevTrackingAll[optCode] = {
+      dispatchedQtyLarge: roundQty(Math.max(0, prevDisp + d.deltaQtyLarge)),
+      returnedQtyLarge: roundQty(prevRet),
+      remainingQtyLarge: roundQty(Math.max(0, currRem - d.deltaQtyLarge)),
+      lastDispatchedAt: nowIso,
+    };
+    updatedStTrackingByStId[stId] = prevTrackingAll;
   });
 
   // Perform writes only after all validations pass
@@ -165,6 +243,12 @@ function applyStockDeltasInTx({
   Object.entries(updatedObTrackingByProdId).forEach(([prodKey, nextTracking]) => {
     tx.update(obProdSnapsById[prodKey].ref, {
       openingLotTracking: nextTracking,
+    });
+  });
+
+  Object.entries(updatedStTrackingByStId).forEach(([stId, nextTracking]) => {
+    tx.update(stSnapsById[stId].ref, {
+      stocktakeLotTracking: nextTracking,
     });
   });
 }
@@ -205,7 +289,18 @@ async function executeDispatchConfirmationCore({
   }
 
   const orderRefs = orderIds.map((oid) => db.collection("sales_orders").doc(oid));
-  const [orderSnaps, regSnap, allPalletsSnap, allProdsSnap] = await Promise.all([
+  const [
+    orderSnaps,
+    regSnap,
+    allPalletsSnap,
+    allProdsSnap,
+    allStocktakesSnap,
+    allBomsSnap,
+    allIntRecipesSnap,
+    allItemsSnap,
+    allGrnsSnap,
+    allFaultySnap,
+  ] = await Promise.all([
     orderRefs.length > 0 ? Promise.all(orderRefs.map((ref) => tx.get(ref))) : Promise.resolve([]),
     isEditDispatch
       ? tx.get(db.collection("dispatch_documents").where("tripId", "==", tripId))
@@ -216,6 +311,24 @@ async function executeDispatchConfirmationCore({
     bypassPalletPicking || allowInsufficientStockTempSave
       ? tx.get(db.collection("finished_products"))
       : Promise.resolve(null),
+    bypassPalletPicking || allowInsufficientStockTempSave
+      ? tx.get(db.collection("fg_daily_stocktakes"))
+      : Promise.resolve(null),
+    bypassPalletPicking || allowInsufficientStockTempSave
+      ? tx.get(db.collection("bom_recipes"))
+      : Promise.resolve(null),
+    bypassPalletPicking || allowInsufficientStockTempSave
+      ? tx.get(db.collection("intermediate_recipes"))
+      : Promise.resolve(null),
+    bypassPalletPicking || allowInsufficientStockTempSave
+      ? tx.get(db.collection("items"))
+      : Promise.resolve(null),
+    bypassPalletPicking || allowInsufficientStockTempSave
+      ? tx.get(db.collection("goods_receipts"))
+      : Promise.resolve(null),
+    bypassPalletPicking || allowInsufficientStockTempSave
+      ? tx.get(db.collection("faulty_fg_returns"))
+      : Promise.resolve(null),
   ]);
 
   const activeRegistryDocs = regSnap ? regSnap.docs : [];
@@ -225,6 +338,7 @@ async function executeDispatchConfirmationCore({
 
   const floorSnapsById = {};
   const obProdSnapsById = {};
+  const stSnapsById = {};
 
   if (bypassPalletPicking || allowInsufficientStockTempSave) {
     const stagedList = allPalletsSnap.docs.map((d) => {
@@ -238,6 +352,17 @@ async function executeDispatchConfirmationCore({
       if (code && !obProdSnapsById[code]) obProdSnapsById[code] = { ref: d.ref, snap: d };
       return { id: d.id, ...data };
     });
+    const stocktakesList = allStocktakesSnap
+      ? allStocktakesSnap.docs.map((d) => {
+          stSnapsById[d.id] = { ref: d.ref, snap: d };
+          return { id: d.id, ...d.data() };
+        })
+      : [];
+    const bomsList = allBomsSnap ? allBomsSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() })) : [];
+    const intRecipesList = allIntRecipesSnap ? allIntRecipesSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() })) : [];
+    const itemsList = allItemsSnap ? allItemsSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() })) : [];
+    const grnsList = allGrnsSnap ? allGrnsSnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
+    const faultyList = allFaultySnap ? allFaultySnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
 
     const prodsByCode = {};
     prodsList.forEach((p) => {
@@ -250,6 +375,12 @@ async function executeDispatchConfirmationCore({
       columns: nextCols,
       stagedPallets: stagedList,
       finishedProducts: prodsList,
+      fgStocktakes: stocktakesList,
+      faultyReturns: faultyList,
+      bomRecipes: bomsList,
+      intermediateRecipes: intRecipesList,
+      itemsMaster: itemsList,
+      goodsReceipts: grnsList,
       existingDispatch: existing,
     });
 
@@ -263,7 +394,17 @@ async function executeDispatchConfirmationCore({
 
       const prod = prodsByCode[col.productCode] || prodsByCode[col.productId] || null;
       const availLots = availLotsByCol[col.colKey] || [];
-      const fallbackCatalogCost = resolveProductCatalogCost(prod, col.optionSuffix || "A");
+      const fallbackCatalogCost = resolveBestSameSkuCostPerLarge({
+        ratio: Math.max(1, Number(col.packagingRatio || prod?.packagingRatio || 1)),
+        prod,
+        productIds: [col.productCode, col.productId].filter(Boolean),
+        optSuffix: col.optionSuffix || "A",
+        stagedPallets: stagedList,
+        bomRecipes: bomsList,
+        intermediateRecipes: intRecipesList,
+        itemsMaster: itemsList,
+        goodsReceipts: grnsList,
+      });
       const { weightedCostPerLarge: allStockWeightedCost } = computeAllExistingStockWeightedCost({
         availableLots: availLots,
         fallbackCatalogCost,
@@ -335,14 +476,9 @@ async function executeDispatchConfirmationCore({
     nextColumns: nextCols,
   });
 
-  const floorDeltas = Object.values(palletDeltaMap).filter(
-    (d) => !d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
-  );
-  const obDeltas = Object.values(palletDeltaMap).filter(
-    (d) => d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
-  );
+  const { floorDeltas, obDeltas, stDeltas } = partitionPalletDeltas(palletDeltaMap);
 
-  // If strict manual mode was used, read only the touched floor/OB docs
+  // If strict manual mode was used, read only the touched floor/OB/stocktake docs
   if (!(bypassPalletPicking || allowInsufficientStockTempSave)) {
     const missingFloorIds = floorDeltas.map((d) => d.palletId).filter((pid) => !floorSnapsById[pid]);
     const uniqueObProdIds = [
@@ -350,7 +486,14 @@ async function executeDispatchConfirmationCore({
         obDeltas.map((d) => String(d.productId || d.productCode || "").trim()).filter(Boolean)
       ),
     ];
-    const [floorSnaps, obProdSnaps] = await Promise.all([
+    const uniqueStIds = [
+      ...new Set(
+        stDeltas
+          .map((d) => String(d.stocktakeId || d.palletId.split("::")[1] || "").trim())
+          .filter((sid) => sid && !stSnapsById[sid])
+      ),
+    ];
+    const [floorSnaps, obProdSnaps, stSnaps] = await Promise.all([
       missingFloorIds.length > 0
         ? Promise.all(
             missingFloorIds.map((pid) => tx.get(db.collection("staged_floor_pallets").doc(pid)))
@@ -359,6 +502,11 @@ async function executeDispatchConfirmationCore({
       uniqueObProdIds.length > 0
         ? Promise.all(
             uniqueObProdIds.map((pid) => tx.get(db.collection("finished_products").doc(pid)))
+          )
+        : Promise.resolve([]),
+      uniqueStIds.length > 0
+        ? Promise.all(
+            uniqueStIds.map((sid) => tx.get(db.collection("fg_daily_stocktakes").doc(sid)))
           )
         : Promise.resolve([]),
     ]);
@@ -374,6 +522,12 @@ async function executeDispatchConfirmationCore({
         snap: obProdSnaps[i],
       };
     });
+    uniqueStIds.forEach((sid, i) => {
+      stSnapsById[sid] = {
+        ref: db.collection("fg_daily_stocktakes").doc(sid),
+        snap: stSnaps[i],
+      };
+    });
   }
 
   applyStockDeltasInTx({
@@ -383,6 +537,8 @@ async function executeDispatchConfirmationCore({
     floorSnapsById,
     obDeltas,
     obProdSnapsById,
+    stDeltas,
+    stSnapsById,
     tripId,
     nowIso,
   });
@@ -802,7 +958,7 @@ export const salesResolveDispatchExceptionApproval = onCall(
       return { success: true, tripId, decision: "reject" };
     }
 
-    return db.runTransaction(async (tx) => {
+    const txResult = await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
       const [dispSnap, queueSnap] = await Promise.all([tx.get(dispRef), tx.get(queueRef)]);
       if (!dispSnap.exists) {
@@ -860,6 +1016,7 @@ export const salesAssignDeferredPallets = onCall(
 
     const db = getFirestore();
     const nowIso = new Date().toISOString();
+    let affectedOrderIds = [];
 
     await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
@@ -869,6 +1026,7 @@ export const salesAssignDeferredPallets = onCall(
       }
       const existing = dispSnap.data() || {};
       const orderIds = Array.isArray(existing.orderIds) ? existing.orderIds.filter(Boolean) : [];
+      affectedOrderIds = [...orderIds];
       const orderRefs = orderIds.map((oid) => db.collection("sales_orders").doc(oid));
       const orderSnaps = orderRefs.length > 0 ? await Promise.all(orderRefs.map((r) => tx.get(r))) : [];
 
@@ -908,12 +1066,7 @@ export const salesAssignDeferredPallets = onCall(
         prevColumns: prevCols,
         nextColumns: nextCols,
       });
-      const floorDeltas = Object.values(palletDeltaMap).filter(
-        (d) => !d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
-      );
-      const obDeltas = Object.values(palletDeltaMap).filter(
-        (d) => d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
-      );
+      const { floorDeltas, obDeltas, stDeltas } = partitionPalletDeltas(palletDeltaMap);
 
       const floorRefs = floorDeltas.map((d) => db.collection("staged_floor_pallets").doc(d.palletId));
       const uniqueObProdIds = [
@@ -922,10 +1075,19 @@ export const salesAssignDeferredPallets = onCall(
         ),
       ];
       const obProdRefs = uniqueObProdIds.map((pid) => db.collection("finished_products").doc(pid));
+      const uniqueStIds = [
+        ...new Set(
+          stDeltas
+            .map((d) => String(d.stocktakeId || d.palletId.split("::")[1] || "").trim())
+            .filter(Boolean)
+        ),
+      ];
+      const stRefs = uniqueStIds.map((sid) => db.collection("fg_daily_stocktakes").doc(sid));
 
-      const [floorSnaps, obProdSnaps] = await Promise.all([
+      const [floorSnaps, obProdSnaps, stSnaps] = await Promise.all([
         floorRefs.length > 0 ? Promise.all(floorRefs.map((r) => tx.get(r))) : Promise.resolve([]),
         obProdRefs.length > 0 ? Promise.all(obProdRefs.map((r) => tx.get(r))) : Promise.resolve([]),
+        stRefs.length > 0 ? Promise.all(stRefs.map((r) => tx.get(r))) : Promise.resolve([]),
       ]);
 
       const floorSnapsById = {};
@@ -936,6 +1098,10 @@ export const salesAssignDeferredPallets = onCall(
       uniqueObProdIds.forEach((pid, i) => {
         obProdSnapsById[pid] = { ref: obProdRefs[i], snap: obProdSnaps[i] };
       });
+      const stSnapsById = {};
+      uniqueStIds.forEach((sid, i) => {
+        stSnapsById[sid] = { ref: stRefs[i], snap: stSnaps[i] };
+      });
 
       applyStockDeltasInTx({
         tx,
@@ -944,6 +1110,8 @@ export const salesAssignDeferredPallets = onCall(
         floorSnapsById,
         obDeltas,
         obProdSnapsById,
+        stDeltas,
+        stSnapsById,
         tripId,
         nowIso,
       });
@@ -1007,6 +1175,12 @@ export const salesAssignDeferredPallets = onCall(
       });
     });
 
+    for (const oid of affectedOrderIds) {
+      await syncOrderDeliveryGlCore(db, oid, actor).catch((e) =>
+        console.error(`Post-assign-pallets COGS GL sync warn (${oid}):`, e)
+      );
+    }
+
     return { success: true, tripId, needsPalletizing: false };
   }
 );
@@ -1036,11 +1210,27 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
     .sort((a, b) => a.dispatchedAt.localeCompare(b.dispatchedAt))
     .map((x) => x.ref);
 
-  return db.runTransaction(async (tx) => {
-    const [tripSnaps, allPalletsSnap, allProdsSnap] = await Promise.all([
+  const txResult = await db.runTransaction(async (tx) => {
+    const [
+      tripSnaps,
+      allPalletsSnap,
+      allProdsSnap,
+      allStocktakesSnap,
+      allBomsSnap,
+      allIntRecipesSnap,
+      allItemsSnap,
+      allGrnsSnap,
+      allFaultySnap,
+    ] = await Promise.all([
       Promise.all(tripRefsSorted.map((r) => tx.get(r))),
       tx.get(db.collection("staged_floor_pallets")),
       tx.get(db.collection("finished_products")),
+      tx.get(db.collection("fg_daily_stocktakes")),
+      tx.get(db.collection("bom_recipes")),
+      tx.get(db.collection("intermediate_recipes")),
+      tx.get(db.collection("items")),
+      tx.get(db.collection("goods_receipts")),
+      tx.get(db.collection("faulty_fg_returns")),
     ]);
 
     const floorSnapsById = {};
@@ -1060,6 +1250,17 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
       return obj;
     });
 
+    const stSnapsById = {};
+    const stocktakesList = allStocktakesSnap.docs.map((d) => {
+      stSnapsById[d.id] = { ref: d.ref, snap: d };
+      return { id: d.id, ...d.data() };
+    });
+    const bomsList = allBomsSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() }));
+    const intRecipesList = allIntRecipesSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() }));
+    const itemsList = allItemsSnap.docs.map((d) => ({ id: d.id, code: d.id, ...d.data() }));
+    const grnsList = allGrnsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const faultyList = allFaultySnap ? allFaultySnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
+
     const prodsByCode = {};
     prodsList.forEach((p) => {
       const code = String(p.code || p.id || "").trim();
@@ -1074,6 +1275,12 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
         columns: cols,
         stagedPallets: stagedList,
         finishedProducts: prodsList,
+        fgStocktakes: stocktakesList,
+        faultyReturns: faultyList,
+        bomRecipes: bomsList,
+        intermediateRecipes: intRecipesList,
+        itemsMaster: itemsList,
+        goodsReceipts: grnsList,
         existingDispatch: null,
       });
       Object.values(lotsMap).forEach((lotArr) => {
@@ -1167,7 +1374,17 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
           const fallbackUnit =
             Number(col.weightedCostPerLarge || 0) > 0
               ? Number(col.weightedCostPerLarge)
-              : resolveProductCatalogCost(prod, col.optionSuffix || "A");
+              : resolveBestSameSkuCostPerLarge({
+                  ratio: Math.max(1, Number(col.packagingRatio || prod?.packagingRatio || 1)),
+                  prod,
+                  productIds: [col.productCode, col.productId].filter(Boolean),
+                  optSuffix: col.optionSuffix || "A",
+                  stagedPallets: stagedList,
+                  bomRecipes: bomsList,
+                  intermediateRecipes: intRecipesList,
+                  itemsMaster: itemsList,
+                  goodsReceipts: grnsList,
+                });
           const blendedTotal = roundMoney(allocCalc.totalCost + newShortfall * fallbackUnit);
           updatedUnitCost =
             totalRequired > 0 ? Math.round((blendedTotal / totalRequired) * 10000) / 10000 : fallbackUnit;
@@ -1247,12 +1464,7 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
       prevColumns: aggregatedPrevCols,
       nextColumns: aggregatedNextCols,
     });
-    const floorDeltas = Object.values(palletDeltaMap).filter(
-      (d) => !d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
-    );
-    const obDeltas = Object.values(palletDeltaMap).filter(
-      (d) => d.palletId.startsWith("OB-") && Math.abs(d.deltaQtyLarge) > 0.0001
-    );
+    const { floorDeltas, obDeltas, stDeltas } = partitionPalletDeltas(palletDeltaMap);
 
     applyStockDeltasInTx({
       tx,
@@ -1261,6 +1473,8 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
       floorSnapsById,
       obDeltas,
       obProdSnapsById,
+      stDeltas,
+      stSnapsById,
       tripId: tripUpdates.map((u) => u.tripId).join(","),
       nowIso,
     });
@@ -1285,8 +1499,32 @@ export async function reconcilePendingStockDispatchesCore(db, actor = null) {
       tx.update(oUpd.ref, { dispatchCogsSnapshot: oUpd.dispatchCogsSnapshot });
     });
 
-    return { reconciledTrips, deductedQtyTotal };
+    const affectedOrderIds = Array.from(
+      new Set(
+        tripUpdates
+          .flatMap((u) => {
+            const snap = tripSnaps.find((ts) => ts.id === u.tripId);
+            return Array.isArray(snap?.data()?.orderIds) ? snap.data().orderIds : [];
+          })
+          .filter(Boolean)
+      )
+    );
+
+    return { reconciledTrips, deductedQtyTotal, affectedOrderIds };
   });
+
+  if (Array.isArray(txResult?.affectedOrderIds)) {
+    for (const oid of txResult.affectedOrderIds) {
+      await syncOrderDeliveryGlCore(db, oid, actorInfo).catch((e) =>
+        console.error(`Post-reconcile-stock COGS GL sync warn (${oid}):`, e)
+      );
+    }
+  }
+
+  return {
+    reconciledTrips: txResult.reconciledTrips || 0,
+    deductedQtyTotal: txResult.deductedQtyTotal || 0,
+  };
 }
 
 export const salesReconcilePendingDispatchStock = onCall(
@@ -1297,14 +1535,6 @@ export const salesReconcilePendingDispatchStock = onCall(
     const actor = resolveActorIdentity(caller, data.currentUser);
     const db = getFirestore();
     return reconcilePendingStockDispatchesCore(db, actor);
-  }
-);
-
-export const scheduledReconcilePendingDispatchStock = onSchedule(
-  { schedule: "every 15 minutes", timeZone: "Africa/Cairo", region: "me-central1", maxInstances: 1 },
-  async () => {
-    const db = getFirestore();
-    await reconcilePendingStockDispatchesCore(db, null);
   }
 );
 
@@ -1344,9 +1574,13 @@ function buildReturnPalletPlan({ tripId, existing, payload }) {
   const addDelta = (targetPalletId, delta, meta) => {
     if (!targetPalletId || Math.abs(delta) <= 0.0001) return;
     if (!targetDeltas[targetPalletId]) {
+      const pidStr = String(targetPalletId);
+      const stParts = pidStr.startsWith("ST::") ? pidStr.split("::") : [];
       targetDeltas[targetPalletId] = {
         targetPalletId,
-        isOpeningLot: String(targetPalletId).startsWith("OB-"),
+        isOpeningLot: pidStr.startsWith("OB-"),
+        isStocktakeLot: pidStr.startsWith("ST::"),
+        stocktakeId: String(meta?.stocktakeId || stParts[1] || ""),
         isNewReturnPallet: Boolean(meta?.isNewReturnPallet),
         deltaQtyLarge: 0,
         nextAbsQtyLarge: 0,
@@ -1415,25 +1649,31 @@ function buildReturnPalletPlan({ tripId, existing, payload }) {
 
   const floorPalletIds = [];
   const obProdIds = [];
+  const stocktakeIds = [];
   Object.values(targetDeltas).forEach((entry) => {
     if (entry.isOpeningLot) {
       const pid = String(entry.meta?.productId || entry.meta?.productCode || "").trim();
       if (pid && !obProdIds.includes(pid)) obProdIds.push(pid);
+    } else if (entry.isStocktakeLot) {
+      const stId = String(entry.stocktakeId || entry.targetPalletId.split("::")[1] || "").trim();
+      if (stId && !stocktakeIds.includes(stId)) stocktakeIds.push(stId);
     } else {
       floorPalletIds.push(entry.targetPalletId);
     }
   });
 
-  return { targetDeltas, nextRestoredByCol, floorPalletIds, obProdIds };
+  return { targetDeltas, nextRestoredByCol, floorPalletIds, obProdIds, stocktakeIds };
 }
 
 async function readReturnPalletPlanInTx(tx, db, plan) {
   const floorRefs = plan.floorPalletIds.map((pid) => db.collection("staged_floor_pallets").doc(pid));
   const obRefs = plan.obProdIds.map((pid) => db.collection("finished_products").doc(pid));
+  const stRefs = (plan.stocktakeIds || []).map((sid) => db.collection("fg_daily_stocktakes").doc(sid));
 
-  const [floorSnaps, obSnaps] = await Promise.all([
+  const [floorSnaps, obSnaps, stSnaps] = await Promise.all([
     floorRefs.length > 0 ? Promise.all(floorRefs.map((r) => tx.get(r))) : Promise.resolve([]),
     obRefs.length > 0 ? Promise.all(obRefs.map((r) => tx.get(r))) : Promise.resolve([]),
+    stRefs.length > 0 ? Promise.all(stRefs.map((r) => tx.get(r))) : Promise.resolve([]),
   ]);
 
   const floorSnapsMap = {};
@@ -1444,16 +1684,47 @@ async function readReturnPalletPlanInTx(tx, db, plan) {
   obRefs.forEach((ref, i) => {
     obSnapsMap[plan.obProdIds[i]] = { ref, snap: obSnaps[i] };
   });
+  const stSnapsMap = {};
+  stRefs.forEach((ref, i) => {
+    stSnapsMap[plan.stocktakeIds[i]] = { ref, snap: stSnaps[i] };
+  });
 
-  return { floorSnapsMap, obSnapsMap };
+  return { floorSnapsMap, obSnapsMap, stSnapsMap };
 }
 
 function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, actor }) {
   const obUpdatesByProd = {};
+  const stUpdatesByStId = {};
 
   Object.values(plan.targetDeltas).forEach((entry) => {
     const pid = entry.targetPalletId;
     const delta = entry.deltaQtyLarge;
+
+    if (entry.isStocktakeLot) {
+      const parts = String(pid).split("::");
+      const stId = String(entry.stocktakeId || parts[1] || "").trim();
+      const optCode = String(entry.meta?.optionCode || parts[2] || "").trim();
+      const wrap = reads.stSnapsMap?.[stId];
+      if (!wrap || !wrap.snap.exists || !optCode) return;
+      const stData = wrap.snap.data() || {};
+      const prevAll = stUpdatesByStId[stId] || { ...(stData.stocktakeLotTracking || {}) };
+      const lineCap = resolveStocktakeLineEffectiveCap(stData, optCode);
+      const prevTr = prevAll[optCode] || {};
+      const prevDisp = Number(prevTr.dispatchedQtyLarge || 0);
+      const prevRet = Number(prevTr.returnedQtyLarge || 0);
+      const currRem =
+        prevTr.remainingQtyLarge !== undefined
+          ? Number(prevTr.remainingQtyLarge)
+          : roundQty(Math.max(0, lineCap - prevDisp + prevRet));
+      prevAll[optCode] = {
+        dispatchedQtyLarge: roundQty(prevDisp),
+        returnedQtyLarge: roundQty(Math.max(0, prevRet + delta)),
+        remainingQtyLarge: roundQty(Math.max(0, currRem + delta)),
+        lastReturnedAt: nowIso,
+      };
+      stUpdatesByStId[stId] = prevAll;
+      return;
+    }
 
     if (entry.isOpeningLot) {
       const prodKey = String(entry.meta?.productId || entry.meta?.productCode || "").trim();
@@ -1465,7 +1736,12 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
       const matchedOpt = (Array.isArray(pData.packagingOptions) ? pData.packagingOptions : []).find(
         (o) => String(o.optionCode || `${pData.code || prodKey}-${o.suffix || "A"}`) === optCode
       );
-      const obQtyLarge = Number(matchedOpt?.openingQtyLarge || 0);
+      const obQtyLarge =
+        Number(matchedOpt?.openingQtyLarge || 0) > 0
+          ? Number(matchedOpt.openingQtyLarge)
+          : Number(matchedOpt?.openingQtySmall || 0) > 0
+          ? roundQty(Number(matchedOpt.openingQtySmall) / Math.max(1, Number(matchedOpt?.packagingRatio || pData.packagingRatio || 1)))
+          : 0;
       const prevTr = prevAll[optCode] || {};
       const prevDisp = Number(prevTr.dispatchedQtyLarge || 0);
       const prevRet = Number(prevTr.returnedQtyLarge || 0);
@@ -1492,6 +1768,7 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
         const unitCost = Number(entry.meta?.unitCostPerLarge ?? pData.costPerLarge ?? 0);
         const alreadyDispatched = Number(pData.dispatchedQtyLarge || 0);
         const newAbsQty = Math.max(0, Number(entry.nextAbsQtyLarge || 0));
+        const availDate = String(payload?.stockReturnDate || pData.availableFromDate || nowIso.slice(0, 10)).slice(0, 10);
         tx.update(wrap.ref, {
           qtyLarge: newAbsQty,
           qtySmall: roundQty(newAbsQty * ratio),
@@ -1500,6 +1777,7 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
           costPerLarge: unitCost,
           costPerSmall: ratio > 0 ? unitCost / ratio : 0,
           palletTotalCost: roundMoney(newAbsQty * unitCost),
+          availableFromDate: availDate,
           updatedAt: nowIso,
           lastReturnedAt: nowIso,
         });
@@ -1548,6 +1826,7 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
         costPerSmall: ratio > 0 ? unitCost / ratio : 0,
         palletTotalCost: roundMoney(qtyLarge * unitCost),
         batchRangeDisplay: `RET-${payload?.loadingOrderNumber || tripId.slice(-6)}`,
+        availableFromDate: String(payload?.stockReturnDate || nowIso.slice(0, 10)).slice(0, 10),
         acceptedAt: nowIso,
         acceptedBy: actor.effectiveUserId,
         acceptedByName: actor.effectiveUserName,
@@ -1558,6 +1837,10 @@ function writeReturnPalletPlanInTx({ tx, plan, reads, tripId, payload, nowIso, a
 
   Object.entries(obUpdatesByProd).forEach(([prodKey, nextTracking]) => {
     tx.update(reads.obSnapsMap[prodKey].ref, { openingLotTracking: nextTracking });
+  });
+
+  Object.entries(stUpdatesByStId).forEach(([stId, nextTracking]) => {
+    tx.update(reads.stSnapsMap[stId].ref, { stocktakeLotTracking: nextTracking });
   });
 }
 
@@ -1578,11 +1861,18 @@ export const salesSubmitReturnStep = onCall(
 
     const db = getFirestore();
     const nowIso = new Date().toISOString();
+    let tripOrderIds = [];
 
     await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
       const dispSnap = await tx.get(dispRef);
       const existing = dispSnap.exists ? dispSnap.data() : {};
+      tripOrderIds = Array.from(
+        new Set([
+          ...(Array.isArray(existing.orderIds) ? existing.orderIds : []),
+          ...(Array.isArray(payload.orderIds) ? payload.orderIds : []),
+        ].filter(Boolean))
+      );
 
       if (mode === "assign_task") {
         const taskEntry = data.taskEntry;
@@ -1742,6 +2032,12 @@ export const salesSubmitReturnStep = onCall(
       console.error("Post-return stock reconcile warn:", e)
     );
 
+    for (const oid of tripOrderIds) {
+      await syncOrderDeliveryGlCore(db, oid, actor).catch((e) =>
+        console.error(`Post-return-step GL sync warn (${oid}):`, e)
+      );
+    }
+
     return { success: true, tripId };
   }
 );
@@ -1773,14 +2069,49 @@ export const salesFinalizeReturnHandshake = onCall(
 
     const db = getFirestore();
     const nowIso = new Date().toISOString();
+    let tripOrderIds = [];
+
+    const fallbackCostsByCol = {};
+    if (actionType === "admin_writeoff") {
+      const prodsSnap = await db.collection("finished_products").get();
+      prodsSnap.docs.forEach((pSnap) => {
+        const pData = pSnap.data() || {};
+        const code = String(pData.code || pSnap.id || "").trim();
+        (Array.isArray(pData.packagingOptions) ? pData.packagingOptions : []).forEach((opt) => {
+          const obCost = Math.max(0, Number(opt?.openingCostPerLarge || 0));
+          if (obCost <= 0) return;
+          const sfx = String(opt?.suffix || "A").trim();
+          if (code) {
+            fallbackCostsByCol[`${code}::${sfx}`] = obCost;
+            if (!fallbackCostsByCol[code]) fallbackCostsByCol[code] = obCost;
+          }
+        });
+      });
+    }
 
     await db.runTransaction(async (tx) => {
       const dispRef = db.collection("truck_dispatches").doc(tripId);
-      const dispSnap = await tx.get(dispRef);
+      const linksRef = db.collection("system_config").doc("accounting_links");
+      const woJeRef = db.collection("journal_entries").doc(`JE-RET-WO-${tripId}`);
+      const woRevRef = db.collection("journal_entries").doc(`JE-REV-RET-WO-${tripId}`);
+
+      const [dispSnap, linksSnap, woJeSnap, woRevSnap] = await Promise.all([
+        tx.get(dispRef),
+        tx.get(linksRef),
+        tx.get(woJeRef),
+        tx.get(woRevRef),
+      ]);
       if (!dispSnap.exists && actionType === "admin_reopen") {
         throw new HttpsError("not-found", `Dispatch ${tripId} not found.`);
       }
+      const accountingLinks = linksSnap.exists ? linksSnap.data() : {};
       const existing = dispSnap.exists ? dispSnap.data() : {};
+      tripOrderIds = Array.from(
+        new Set([
+          ...(Array.isArray(existing.orderIds) ? existing.orderIds : []),
+          ...(Array.isArray(payload.orderIds) ? payload.orderIds : []),
+        ].filter(Boolean))
+      );
       const prevAudit = Array.isArray(existing.auditTrail) ? existing.auditTrail : [];
       const auditEntry = data.auditEntry;
 
@@ -1811,6 +2142,23 @@ export const salesFinalizeReturnHandshake = onCall(
         updateFields.adminReopenedBy = actor.effectiveUserId;
         updateFields.adminReopenedByName = actor.effectiveUserName;
         updateFields.adminReopenedAt = nowIso;
+
+        const prevWoId = String(existing.returnWriteOffJeId || "").trim();
+        if (woJeSnap.exists && !woRevSnap.exists && (!prevWoId || prevWoId === woJeSnap.id)) {
+          const revWoJe = buildServerReversalJournalEntry(
+            { id: woJeSnap.id, ...woJeSnap.data() },
+            reason,
+            actor.effectiveUserName
+          );
+          if (revWoJe) {
+            revWoJe.id = `JE-REV-RET-WO-${tripId}`;
+            revWoJe.entryNumber = revWoJe.id;
+            revWoJe.sourceDocType = "truck_return_writeoff_reversal";
+            assertBalancedJournalEntryServer(revWoJe);
+            tx.set(woRevRef, revWoJe);
+            updateFields.returnWriteOffJePosted = false;
+          }
+        }
       } else {
         if (!existing.whReturnConfirmedAt) {
           updateFields.whReturnConfirmedBy = actor.effectiveUserId;
@@ -1838,6 +2186,32 @@ export const salesFinalizeReturnHandshake = onCall(
           updateFields.adminWriteOffBy = actor.effectiveUserId;
           updateFields.adminWriteOffByName = actor.effectiveUserName;
           updateFields.adminWriteOffAt = nowIso;
+
+          const alreadyPostedWo =
+            existing.returnWriteOffJePosted && woJeSnap.exists && !woRevSnap.exists;
+          if (!alreadyPostedWo) {
+            const woJe = buildReturnWriteOffJournalEntry({
+              tripId,
+              existing,
+              payload,
+              fallbackCostsByCol,
+              reason,
+              accountingLinks,
+              actorName: actor.effectiveUserName,
+              nowIso,
+            });
+            if (woJe) {
+              if (woJeSnap.exists || woRevSnap.exists) {
+                const repostId = `JE-RET-WO-${tripId}-R${Date.now()}`;
+                woJe.id = repostId;
+                woJe.entryNumber = repostId;
+              }
+              assertBalancedJournalEntryServer(woJe);
+              tx.set(db.collection("journal_entries").doc(woJe.id), woJe);
+              updateFields.returnWriteOffJePosted = true;
+              updateFields.returnWriteOffJeId = woJe.id;
+            }
+          }
         }
       }
 
@@ -1858,6 +2232,12 @@ export const salesFinalizeReturnHandshake = onCall(
     await reconcilePendingStockDispatchesCore(db, actor).catch((e) =>
       console.error("Post-finalize-return stock reconcile warn:", e)
     );
+
+    for (const oid of tripOrderIds) {
+      await syncOrderDeliveryGlCore(db, oid, actor).catch((e) =>
+        console.error(`Post-finalize-return GL sync warn (${oid}):`, e)
+      );
+    }
 
     return { success: true, tripId, actionType };
   }

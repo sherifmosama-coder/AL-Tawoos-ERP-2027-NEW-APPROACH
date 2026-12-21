@@ -16,7 +16,6 @@ import {
   ShoppingCart,
   Plus,
   Search,
-  Filter,
   Calendar,
   Clock,
   Layers,
@@ -72,7 +71,9 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileImage,
-  RotateCcw
+  RotateCcw,
+  Globe,
+  CalendarCheck
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
 import SalesOrderAuditModal from './SalesOrderAuditModal';
@@ -81,6 +82,7 @@ import RetailSettlementModal from './RetailSettlementModal';
 import StandardRetailListModal from './StandardRetailListModal';
 import ClientProfileModal from './ClientProfileModal';
 import PeacockLoader from './PeacockLoader';
+import FilterToggleButton from './FilterToggleButton';
 import SplitDocChip from './shared/SplitDocChip';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton';
@@ -140,13 +142,17 @@ import {
   CopyButton,
 } from './salesOrders/salesOrderConstants';
 import { SalesOrderEditorModal } from './salesOrders/SalesOrderEditorModal';
+import OrderWorkflowChips from './salesOrders/OrderWorkflowChips';
+import { isBranchActive, resolveClientWorkflowFlags, shiftIsoDate } from '../utils/clientWorkflowHelpers';
 import TruckNameBadge from './TruckNameBadge';
 import PaymentStatusBadge from './invoicing/PaymentStatusBadge';
+import { useNotification } from '../context/NotificationContext';
 
 export { SalesOrderEditorModal };
 
 
 export default function SalesOrdersMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin' || currentUser?.role === 'admin';
@@ -216,6 +222,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
   const [cancelModalOrder, setCancelModalOrder] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
   const [isCanceling, setIsCanceling] = useState(false);
+  const [workflowQuickModal, setWorkflowQuickModal] = useState(null);
 
   // 3-Dots Action Menu Anchor & Viewport-Aware Popover Refs
   const [activeActionsMenuOrderId, setActiveActionsMenuOrderId] = useState(null);
@@ -233,110 +240,149 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
   // 1. Subscribe to Sales Orders
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'sales_orders'), (snapshot) => {
-      const loaded = snapshot.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((d) => !d.isDeleted);
-      // Sort newest invoice date first, then base serial descending (with child split portions ascending under same base)
-      loaded.sort((a, b) => {
-        const dateComp = String(b.invoiceDate || '').localeCompare(String(a.invoiceDate || ''));
-        if (dateComp !== 0) return dateComp;
-        const pa = parseOrderSerialParts(a);
-        const pb = parseOrderSerialParts(b);
-        if (pa.baseNum !== pb.baseNum) return pb.baseNum - pa.baseNum;
-        return pa.splitIndex - pb.splitIndex;
-      });
-      setOrders(loaded);
-      setLoading(false);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'sales_orders'),
+      (snapshot) => {
+        const loaded = snapshot.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((d) => !d.isDeleted);
+        // Sort newest invoice date first, then base serial descending (with child split portions ascending under same base)
+        loaded.sort((a, b) => {
+          const dateComp = String(b.invoiceDate || '').localeCompare(String(a.invoiceDate || ''));
+          if (dateComp !== 0) return dateComp;
+          const pa = parseOrderSerialParts(a);
+          const pb = parseOrderSerialParts(b);
+          if (pa.baseNum !== pb.baseNum) return pb.baseNum - pa.baseNum;
+          return pa.splitIndex - pb.splitIndex;
+        });
+        setOrders(loaded);
+        setLoading(false);
+      },
+      (err) => {
+        console.error('[Firestore listener error] sales_orders:', err);
+        setLoading(false);
+      }
+    );
     return () => unsub();
   }, []);
 
   // 1b. Subscribe to active Sales Invoices for live ETA PDF Archive & Status visibility on Sales Orders
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'sales_invoices'), (snapshot) => {
-      const grouped = {};
-      snapshot.docs.forEach((d) => {
-        const data = { id: d.id, docId: d.id, ...d.data() };
-        const st = String(data.status || 'issued').toLowerCase();
-        if (st === 'voided' || st === 'superseded' || data.isLatestVersion === false) return;
-        if (!data.orderId) return;
-        if (!grouped[data.orderId]) grouped[data.orderId] = [];
-        grouped[data.orderId].push(data);
-      });
-      setInvoicesByOrderId(grouped);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'sales_invoices'),
+      (snapshot) => {
+        const grouped = {};
+        snapshot.docs.forEach((d) => {
+          const data = { id: d.id, docId: d.id, ...d.data() };
+          const st = String(data.status || 'issued').toLowerCase();
+          if (st === 'voided' || st === 'superseded' || data.isLatestVersion === false) return;
+          if (!data.orderId) return;
+          if (!grouped[data.orderId]) grouped[data.orderId] = [];
+          grouped[data.orderId].push(data);
+        });
+        setInvoicesByOrderId(grouped);
+      },
+      (err) => console.error('[Firestore listener error] sales_invoices:', err)
+    );
     return () => unsub();
   }, []);
 
   // 2. Subscribe to Clients
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'clients'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      loaded.sort((a, b) => (a.tradeNameAr || a.name || '').localeCompare(b.tradeNameAr || b.name || '', 'ar'));
-      setClients(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'clients'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        loaded.sort((a, b) => (a.tradeNameAr || a.name || '').localeCompare(b.tradeNameAr || b.name || '', 'ar'));
+        setClients(loaded);
+      },
+      (err) => console.error('[Firestore listener error] clients:', err)
+    );
     return () => unsub();
   }, []);
 
   // 3. Subscribe to Finished Products
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'finished_products'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      loaded.sort((a, b) => (a.nameAr || '').localeCompare(b.nameAr || '', 'ar'));
-      setProducts(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'finished_products'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        loaded.sort((a, b) => (a.nameAr || '').localeCompare(b.nameAr || '', 'ar'));
+        setProducts(loaded);
+      },
+      (err) => console.error('[Firestore listener error] finished_products:', err)
+    );
     return () => unsub();
   }, []);
 
   // 4. Subscribe to Finished Product Categories
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'finished_product_categories'), (snapshot) => {
-      if (!snapshot.empty) {
-        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        loaded.sort((a, b) => (Number(a.sortOrder) || 99) - (Number(b.sortOrder) || 99));
-        setProductCategories(loaded);
-      }
-    });
+    const unsub = onSnapshot(
+      collection(db, 'finished_product_categories'),
+      (snapshot) => {
+        if (!snapshot.empty) {
+          const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+          loaded.sort((a, b) => (Number(a.sortOrder) || 99) - (Number(b.sortOrder) || 99));
+          setProductCategories(loaded);
+        }
+      },
+      (err) => console.error('[Firestore listener error] finished_product_categories:', err)
+    );
     return () => unsub();
   }, []);
 
   // 5. Subscribe to Price Lists
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'price_lists'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setPriceLists(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'price_lists'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setPriceLists(loaded);
+      },
+      (err) => console.error('[Firestore listener error] price_lists:', err)
+    );
     return () => unsub();
   }, []);
 
   // 5b. Subscribe to Client Contracts (Contracts & On-Invoice Discount Schedules)
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'client_contracts'), (snapshot) => {
-      const all = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setInvoiceDiscountSchedules(all.filter((d) => d.recordType === 'invoice_discount'));
-      setClientContracts(all.filter((d) => !d.recordType || d.recordType === 'contract'));
-    });
+    const unsub = onSnapshot(
+      collection(db, 'client_contracts'),
+      (snapshot) => {
+        const all = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setInvoiceDiscountSchedules(all.filter((d) => d.recordType === 'invoice_discount'));
+        setClientContracts(all.filter((d) => !d.recordType || d.recordType === 'contract'));
+      },
+      (err) => console.error('[Firestore listener error] client_contracts:', err)
+    );
     return () => unsub();
   }, []);
 
   // 6. Subscribe to Pricing Strategies
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'pricing_strategies'), (snapshot) => {
-      if (!snapshot.empty) {
-        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setStrategies(loaded);
-      }
-    });
+    const unsub = onSnapshot(
+      collection(db, 'pricing_strategies'),
+      (snapshot) => {
+        if (!snapshot.empty) {
+          const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+          setStrategies(loaded);
+        }
+      },
+      (err) => console.error('[Firestore listener error] pricing_strategies:', err)
+    );
     return () => unsub();
   }, []);
 
   // 7. Subscribe to Client Segments
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'client_segments'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setSegments(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'client_segments'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setSegments(loaded);
+      },
+      (err) => console.error('[Firestore listener error] client_segments:', err)
+    );
     return () => unsub();
   }, []);
 
@@ -354,27 +400,39 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
   // 8. Subscribe to Fleet Vehicles
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'vehicles'), (snapshot) => {
-      const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-      loaded.sort((a, b) => (a.plateNumber || a.code || '').localeCompare(b.plateNumber || b.code || '', 'ar'));
-      setVehicles(loaded);
-    });
+    const unsub = onSnapshot(
+      collection(db, 'vehicles'),
+      (snapshot) => {
+        const loaded = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+        loaded.sort((a, b) => (a.plateNumber || a.code || '').localeCompare(b.plateNumber || b.code || '', 'ar'));
+        setVehicles(loaded);
+      },
+      (err) => console.error('[Firestore listener error] vehicles:', err)
+    );
     return () => unsub();
   }, []);
 
   // 8b. Subscribe to Truck Dispatches (synced DD-XXXXX / RET-XXXXX doc numbers & return discrepancy alerts)
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'truck_dispatches'), (snapshot) => {
-      setTruckDispatches(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsub = onSnapshot(
+      collection(db, 'truck_dispatches'),
+      (snapshot) => {
+        setTruckDispatches(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      (err) => console.error('[Firestore listener error] truck_dispatches:', err)
+    );
     return () => unsub();
   }, []);
 
   // 8c. Subscribe to Unified Personnel Directory (for Sales Rep dropdown)
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'employees'), (snapshot) => {
-      setEmployees(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsub = onSnapshot(
+      collection(db, 'employees'),
+      (snapshot) => {
+        setEmployees(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      (err) => console.error('[Firestore listener error] employees:', err)
+    );
     return () => unsub();
   }, []);
 
@@ -540,7 +598,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       });
     } catch (err) {
       console.error('Failed completing settlement task:', err);
-      alert(isAr ? 'تعذر إغلاق مهمة التسوية.' : 'Failed closing settlement task.');
+      showAlert({ message: isAr ? 'تعذر إغلاق مهمة التسوية.' : 'Failed closing settlement task.', variant: 'error' });
     } finally {
       setIsCompletingSettlementTask(false);
     }
@@ -872,7 +930,122 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       );
     } catch (err) {
       console.error('Error toggling PO review status:', err);
-      alert(isAr ? 'حدث خطأ أثناء تحديث حالة مراجعة الطلب' : 'Failed to update review status');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تحديث حالة مراجعة الطلب' : 'Failed to update review status', variant: 'error' });
+    }
+  };
+
+  const openWorkflowQuickModal = (mode, order, clientObj) => {
+    if (!order?.id) return;
+    const isTruckLocked = Boolean(order.assignedVehicleId || order.loadingOrderNumber);
+    const defaultPriorDay =
+      order.loadingDate &&
+      order.confirmedDeliveryDate &&
+      order.loadingDate === shiftIsoDate(order.confirmedDeliveryDate, -1);
+    setWorkflowQuickModal({
+      mode,
+      order,
+      client: clientObj || null,
+      onlineBookingStatus: order.onlineBookingStatus || 'not_yet',
+      onlineBookingRef: order.onlineBookingRef || '',
+      requestedDeliveryDate: order.requestedDeliveryDate || '',
+      requestedDeliveryTime: order.requestedDeliveryTime || '',
+      confirmedDeliveryDate: order.confirmedDeliveryDate || '',
+      confirmedDeliveryTime: order.confirmedDeliveryTime || '',
+      loadingDateMode: defaultPriorDay ? 'prior_day' : 'same_day',
+      loadingDate: order.loadingDate || order.invoiceDate || '',
+      syncLoadingDate: !isTruckLocked,
+      isTruckLocked,
+      saving: false,
+    });
+  };
+
+  const handleSaveWorkflowQuickModal = async (e) => {
+    e?.preventDefault?.();
+    if (!workflowQuickModal?.order?.id || workflowQuickModal.saving) return;
+    const {
+      mode,
+      order,
+      onlineBookingStatus,
+      onlineBookingRef,
+      requestedDeliveryDate,
+      requestedDeliveryTime,
+      confirmedDeliveryDate,
+      confirmedDeliveryTime,
+      loadingDate,
+      syncLoadingDate,
+      isTruckLocked,
+    } = workflowQuickModal;
+
+    const now = new Date().toISOString();
+    const orderSerial = resolveOrderSerial(order, orders);
+    const updates = {
+      updatedAt: serverTimestamp(),
+      updatedBy: currentUserName,
+    };
+
+    let summaryAr = '';
+    let summaryEn = '';
+
+    if (mode === 'booking') {
+      const cleanRef = onlineBookingStatus === 'booked' ? String(onlineBookingRef || '').trim() : '';
+      updates.onlineBookingStatus = onlineBookingStatus === 'booked' ? 'booked' : 'not_yet';
+      updates.onlineBookingRef = cleanRef;
+      updates.onlineBookingUpdatedAt = now;
+      updates.onlineBookingUpdatedBy = currentUserName;
+      summaryAr = updates.onlineBookingStatus === 'booked'
+        ? `تم تأكيد الحجز الإلكتروني (${cleanRef ? `#${cleanRef}` : 'بدون رقم'}) لأمر البيع #${orderSerial}`
+        : `تم إعادة حالة الحجز الإلكتروني إلى (لم يُحجز بعد) لأمر البيع #${orderSerial}`;
+      summaryEn = updates.onlineBookingStatus === 'booked'
+        ? `Online booking updated (${cleanRef ? `#${cleanRef}` : 'Booked'}) for order #${orderSerial}`
+        : `Online booking reset to Not Yet for order #${orderSerial}`;
+    } else {
+      const cleanConfirmedDate = String(confirmedDeliveryDate || '').trim();
+      updates.requestedDeliveryDate = String(requestedDeliveryDate || '').trim();
+      updates.requestedDeliveryTime = String(requestedDeliveryTime || '').trim();
+      updates.confirmedDeliveryDate = cleanConfirmedDate;
+      updates.confirmedDeliveryTime = String(confirmedDeliveryTime || '').trim();
+      if (cleanConfirmedDate) {
+        if (order.confirmationStatus !== 'canceled') {
+          updates.confirmationStatus = 'confirmed';
+        }
+        updates.invoiceDate = cleanConfirmedDate;
+        if (syncLoadingDate && !isTruckLocked && loadingDate) {
+          updates.loadingDate = loadingDate;
+        }
+      }
+      summaryAr = cleanConfirmedDate
+        ? `تم تحديد موعد التسليم المؤكد (${cleanConfirmedDate}${updates.confirmedDeliveryTime ? ` ${updates.confirmedDeliveryTime}` : ''}) وتحديث تاريخ الفاتورة وحالة التأكيد لأمر البيع #${orderSerial}`
+        : `تم تحديث طلب موعد التسليم لأمر البيع #${orderSerial}`;
+      summaryEn = cleanConfirmedDate
+        ? `Confirmed delivery slot set (${cleanConfirmedDate}${updates.confirmedDeliveryTime ? ` ${updates.confirmedDeliveryTime}` : ''}); updated invoice date & confirmation status for order #${orderSerial}`
+        : `Delivery slot request updated for order #${orderSerial}`;
+    }
+
+    const existingAudit = order.auditTrail || [];
+    updates.auditTrail = [
+      ...existingAudit,
+      {
+        id: `AUD-${Date.now()}-${existingAudit.length + 1}`,
+        action: mode === 'booking' ? 'update_online_booking' : 'update_delivery_slot',
+        performedBy: currentUserName,
+        performedById: currentUser?.id || currentUser?.uid || '',
+        timestamp: now,
+        summaryAr,
+        summaryEn,
+      },
+    ];
+
+    setWorkflowQuickModal((prev) => (prev ? { ...prev, saving: true } : null));
+    try {
+      await setDoc(doc(db, 'sales_orders', order.id), updates, { merge: true });
+      setWorkflowQuickModal(null);
+    } catch (err) {
+      console.error('Error saving client workflow update:', err);
+      showAlert({
+        message: isAr ? 'حدث خطأ أثناء حفظ بيانات سير العمل' : 'Failed to save workflow update',
+        variant: 'error',
+      });
+      setWorkflowQuickModal((prev) => (prev ? { ...prev, saving: false } : null));
     }
   };
 
@@ -917,7 +1090,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       setCancelReason('');
     } catch (err) {
       console.error('Error canceling order:', err);
-      alert(isAr ? 'حدث خطأ أثناء إلغاء الأمر' : 'Failed to cancel order');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء إلغاء الأمر' : 'Failed to cancel order', variant: 'error' });
     } finally {
       setIsCanceling(false);
     }
@@ -959,7 +1132,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       );
     } catch (err) {
       console.error('Error restoring order:', err);
-      alert(isAr ? 'حدث خطأ أثناء استعادة الأمر' : 'Failed to restore order');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء استعادة الأمر' : 'Failed to restore order', variant: 'error' });
     }
   };
 
@@ -1237,6 +1410,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
   const activeFiltersCount = useMemo(() => {
     let cnt = 0;
+    if (searchTerm.trim()) cnt++;
     if (clientFilter !== 'all') cnt++;
     if (orderTypeFilter !== 'all') cnt++;
     if (confirmationFilter !== 'all') cnt++;
@@ -1249,6 +1423,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     if (groupBy !== 'none') cnt++;
     return cnt;
   }, [
+    searchTerm,
     clientFilter,
     orderTypeFilter,
     confirmationFilter,
@@ -1267,11 +1442,9 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     if (!order) return;
     if (order.isSplitParent) {
       if (!canSplitOrder) {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? 'عذراً، لا تملك صلاحية تعديل تقسيم أوامر البيع. يرجى مراجعة مدير النظام لتفعيل صلاحية (تقسيم أمر البيع).'
-            : 'You do not have permission to edit split sales orders (canSplitOrder).'
-        );
+            : 'You do not have permission to edit split sales orders (canSplitOrder).', variant: 'error' });
         return;
       }
       setSplitModalOrder(order);
@@ -1281,11 +1454,9 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       const parentOrder = orders.find((o) => o.id === order.splitParentId);
       if (parentOrder) {
         if (!canSplitOrder) {
-          alert(
-            isAr
+          showAlert({ message: isAr
               ? 'عذراً، لا تملك صلاحية تعديل تقسيم أوامر البيع. يرجى مراجعة مدير النظام لتفعيل صلاحية (تقسيم أمر البيع).'
-              : 'You do not have permission to edit split sales orders (canSplitOrder).'
-          );
+              : 'You do not have permission to edit split sales orders (canSplitOrder).', variant: 'error' });
           return;
         }
         setSplitModalOrder(parentOrder);
@@ -1307,11 +1478,9 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       return;
     }
     if (!canSplitOrder) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'عذراً، لا تملك صلاحية تقسيم أوامر البيع. يرجى مراجعة مدير النظام لتفعيل صلاحية (تقسيم أمر البيع).'
-          : 'You do not have permission to split sales orders (canSplitOrder).'
-      );
+          : 'You do not have permission to split sales orders (canSplitOrder).', variant: 'error' });
       return;
     }
     setSplitModalOrder(order);
@@ -1330,7 +1499,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       setActiveActionsMenuOrderId(null);
     } catch (err) {
       console.error('Error soft-deleting sales order:', err);
-      alert(err?.message || (isAr ? 'حدث خطأ أثناء حذف أمر البيع.' : 'Error deleting sales order.'));
+      showAlert({ message: err?.message || (isAr ? 'حدث خطأ أثناء حذف أمر البيع.' : 'Error deleting sales order.'), variant: 'error' });
     }
   };
 
@@ -1437,7 +1606,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                     <button
                       type="button"
                       onClick={() => openCreateOrderForTrip(activeSettlementTrip.id, { orderType: 'supply', fromTripExtras: true })}
-                      className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1 transition cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black inline-flex items-center gap-1 transition cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>{isAr ? 'أمر توريد (زيادات الرحلة)' : 'Supply Order (Extras)'}</span>
@@ -1487,23 +1656,11 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
         );
       })()}
 
-      {/* Main Action & Search Toolbar (Filter Bar Hidden Until Toggled) */}
+      {/* Main Action & Filter Toggle Toolbar (Search + Filters Collapsed by Default) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Search Input */}
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث بالمسلسل (#0001)، العميل، الفرع، أمر الشراء PO، الملاحظات...' : 'Search by serial (#0001), client, branch, PO #, notes...'}
-              className="w-full ps-10 pe-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:bg-white transition"
-            />
-          </div>
-
           {/* Grouped Action Controls Ordered by Operational Importance */}
-          <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1 rounded-2xl border border-slate-200/80">
+          <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-100/80 p-1 rounded-2xl border border-slate-200/80 ms-auto">
             {/* 1. Primary Action: New Sales Order */}
             {canCreateSalesOrder && (
               <button
@@ -1513,7 +1670,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                   setIsAdminModal(false);
                   setIsEditorOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs hover:shadow transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold shadow-xs hover:shadow transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>{isAr ? 'أمر بيع جديد' : 'New Sales Order'}</span>
@@ -1564,33 +1721,32 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
               </button>
             )}
 
-            {/* 5. Filter Bar Toggler */}
-            <button
-              type="button"
+            {/* 5. Unified Icon-Only Filter Bar Toggler */}
+            <FilterToggleButton
+              isOpen={isFiltersOpen}
               onClick={() => setIsFiltersOpen((prev) => !prev)}
-              aria-expanded={isFiltersOpen}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                isFiltersOpen
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
-              }`}
-              title={isFiltersOpen ? (isAr ? 'إخفاء شريط الفلاتر' : 'Hide Filters') : (isAr ? 'إظهار شريط الفلاتر' : 'Show Filters')}
-            >
-              <Filter className={`w-3.5 h-3.5 ${isFiltersOpen ? 'text-emerald-400' : 'text-slate-500'}`} />
-              <span>{isAr ? 'تصفية' : 'Filters'}</span>
-              {activeFiltersCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-emerald-500 text-white font-mono text-[10px] font-black">
-                  {activeFiltersCount}
-                </span>
-              )}
-            </button>
+              activeCount={activeFiltersCount}
+              isAr={isAr}
+            />
           </div>
         </div>
 
-        {/* Collapsible Dropdown Filters Row & Date Range Sub-Bar */}
+        {/* Collapsible Search, Dropdown Filters Row & Date Range Sub-Bar */}
         {isFiltersOpen && (
           <>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 xl:grid-cols-8 gap-2 pt-2.5 border-t border-slate-100 text-xs animate-in fade-in duration-150">
+        <div className="pt-2.5 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+          <div className="relative w-full">
+            <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder={isAr ? 'بحث بالمسلسل (#0001)، العميل، الفرع، أمر الشراء PO، الملاحظات...' : 'Search by serial (#0001), client, branch, PO #, notes...'}
+              className="w-full ps-10 pe-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white transition"
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 xl:grid-cols-8 gap-2 pt-1 text-xs animate-in fade-in duration-150">
           {/* 1. Client SearchableSelect */}
           <div className="lg:col-span-2">
             <SearchableSelect
@@ -1768,7 +1924,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
             onClick={() => setRevisedOnlyFilter((prev) => !prev)}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer border ${
               revisedOnlyFilter
-                ? 'bg-blue-600 text-white border-blue-700 shadow-2xs ring-2 ring-blue-300/40'
+                ? 'bg-brand-600 text-white border-brand-700 shadow-2xs ring-2 ring-blue-300/40'
                 : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
             }`}
             title={isAr ? 'عرض الأوامر التي تمت مراجعتها ومطابقتها فقط' : 'Show only PO reviewed & verified orders'}
@@ -1951,7 +2107,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                   )}
 
                                   {order.isSplitParent && (
-                                    <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${
+                                    <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${
                                       order.invoiceSplitMode === 'merged_on_parent'
                                         ? 'text-amber-800 bg-amber-50 border-amber-200'
                                         : 'text-slate-600 bg-slate-100 border-slate-200'
@@ -1974,7 +2130,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
                                   {order.splitParentId && order.invoiceSplitMode === 'merged_on_parent' && (
                                     <span
-                                      className="text-[9px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded"
+                                      className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded"
                                       title={isAr ? 'الفاتورة الضريبية مجمعة على الأمر الأصلي' : 'VAT Invoice covered under parent order'}
                                     >
                                       {isAr ? `مفوتر على #${order.baseSerial || ''}` : `Billed under #${order.baseSerial || ''}`}
@@ -1983,7 +2139,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                 </div>
 
                                 {/* Invoice & Loading Dates directly under # */}
-                                <div className="flex flex-col gap-0.5 pt-0.5 text-[10.5px] font-mono">
+                                <div className="flex flex-col gap-0.5 pt-0.5 text-[11px] font-mono">
                                   <div
                                     className="flex items-center gap-1 text-slate-700 font-bold"
                                     title={isAr ? 'تاريخ الفاتورة / التسليم' : 'Invoice Date'}
@@ -2074,9 +2230,14 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                           });
                                         }
                                       }}
-                                      className="font-semibold text-slate-600 hover:text-indigo-700 hover:underline cursor-pointer"
+                                      className="font-semibold text-slate-600 hover:text-indigo-700 hover:underline cursor-pointer inline-flex items-center gap-1"
                                     >
-                                      {order.branchName}
+                                      <span>{order.branchName}</span>
+                                      {targetBranch && !isBranchActive(targetBranch) && (
+                                        <span className="px-1 py-0.2 rounded bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                                          {isAr ? 'غير نشط' : 'Inactive'}
+                                        </span>
+                                      )}
                                     </button>
                                   )}
 
@@ -2112,7 +2273,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
                                 {/* Schedule & Weekly Holidays placed cleanly under Client */}
                                 {(profile.hasHours || profile.hasHolidays) && (
-                                  <div className="flex flex-wrap items-center gap-2 text-[10.5px] pt-0.5">
+                                  <div className="flex flex-wrap items-center gap-2 text-[11px] pt-0.5">
                                     {profile.hasHours && (
                                       <span className="inline-flex items-center gap-1 font-mono text-slate-600 font-semibold">
                                         <Clock className="w-3 h-3 text-slate-400 shrink-0" />
@@ -2193,7 +2354,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                 {renderVatAbbrChip(order.vatMode, order.orderType, isAr)}
                                 {isOrderInternallyTransformed(order) && (
                                   <span
-                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 text-[9px] font-black"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-900 border border-indigo-300 text-[10px] font-black"
                                     title={
                                       order.internalTaxTransformation?.reason ||
                                       (isAr ? 'تحويل ضريبي داخلي من شاشة الفواتير' : 'Internal Tax Transformation')
@@ -2215,7 +2376,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                 {order.poTawoos && (
                                   <div className="flex items-center gap-1">
                                     <span className="text-slate-800 font-bold" title={isAr ? 'أمر شراء طاووس' : 'Tawoos PO'}>
-                                      <span className="text-[9px] text-slate-400 font-sans me-0.5">{isAr ? 'طاووس:' : 'TW:'}</span>
+                                      <span className="text-[10px] text-slate-400 font-sans me-0.5">{isAr ? 'طاووس:' : 'TW:'}</span>
                                       {order.poTawoos}
                                     </span>
                                     <CopyButton text={order.poTawoos} title={isAr ? 'نسخ أمر شراء طاووس' : 'Copy Tawoos PO #'} isAr={isAr} />
@@ -2224,7 +2385,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                 {order.poPrivateLabel && (
                                   <div className="flex items-center gap-1">
                                     <span className="text-purple-700 font-bold" title={isAr ? 'أمر شراء علامة خاصة' : 'PL PO'}>
-                                      <span className="text-[9px] text-purple-400 font-sans me-0.5">{isAr ? 'علامة:' : 'PL:'}</span>
+                                      <span className="text-[10px] text-purple-400 font-sans me-0.5">{isAr ? 'علامة:' : 'PL:'}</span>
                                       {order.poPrivateLabel}
                                     </span>
                                     <CopyButton text={order.poPrivateLabel} title={isAr ? 'نسخ أمر شراء العلامة الخاصة' : 'Copy Private Label PO #'} isAr={isAr} />
@@ -2316,7 +2477,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                         <Truck className="w-3 h-3 text-indigo-600 shrink-0 rtl:-scale-x-100" />
                                         <span className="truncate">{orderVehicleDisplayName || (isAr ? 'شاحنة' : 'Truck')}</span>
                                         {order.loadingOrderNumber && (
-                                          <span className="text-[9px] px-1 py-0.2 rounded bg-indigo-200/80 text-indigo-950 font-mono font-black shrink-0">
+                                          <span className="text-[10px] px-1 py-0.2 rounded bg-indigo-200/80 text-indigo-950 font-mono font-black shrink-0">
                                             #{order.loadingOrderNumber}
                                           </span>
                                         )}
@@ -2344,7 +2505,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                             <SplitDocChip
                                               icon={FileText}
                                               label={orderDispatchDoc.latestDispatchDocNumber}
-                                              className="bg-teal-50 text-teal-900 border-teal-300 text-[9px]"
+                                              className="bg-teal-50 text-teal-900 border-teal-300 text-[10px]"
                                               openDocTitle={isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc'}
                                               navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
                                               onOpenDoc={() =>
@@ -2372,7 +2533,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                                   ? `${orderDispatchDoc.latestReturnDocNumber} (${isAr ? 'فرق' : 'Var'})`
                                                   : (isAr ? 'فرق مرتجع' : 'Ret Variance')
                                               }
-                                              className="bg-rose-100 text-rose-900 border-rose-400 text-[9px] animate-pulse"
+                                              className="bg-rose-100 text-rose-900 border-rose-400 text-[10px] animate-pulse"
                                               openDocTitle={isAr ? 'عرض مستند فحص المرتجع' : 'Open Return Inspection Doc'}
                                               navigateTitle={isAr ? 'الانتقال إلى فحص المرتجع بصرف الشاحنات' : 'Review in Truck Dispatch'}
                                               onOpenDoc={() =>
@@ -2395,7 +2556,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                             <SplitDocChip
                                               icon={RotateCcw}
                                               label={`${orderDispatchDoc.latestReturnDocNumber} ✓`}
-                                              className="bg-emerald-50 text-emerald-800 border-emerald-300 text-[9px]"
+                                              className="bg-emerald-50 text-emerald-800 border-emerald-300 text-[10px]"
                                               openDocTitle={isAr ? 'فتح إذن المرتجع المُنشأ' : 'Open generated Return Doc'}
                                               navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
                                               onOpenDoc={() =>
@@ -2485,7 +2646,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                             onNavigateTab={() => {
                                               window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(order.id)}`;
                                             }}
-                                            className={`text-[9px] ${
+                                            className={`text-[10px] ${
                                               badge.needsRevision
                                                 ? 'bg-amber-100 text-amber-900 border-amber-400'
                                                 : badge.docType === 'PL'
@@ -2514,7 +2675,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                           e.stopPropagation();
                                           window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(order.id)}`;
                                         }}
-                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-500 text-white font-black text-[9px] cursor-pointer"
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-amber-500 text-white font-black text-[10px] cursor-pointer"
                                         title={isAr ? 'يتطلب تحديث الفاتورة (v2)' : 'Invoice needs revision (v2)'}
                                       >
                                         <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
@@ -2574,7 +2735,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                         e.stopPropagation();
                                         handleToggleRevised(order);
                                       }}
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-semibold text-slate-400 hover:text-blue-700 hover:bg-blue-50 border border-dashed border-slate-300 hover:border-blue-300 transition cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold text-slate-400 hover:text-blue-700 hover:bg-blue-50 border border-dashed border-slate-300 hover:border-blue-300 transition cursor-pointer"
                                       title={isAr ? 'تأشير بمراجعة ومطابقة تفاصيل وأسعار أمر الشراء قبل التوزيع' : 'Mark as PO Reviewed & Verified before dispatch'}
                                     >
                                       <FileCheck className="w-2.5 h-2.5 text-slate-400" />
@@ -2582,6 +2743,29 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                     </button>
                                   )}
                                 </div>
+
+                                {/* Client-Specific Workflows: Online Turn Booking & Confirmed Delivery Slot */}
+                                <OrderWorkflowChips
+                                  order={order}
+                                  client={clientObj}
+                                  isAr={isAr}
+                                  onClickBooking={
+                                    canEditSalesOrder
+                                      ? (ord, e) => {
+                                          e?.stopPropagation?.();
+                                          openWorkflowQuickModal('booking', ord, clientObj);
+                                        }
+                                      : null
+                                  }
+                                  onClickSlot={
+                                    canEditSalesOrder
+                                      ? (ord, e) => {
+                                          e?.stopPropagation?.();
+                                          openWorkflowQuickModal('slot', ord, clientObj);
+                                        }
+                                      : null
+                                  }
+                                />
 
                                 {/* Fulfillment Status (Prominent Corporate Badges matching Loading Plan) */}
                                 {order.isSplitParent && splitChildPortions.length > 0 ? (
@@ -3012,7 +3196,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                                         <SplitDocChip
                                                           icon={FileText}
                                                           label={orderDispatchDoc.latestDispatchDocNumber}
-                                                          className="bg-teal-50 text-teal-900 border-teal-200 text-[9.5px]"
+                                                          className="bg-teal-50 text-teal-900 border-teal-200 text-[10px]"
                                                           openDocTitle={isAr ? 'فتح إذن الصرف المُنشأ' : 'Open generated Dispatch Doc'}
                                                           navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
                                                           onOpenDoc={() =>
@@ -3040,7 +3224,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                                               ? `${orderDispatchDoc.latestReturnDocNumber} (${isAr ? 'فرق' : 'Var'})`
                                                               : (isAr ? 'فرق مرتجع' : 'Ret Variance')
                                                           }
-                                                          className="bg-rose-100 text-rose-900 border-rose-300 text-[9.5px] animate-pulse"
+                                                          className="bg-rose-100 text-rose-900 border-rose-300 text-[10px] animate-pulse"
                                                           openDocTitle={isAr ? 'عرض مستند فحص المرتجع' : 'Open Return Inspection Doc'}
                                                           navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
                                                           onOpenDoc={() =>
@@ -3063,7 +3247,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                                         <SplitDocChip
                                                           icon={RotateCcw}
                                                           label={`${orderDispatchDoc.latestReturnDocNumber} ✓`}
-                                                          className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[9.5px]"
+                                                          className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]"
                                                           openDocTitle={isAr ? 'فتح إذن المرتجع المُنشأ' : 'Open generated Return Doc'}
                                                           navigateTitle={isAr ? 'الانتقال إلى تبويب صرف الشاحنات' : 'Go to Truck Dispatch tab'}
                                                           onOpenDoc={() =>
@@ -3430,7 +3614,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                                                         );
                                                       })()}
                                                       {line.isPrivateLabel && (
-                                                        <span className="text-[9px] font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200">
+                                                        <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200">
                                                           {isAr ? 'علامة خاصة' : 'PL'}
                                                         </span>
                                                       )}
@@ -3874,7 +4058,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                       <span className="font-black text-slate-900">
                         {isAr ? 'إجمالي النتائج المصفّاة' : 'Filtered Totals'}
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700 font-mono text-[10.5px] font-black">
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-300 text-slate-700 font-mono text-[11px] font-black">
                         {filteredTotals.countedOrders} {isAr ? 'أمر' : 'orders'}
                       </span>
                       {filteredTotals.excludedCanceledCount > 0 && (
@@ -3897,7 +4081,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                           </span>
                         )}
                       </span>
-                      <span className="text-[10.5px] font-bold text-slate-600">
+                      <span className="text-[11px] font-bold text-slate-600">
                         {(filteredTotals.totalWeightKg / 1000).toFixed(2)} {isAr ? 'طن' : 'Ton'}
                       </span>
                     </div>
@@ -4301,7 +4485,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
                           <td className="py-1.5 px-2 font-semibold text-slate-800">
                             <div className="flex items-center gap-1.5">
                               {ln.productCode && (
-                                <span className="font-mono text-[9px] text-indigo-700 bg-indigo-50 px-1 rounded border border-indigo-200 shrink-0">
+                                <span className="font-mono text-[10px] text-indigo-700 bg-indigo-50 px-1 rounded border border-indigo-200 shrink-0">
                                   {ln.productCode}
                                 </span>
                               )}
@@ -4461,7 +4645,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
       {/* Split Guidance Modal (When order is not Pending or already split) */}
       {splitGuidanceOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-100">
             <div className="flex items-center gap-3 text-amber-700 border-b border-slate-100 pb-3">
               <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
@@ -4530,7 +4714,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
       {/* Cancel Order Confirmation Modal */}
       {cancelModalOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-100">
             <div className="flex items-center gap-3 text-rose-600 border-b border-slate-100 pb-3">
               <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center shrink-0">
@@ -4607,7 +4791,7 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
           )
         );
         return (
-          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 text-center space-y-3">
               <div className={`w-10 h-10 rounded-xl ${hasProtectedDispatch ? 'bg-amber-100 text-amber-600' : 'bg-rose-100 text-rose-600'} flex items-center justify-center mx-auto`}>
                 <AlertTriangle className="w-5 h-5" />
@@ -4678,6 +4862,8 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
       {lightboxImage && (
         <div
           onClick={() => setLightboxImage(null)}
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4 cursor-pointer"
         >
           <div
@@ -4726,6 +4912,284 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
         onClose={() => setQuickDocPreview(null)}
         isAr={isAr}
       />
+
+      {/* Quick Client Workflow Editor Modal (Online Booking / Delivery Slot) */}
+      {workflowQuickModal && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                {workflowQuickModal.mode === 'booking' ? (
+                  <Globe className="w-5 h-5 text-sky-400 shrink-0" />
+                ) : (
+                  <CalendarCheck className="w-5 h-5 text-teal-400 shrink-0" />
+                )}
+                <div>
+                  <h3 className="text-sm font-black">
+                    {workflowQuickModal.mode === 'booking'
+                      ? (isAr ? 'تحديث الحجز الإلكتروني (الدور)' : 'Online Turn Booking')
+                      : (isAr ? 'تحديد / تأكيد موعد التسليم' : 'Delivery Slot Request & Confirmation')}
+                  </h3>
+                  <p className="text-[11px] text-slate-300 font-mono">
+                    #{resolveOrderSerial(workflowQuickModal.order, orders)} · {workflowQuickModal.order.clientName || ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWorkflowQuickModal(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveWorkflowQuickModal} className="p-5 space-y-4">
+              {workflowQuickModal.mode === 'booking' ? (
+                <>
+                  {resolveClientWorkflowFlags(workflowQuickModal.client).bookingPortalUrl && (
+                    <a
+                      href={resolveClientWorkflowFlags(workflowQuickModal.client).bookingPortalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-xs font-bold hover:bg-sky-100 transition"
+                    >
+                      <span>{isAr ? 'فتح بوابة الحجز الإلكترونية للعميل' : 'Open Client Booking Portal'}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  )}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      {isAr ? 'حالة الحجز الإلكتروني' : 'Booking Status'}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, onlineBookingStatus: 'not_yet' } : null))
+                        }
+                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                          workflowQuickModal.onlineBookingStatus !== 'booked'
+                            ? 'bg-slate-800 text-white border-slate-800'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {isAr ? 'لم يُحجز بعد (not yet)' : 'not yet'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, onlineBookingStatus: 'booked' } : null))
+                        }
+                        className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                          workflowQuickModal.onlineBookingStatus === 'booked'
+                            ? 'bg-sky-600 text-white border-sky-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {isAr ? 'تم الحجز (Booked)' : 'Booked'}
+                      </button>
+                    </div>
+                  </div>
+                  {workflowQuickModal.onlineBookingStatus === 'booked' && (
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        {isAr ? 'رقم الحجز / الدور' : 'Booking / Turn #'}
+                      </label>
+                      <input
+                        type="text"
+                        value={workflowQuickModal.onlineBookingRef}
+                        onChange={(e) =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, onlineBookingRef: e.target.value } : null))
+                        }
+                        placeholder={isAr ? 'مثال: 4829' : 'e.g. 4829'}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                        autoFocus
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="text-[11px] font-bold text-slate-600">
+                      {isAr ? 'الموعد المطلوب للتسليم (اختياري)' : 'Requested Delivery Date & Time'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="date"
+                        value={workflowQuickModal.requestedDeliveryDate}
+                        onChange={(e) =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, requestedDeliveryDate: e.target.value } : null))
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      />
+                      <input
+                        type="time"
+                        value={workflowQuickModal.requestedDeliveryTime}
+                        onChange={(e) =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, requestedDeliveryTime: e.target.value } : null))
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200 space-y-2.5">
+                    <div className="text-[11px] font-bold text-teal-900 flex items-center gap-1.5">
+                      <CalendarCheck className="w-3.5 h-3.5 text-teal-600" />
+                      <span>{isAr ? 'موعد التسليم المؤكد من العميل' : 'Confirmed Delivery Slot'}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="date"
+                        value={workflowQuickModal.confirmedDeliveryDate}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWorkflowQuickModal((p) => {
+                            if (!p) return null;
+                            const nextLoading =
+                              val && p.syncLoadingDate && !p.isTruckLocked
+                                ? p.loadingDateMode === 'prior_day'
+                                  ? shiftIsoDate(val, -1)
+                                  : val
+                                : p.loadingDate;
+                            return { ...p, confirmedDeliveryDate: val, loadingDate: nextLoading };
+                          });
+                        }}
+                        className="w-full px-2.5 py-1.5 border border-teal-300 rounded-lg text-xs font-mono bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                      />
+                      <input
+                        type="time"
+                        value={workflowQuickModal.confirmedDeliveryTime}
+                        onChange={(e) =>
+                          setWorkflowQuickModal((p) => (p ? { ...p, confirmedDeliveryTime: e.target.value } : null))
+                        }
+                        className="w-full px-2.5 py-1.5 border border-teal-300 rounded-lg text-xs font-mono bg-white focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                      />
+                    </div>
+
+                    {workflowQuickModal.confirmedDeliveryDate && (
+                      <div className="text-[11px] text-teal-800 space-y-2 pt-1 border-t border-teal-200/70">
+                        <div>
+                          {isAr
+                            ? 'عند الحفظ: سيتم تأكيد الطلب تلقائياً وتعيين تاريخ الفاتورة/التسليم الرسمي إلى:'
+                            : 'Saving automatically confirms this order and sets Invoice Date to:'}{' '}
+                          <span className="font-mono font-bold">{workflowQuickModal.confirmedDeliveryDate}</span>
+                        </div>
+                        {!workflowQuickModal.isTruckLocked ? (
+                          <div className="space-y-1.5">
+                            <label className="flex items-center gap-2 cursor-pointer font-semibold">
+                              <input
+                                type="checkbox"
+                                checked={workflowQuickModal.syncLoadingDate}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setWorkflowQuickModal((p) => {
+                                    if (!p) return null;
+                                    const nextLoading =
+                                      checked && p.confirmedDeliveryDate
+                                        ? p.loadingDateMode === 'prior_day'
+                                          ? shiftIsoDate(p.confirmedDeliveryDate, -1)
+                                          : p.confirmedDeliveryDate
+                                        : p.loadingDate;
+                                    return { ...p, syncLoadingDate: checked, loadingDate: nextLoading };
+                                  });
+                                }}
+                                className="rounded border-teal-400 text-teal-600"
+                              />
+                              <span>{isAr ? 'مزامنة تاريخ التحميل تلقائياً' : 'Sync Loading Date automatically'}</span>
+                            </label>
+                            {workflowQuickModal.syncLoadingDate && (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setWorkflowQuickModal((p) =>
+                                      p
+                                        ? {
+                                            ...p,
+                                            loadingDateMode: 'same_day',
+                                            loadingDate: p.confirmedDeliveryDate,
+                                          }
+                                        : null
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded-md text-[10px] font-bold border ${
+                                    workflowQuickModal.loadingDateMode === 'same_day'
+                                      ? 'bg-teal-700 text-white border-teal-700'
+                                      : 'bg-white text-teal-800 border-teal-300'
+                                  }`}
+                                >
+                                  {isAr ? 'نفس اليوم' : 'Same Day'} ({workflowQuickModal.confirmedDeliveryDate})
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setWorkflowQuickModal((p) =>
+                                      p
+                                        ? {
+                                            ...p,
+                                            loadingDateMode: 'prior_day',
+                                            loadingDate: shiftIsoDate(p.confirmedDeliveryDate, -1),
+                                          }
+                                        : null
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded-md text-[10px] font-bold border ${
+                                    workflowQuickModal.loadingDateMode === 'prior_day'
+                                      ? 'bg-teal-700 text-white border-teal-700'
+                                      : 'bg-white text-teal-800 border-teal-300'
+                                  }`}
+                                >
+                                  {isAr ? 'اليوم السابق (-1)' : 'Prior Day (-1d)'} (
+                                  {shiftIsoDate(workflowQuickModal.confirmedDeliveryDate, -1)})
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-amber-700 font-semibold flex items-center gap-1">
+                            <Truck className="w-3 h-3 shrink-0" />
+                            <span>
+                              {isAr
+                                ? 'تاريخ التحميل مقفل لأن الطلب مُسند بالفعل إلى شاحنة/أمر تحميل.'
+                                : 'Loading date kept unchanged because order is already assigned to a truck.'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setWorkflowQuickModal(null)}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={workflowQuickModal.saving}
+                  className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition disabled:opacity-50"
+                >
+                  {workflowQuickModal.saving
+                    ? isAr
+                      ? 'جاري الحفظ...'
+                      : 'Saving...'
+                    : isAr
+                      ? 'حفظ التحديث'
+                      : 'Save Update'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

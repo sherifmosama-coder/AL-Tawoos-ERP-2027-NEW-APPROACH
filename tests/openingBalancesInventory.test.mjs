@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  flattenItemVariations,
+  flattenFinishedGoodsOptions,
+  computeRawLotValue,
+  computeWipEntryValue,
+  computeFgOptionValue,
+  summarizeRawRecords,
+  summarizeWipRecords,
+  summarizeFgRecords,
+  buildInventoryOpeningJeLines,
+  OPENING_SUSPENSE_CODE,
+} from '../src/utils/openingBalancesInventoryHelpers.js';
+
+test('flattenItemVariations skips utility/deleted items and falls back to suffix A', () => {
+  const vars = flattenItemVariations([
+    { id: 'RM-02', nameAr: 'خل خام', isStocklessUtility: false, variations: [{ suffix: 'A', smallUnit: 'لتر' }, { suffix: 'B', smallUnit: 'لتر' }] },
+    { id: 'UTIL-01', nameAr: 'كهرباء', isStocklessUtility: true },
+    { id: 'RM-01', nameAr: 'سكر', smallUnit: 'كجم' },
+    { id: 'RM-DEL', nameAr: 'محذوف', isDeleted: true },
+  ]);
+  assert.equal(vars.length, 3);
+  assert.equal(vars[0].variantKey, 'RM-01::A');
+  assert.equal(vars[1].variantKey, 'RM-02::A');
+  assert.equal(vars[2].variantKey, 'RM-02::B');
+});
+
+test('flattenFinishedGoodsOptions expands all packaging options', () => {
+  const opts = flattenFinishedGoodsOptions([
+    {
+      id: 'FG-01',
+      nameAr: 'خل أبيض',
+      packagingOptions: [
+        { suffix: 'A', nameAr: '1 لتر', packagingRatio: 12, cartonsPerPallet: 70 },
+        { suffix: 'B', nameAr: '500 مل', packagingRatio: 24, cartonsPerPallet: 80 },
+      ],
+    },
+    { id: 'FG-02', nameAr: 'خل تفاح', packagingRatio: 6 },
+  ]);
+  assert.equal(opts.length, 3);
+  assert.equal(opts[0].hasMultiOptions, true);
+  assert.equal(opts[0].cartonsPerPallet, 70);
+  assert.equal(opts[2].optionKey, 'FG-02::A');
+  assert.equal(opts[2].hasMultiOptions, false);
+});
+
+test('valuation and summaries ignore tab_attachment records cleanly', () => {
+  const att = { id: 'OBATT-1', recordKind: 'tab_attachment', qtySmall: 9999, volumeLiters: 9999, qtyLarge: 9999, unitCost: 100, costPerLarge: 100 };
+
+  assert.equal(computeRawLotValue(500, 4.5), 2250);
+  assert.equal(computeWipEntryValue(1200, 3.25), 3900);
+  assert.equal(computeFgOptionValue(780, 120), 93600);
+
+  const rawSum = summarizeRawRecords(
+    [{ variantKey: 'RM-01::A' }],
+    [
+      att,
+      { variantKey: 'RM-01::A', qtySmall: 100, unitCost: 5 },
+      { variantKey: 'RM-01::A', qtySmall: 50, unitCost: 6 },
+    ]
+  );
+  assert.equal(rawSum.completedItems, 1);
+  assert.equal(rawSum.activeLotsCount, 2);
+  assert.equal(rawSum.totalDebitEgp, 800);
+
+  const wipSum = summarizeWipRecords([
+    att,
+    { materialCode: 'M-01', volumeLiters: 1000, unitCost: 2.5 },
+  ]);
+  assert.equal(wipSum.totalItems, 1);
+  assert.equal(wipSum.totalDebitEgp, 2500);
+
+  const fgSum = summarizeFgRecords(
+    [{ optionKey: 'FG-01::A' }],
+    { 'FG-01::A': { qtyLarge: 10, costPerLarge: 150 } }
+  );
+  assert.equal(fgSum.completedItems, 1);
+  assert.equal(fgSum.totalDebitEgp, 1500);
+});
+
+test('buildInventoryOpeningJeLines balances DR === CR against Suspense 20105', () => {
+  const att = { recordKind: 'tab_attachment', qtySmall: 999, unitCost: 999 };
+
+  const rawJe = buildInventoryOpeningJeLines({
+    tabId: 'raw_materials',
+    records: [att, { itemCode: 'RM-01', variantCode: 'RM-01-A', qtySmall: 100, unitCost: 12 }],
+  });
+  assert.equal(rawJe.totalDebit, rawJe.totalCredit);
+  assert.equal(rawJe.totalDebit, 1200);
+  assert.ok(rawJe.lines.some((l) => l.accountCode === '1020201' && l.debit === 1200));
+  assert.ok(rawJe.lines.some((l) => l.accountCode === OPENING_SUSPENSE_CODE && l.credit === 1200));
+
+  const wipJe = buildInventoryOpeningJeLines({
+    tabId: 'wip_liquids',
+    records: [att, { materialCode: 'M-01', volumeLiters: 500, unitCost: 4 }],
+  });
+  assert.equal(wipJe.totalDebit, wipJe.totalCredit);
+  assert.ok(wipJe.lines.some((l) => l.accountCode === '1020202' && l.debit === 2000));
+
+  const fgJe = buildInventoryOpeningJeLines({
+    tabId: 'finished_goods',
+    records: [att, { productCode: 'FG-01', optionCode: 'FG-01-A', qtyLarge: 50, costPerLarge: 200 }],
+  });
+  assert.equal(fgJe.totalDebit, fgJe.totalCredit);
+  assert.ok(fgJe.lines.some((l) => l.accountCode === '1020203' && l.debit === 10000));
+});

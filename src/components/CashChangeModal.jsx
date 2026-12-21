@@ -82,7 +82,7 @@ export default function CashChangeModal({ safe, currentUser, isOpen, onClose, on
   const safeDisplayName = isAr ? safe.nameAr : (safe.nameEn || safe.nameAr);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       <div className={`bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
         {/* Modal Header */}
         <div className="bg-gradient-to-r from-amber-600 to-amber-700 px-6 py-4 text-white flex items-center justify-between shrink-0">
@@ -128,7 +128,7 @@ export default function CashChangeModal({ safe, currentUser, isOpen, onClose, on
                 </span>
               </div>
 
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-60 overflow-y-auto pe-1">
                 {EGP_DENOMINATIONS.map((denom) => {
                   const available = Number(currentDenoms[denom]) || 0;
                   const count = notesGivenOut[denom] || '';
@@ -169,7 +169,7 @@ export default function CashChangeModal({ safe, currentUser, isOpen, onClose, on
                 </span>
               </div>
 
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-60 overflow-y-auto pe-1">
                 {EGP_DENOMINATIONS.map((denom) => {
                   const count = notesTakenIn[denom] || '';
                   return (

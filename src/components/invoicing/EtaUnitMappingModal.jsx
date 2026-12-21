@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '../../firebase';
+import PeacockLoader from '../PeacockLoader';
 import {
   COMMON_ETA_UNIT_CODES,
   ETA_OFFICIAL_UNIT_TYPES,
@@ -224,6 +225,8 @@ export default function EtaUnitMappingModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
       dir={isAr ? 'rtl' : 'ltr'}
     >
@@ -322,9 +325,8 @@ export default function EtaUnitMappingModal({
         {/* Units Table */}
         <div className="flex-1 overflow-y-auto px-5 py-3">
           {loadingProducts ? (
-            <div className="py-12 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
-              <RefreshCw className="w-4 h-4 animate-spin text-indigo-600" />
-              <span>{isAr ? 'جاري قراءة وحدات المنتجات من قاعدة البيانات...' : 'Loading product units...'}</span>
+            <div className="py-12 text-center">
+              <PeacockLoader size="sm" text={isAr ? 'جاري قراءة وحدات المنتجات من قاعدة البيانات...' : 'Loading product units...'} />
             </div>
           ) : filteredUnits.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-500 font-semibold">

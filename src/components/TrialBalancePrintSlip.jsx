@@ -182,7 +182,7 @@ export default function TrialBalancePrintSlip({
                       alt="QR"
                       className="w-16 h-16 rounded border border-slate-200 p-0.5 object-contain"
                     />
-                    <span className="text-[8.5px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
+                    <span className="text-[10px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
                   </div>
                 )}
               </div>
@@ -275,7 +275,7 @@ export default function TrialBalancePrintSlip({
                             {row.nameAr || row.nameEn}
                           </span>
                           {isParent && (
-                            <span className="text-[9px] text-slate-500 font-normal">
+                            <span className="text-[10px] text-slate-500 font-normal">
                               ({isAr ? `تجميعي: ${row.childrenCount || 0}` : `Rollup: ${row.childrenCount || 0}`})
                             </span>
                           )}
@@ -324,7 +324,7 @@ export default function TrialBalancePrintSlip({
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2
                         })}{' '}
-                        <span className="text-[9px] font-sans">ج.م</span>
+                        <span className="text-[10px] font-sans">ج.م</span>
                       </td>
                     </tr>
                   );
@@ -343,14 +343,14 @@ export default function TrialBalancePrintSlip({
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2
                     })}{' '}
-                    <span className="text-[9px] font-sans">ج.م</span>
+                    <span className="text-[10px] font-sans">ج.م</span>
                   </td>
                   <td className="py-2.5 px-2.5 text-end text-indigo-900 text-xs border-e border-slate-300">
                     {totalCredits.toLocaleString(undefined, {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2
                     })}{' '}
-                    <span className="text-[9px] font-sans">ج.م</span>
+                    <span className="text-[10px] font-sans">ج.م</span>
                   </td>
                   <td
                     className={`py-2.5 px-2.5 text-end text-xs ${

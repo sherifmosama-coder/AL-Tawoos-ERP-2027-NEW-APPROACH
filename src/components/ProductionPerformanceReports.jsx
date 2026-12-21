@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
-import * as XLSX from 'xlsx';
+import { exportSheetsToXlsx } from '../utils/excelWorkbook';
 import {
   Activity,
   BarChart3,
@@ -21,13 +21,13 @@ import {
   RotateCcw,
   Search,
   Download,
-  Filter,
   Layers,
   ChevronDown,
   Info,
   Scale
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
 import { isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
 
 // Helper time converters
@@ -65,6 +65,8 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
 
   // Filter States
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const [isRangeFiltersOpen, setIsRangeFiltersOpen] = useState(false);
+  const [isTableFiltersOpen, setIsTableFiltersOpen] = useState(false);
   const [dateRangePreset, setDateRangePreset] = useState('today'); // 'today' | 'week' | 'month' | 'all' | 'custom'
   const [customStartDate, setCustomStartDate] = useState(todayStr);
   const [customEndDate, setCustomEndDate] = useState(todayStr);
@@ -493,9 +495,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
   }, [reportData.productRows, selectedProductFilter, searchQuery]);
 
   // Export to Excel / XLSX
-  const handleExportXlsx = () => {
-    const wb = XLSX.utils.book_new();
-
+  const handleExportXlsx = async () => {
     // 1. KPI Sheet
     const kpiData = [
       { Metric: isAr ? 'صافي وقت تشغيل المصنع (دقيقة)' : 'Net Production Uptime (Mins)', Value: reportData.kpis.totalFactoryUptimeMins },
@@ -506,8 +506,6 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
       { Metric: isAr ? 'إجمالي كراتين الإنتاج التام' : 'Total Output Cartons', Value: reportData.kpis.totalCartonsAll },
       { Metric: isAr ? 'إجمالي العبوات المنتجة' : 'Total Output Units', Value: reportData.kpis.totalUnitsAll },
     ];
-    const wsKpi = XLSX.utils.json_to_sheet(kpiData);
-    XLSX.utils.book_append_sheet(wb, wsKpi, isAr ? 'المؤشرات العامة' : 'KPIs');
 
     // 2. Capacity & Cost Allocation Sheet
     const tableData = displayedRows.map((r) => ({
@@ -525,11 +523,14 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
       [isAr ? 'متوسط الوقت المحمل للكرتونة (دقيقة)' : 'Mins per Carton']: r.loadedMinsPerCarton,
     }));
 
-    const wsTable = XLSX.utils.json_to_sheet(tableData);
-    XLSX.utils.book_append_sheet(wb, wsTable, isAr ? 'تحميل التكاليف والطاقة' : 'Capacity Allocation');
-
     const fileName = `Production_Performance_Report_${startDate}_${endDate}.xlsx`;
-    XLSX.writeFile(wb, fileName);
+    await exportSheetsToXlsx({
+      fileName,
+      sheets: [
+        { name: isAr ? 'المؤشرات العامة' : 'KPIs', rows: kpiData, rtl: isAr },
+        { name: isAr ? 'تحميل التكاليف والطاقة' : 'Capacity Allocation', rows: tableData, rtl: isAr },
+      ],
+    });
   };
 
   // SVG Doughnut Calculation
@@ -553,40 +554,33 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
 
   return (
     <div className="space-y-5 animate-in fade-in duration-200">
-      {/* Control & Date Range Filter Bar */}
+      {/* Action Bar & Collapsible Date Range Filter */}
       <div className="p-4 bg-white border border-slate-200 rounded-3xl shadow-xs space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          {/* Preset Date Range Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-bold text-slate-500 me-1 flex items-center gap-1">
-              <Calendar className="h-3.5 w-3.5 text-slate-400" />
-              <span>{isAr ? 'الفترة:' : 'Range:'}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+            <Calendar className="h-3.5 w-3.5 text-slate-400" />
+            <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800">
+              {dateRangePreset === 'today'
+                ? isAr ? 'اليوم' : 'Today'
+                : dateRangePreset === 'week'
+                  ? isAr ? 'هذا الأسبوع' : 'This Week'
+                  : dateRangePreset === 'month'
+                    ? isAr ? 'هذا الشهر' : 'This Month'
+                    : dateRangePreset === 'all'
+                      ? isAr ? 'كافة الفترات' : 'All Time'
+                      : `${customStartDate} → ${customEndDate}`}
             </span>
-
-            {[
-              { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
-              { id: 'week', labelAr: 'هذا الأسبوع', labelEn: 'This Week' },
-              { id: 'month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
-              { id: 'all', labelAr: 'كافة الفترات', labelEn: 'All Time' },
-              { id: 'custom', labelAr: 'مخصص...', labelEn: 'Custom...' },
-            ].map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => setDateRangePreset(preset.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                  dateRangePreset === preset.id
-                    ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                {isAr ? preset.labelAr : preset.labelEn}
-              </button>
-            ))}
           </div>
 
-          {/* Export & Print Action Buttons */}
-          <div className="flex items-center gap-2 self-end lg:self-center">
+          <div className="flex items-center gap-2 ms-auto">
+            <FilterToggleButton
+              size="sm"
+              isOpen={isRangeFiltersOpen}
+              onClick={() => setIsRangeFiltersOpen((v) => !v)}
+              activeCount={dateRangePreset !== 'today' ? 1 : 0}
+              isAr={isAr}
+            />
+
             <button
               type="button"
               onClick={handleExportXlsx}
@@ -609,27 +603,58 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
           </div>
         </div>
 
-        {/* Custom Date Pickers (Shown if 'custom' is active) */}
-        {dateRangePreset === 'custom' && (
-          <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-3 animate-in fade-in duration-150">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-600">{isAr ? 'من تاريخ:' : 'From:'}</span>
-              <input
-                type="date"
-                value={customStartDate}
-                onChange={(e) => setCustomStartDate(e.target.value)}
-                className="p-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold"
-              />
+        {isRangeFiltersOpen && (
+          <div className="pt-3 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-500 me-1 flex items-center gap-1">
+                <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                <span>{isAr ? 'الفترة:' : 'Range:'}</span>
+              </span>
+
+              {[
+                { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
+                { id: 'week', labelAr: 'هذا الأسبوع', labelEn: 'This Week' },
+                { id: 'month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
+                { id: 'all', labelAr: 'كافة الفترات', labelEn: 'All Time' },
+                { id: 'custom', labelAr: 'مخصص...', labelEn: 'Custom...' },
+              ].map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setDateRangePreset(preset.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                    dateRangePreset === preset.id
+                      ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {isAr ? preset.labelAr : preset.labelEn}
+                </button>
+              ))}
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-600">{isAr ? 'إلى تاريخ:' : 'To:'}</span>
-              <input
-                type="date"
-                value={customEndDate}
-                onChange={(e) => setCustomEndDate(e.target.value)}
-                className="p-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold"
-              />
-            </div>
+
+            {dateRangePreset === 'custom' && (
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex flex-wrap items-center gap-3 animate-in fade-in duration-150">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-600">{isAr ? 'من تاريخ:' : 'From:'}</span>
+                  <input
+                    type="date"
+                    value={customStartDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    className="p-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-600">{isAr ? 'إلى تاريخ:' : 'To:'}</span>
+                  <input
+                    type="date"
+                    value={customEndDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    className="p-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold"
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -809,7 +834,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
               </svg>
               <div className="absolute flex flex-col items-center justify-center text-center">
                 <span className="font-mono font-black text-lg text-slate-900">{donutData.prodPct}%</span>
-                <span className="text-[9px] text-slate-400 font-semibold">{isAr ? 'إنتاج' : 'Prod'}</span>
+                <span className="text-[10px] text-slate-400 font-semibold">{isAr ? 'إنتاج' : 'Prod'}</span>
               </div>
             </div>
 
@@ -918,8 +943,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
 
       {/* EXECUTIVE PRODUCT COST & CAPACITY ALLOCATION TABLE */}
       <div className="p-5 bg-white border border-slate-200 rounded-3xl shadow-sm space-y-4">
-        {/* Table Search & Filters */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-indigo-50 text-indigo-700 rounded-2xl">
               <Scale className="h-5 w-5" />
@@ -936,20 +960,28 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Search Box */}
-            <div className="relative">
+          <FilterToggleButton
+            size="sm"
+            isOpen={isTableFiltersOpen}
+            onClick={() => setIsTableFiltersOpen((v) => !v)}
+            activeCount={(searchQuery.trim() !== '' ? 1 : 0) + (selectedProductFilter !== 'all' ? 1 : 0)}
+            isAr={isAr}
+          />
+        </div>
+
+        {isTableFiltersOpen && (
+          <div className="flex flex-wrap items-center gap-2.5 p-3 bg-slate-50 rounded-2xl border border-slate-200 animate-in fade-in duration-150">
+            <div className="relative flex-1 min-w-[200px]">
               <Search className="absolute start-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
               <input
                 type="text"
                 placeholder={isAr ? 'بحث بالاسم أو الكود...' : 'Search by name or code...'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="ps-8 pe-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold w-48 sm:w-56 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20"
+                className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-500/20"
               />
             </div>
 
-            {/* Product Dropdown Filter */}
             <div className="w-56 sm:w-64">
               <SearchableSelect
                 value={selectedProductFilter === 'all' ? '' : selectedProductFilter}
@@ -964,7 +996,7 @@ export default function ProductionPerformanceReports({ currentUser = {}, permiss
               />
             </div>
           </div>
-        </div>
+        )}
 
         {/* Data Table */}
         <div className="overflow-x-auto">

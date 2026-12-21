@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import FolderTabs from './FolderTabs';
 import {
   hasMultiplePackingOptions,
   resolveDisplayPackingOptionLabel,
@@ -106,6 +108,7 @@ import {
 } from 'lucide-react';
 import { useRecordComments } from '../context/CommentContext';
 import { RowCommentButton } from './comments';
+import FilterToggleButton from './FilterToggleButton';
 import { 
   getStoredPalletThermalConfig, 
   saveStoredPalletThermalConfig, 
@@ -130,6 +133,10 @@ import {
   convertLargeToSmall,
   resolveItemOrLotCost
 } from '../utils/stockResolver';
+import {
+  computeWeightedTankUnitCost,
+  pickFifoDiscreteLot,
+} from '../utils/palletCogsHelpers';
 import { getFinishedGoodsWarehouses, getWarehouseDisplayName } from '../utils/warehouseClassifier';
 import { calculatePalletBatchRange, buildBatchCode, translateBatchToPallets } from '../utils/inkjetBatchTranslator';
 import { useNotification } from '../context/NotificationContext';
@@ -224,13 +231,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // 3 Unified Sub-Tabs: 'plan' | 'today_prod' | 'live_tracking' (Synchronized with URL hash subTab)
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
-      const raw = window.location.hash || '';
-      if (raw.includes('?')) {
-        const p = new URLSearchParams(raw.split('?')[1]);
-        const s = p.get('subTab');
-        if (s && ['plan', 'today_prod', 'live_tracking'].includes(s)) {
-          return s;
-        }
+      const s = getScopedHashParams(['work_orders']).get('subTab');
+      if (s && ['plan', 'today_prod', 'live_tracking'].includes(s)) {
+        return s;
       }
     }
     return 'plan';
@@ -238,16 +241,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   // Sync activeSubTab into URL hash subTab so refresh returns to same view
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '#work_orders';
-    const [base, query] = raw.split('?');
-    const params = new URLSearchParams(query || '');
-    if (params.get('subTab') !== activeSubTab || !params.has('module')) {
+    syncTabHashParams(['work_orders'], 'production', (params) => {
       params.set('subTab', activeSubTab);
-      if (!params.has('module')) params.set('module', 'production');
-      const newHash = `${base || '#work_orders'}?${params.toString()}`;
-      window.history.replaceState(null, '', newHash);
-    }
+    });
   }, [activeSubTab]);
 
   // Cloud Collections State
@@ -416,6 +412,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const [inspectPalletModal, setInspectPalletModal] = useState(null);
   const [waitingMaterialsPromptModal, setWaitingMaterialsPromptModal] = useState(null);
 
+  const [isPlanFiltersOpen, setIsPlanFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [productFilter, setProductFilter] = useState('all');
@@ -1892,11 +1889,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSaveFloorTransfer = async (e) => {
     e.preventDefault();
     if (!floorTransferData.sourceWarehouse || !floorTransferData.targetWarehouse) {
-      alert(isAr ? 'يرجى تحديد مخزن الصرف ومخزن الوجهة.' : 'Please select source and destination warehouses.');
+      showAlert({ message: isAr ? 'يرجى تحديد مخزن الصرف ومخزن الوجهة.' : 'Please select source and destination warehouses.', variant: 'warning' });
       return;
     }
     if (floorTransferData.lines.length === 0) {
-      alert(isAr ? 'يجب إضافة خامة واحدة على الأقل للتحويل.' : 'Add at least one item to transfer.');
+      showAlert({ message: isAr ? 'يجب إضافة خامة واحدة على الأقل للتحويل.' : 'Add at least one item to transfer.', variant: 'warning' });
       return;
     }
 
@@ -1999,13 +1996,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       setShowFloorTransferModal(false);
       if (initialStatus === 'completed') {
-        alert(isAr ? `تم إنشاء واعتماد إذن التحويل بنجاح برقم: (${newTrnId})` : `Transfer created and approved successfully: (${newTrnId})`);
+        showAlert({ message: isAr ? `تم إنشاء واعتماد إذن التحويل بنجاح برقم: (${newTrnId})` : `Transfer created and approved successfully: (${newTrnId})`, variant: 'success' });
       } else {
-        alert(isAr ? `تم تسجيل إذن التحويل برقم (${newTrnId}) وبانتظار اعتماد مسؤول المستودع لتأكيد الصرف.` : `Transfer order registered (${newTrnId}); awaiting warehouse custodian approval.`);
+        showAlert({ message: isAr ? `تم تسجيل إذن التحويل برقم (${newTrnId}) وبانتظار اعتماد مسؤول المستودع لتأكيد الصرف.` : `Transfer order registered (${newTrnId}); awaiting warehouse custodian approval.`, variant: 'warning' });
       }
     } catch (err) {
       console.error('Error saving floor transfer:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ إذن التحويل.' : 'Error saving transfer.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ إذن التحويل.' : 'Error saving transfer.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2115,10 +2112,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         },
         updatedAt: serverTimestamp(),
       });
-      alert(isAr ? 'تم تأكيد استلام المرتجع ونقل العهدة لصالة الإنتاج بنجاح.' : 'Return confirmed on production floor.');
+      showAlert({ message: isAr ? 'تم تأكيد استلام المرتجع ونقل العهدة لصالة الإنتاج بنجاح.' : 'Return confirmed on production floor.', variant: 'success' });
     } catch (err) {
       console.error('Error confirming floor receipt:', err);
-      alert(isAr ? 'حدث خطأ أثناء تأكيد الاستلام.' : 'Error confirming receipt.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تأكيد الاستلام.' : 'Error confirming receipt.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2141,10 +2138,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         });
       }
       setShowFloorReceiptsModal(false);
-      alert(isAr ? `تم تأكيد استلام جميع المرتجعات (${pendingAcceptanceReturns.length}) بصالة الإنتاج بنجاح.` : 'All receipts confirmed.');
+      showAlert({ message: isAr ? `تم تأكيد استلام جميع المرتجعات (${pendingAcceptanceReturns.length}) بصالة الإنتاج بنجاح.` : 'All receipts confirmed.', variant: 'success' });
     } catch (err) {
       console.error('Error confirming bulk receipts:', err);
-      alert(isAr ? 'حدث خطأ أثناء تأكيد الاستلام المجمع.' : 'Error confirming bulk receipts.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تأكيد الاستلام المجمع.' : 'Error confirming bulk receipts.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2179,7 +2176,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Rework Reconciliation Matrix Handlers
   const handleOpenReconcileRework = (order) => {
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     setReconcilingOrder(order);
@@ -2479,7 +2476,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSaveReworkReconciliation = async () => {
     if (!reconcilingOrder) return;
     if (isOrderLocked(reconcilingOrder)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
 
@@ -2489,9 +2486,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       const errorDetails = matrixErrors
         .map((e) => `• ${e.itemNameAr}: إجمالي المحسوب (${e.totalAccounted} ${e.unit}) لا يطابق المطلوب للتشغيلة (${e.nominal} ${e.unit}) [فارق: ${e.diff > 0 ? `+${e.diff}` : e.diff}]`)
         .join('\n');
-      alert(isAr
+      showAlert({ message: isAr
         ? `🚫 لا يمكن اعتماد التسوية لوجود عدم تطابق في كميات الخامات!\n\nيجب أن يساوي مجموع (السليم + إكمال النواقص + استبدال التالف) المطلوب للتشغيلة تماماً:\n\n${errorDetails}\n\nيرجى تصحيح الكميات أو الضغط على "موازنة تلقائية" ثم المحاولة مجدداً.`
-        : `Cannot approve reconciliation due to material quantity mismatch:\n\n${errorDetails}`);
+        : `Cannot approve reconciliation due to material quantity mismatch:\n\n${errorDetails}`, variant: 'error' });
       return;
     }
 
@@ -2569,10 +2566,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       setShowReworkReconcileModal(false);
       setReconcilingOrder(null);
-      alert(isAr ? 'تم اعتماد تسوية أمر التصليح بنجاح وإغلاق إشعارات المرتجع المرتبطة!' : 'Rework reconciled and closed successfully!');
+      showAlert({ message: isAr ? 'تم اعتماد تسوية أمر التصليح بنجاح وإغلاق إشعارات المرتجع المرتبطة!' : 'Rework reconciled and closed successfully!', variant: 'success' });
     } catch (err) {
       console.error('Error saving rework reconciliation:', err);
-      alert(isAr ? 'حدث خطأ أثناء اعتماد تسوية أمر التصليح.' : 'Error saving reconciliation.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء اعتماد تسوية أمر التصليح.' : 'Error saving reconciliation.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2635,11 +2632,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Universal Scrap / Vendor Return Logger (For all orders)
   const handleOpenLogFloorScrap = (order) => {
     if (!canLogScrap) {
-      alert(isAr ? 'ليس لديك صلاحية إثبات الهالك وتسوية التشغيل وإعادة التدوير.' : 'You do not have permission to log floor scrap or rework.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية إثبات الهالك وتسوية التشغيل وإعادة التدوير.' : 'You do not have permission to log floor scrap or rework.', variant: 'error' });
       return;
     }
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     setScrapLogOrder(order);
@@ -2666,11 +2663,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSaveLogFloorScrap = async (e) => {
     e.preventDefault();
     if (isOrderLocked(scrapLogOrder)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     if (!scrapLogFormData.itemId || Number(scrapLogFormData.quantity) <= 0) {
-      alert(isAr ? 'يرجى اختيار الخامة وتحديد كمية صالحة.' : 'Please select material and valid quantity.');
+      showAlert({ message: isAr ? 'يرجى اختيار الخامة وتحديد كمية صالحة.' : 'Please select material and valid quantity.', variant: 'warning' });
       return;
     }
     setIsSaving(true);
@@ -2702,10 +2699,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       setShowLogFloorScrapModal(false);
       setScrapLogOrder(null);
-      alert(isAr ? 'تم تسجيل الخامة التالفة في عهدة الصالة بانتظار الترحيل للمستودع بنجاح.' : 'Scrap logged in floor staging.');
+      showAlert({ message: isAr ? 'تم تسجيل الخامة التالفة في عهدة الصالة بانتظار الترحيل للمستودع بنجاح.' : 'Scrap logged in floor staging.', variant: 'success' });
     } catch (err) {
       console.error('Error logging floor scrap:', err);
-      alert(isAr ? 'حدث خطأ أثناء تسجيل الهالك.' : 'Error logging scrap.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تسجيل الهالك.' : 'Error logging scrap.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2731,16 +2728,14 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     const availableQty = Number(scrapAllocationModalItem.quantity);
 
     if (allocQty <= 0 || allocQty > availableQty) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `يرجى تحديد كمية صالحة للترحيل بين 1 و ${availableQty}.`
-          : `Please specify a valid quantity between 1 and ${availableQty}.`
-      );
+          : `Please specify a valid quantity between 1 and ${availableQty}.`, variant: 'warning' });
       return;
     }
 
     if (!scrapAllocationFormData.targetWarehouseId) {
-      alert(isAr ? 'يرجى اختيار المستودع المستهدف.' : 'Please select target warehouse.');
+      showAlert({ message: isAr ? 'يرجى اختيار المستودع المستهدف.' : 'Please select target warehouse.', variant: 'warning' });
       return;
     }
 
@@ -2828,17 +2823,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       setScrapAllocationModalItem(null);
       if (isAuthorizedDirectly) {
-        alert(isAr ? `تم ترحيل الكمية (${allocQty}) بنجاح إلى (${targetWh?.nameAr}) بموجب إذن التحويل: ${newTrnId}` : `Transferred successfully: ${newTrnId}`);
+        showAlert({ message: isAr ? `تم ترحيل الكمية (${allocQty}) بنجاح إلى (${targetWh?.nameAr}) بموجب إذن التحويل: ${newTrnId}` : `Transferred successfully: ${newTrnId}`, variant: 'success' });
       } else {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `تم إنشاء طلب التحويل رقم (${newTrnId}) للكمية (${allocQty}) وبانتظار اعتماد أمين عهدة المستودع: ${getUserDisplayName(requiredVerifierId)}.`
-            : `Transfer created (${newTrnId}) for qty (${allocQty}) awaiting custodian approval: ${getUserDisplayName(requiredVerifierId)}.`
-        );
+            : `Transfer created (${newTrnId}) for qty (${allocQty}) awaiting custodian approval: ${getUserDisplayName(requiredVerifierId)}.`, variant: 'warning' });
       }
     } catch (err) {
       console.error('Error allocating scrap:', err);
-      alert(isAr ? 'حدث خطأ أثناء تخصيص وترحيل الهالك.' : 'Error allocating scrap.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تخصيص وترحيل الهالك.' : 'Error allocating scrap.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -2855,7 +2848,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Open Finished Goods Pallet Transfer Modal
   const handleOpenTransferFgModal = (group = null) => {
     if (!canTransferFg) {
-      alert(isAr ? 'ليس لديك صلاحية ترحيل ونقل الباليتات لمستودع التام.' : 'You do not have permission to transfer pallets to Finished Goods warehouse.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية ترحيل ونقل الباليتات لمستودع التام.' : 'You do not have permission to transfer pallets to Finished Goods warehouse.', variant: 'error' });
       return;
     }
 
@@ -2863,11 +2856,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     const palletsToCheck = group ? (group.pallets || []) : activeStagedFloorPallets;
     const unprintedPallets = palletsToCheck.filter((p) => !isFloorPalletPrinted(p));
     if (unprintedPallets.length > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن ترحيل الباليتات لمستودع التام قبل طباعة ملصق الباليت (Barcode/QR) لكل بالتة.\nيوجد (${unprintedPallets.length}) بالتة بانتظار طباعة الملصق. يرجى طباعة الملصقات أولاً.`
-          : `Cannot transfer pallets to Finished Goods before printing pallet labels.\nThere are (${unprintedPallets.length}) unprinted pallet(s). Please print all labels first.`
-      );
+          : `Cannot transfer pallets to Finished Goods before printing pallet labels.\nThere are (${unprintedPallets.length}) unprinted pallet(s). Please print all labels first.`, variant: 'error' });
       return;
     }
 
@@ -3186,13 +3177,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Confirm Transfer of Staged Finished Pallets to FG Warehouse
   const handleConfirmTransferFg = async () => {
     if (!transferFgWarehouseId) {
-      alert(isAr ? 'يرجى اختيار مستودع المنتجات التامة.' : 'Please select target Finished Goods warehouse.');
+      showAlert({ message: isAr ? 'يرجى اختيار مستودع المنتجات التامة.' : 'Please select target Finished Goods warehouse.', variant: 'warning' });
       return;
     }
 
     const isFgWh = finishedGoodsWarehouses.some((w) => w.id === transferFgWarehouseId);
     if (!isFgWh) {
-      alert(isAr ? 'المستودع المختار ليس مستودع منتجات تامة مصنف.' : 'Selected warehouse is not classified as a Finished Goods warehouse.');
+      showAlert({ message: isAr ? 'المستودع المختار ليس مستودع منتجات تامة مصنف.' : 'Selected warehouse is not classified as a Finished Goods warehouse.', variant: 'warning' });
       return;
     }
 
@@ -3201,7 +3192,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       : activeStagedFloorPallets;
 
     if (!palletsToTransfer || palletsToTransfer.length === 0) {
-      alert(isAr ? 'لا توجد بالتات جاهزة للترحيل.' : 'No pallets to transfer.');
+      showAlert({ message: isAr ? 'لا توجد بالتات جاهزة للترحيل.' : 'No pallets to transfer.', variant: 'warning' });
       return;
     }
 
@@ -3452,10 +3443,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         }
       }
 
-      alert(isAr ? `تم اعتماد التحويل المخزني رقم (${trn.id}) ودخول الأصناف للمستودع بنجاح.` : `Transfer ${trn.id} verified successfully.`);
+      showAlert({ message: isAr ? `تم اعتماد التحويل المخزني رقم (${trn.id}) ودخول الأصناف للمستودع بنجاح.` : `Transfer ${trn.id} verified successfully.`, variant: 'success' });
     } catch (err) {
       console.error('Error approving transfer:', err);
-      alert(isAr ? 'حدث خطأ أثناء اعتماد التحويل.' : 'Error approving transfer.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء اعتماد التحويل.' : 'Error approving transfer.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -3536,17 +3527,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       }
 
       if (isAuthorizedDirectly) {
-        alert(isAr ? `تم ترحيل الخامات بنجاح إلى (${targetWh?.nameAr}) بموجب إذن التحويل: ${newTrnId}` : `Transferred successfully: ${newTrnId}`);
+        showAlert({ message: isAr ? `تم ترحيل الخامات بنجاح إلى (${targetWh?.nameAr}) بموجب إذن التحويل: ${newTrnId}` : `Transferred successfully: ${newTrnId}`, variant: 'success' });
       } else {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `تم إنشاء طلب ترحيل الخامات رقم (${newTrnId}) وهو الآن بانتظار فحص واعتماد أمين عهدة المستودع: ${getUserDisplayName(requiredVerifierId)}.`
-            : `Transfer created (${newTrnId}) awaiting custodian approval: ${getUserDisplayName(requiredVerifierId)}.`
-        );
+            : `Transfer created (${newTrnId}) awaiting custodian approval: ${getUserDisplayName(requiredVerifierId)}.`, variant: 'warning' });
       }
     } catch (err) {
       console.error('Error executing bulk transfer:', err);
-      alert(isAr ? 'حدث خطأ أثناء ترحيل الخامات للمستودع.' : 'Error executing bulk transfer.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء ترحيل الخامات للمستودع.' : 'Error executing bulk transfer.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -3555,7 +3544,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Plan Handlers
   const handleOpenCreatePlan = () => {
     if (isOrderLocked(selectedPlanDate)) {
-      alert(isAr ? '🚫 تاريخ الخطة هذا سابق ومقفل ضد إضافة أوامر تشغيل جديدة (محصور بالمسؤول العام).' : 'This plan date is in the past and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 تاريخ الخطة هذا سابق ومقفل ضد إضافة أوامر تشغيل جديدة (محصور بالمسؤول العام).' : 'This plan date is in the past and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     setEditingPlanOrder(null);
@@ -3593,7 +3582,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleOpenEditPlan = (order) => {
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد التعديل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد التعديل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     setEditingPlanOrder(order);
@@ -3916,7 +3905,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       setQuickWorkerTargetContext(null);
     } catch (err) {
       console.error('Error saving manual worker:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ العامل.' : 'Error saving worker.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ العامل.' : 'Error saving worker.', variant: 'error' });
     }
   };
 
@@ -5030,7 +5019,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       setShowPlanModal(false);
     } catch (err) {
       console.error('Error executing smart split:', err);
-      alert(isAr ? 'حدث خطأ أثناء تنفيذ التقسيم الذكي.' : 'Error executing smart split.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تنفيذ التقسيم الذكي.' : 'Error executing smart split.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -5054,15 +5043,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSavePlanOrder = async (e = null, bypassSplit = false) => {
     if (e && e.preventDefault) e.preventDefault();
     if (isOrderLocked(planFormData.planDate) || (editingPlanOrder && isOrderLocked(editingPlanOrder))) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order date is in the past and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order date is in the past and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     if (!planFormData.finishedProductId) {
-      alert(isAr ? 'يرجى اختيار المنتج التام.' : 'Please select a product.');
+      showAlert({ message: isAr ? 'يرجى اختيار المنتج التام.' : 'Please select a product.', variant: 'warning' });
       return;
     }
     if (!planFormData.plannedQtySmall || Number(planFormData.plannedQtySmall) <= 0) {
-      alert(isAr ? 'يرجى إدخال كمية إنتاج صالحة.' : 'Please enter planned quantity.');
+      showAlert({ message: isAr ? 'يرجى إدخال كمية إنتاج صالحة.' : 'Please enter planned quantity.', variant: 'warning' });
       return;
     }
 
@@ -5303,7 +5292,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       setShowPlanModal(false);
     } catch (err) {
       console.error('Error saving plan order:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ أمر التشغيل.' : 'Error saving order.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ أمر التشغيل.' : 'Error saving order.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -5313,19 +5302,17 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     const order = workOrders.find((o) => o.id === orderId);
     if (!order) return;
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد الحذف (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد الحذف (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     if ((order.pallets || []).length > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? '🚫 لا يمكن حذف أمر التشغيل مباشرة لوجود باليتات مسجلة عليه. يرجى حذف الباليتات من تبويب الباليتات أولاً لاسترجاع الخامات والسوائل بدقة.'
-          : 'Cannot delete order directly because it has registered pallets. Please delete the pallets first to reverse materials and liquid.'
-      );
+          : 'Cannot delete order directly because it has registered pallets. Please delete the pallets first to reverse materials and liquid.', variant: 'error' });
       return;
     }
     if (!canCancel) {
-      alert(isAr ? 'ليس لديك صلاحية حذف أوامر التشغيل.' : 'Permission denied.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حذف أوامر التشغيل.' : 'Permission denied.', variant: 'error' });
       return;
     }
     const confirmed = await showConfirm({
@@ -5530,13 +5517,26 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             curTank.remainingVolume = Number((curRem - take).toFixed(2));
             neededLiters = Number((neededLiters - take).toFixed(2));
 
+            const curTankCost =
+              Number(curTank.unitCost || curTank.costPerUnit || 0) > 0
+                ? Number(curTank.unitCost || curTank.costPerUnit)
+                : resolveItemOrLotCost({
+                    itemId: comp.itemId,
+                    lotNumber: curTank.lotNumber || (curTank.tankNumber ? `TANK-${curTank.tankNumber}` : ''),
+                    tanks: liquidTanks,
+                    transformations,
+                    itemsMaster,
+                    goodsReceipts,
+                    intermediateRecipes,
+                  });
+
             const tankAllocationEntry = {
               tankNumber: curTank.tankNumber || curTank.id,
               lotNumber: curTank.lotNumber || (curTank.tankNumber ? `TANK-${curTank.tankNumber}` : null),
               materialCode: comp.itemId,
               materialNameAr: comp.materialNameAr || itmDoc?.nameAr || comp.itemId,
               allocatedLiters: take,
-              unitCost: Number(curTank.unitCost || curTank.costPerUnit || 0),
+              unitCost: Number(curTankCost || 0),
               qaStatus: curTank.qaStatus || 'passed',
               concentration: curTank.qaAcidity || 5.0,
               rMaterialLots: Array.isArray(curTank.rMaterialLots) ? curTank.rMaterialLots : [],
@@ -5558,18 +5558,34 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           }
         }
 
-        const unitCost = resolveItemOrLotCost({
-          itemId: comp.itemId,
-          variantCode: vCode,
-          lotNumber: finalLotNumber,
-          warehouseId: factoryWhId,
-          liveStockMatrix,
-          itemsMaster,
-          goodsReceipts,
-          tanks: liquidTanks,
-          transformations,
-          intermediateRecipes,
-        });
+        if (!finalLotNumber) {
+          finalLotNumber =
+            order?.componentSelections?.[comp.itemId]?.selectedLot ||
+            pickFifoDiscreteLot({
+              lotMap: liveStockMatrix?.lotMap,
+              itemId: comp.itemId,
+              variantCode: vCode,
+              warehouseId: factoryWhId,
+              matchWhFn: (whId) => matchWh(whId, factoryWarehouse),
+            });
+        }
+
+        const weightedTankCost = computeWeightedTankUnitCost(allocatedTanksForComp);
+        const unitCost =
+          weightedTankCost > 0
+            ? weightedTankCost
+            : resolveItemOrLotCost({
+                itemId: comp.itemId,
+                variantCode: vCode,
+                lotNumber: finalLotNumber,
+                warehouseId: factoryWhId,
+                liveStockMatrix,
+                itemsMaster,
+                goodsReceipts,
+                tanks: liquidTanks,
+                transformations,
+                intermediateRecipes,
+              });
         const totalCost = Number((cQty * unitCost).toFixed(2));
 
         return {
@@ -5949,7 +5965,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleOpenAdminPalletMenu = (order, pallet, pIdx) => {
     if (!isGeneralAdmin && !canAdminModifyPallet && !canReverse) {
-      alert(isAr ? 'هذا الإجراء محصور بالمسؤولين المعتمدين.' : 'This action is restricted to authorized personnel.');
+      showAlert({ message: isAr ? 'هذا الإجراء محصور بالمسؤولين المعتمدين.' : 'This action is restricted to authorized personnel.', variant: 'warning' });
       return;
     }
     const { hasBlockers, blockers } = checkPalletDownstreamDependencies(order, pallet);
@@ -5977,7 +5993,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleOpenAdminPalletEdit = (order, pallet, pIdx) => {
     setAdminPalletActionsMenuModal({ open: false, order: null, pallet: null, pIdx: -1 });
     if (!canAdminModifyPallet) {
-      alert(isAr ? 'ليس لديك صلاحية لتعديل بيانات الباليتة.' : 'You do not have permission to modify pallets.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية لتعديل بيانات الباليتة.' : 'You do not have permission to modify pallets.', variant: 'error' });
       return;
     }
     const { hasBlockers, blockers } = checkPalletDownstreamDependencies(order, pallet);
@@ -6002,7 +6018,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleOpenAdminPalletReversal = (order, pallet, pIdx) => {
     setAdminPalletActionsMenuModal({ open: false, order: null, pallet: null, pIdx: -1 });
     if (!canReverse) {
-      alert(isAr ? 'ليس لديك صلاحية لإلغاء وعكس الباليتة.' : 'You do not have permission to reverse pallets.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية لإلغاء وعكس الباليتة.' : 'You do not have permission to reverse pallets.', variant: 'error' });
       return;
     }
     const { hasBlockers, blockers } = checkPalletDownstreamDependencies(order, pallet);
@@ -6032,7 +6048,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleExecuteAdminReversal = async () => {
     const { order, pallet, palletIndex, reason } = adminReversalModal;
     if (!reason || reason.trim().length < 5) {
-      alert(isAr ? 'يرجى كتابة سبب الإلغاء الإداري بوضوح (5 أحرف على الأقل).' : 'Please enter a valid justification reason (at least 5 characters).');
+      showAlert({ message: isAr ? 'يرجى كتابة سبب الإلغاء الإداري بوضوح (5 أحرف على الأقل).' : 'Please enter a valid justification reason (at least 5 characters).', variant: 'warning' });
       return;
     }
 
@@ -6204,7 +6220,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleOpenEditPallet = (order, pIdx, isAdmin = false) => {
     if (!isAdmin && isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد التعديل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد التعديل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     const pallet = (order.pallets || [])[pIdx];
@@ -6256,24 +6272,24 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleSavePalletPassport = async (forceWaitingMaterials = false, explicitShortages = [], e = null) => {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
     if (!canRegisterPallet) {
-      alert(isAr ? 'ليس لديك صلاحية تسجيل واعتماد باليتات الصالة وإصدار الجواز.' : 'You do not have permission to register floor pallets or issue passports.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تسجيل واعتماد باليتات الصالة وإصدار الجواز.' : 'You do not have permission to register floor pallets or issue passports.', variant: 'error' });
       return;
     }
     if (!palletTargetOrder) return;
     if (!isAdminPalletAction && isOrderLocked(palletTargetOrder)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
 
     if (isAdminPalletAction && (!adminPalletReason || adminPalletReason.trim().length < 5)) {
-      alert(isAr ? 'يرجى كتابة سبب التعديل الإداري المعتمد بوضوح (5 أحرف على الأقل).' : 'Please enter a valid justification reason for this admin modification (at least 5 characters).');
+      showAlert({ message: isAr ? 'يرجى كتابة سبب التعديل الإداري المعتمد بوضوح (5 أحرف على الأقل).' : 'Please enter a valid justification reason for this admin modification (at least 5 characters).', variant: 'warning' });
       return;
     }
 
     // Validate Pallet Number uniqueness within this work order
     const targetPalletNum = Number(palletFormData.palletNumber);
     if (!targetPalletNum || targetPalletNum <= 0) {
-      alert(isAr ? 'يرجى إدخال رقم باليتة صحيح أكبر من الصفر.' : 'Please enter a valid pallet number greater than zero.');
+      showAlert({ message: isAr ? 'يرجى إدخال رقم باليتة صحيح أكبر من الصفر.' : 'Please enter a valid pallet number greater than zero.', variant: 'warning' });
       return;
     }
 
@@ -6282,11 +6298,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       (p, idx) => (editingPalletIndex === null || idx !== editingPalletIndex) && Number(p.palletNumber) === targetPalletNum
     );
     if (isNumDuplicate) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `🚫 رقم الباليتة #${targetPalletNum} مسجل مسبقاً في أمر التشغيل هذا. يرجى اختيار رقم باليتة غير مكرر لتجنب تداخل البيانات.`
-          : `🚫 Pallet #${targetPalletNum} already exists in this work order. Please use another pallet number.`
-      );
+          : `🚫 Pallet #${targetPalletNum} already exists in this work order. Please use another pallet number.`, variant: 'warning' });
       return;
     }
 
@@ -6296,11 +6310,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
     if (unassignedMandatory.length > 0) {
       const missingList = unassignedMandatory.map((s) => `• الخطوة (${s.stepNum}): ${s.stepName}`).join('\n');
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `🚫 لا يمكن اعتماد أو حفظ الباليتة بدون تعيين عمال لكافة الخطوات الإلزامية:\n\n${missingList}\n\nيرجى تعيين عامل واحد على الأقل لكل خطوة إلزامية لإتمام الاعتماد.`
-          : `Cannot save pallet without assigning workers to all mandatory steps:\n\n${missingList}\n\nPlease assign at least one worker to each mandatory step.`
-      );
+          : `Cannot save pallet without assigning workers to all mandatory steps:\n\n${missingList}\n\nPlease assign at least one worker to each mandatory step.`, variant: 'error' });
       return;
     }
 
@@ -6451,12 +6463,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         waitingMaterialsShortages: isWaiting ? finalShortages : null,
       };
 
+      let oldPalletIdToClean = '';
       if (editingPalletIndex !== null) {
         const oldPalletId = pallets[editingPalletIndex]?.palletId;
         const newPalletId = palletPayload.palletId;
         if (oldPalletId && oldPalletId !== newPalletId) {
-          await deleteDoc(doc(db, 'staged_floor_pallets', oldPalletId)).catch(() => {});
-          await deleteDoc(doc(db, 'production_transformations', `TRANS-PAL-${oldPalletId}`)).catch(() => {});
+          oldPalletIdToClean = oldPalletId;
         }
         if (isWaiting) {
           await deleteDoc(doc(db, 'staged_floor_pallets', newPalletId)).catch(() => {});
@@ -6497,29 +6509,76 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       const totalOpDur = segments.reduce((sum, s) => sum + (s.netDurationMins || s.durationMins || 0), 0);
 
-      // 1. Commit Work Order Pallet Passport State
-      await setDoc(
-        orderRef,
-        {
-          status: palletTargetOrder.status === 'scheduled' ? 'in_progress' : palletTargetOrder.status,
-          startTime: palletTargetOrder.startTime || palletFormData.startTime,
-          totalProducedQtySmall: totalProducedSmall,
-          totalProducedQtyLarge: totalProducedLarge,
-          completionPercentage: completionPct,
-          pallets,
-          segments,
-          metrics: {
-            operationalDurationMins: totalOpDur,
-            financialDurationMins: totalOpDur,
-            opAvgSpeedPerUnit: totalProducedSmall > 0 ? Number((totalOpDur / totalProducedSmall).toFixed(3)) : 0,
-            concurrencyCounts: palletTargetOrder.metrics?.concurrencyCounts || { '1': 0, '2': 0, '3': 0, '4+': 0 }
-          },
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      // Compute Two-Way Sync for Rework orders before atomic commit
+      let reworkOrderUpdates = {};
+      if (palletTargetOrder.isRework && Array.isArray(palletFormData.stepStaffing)) {
+        let pStaffing = palletFormData.stepStaffing;
+        let pProcId = palletFormData.processId || palletTargetOrder.processId || '';
+        let pProcCode = palletFormData.processCode || palletTargetOrder.processCode || '';
+        let pProcNameAr = palletFormData.processNameAr || palletTargetOrder.processNameAr || '';
+        let pProcNameEn = palletFormData.processNameEn || palletTargetOrder.processNameEn || '';
 
-      // 2. Commit Per-Pallet Material Consumption & Staged Pallet Sync
+        if (palletAutosaveRework && pStaffing.length > 0) {
+          const validSteps = pStaffing.filter((s) => (s.stepName || s.name || '').trim() !== '');
+          if (validSteps.length > 0 && !palletFormData.processId) {
+            try {
+              const targetProd = finishedProducts.find((p) => p.code === (palletTargetOrder.finishedProductId || palletTargetOrder.productCode));
+              const savedProc = await saveCustomReworkProcess({
+                targetProduct: targetProd || { code: palletTargetOrder.finishedProductId, nameAr: palletTargetOrder.productNameAr },
+                lineKey: targetProd?.productionLine || palletTargetOrder.productionLine || 'white_o',
+                faultTags: palletTargetOrder.reworkFaultTags || [],
+                steps: validSteps,
+              });
+              if (savedProc) {
+                pProcId = savedProc.id;
+                pProcCode = savedProc.processCode;
+                pProcNameAr = savedProc.nameAr;
+                pProcNameEn = savedProc.nameEn;
+                pStaffing = savedProc.steps;
+              }
+            } catch (procErr) {
+              console.error('Error autosaving rework process from pallet:', procErr);
+            }
+          }
+        }
+
+        reworkOrderUpdates = {
+          stepStaffing: pStaffing,
+          ...(pProcId ? { processId: pProcId } : {}),
+          ...(pProcCode ? { processCode: pProcCode } : {}),
+          ...(pProcNameAr ? { processNameAr: pProcNameAr } : {}),
+          ...(pProcNameEn ? { processNameEn: pProcNameEn } : {}),
+        };
+      }
+
+      const workOrderBasePatch = {
+        status: palletTargetOrder.status === 'scheduled' ? 'in_progress' : palletTargetOrder.status,
+        startTime: palletTargetOrder.startTime || palletFormData.startTime,
+        totalProducedQtySmall: totalProducedSmall,
+        totalProducedQtyLarge: totalProducedLarge,
+        completionPercentage: completionPct,
+        segments,
+        metrics: {
+          operationalDurationMins: totalOpDur,
+          financialDurationMins: totalOpDur,
+          opAvgSpeedPerUnit: totalProducedSmall > 0 ? Number((totalOpDur / totalProducedSmall).toFixed(3)) : 0,
+          concurrencyCounts: palletTargetOrder.metrics?.concurrencyCounts || { '1': 0, '2': 0, '3': 0, '4+': 0 }
+        },
+        ...reworkOrderUpdates,
+      };
+
+      const adminAuditEntry = isAdminPalletAction
+        ? {
+            action: 'admin_pallet_modified',
+            palletNumber: palletPayload.palletNumber,
+            qtyLarge: palletPayload.qtyLarge,
+            reason: adminPalletReason.trim(),
+            user: currentUserName,
+            timestamp: new Date().toISOString(),
+          }
+        : null;
+
+      // 2. Compute Target Pallet Consumption & Prepare Atomic Server Registration (SSOT with JE-WIP)
       const factoryWhId = factoryWarehouse?.id || factoryWarehouse?.code || '';
       const now = new Date();
       const nowIso = now.toISOString();
@@ -6528,8 +6587,10 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       // Clean up legacy single transformation doc if it existed
       await deleteDoc(doc(db, 'production_transformations', `TRANS-WO-${palletTargetOrder.id}`)).catch(() => {});
 
-      // Working copies of floor vessels to track continuous top-up liquid allocations across pallets
       const vesselWorkingCopies = {};
+      let targetTransformationDoc = null;
+      let targetStagedPalletDoc = null;
+      let targetPalletIdForServer = palletPayload.palletId;
 
       if (recipe && Array.isArray(recipe.components)) {
         for (let pIdx = 0; pIdx < pallets.length; pIdx++) {
@@ -6540,7 +6601,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           const pQtyLarge = Number(p.qtyLarge || 0);
           const pQtySmall = Number(p.qtySmall || (pQtyLarge * ratio) || 0);
 
-          // CRITICAL: If pallet is waiting_materials, skip consumption and staged_floor_pallets sync completely!
           if (p.isWaitingMaterials || p.stagingStatus === 'waiting_materials' || p.status === 'waiting_materials') {
             if (isTargetPallet) {
               await deleteDoc(doc(db, 'staged_floor_pallets', pId)).catch(() => {});
@@ -6549,7 +6609,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             continue;
           }
 
-          if (pQtyLarge > 0) {
+          if (isTargetPallet && pQtyLarge > 0) {
             let palletIntermediateTanks = (Array.isArray(p.intermediateLiquidTanks) && p.intermediateLiquidTanks.length > 0)
               ? [...p.intermediateLiquidTanks]
               : [];
@@ -6574,10 +6634,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
               const oldPallet = editingPalletIndex !== null ? palletTargetOrder.pallets?.[editingPalletIndex] : null;
               const qtyChanged = oldPallet && (Number(oldPallet.qtyLarge) !== pQtyLarge || Number(oldPallet.qtySmall) !== pQtySmall);
-              const shouldPreserveExistingTanks = palletIntermediateTanks.length > 0 && (!isTargetPallet || (editingPalletIndex !== null && !qtyChanged));
+              const shouldPreserveExistingTanks = palletIntermediateTanks.length > 0 && (editingPalletIndex !== null && !qtyChanged);
 
               if (isLiquidIntermediate) {
-                // If not target pallet or editing without qty change, preserve already allocated tanks without duplicate deduction
                 if (shouldPreserveExistingTanks) {
                   allocatedTanksForComp = palletIntermediateTanks;
                   finalLotNumber = palletIntermediateTanks
@@ -6597,8 +6656,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
                   const vCopy = vesselWorkingCopies[comp.itemId];
                   if (vCopy && vCopy.activeTanks.length > 0) {
-                    // Unroll previous allocation of this edited pallet so new allocation is purely atomic
-                    if (editingPalletIndex !== null && isTargetPallet && oldPallet) {
+                    if (editingPalletIndex !== null && oldPallet) {
                       const oldPId = oldPallet.palletId || `PAL-${palletTargetOrder.orderNumber}-P${String(oldPallet.palletNumber).padStart(2, '0')}`;
                       const unrollPalletFromTank = (t) => {
                         if (Array.isArray(t.consumedByPallets)) {
@@ -6684,7 +6742,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       }
                     }
 
-                    // Archive any tanks that have been completely drained to historyTanks
                     const depleted = vCopy.activeTanks.filter((t) => (Number(t.remainingVolume) || 0) <= 0);
                     vCopy.activeTanks = vCopy.activeTanks.filter((t) => (Number(t.remainingVolume) || 0) > 0);
                     depleted.forEach((dt) => {
@@ -6705,27 +6762,33 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               }
 
               if (!finalLotNumber) {
-                const activeFactoryLots = Object.values(liveStockMatrix?.lotMap || {}).filter(
-                  (l) => l.itemId === comp.itemId && (vCode ? l.variantCode === vCode : true) && (l.warehouseId === factoryWhId || matchWh(l.warehouseId, factoryWarehouse)) && l.availableQty > 0
-                );
-                activeFactoryLots.sort((a, b) => (a.receivedDate || '').localeCompare(b.receivedDate || ''));
-                finalLotNumber = activeFactoryLots[0]?.lotNumber || '';
-              }
-
-              const unitCost = (allocatedTanksForComp.length > 0 && Number(allocatedTanksForComp[0]?.unitCost) > 0 && Number(allocatedTanksForComp[0]?.unitCost) !== 5)
-                ? Number(allocatedTanksForComp[0].unitCost)
-                : resolveItemOrLotCost({
+                finalLotNumber =
+                  palletTargetOrder?.componentSelections?.[comp.itemId]?.selectedLot ||
+                  pickFifoDiscreteLot({
+                    lotMap: liveStockMatrix?.lotMap,
                     itemId: comp.itemId,
                     variantCode: vCode,
-                    lotNumber: finalLotNumber,
                     warehouseId: factoryWhId,
-                    liveStockMatrix,
-                    itemsMaster,
-                    goodsReceipts,
-                    tanks: liquidTanks,
-                    transformations,
-                    intermediateRecipes,
+                    matchWhFn: (whId) => matchWh(whId, factoryWarehouse),
                   });
+              }
+
+              const weightedTankCost = computeWeightedTankUnitCost(allocatedTanksForComp);
+              const unitCost =
+                weightedTankCost > 0
+                  ? weightedTankCost
+                  : resolveItemOrLotCost({
+                      itemId: comp.itemId,
+                      variantCode: vCode,
+                      lotNumber: finalLotNumber,
+                      warehouseId: factoryWhId,
+                      liveStockMatrix,
+                      itemsMaster,
+                      goodsReceipts,
+                      tanks: liquidTanks,
+                      transformations,
+                      intermediateRecipes,
+                    });
               const totalCost = Number((cQty * unitCost).toFixed(2));
 
               return {
@@ -6748,7 +6811,6 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               };
             });
 
-            // Calculate Rolled-up Pallet Costs
             const palletTotalCost = Number(pConsumed.reduce((sum, c) => sum + (c.totalCost || 0), 0).toFixed(2));
             const costPerLarge = pQtyLarge > 0 ? Number((palletTotalCost / pQtyLarge).toFixed(2)) : 0;
             const costPerSmall = pQtySmall > 0 ? Number((palletTotalCost / pQtySmall).toFixed(4)) : 0;
@@ -6756,13 +6818,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             p.palletTotalCost = palletTotalCost;
             p.costPerLarge = costPerLarge;
             p.costPerSmall = costPerSmall;
-
-            // Attach intermediate liquid tanks and R-material genealogy to pallet
+            p.consumedComponents = pConsumed;
             p.intermediateLiquidTanks = palletIntermediateTanks;
             p.intermediateLiquidTanksDisplay = palletIntermediateTanks.map((t) => `#${t.tankNumber}`).join(' + ');
 
-            // Write per-pallet consumption doc to production_transformations
-            await setDoc(doc(db, 'production_transformations', pTransId), {
+            targetPalletIdForServer = pId;
+            targetTransformationDoc = {
               id: pTransId,
               palletId: pId,
               workOrderId: palletTargetOrder.id,
@@ -6777,8 +6838,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               producedQty: pQtyLarge,
               yieldUnit: palletTargetOrder.outputLargeUnit,
               totalCost: palletTotalCost,
-              costPerLarge: costPerLarge,
-              costPerSmall: costPerSmall,
+              costPerLarge,
+              costPerSmall,
               unitCost: costPerLarge,
               unitPrice: costPerLarge,
               consumedComponents: pConsumed,
@@ -6786,12 +6847,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               intermediateLiquidTanksDisplay: palletIntermediateTanks.map((t) => `#${t.tankNumber}`).join(' + '),
               status: 'completed',
               registeredBy: currentUserName,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }, { merge: true });
+            };
 
-            // Sync to staged_floor_pallets with complete genealogy
-            await setDoc(doc(db, 'staged_floor_pallets', pId), {
+            targetStagedPalletDoc = {
               id: pId,
               palletId: pId,
               palletNumber: p.palletNumber,
@@ -6817,9 +6875,9 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               batchRangeDisplay: p.batchRangeDisplay,
               status: p.stagingStatus || 'staged_on_floor',
               qcStatus: p.qcStatus || 'passed',
-              palletTotalCost: palletTotalCost,
-              costPerLarge: costPerLarge,
-              costPerSmall: costPerSmall,
+              palletTotalCost,
+              costPerLarge,
+              costPerSmall,
               consumedComponents: pConsumed,
               intermediateLiquidTanks: palletIntermediateTanks,
               intermediateLiquidTanksDisplay: palletIntermediateTanks.map((t) => `#${t.tankNumber}`).join(' + '),
@@ -6839,81 +6897,37 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               notes: p.notes || '',
               imageUrl: p.imageUrl || '',
               imageFile: effectiveProductImage,
-            }, { merge: true });
+            };
           }
         }
+      }
 
-        // Commit updated state to floor_liquid_vessels
-        for (const [matCode, vCopy] of Object.entries(vesselWorkingCopies)) {
-          const vRef = doc(db, 'floor_liquid_vessels', matCode);
-          const newVol = vCopy.activeTanks.reduce((s, t) => s + (Number(t.remainingVolume) || 0), 0);
-          await setDoc(vRef, {
-            ...vCopy.originalData,
-            activeTanks: vCopy.activeTanks,
-            historyTanks: vCopy.historyTanks,
-            currentVolume: newVol,
-            updatedAt: serverTimestamp(),
-          }, { merge: true });
-        }
-
-        // Two-Way Sync for Rework orders & Autosave custom rework process
-        let reworkOrderUpdates = {};
-        if (palletTargetOrder.isRework && Array.isArray(palletFormData.stepStaffing)) {
-          let pStaffing = palletFormData.stepStaffing;
-          let pProcId = palletFormData.processId || palletTargetOrder.processId || '';
-          let pProcCode = palletFormData.processCode || palletTargetOrder.processCode || '';
-          let pProcNameAr = palletFormData.processNameAr || palletTargetOrder.processNameAr || '';
-          let pProcNameEn = palletFormData.processNameEn || palletTargetOrder.processNameEn || '';
-
-          if (palletAutosaveRework && pStaffing.length > 0) {
-            const validSteps = pStaffing.filter((s) => (s.stepName || s.name || '').trim() !== '');
-            if (validSteps.length > 0 && !palletFormData.processId) {
-              try {
-                const targetProd = finishedProducts.find((p) => p.code === (palletTargetOrder.finishedProductId || palletTargetOrder.productCode));
-                const savedProc = await saveCustomReworkProcess({
-                  targetProduct: targetProd || { code: palletTargetOrder.finishedProductId, nameAr: palletTargetOrder.productNameAr },
-                  lineKey: targetProd?.productionLine || palletTargetOrder.productionLine || 'white_o',
-                  faultTags: palletTargetOrder.reworkFaultTags || [],
-                  steps: validSteps,
-                });
-                if (savedProc) {
-                  pProcId = savedProc.id;
-                  pProcCode = savedProc.processCode;
-                  pProcNameAr = savedProc.nameAr;
-                  pProcNameEn = savedProc.nameEn;
-                  pStaffing = savedProc.steps;
-                }
-              } catch (procErr) {
-                console.error('Error autosaving rework process from pallet:', procErr);
-              }
-            }
-          }
-
-          reworkOrderUpdates = {
-            stepStaffing: pStaffing,
-            ...(pProcId ? { processId: pProcId } : {}),
-            ...(pProcCode ? { processCode: pProcCode } : {}),
-            ...(pProcNameAr ? { processNameAr: pProcNameAr } : {}),
-            ...(pProcNameEn ? { processNameEn: pProcNameEn } : {}),
-          };
-        }
-
-        // If admin action, record audit log on work order
-        if (isAdminPalletAction) {
-          const auditEntry = {
-            action: 'admin_pallet_modified',
-            palletNumber: palletPayload.palletNumber,
-            qtyLarge: palletPayload.qtyLarge,
-            reason: adminPalletReason.trim(),
-            user: currentUserName,
-            timestamp: nowIso,
-          };
-          const existingAudit = Array.isArray(palletTargetOrder.auditTrail) ? palletTargetOrder.auditTrail : [];
-          await setDoc(orderRef, { pallets, ...reworkOrderUpdates, auditTrail: [auditEntry, ...existingAudit].slice(0, 40) }, { merge: true });
-        } else {
-          // Update work order with enriched pallets containing intermediateLiquidTanks
-          await setDoc(orderRef, { pallets, ...reworkOrderUpdates }, { merge: true });
-        }
+      if (!isWaiting && targetTransformationDoc && targetStagedPalletDoc) {
+        const registerPalletFn = httpsCallable(functions, 'inventoryRegisterWorkOrderPallet');
+        await registerPalletFn({
+          workOrderId: palletTargetOrder.id,
+          palletId: targetPalletIdForServer,
+          vesselPatches: vesselWorkingCopies,
+          transformationDoc: targetTransformationDoc,
+          stagedPalletDoc: targetStagedPalletDoc,
+          updatedPallets,
+          allowUpdate: editingPalletIndex !== null,
+          oldPalletIdToClean,
+          workOrderPatch: {
+            ...workOrderBasePatch,
+            ...(adminAuditEntry ? { auditEntry: adminAuditEntry } : {}),
+          },
+          currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        });
+      } else {
+        const existingAudit = Array.isArray(palletTargetOrder.auditTrail) ? palletTargetOrder.auditTrail : [];
+        const fallbackPayload = {
+          ...workOrderBasePatch,
+          pallets,
+          ...(adminAuditEntry ? { auditTrail: [adminAuditEntry, ...existingAudit].slice(0, 40) } : {}),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(orderRef, fallbackPayload, { merge: true });
         try {
           await setDoc(doc(db, 'production_work_orders', palletTargetOrder.id), { pallets, ...reworkOrderUpdates }, { merge: true });
         } catch (_) {}
@@ -6971,18 +6985,16 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   // Delete Pallet and Instantly Reverse Consumed Raw Materials & Liquid Tanks
   const handleDeletePallet = async (order, palletIndex) => {
     if (isOrderLocked(order)) {
-      alert(isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد الحذف (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).');
+      showAlert({ message: isAr ? '🚫 أمر التشغيل هذا بتاريخ سابق ومقفل ضد الحذف (محصور بالمسؤول العام).' : 'This order is from a past date and is locked (General Admin only).', variant: 'warning' });
       return;
     }
     const pallet = (order.pallets || [])[palletIndex];
     if (!pallet) return;
 
     if (pallet.stagingStatus === 'transferred_to_fg' || pallet.status === 'transferred_to_fg') {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? '🚫 لا يمكن حذف هذه الباليتة لأنها رُحّلت بالفعل إلى مستودع المنتجات التامة.'
-          : 'Cannot delete pallet because it has already been transferred to Finished Goods warehouse.'
-      );
+          : 'Cannot delete pallet because it has already been transferred to Finished Goods warehouse.', variant: 'error' });
       return;
     }
 
@@ -7282,7 +7294,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleStartOrder = async (order, customTime) => {
     if (isOrderLocked(order)) {
-      alert(isAr ? 'أمر التشغيل مقفل ضد التعديل.' : 'This order is locked.');
+      showAlert({ message: isAr ? 'أمر التشغيل مقفل ضد التعديل.' : 'This order is locked.', variant: 'warning' });
       return;
     }
     const effectiveTime = customTime || minsToTime(timeToMins(new Date().toTimeString().slice(0, 5)));
@@ -8276,13 +8288,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
   const handleCloseEndShiftBreak = async (breakItem) => {
     if (!endShiftBreakEndTime) {
-      alert(isAr ? 'يرجى تحديد وقت نهاية الاستراحة أولاً.' : 'Please specify break end time first.');
+      showAlert({ message: isAr ? 'يرجى تحديد وقت نهاية الاستراحة أولاً.' : 'Please specify break end time first.', variant: 'warning' });
       return;
     }
     const sM = timeToMins(breakItem.startTime);
     const eM = timeToMins(endShiftBreakEndTime);
     if (eM <= sM) {
-      alert(isAr ? 'وقت نهاية الاستراحة يجب أن يكون بعد وقت البدء.' : 'Break end time must be after start time.');
+      showAlert({ message: isAr ? 'وقت نهاية الاستراحة يجب أن يكون بعد وقت البدء.' : 'Break end time must be after start time.', variant: 'warning' });
       return;
     }
 
@@ -8766,7 +8778,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         <span className="opacity-35 font-normal">•</span>
         <span className="font-mono font-black">{statusInfo.completionPct}%</span>
         {statusInfo.qtyCompleted > 0 || statusInfo.status !== 'completed' ? (
-          <span className="font-mono text-[9.5px] font-semibold opacity-90">
+          <span className="font-mono text-[10px] font-semibold opacity-90">
             ({statusInfo.qtyCompleted.toLocaleString(undefined, { maximumFractionDigits: 1 })} {statusInfo.largeUnit})
           </span>
         ) : null}
@@ -9010,7 +9022,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           )}
                         </button>
                         {copiedId === order.orderNumber && (
-                          <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 animate-in fade-in">
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 animate-in fade-in">
                             {isAr ? 'تم النسخ' : 'Copied'}
                           </span>
                         )}
@@ -9064,7 +9076,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 </div>
                                 {order.isRework && (
                                   <div className="flex flex-wrap items-center gap-1 mt-1">
-                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-amber-50 text-amber-900 border border-amber-300">
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300">
                                       <Wrench className="h-2.5 w-2.5 text-amber-700" />
                                       <span>{isAr ? 'أمر تصليح' : 'Rework'}</span>
                                     </span>
@@ -9072,15 +9084,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 )}
                                 {order.isComplementary && (
                                   <div className="flex flex-wrap items-center gap-1 mt-1">
-                                    <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-purple-50 text-purple-900 border border-purple-200">
+                                    <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-900 border border-purple-200">
                                       {isAr ? `تشغيلة مكملة (${order.parentOrderId || 'أصل'})` : `Complementary (${order.parentOrderId || 'Parent'})`}
                                     </span>
                                     {order.lotAutoBound ? (
-                                      <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                                         {isAr ? `تم ربط اللوط (${order.autoBoundLotNo})` : `Bound LOT (${order.autoBoundLotNo})`}
                                       </span>
                                     ) : order.awaitingReplenishment ? (
-                                      <span className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
+                                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
                                         {isAr ? 'في انتظار توريد خامات (GRN)' : 'Awaiting Replenishment'}
                                       </span>
                                     ) : null}
@@ -9168,7 +9180,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         if (!orig) return null;
                         return (
                           <div
-                            className="text-[9px] font-mono text-purple-800 font-bold bg-purple-50 rounded px-1.5 py-0.5 mt-1.5 inline-block border border-purple-200"
+                            className="text-[10px] font-mono text-purple-800 font-bold bg-purple-50 rounded px-1.5 py-0.5 mt-1.5 inline-block border border-purple-200"
                             title={isAr ? 'الكمية المرتجعة المستلمة بالأصل' : 'Originally Returned'}
                           >
                             {isAr ? 'أصل:' : 'Orig:'} {orig.qtyLarge} {orig.largeUnit} ({Number(orig.qtySmall).toLocaleString()} {orig.smallUnit})
@@ -9202,7 +9214,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               </span>
                             </div>
                             {staffing.unassignedMandatoryCount > 0 ? (
-                              <div className="inline-flex items-center gap-1 text-[9px] font-bold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200">
+                              <div className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200">
                                 <AlertTriangle className="h-2.5 w-2.5 text-amber-600 shrink-0" />
                                 <span>
                                   {isAr
@@ -9211,12 +9223,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 </span>
                               </div>
                             ) : staffing.assignedWorkersCount > 0 ? (
-                              <div className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200">
+                              <div className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200">
                                 <Check className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
                                 <span>{isAr ? 'طاقم مكتمل' : 'Staffing complete'}</span>
                               </div>
                             ) : (
-                              <div className="text-[9px] text-slate-400 font-medium">
+                              <div className="text-[10px] text-slate-400 font-medium">
                                 {isAr ? 'لم يُوزع طاقم' : 'No staff assigned'}
                               </div>
                             )}
@@ -9412,7 +9424,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       <span>#{order.orderNumber}</span>
                     </div>
                     {order.isRework && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md text-[9px] font-bold bg-amber-50 text-amber-900 border border-amber-300 mt-1">
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300 mt-1">
                         <Wrench className="h-2.5 w-2.5 text-amber-700" />
                         <span>{isAr ? 'أمر تصليح' : 'Rework'}</span>
                       </span>
@@ -9453,7 +9465,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       const orig = getOriginalReturnQty(order);
                       if (!orig) return null;
                       return (
-                        <div className="text-[9px] font-mono text-purple-800 font-bold bg-purple-50 rounded px-1.5 py-0.5 mt-1 border border-purple-200">
+                        <div className="text-[10px] font-mono text-purple-800 font-bold bg-purple-50 rounded px-1.5 py-0.5 mt-1 border border-purple-200">
                           {isAr ? 'أصل:' : 'Orig:'} {orig.qtyLarge} {orig.largeUnit} ({Number(orig.qtySmall).toLocaleString()} {orig.smallUnit})
                         </div>
                       );
@@ -9478,12 +9490,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           <span>{staffing.assignedWorkersCount} {isAr ? 'عمال' : 'workers'} ({staffing.assignedSteps}/{staffing.totalSteps} {isAr ? 'خطوة' : 'steps'})</span>
                         </div>
                         {staffing.unassignedMandatoryCount > 0 ? (
-                          <div className="inline-flex items-center gap-1 text-[9px] font-bold text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
+                          <div className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
                             <AlertTriangle className="h-2.5 w-2.5 text-amber-600 shrink-0" />
                             <span>{isAr ? `متبقي ${staffing.unassignedMandatoryCount} خطوة إجبارية` : `${staffing.unassignedMandatoryCount} mandatory`}</span>
                           </div>
                         ) : staffing.assignedWorkersCount > 0 ? (
-                          <div className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                          <div className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
                             <Check className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
                             <span>{isAr ? 'طاقم مكتمل' : 'Staffing complete'}</span>
                           </div>
@@ -9545,102 +9557,52 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         />
       )}
 
-      {/* Top 4-Sub-Tab Navigation Bar */}
-      <div className="w-full max-w-5xl mx-auto my-2">
-        <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('plan')}
-            className={`relative flex-1 min-h-[44px] px-3.5 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center gap-2 select-none border ${
-              activeSubTab === 'plan'
-                ? 'bg-white text-indigo-700 font-extrabold shadow-xs border-slate-200/90'
-                : 'bg-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 font-bold border-transparent'
-            }`}
-          >
-            <Calendar className={`h-4 w-4 ${activeSubTab === 'plan' ? 'text-indigo-600' : 'text-slate-400'}`} />
-            <span className="text-xs sm:text-sm">{isAr ? '١- خطة الإنتاج' : '1. Plan'}</span>
-            {presentOrdersCount > 0 && (
-              <span
-                className={`absolute -top-1.5 -end-1.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-black border shadow-2xs transition-transform ${
-                  activeSubTab === 'plan'
-                    ? 'bg-indigo-600 text-white border-white scale-105'
-                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                }`}
-                title={isAr ? `أوامر تشغيل الحاضر (${effectivePresentDate}): ${presentOrdersCount}` : `Present orders (${effectivePresentDate}): ${presentOrdersCount}`}
-              >
-                {presentOrdersCount}
-              </span>
-            )}
-          </button>
+      {/* Folder-Style 4-Sub-Tab Bar + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'أقسام أوامر التشغيل والإنتاج' : 'Work Orders Subtabs'}
+          activeId={activeSubTab}
+          onChange={setActiveSubTab}
+          tabs={[
+            {
+              id: 'plan',
+              icon: Calendar,
+              label: isAr ? '١- خطة الإنتاج' : '1. Plan',
+              count: presentOrdersCount > 0 ? presentOrdersCount : undefined,
+            },
+            {
+              id: 'today_prod',
+              icon: Boxes,
+              label: isAr ? '٢- تشغيل اليوم والبالتات' : '2. Execution',
+              count: presentOrdersCount > 0 ? presentOrdersCount : undefined,
+            },
+            {
+              id: 'live_tracking',
+              icon: PackageCheck,
+              label: isAr ? '٣- عهدة الصالة وإغلاق الوردية' : '3. Staged & Closure',
+              count:
+                activeStagedFloorPallets.length + activeStagedFloorMaterials.length > 0
+                  ? activeStagedFloorPallets.length + activeStagedFloorMaterials.length
+                  : undefined,
+              badge: isTodayShiftEnded ? (
+                <span
+                  className="px-1.5 py-0.2 bg-rose-50 text-rose-700 border border-rose-200 rounded font-bold text-[10px]"
+                  title={isAr ? 'تم إغلاق وردية اليوم' : 'Shift Ended'}
+                >
+                  ✓ {isAr ? 'مغلقة' : 'Closed'}
+                </span>
+              ) : null,
+            },
+            {
+              id: 'shift_analytics',
+              icon: FileSpreadsheet,
+              label: isAr ? '٤- الجدول الزمني والتقارير' : '4. Timeline & Reports',
+            },
+          ]}
+        />
 
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('today_prod')}
-            className={`relative flex-1 min-h-[44px] px-3.5 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center gap-2 select-none border ${
-              activeSubTab === 'today_prod'
-                ? 'bg-white text-indigo-700 font-extrabold shadow-xs border-slate-200/90'
-                : 'bg-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 font-bold border-transparent'
-            }`}
-          >
-            <Boxes className={`h-4 w-4 ${activeSubTab === 'today_prod' ? 'text-indigo-600' : 'text-slate-400'}`} />
-            <span className="text-xs sm:text-sm">{isAr ? '٢- تشغيل اليوم والبالتات' : '2. Execution'}</span>
-            {presentOrdersCount > 0 && (
-              <span
-                className={`absolute -top-1.5 -end-1.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-black border shadow-2xs transition-transform ${
-                  activeSubTab === 'today_prod'
-                    ? 'bg-indigo-600 text-white border-white scale-105'
-                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                }`}
-                title={isAr ? `أوامر تشغيل الحاضر (${effectivePresentDate}): ${presentOrdersCount}` : `Present orders (${effectivePresentDate}): ${presentOrdersCount}`}
-              >
-                {presentOrdersCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('live_tracking')}
-            className={`relative flex-1 min-h-[44px] px-3.5 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center gap-2 select-none border ${
-              activeSubTab === 'live_tracking'
-                ? 'bg-white text-indigo-700 font-extrabold shadow-xs border-slate-200/90'
-                : 'bg-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 font-bold border-transparent'
-            }`}
-          >
-            <PackageCheck className={`h-4 w-4 ${activeSubTab === 'live_tracking' ? 'text-indigo-600' : 'text-slate-400'}`} />
-            <span className="text-xs sm:text-sm">{isAr ? '٣- عهدة الصالة وإغلاق الوردية' : '3. Staged & Closure'}</span>
-            {(activeStagedFloorPallets.length > 0 || activeStagedFloorMaterials.length > 0) && (
-              <span
-                className={`absolute -top-1.5 -end-1.5 px-2 py-0.5 rounded-full font-mono text-[10px] font-black border shadow-2xs transition-transform ${
-                  activeSubTab === 'live_tracking'
-                    ? 'bg-emerald-600 text-white border-white scale-105'
-                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                }`}
-              >
-                {activeStagedFloorPallets.length + activeStagedFloorMaterials.length}
-              </span>
-            )}
-            {isTodayShiftEnded && (
-              <span className="px-1.5 py-0.2 bg-rose-50 text-rose-700 border border-rose-200 rounded font-bold text-[10px] ms-1" title={isAr ? 'تم إغلاق وردية اليوم' : 'Shift Ended'}>
-                ✓ {isAr ? 'مغلقة' : 'Closed'}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('shift_analytics')}
-            className={`relative flex-1 min-h-[44px] px-3.5 py-2 rounded-xl transition-all duration-150 cursor-pointer flex items-center justify-center gap-2 select-none border ${
-              activeSubTab === 'shift_analytics'
-                ? 'bg-white text-indigo-700 font-extrabold shadow-xs border-slate-200/90'
-                : 'bg-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60 font-bold border-transparent'
-            }`}
-          >
-            <FileSpreadsheet className={`h-4 w-4 ${activeSubTab === 'shift_analytics' ? 'text-indigo-600' : 'text-slate-400'}`} />
-            <span className="text-xs sm:text-sm">{isAr ? '٤- الجدول الزمني والتقارير' : '4. Timeline & Reports'}</span>
-          </button>
-        </div>
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
 
       {/* Global Date & Plan Boundaries Bar */}
       <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -9707,7 +9669,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               <button
                 type="button"
                 onClick={handleOpenCreatePlan}
-                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
                 <span>{isAr ? 'إدراج صنف جديد بالخطة' : 'Assign SKU to Plan'}</span>
@@ -9822,7 +9784,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               [{mat.itemId}]
                             </span>
                           </div>
-                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold shrink-0 ${
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
                             isM
                               ? 'bg-cyan-100 text-cyan-900 border border-cyan-200'
                               : isFloorReady
@@ -9851,28 +9813,28 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               className="max-w-[140px] truncate"
                             />
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 font-medium text-[9px]">
+                            <span className="px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 font-medium text-[10px]">
                               {isAr ? 'خامة عامة' : 'Generic'}
                             </span>
                           )}
 
                           {mat.lotNumber && mat.lotNumber !== 'FIFO' ? (
                             <span
-                              className="px-1.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-900 font-mono font-extrabold text-[9px]"
+                              className="px-1.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-900 font-mono font-extrabold text-[10px]"
                               title={isAr ? `لوط التوريد المحدد: ${mat.lotNumber}` : `LOT: ${mat.lotNumber}`}
                             >
                               📦 {mat.lotNumber}
                             </span>
                           ) : (
                             <span
-                              className="px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[9px]"
+                              className="px-1.5 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[10px]"
                               title={isAr ? 'سحب اللوط الأقدم تلقائياً (FIFO)' : 'Auto Oldest (FIFO)'}
                             >
                               ⭐ FIFO
                             </span>
                           )}
 
-                          <span className="text-[9px] font-mono text-slate-400 ms-auto font-medium" title={mat.orderRefsList.join(', ')}>
+                          <span className="text-[10px] font-mono text-slate-400 ms-auto font-medium" title={mat.orderRefsList.join(', ')}>
                             {mat.orderRefsList.length} {isAr ? 'أوامر' : 'MOs'}
                           </span>
                         </div>
@@ -9885,7 +9847,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               {mat.totalRequiredLarge} {mat.largeUnitName}
                             </span>
                           </div>
-                          <div className="text-[9px] text-slate-400 font-mono text-end">
+                          <div className="text-[10px] text-slate-400 font-mono text-end">
                             {mat.totalRequiredSmall.toLocaleString()} {mat.smallUnit} • ({isAr ? `شدة: ${mat.packagingRatio}` : `Pack: ${mat.packagingRatio}`})
                           </div>
                         </div>
@@ -9896,7 +9858,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             className="bg-slate-50/80 p-1.5 rounded-lg border border-black/5"
                             title={isAr ? `الرصيد بالصالة: ${mat.floorStockSmall.toLocaleString()} ${mat.smallUnit}` : `Floor: ${mat.floorStockSmall.toLocaleString()}`}
                           >
-                            <span className="text-[9px] font-bold text-slate-400 block">{isAr ? 'بالصالة' : 'Floor'}</span>
+                            <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'بالصالة' : 'Floor'}</span>
                             <span className="font-bold text-slate-800">{mat.floorStockLarge} {mat.largeUnitName}</span>
                           </div>
 
@@ -9904,7 +9866,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             className="bg-slate-50/80 p-1.5 rounded-lg border border-black/5"
                             title={isAr ? `إجمالي الشركة: ${mat.totalCompanyStockSmall.toLocaleString()} ${mat.smallUnit}` : `Total: ${mat.totalCompanyStockSmall.toLocaleString()}`}
                           >
-                            <span className="text-[9px] font-bold text-slate-400 block">{isAr ? 'كلياً بالمخازن' : 'Total'}</span>
+                            <span className="text-[10px] font-bold text-slate-400 block">{isAr ? 'كلياً بالمخازن' : 'Total'}</span>
                             <span className="font-bold text-slate-800">{mat.totalCompanyStockLarge} {mat.largeUnitName}</span>
                           </div>
 
@@ -9927,7 +9889,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               <span className="font-bold text-rose-800">{isAr ? 'عجز الصالة:' : 'Floor Deficit:'}</span>
                               <span className="font-mono font-black text-rose-700">
                                 -{mat.deficitLarge} {mat.largeUnitName}
-                                <span className="text-[9px] font-bold text-slate-500 ms-1">
+                                <span className="text-[10px] font-bold text-slate-500 ms-1">
                                   ({isAr ? `الأقرب: ${mat.deficitLargeCeiled}` : `Ceil: ${mat.deficitLargeCeiled}`})
                                 </span>
                               </span>
@@ -9947,119 +9909,146 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             </div>
           )}
 
-          {/* Multi-Filter & Search Bar for Production Plan */}
-          <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex-1 min-w-[220px] relative">
-              <Search className="h-4 w-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder={isAr ? 'بحث برقم الأمر أو اسم المنتج أو الكود...' : 'Search by order #, product name, code...'}
-                className="w-full ps-9 pe-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none transition"
-              />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
-                  className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+          {/* Collapsible Multi-Filter & Search Bar for Production Plan */}
+          {(() => {
+            const woFilterCount = [
+              searchTerm.trim() !== '',
+              productFilter !== 'all',
+              priorityFilter !== 'all',
+              statusFilter !== 'all',
+              Boolean(filterDateFrom || filterDateTo),
+            ].filter(Boolean).length;
 
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Product Filter (Replaces Line Filter) */}
-              <div className="w-48 sm:w-56">
-                <SearchableSelect
-                  value={productFilter === 'all' ? '' : productFilter}
-                  onChange={(val) => setProductFilter(val || 'all')}
-                  options={availableFilterProducts.map((p) => ({
-                    value: p.id,
-                    label: isAr ? p.nameAr : (p.nameEn || p.nameAr),
-                    sublabel: p.id,
-                  }))}
-                  placeholder={isAr ? 'جميع المنتجات' : 'All Products'}
-                  isAr={isAr}
-                />
-              </div>
+            return (
+              <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-slate-600 font-bold">
+                    <span>{isAr ? 'أوامر التشغيل والخطة' : 'Work Orders & Production Plan'}</span>
+                    {woFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm('');
+                          setProductFilter('all');
+                          setPriorityFilter('all');
+                          setStatusFilter('all');
+                          setFilterDateFrom('');
+                          setFilterDateTo('');
+                        }}
+                        className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
+                        title={isAr ? 'إعادة ضبط كافة الفلاتر' : 'Reset All Filters'}
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                      </button>
+                    )}
+                  </div>
 
-              {/* Date Range Filter */}
-              <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200 text-xs">
-                <Calendar className="h-3.5 w-3.5 text-slate-400 ms-1 shrink-0" />
-                <input
-                  type="date"
-                  value={filterDateFrom}
-                  onChange={(e) => setFilterDateFrom(e.target.value)}
-                  className="bg-transparent text-[11px] font-bold font-mono text-slate-800 focus:outline-none py-0.5 px-1"
-                  title={isAr ? 'من تاريخ' : 'From Date'}
-                />
-                <ArrowRight className="h-3.5 w-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
-                <input
-                  type="date"
-                  value={filterDateTo}
-                  onChange={(e) => setFilterDateTo(e.target.value)}
-                  className="bg-transparent text-[11px] font-bold font-mono text-slate-800 focus:outline-none py-0.5 px-1"
-                  title={isAr ? 'إلى تاريخ' : 'To Date'}
-                />
-                {(filterDateFrom || filterDateTo) && (
-                  <button
-                    type="button"
-                    onClick={() => { setFilterDateFrom(''); setFilterDateTo(''); }}
-                    className="p-0.5 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-200 transition shrink-0"
-                    title={isAr ? 'إلغاء فلتر التاريخ' : 'Clear Date Filter'}
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
+                  <FilterToggleButton
+                    size="sm"
+                    isOpen={isPlanFiltersOpen}
+                    onClick={() => setIsPlanFiltersOpen((v) => !v)}
+                    activeCount={woFilterCount}
+                    isAr={isAr}
+                  />
+                </div>
+
+                {isPlanFiltersOpen && (
+                  <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5 animate-in fade-in duration-150">
+                    <div className="flex-1 min-w-[220px] relative">
+                      <Search className="h-4 w-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder={isAr ? 'بحث برقم الأمر أو اسم المنتج أو الكود...' : 'Search by order #, product name, code...'}
+                        className="w-full ps-9 pe-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white focus:outline-none transition"
+                      />
+                      {searchTerm && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchTerm('')}
+                          className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="w-48 sm:w-56">
+                        <SearchableSelect
+                          value={productFilter === 'all' ? '' : productFilter}
+                          onChange={(val) => setProductFilter(val || 'all')}
+                          options={availableFilterProducts.map((p) => ({
+                            value: p.id,
+                            label: isAr ? p.nameAr : (p.nameEn || p.nameAr),
+                            sublabel: p.id,
+                          }))}
+                          placeholder={isAr ? 'جميع المنتجات' : 'All Products'}
+                          isAr={isAr}
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200 text-xs">
+                        <Calendar className="h-3.5 w-3.5 text-slate-400 ms-1 shrink-0" />
+                        <input
+                          type="date"
+                          value={filterDateFrom}
+                          onChange={(e) => setFilterDateFrom(e.target.value)}
+                          className="bg-transparent text-[11px] font-bold font-mono text-slate-800 focus:outline-none py-0.5 px-1"
+                          title={isAr ? 'من تاريخ' : 'From Date'}
+                        />
+                        <ArrowRight className="h-3.5 w-3.5 text-slate-400 shrink-0 rtl:rotate-180" />
+                        <input
+                          type="date"
+                          value={filterDateTo}
+                          onChange={(e) => setFilterDateTo(e.target.value)}
+                          className="bg-transparent text-[11px] font-bold font-mono text-slate-800 focus:outline-none py-0.5 px-1"
+                          title={isAr ? 'إلى تاريخ' : 'To Date'}
+                        />
+                        {(filterDateFrom || filterDateTo) && (
+                          <button
+                            type="button"
+                            onClick={() => { setFilterDateFrom(''); setFilterDateTo(''); }}
+                            className="p-0.5 text-slate-400 hover:text-slate-600 rounded-md hover:bg-slate-200 transition shrink-0"
+                            title={isAr ? 'إلغاء فلتر التاريخ' : 'Clear Date Filter'}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      <select
+                        value={priorityFilter}
+                        onChange={(e) => setPriorityFilter(e.target.value)}
+                        className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="all">{isAr ? 'جميع الأولويات' : 'All Priorities'}</option>
+                        <option value="urgent">{isAr ? 'مستعجل' : 'Urgent'}</option>
+                        <option value="important">{isAr ? 'مهم' : 'Important'}</option>
+                        <option value="prep_and_run">{isAr ? 'تجهيز وتشغيل' : 'Prep & Run'}</option>
+                        <option value="prep_only">{isAr ? 'تجهيز فقط' : 'Prep Only'}</option>
+                        <option value="today">{isAr ? 'خلال اليوم' : 'Today'}</option>
+                      </select>
+
+                      <select
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                        className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                        <option value="scheduled">{isAr ? 'مجدول' : 'Scheduled'}</option>
+                        <option value="in_progress">{isAr ? 'قيد التشغيل' : 'In Progress'}</option>
+                        <option value="paused">{isAr ? 'متوقف مؤقتاً' : 'Paused'}</option>
+                        <option value="completed">{isAr ? 'مكتمل' : 'Completed'}</option>
+                      </select>
+                    </div>
+                  </div>
                 )}
               </div>
-
-              <select
-                value={priorityFilter}
-                onChange={(e) => setPriorityFilter(e.target.value)}
-                className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="all">{isAr ? 'جميع الأولويات' : 'All Priorities'}</option>
-                <option value="urgent">{isAr ? 'مستعجل' : 'Urgent'}</option>
-                <option value="important">{isAr ? 'مهم' : 'Important'}</option>
-                <option value="prep_and_run">{isAr ? 'تجهيز وتشغيل' : 'Prep & Run'}</option>
-                <option value="prep_only">{isAr ? 'تجهيز فقط' : 'Prep Only'}</option>
-                <option value="today">{isAr ? 'خلال اليوم' : 'Today'}</option>
-              </select>
-
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-                <option value="scheduled">{isAr ? 'مجدول' : 'Scheduled'}</option>
-                <option value="in_progress">{isAr ? 'قيد التشغيل' : 'In Progress'}</option>
-                <option value="paused">{isAr ? 'متوقف مؤقتاً' : 'Paused'}</option>
-                <option value="completed">{isAr ? 'مكتمل' : 'Completed'}</option>
-              </select>
-
-              {(searchTerm || productFilter !== 'all' || priorityFilter !== 'all' || statusFilter !== 'all' || filterDateFrom || filterDateTo) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchTerm('');
-                    setProductFilter('all');
-                    setPriorityFilter('all');
-                    setStatusFilter('all');
-                    setFilterDateFrom('');
-                    setFilterDateTo('');
-                  }}
-                  className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
-                  title={isAr ? 'إعادة ضبط كافة الفلاتر' : 'Reset All Filters'}
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
-                </button>
-              )}
-            </div>
-          </div>
+            );
+          })()}
 
           {/* ================================================================= */}
           {/* ERA 1: PRESENT (الحاضر: اليوم أو يوم العمل القادم عند الإغلاق)    */}
@@ -10070,7 +10059,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               className="flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none"
             >
               <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-blue-600 text-white rounded-2xl shadow-xs">
+                <div className="p-2.5 bg-brand-600 text-white rounded-2xl shadow-xs">
                   <Sun className="h-5 w-5" />
                 </div>
                 <div>
@@ -10568,7 +10557,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 statusRibbonBg = 'bg-amber-500 text-white';
                 statusLabel = isAr ? 'متوقف مؤقتاً' : 'PAUSED';
               } else if (isCompleted) {
-                statusRibbonBg = 'bg-blue-600 text-white';
+                statusRibbonBg = 'bg-brand-600 text-white';
                 statusLabel = isAr ? 'مكتمل' : 'COMPLETED';
               }
 
@@ -10792,7 +10781,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               <span className="font-mono font-extrabold text-emerald-950">
                                 {roundedActualLarge.toLocaleString(undefined, { maximumFractionDigits: 1 })}
                               </span>
-                              <span className="text-[9px] text-emerald-700 font-semibold">{largeUnit}</span>
+                              <span className="text-[10px] text-emerald-700 font-semibold">{largeUnit}</span>
                             </div>
                           </div>
 
@@ -10803,7 +10792,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               <span className="font-mono font-extrabold text-slate-900">
                                 {roundedPlannedLarge.toLocaleString(undefined, { maximumFractionDigits: 1 })}
                               </span>
-                              <span className="text-[9px] text-slate-500 font-semibold">{largeUnit}</span>
+                              <span className="text-[10px] text-slate-500 font-semibold">{largeUnit}</span>
                             </div>
                           </div>
                         </div>
@@ -10929,7 +10918,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 <button
                                   type="button"
                                   onClick={() => handleInitiateCompleteOrder(order, orderActionTimes[order.id])}
-                                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1 cursor-pointer"
+                                  className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1 cursor-pointer"
                                   title={isAr ? 'إنهاء التشغيل وإغلاق الوقت' : 'Complete execution'}
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" />
@@ -10953,7 +10942,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 <button
                                   type="button"
                                   onClick={() => handleInitiateCompleteOrder(order, orderActionTimes[order.id])}
-                                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1 cursor-pointer"
+                                  className="px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1 cursor-pointer"
                                   title={isAr ? 'إنهاء التشغيل وإغلاق الوقت' : 'Complete execution'}
                                 >
                                   <CheckCircle2 className="h-3.5 w-3.5" />
@@ -11005,7 +10994,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
                               {isMatchingSop && (
                                 <span
-                                  className="px-1.5 py-0.5 rounded-md text-[9px] font-black tracking-wider uppercase bg-indigo-600 text-white shadow-2xs select-none"
+                                  className="px-1.5 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase bg-indigo-600 text-white shadow-2xs select-none"
                                   title={isAr ? `طاقم مطابق لخطوات الـ SOP (${sopUniqueCount} عمال)` : `Matches SOP (${sopUniqueCount} staff)`}
                                 >
                                   SOP
@@ -11065,7 +11054,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 <button
                                   type="button"
                                   onClick={() => handleResetCrewToSop(order)}
-                                  className="ms-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 transition flex items-center gap-0.5 cursor-pointer shadow-2xs"
+                                  className="ms-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 transition flex items-center gap-0.5 cursor-pointer shadow-2xs"
                                   title={isAr ? `استعادة طاقم الـ SOP المعتمد (${sopUniqueCount} عمال)` : `Reset to SOP crew (${sopUniqueCount} workers)`}
                                 >
                                   <RotateCcw className="h-2.5 w-2.5" />
@@ -11215,7 +11204,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                           e.stopPropagation();
                                           handleShowPalletShortagesAlert(pallet, stockCheck);
                                         }}
-                                        className="relative flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-[9px] font-black shadow-xs cursor-pointer animate-pulse transition shrink-0"
+                                        className="relative flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black shadow-xs cursor-pointer animate-pulse transition shrink-0"
                                         title={isAr ? 'عجز خامات! انقر لعرض تفاصيل النواقص بالضبط' : 'Material Deficit! Click to see exact shortage'}
                                       >
                                         <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0 animate-ping" />
@@ -11223,7 +11212,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                       </button>
                                     ) : (
                                       <div
-                                        className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[9px] font-black shadow-xs shrink-0"
+                                        className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black shadow-xs shrink-0"
                                         title={isAr ? 'الخامات متوفرة الآن وجاهزة للصرف' : 'Materials now available on floor'}
                                       >
                                         <span className="w-1.5 h-1.5 rounded-full bg-white shrink-0" />
@@ -11280,12 +11269,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                     <span>{pallet.endTime || pallet.startTime || '--:--'}</span>
                                   </span>
                                   {isWaiting ? (
-                                    <span className="text-[9px] px-1 py-0.2 rounded font-bold shrink-0 bg-amber-100 text-amber-800" title={isAr ? 'بانتظار توفر الخامات' : 'Waiting Materials'}>
+                                    <span className="text-[10px] px-1 py-0.2 rounded font-bold shrink-0 bg-amber-100 text-amber-800" title={isAr ? 'بانتظار توفر الخامات' : 'Waiting Materials'}>
                                       {isAr ? 'معلقة' : 'Wait'}
                                     </span>
                                   ) : (
                                     <span
-                                      className={`text-[9px] px-1 py-0.2 rounded font-bold shrink-0 ${
+                                      className={`text-[10px] px-1 py-0.2 rounded font-bold shrink-0 ${
                                         pallet.wrappingMachine === 'wrapping_2'
                                           ? 'bg-purple-100 text-purple-800'
                                           : pallet.wrappingMachine === 'no_shrink'
@@ -11375,7 +11364,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
             {/* Pending Transfers (FG Inward) KPI */}
             <div
-              onClick={() => { window.location.hash = '#fg_inward'; }}
+              onClick={() => { window.location.hash = '#fg_inward?module=production'; }}
               className="p-4 bg-white hover:bg-amber-50/40 border border-slate-200 hover:border-amber-300 rounded-2xl shadow-2xs flex items-center justify-between cursor-pointer transition"
               title={isAr ? 'الانتقال لتبويب استلام المنتج التام للاعتماد' : 'Go to Finished Goods Inward tab'}
             >
@@ -11799,7 +11788,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                         {liquidInfo.displayStr || '—'}
                                       </span>
                                       {liquidInfo.source && (liquidInfo.source === 'time_window' || liquidInfo.source === 'date_sequence') && (
-                                        <span className="text-[9px] text-cyan-700 bg-cyan-100/70 px-1 rounded font-sans font-medium">
+                                        <span className="text-[10px] text-cyan-700 bg-cyan-100/70 px-1 rounded font-sans font-medium">
                                           {isAr ? 'توقيت' : 'Time'}
                                         </span>
                                       )}
@@ -12036,6 +12025,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           workOrders={workOrders}
         />
       )}
+        </div>
+      </div>
 
       {/* PALLET PASSPORT INSPECTION MODAL (Sub-Tab 2: Detailed Pop-up) */}
       <PalletPassportInspectionModal
@@ -12061,7 +12052,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* PALLET PASSPORT MODAL (Sub-Tab 2) */}
       {showPalletModal && palletTargetOrder && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-6 max-h-[92vh] overflow-y-auto">
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-20 flex justify-between items-center border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
@@ -12136,6 +12127,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   <label className="block font-bold text-slate-700 mb-1">{isAr ? 'رقم الباليتة *' : 'Pallet Number *'}</label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="1"
                     required
                     value={palletFormData.palletNumber}
@@ -12166,6 +12158,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="1"
                     required
                     value={palletFormData.qtyLarge}
@@ -12184,6 +12177,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="1"
                     required
                     value={palletFormData.qtySmall}
@@ -12211,7 +12205,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     onClick={() => handleSelectWrappingMachine('wrapping_1')}
                     className={`py-2 px-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
                       palletFormData.wrappingMachine === 'wrapping_1'
-                        ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
+                        ? 'bg-brand-600 text-white border-brand-700 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
@@ -12480,7 +12474,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 )}
 
                 {/* Step Staffing List Grouped by Mandatoriness */}
-                <div className="space-y-4 max-h-[420px] overflow-y-auto pr-1">
+                <div className="space-y-4 max-h-[420px] overflow-y-auto pe-1">
                   {(!palletFormData.stepStaffing || palletFormData.stepStaffing.length === 0) ? (
                     <div className="p-5 text-center text-slate-400 bg-white rounded-2xl border border-slate-200 text-xs space-y-2">
                       <div>
@@ -12592,7 +12586,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                     >
                                       <User className="h-2.5 w-2.5 text-indigo-600 shrink-0" />
                                       <span className="truncate max-w-[110px]">{w.workerName}</span>
-                                      {w.isManual && <span className="text-[8px] text-amber-600 font-mono">({isAr ? 'مؤقت' : 'M'})</span>}
+                                      {w.isManual && <span className="text-[10px] text-amber-600 font-mono">({isAr ? 'مؤقت' : 'M'})</span>}
                                       <button
                                         type="button"
                                         onClick={() => handleToggleWorkerInPalletStep(step.stepNum, { id: w.workerId, name: w.workerName, isManual: w.isManual })}
@@ -12686,7 +12680,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {step.mandatory ? (
                                     <span
-                                      className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold flex items-center gap-0.5 ${
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold flex items-center gap-0.5 ${
                                         isStepAssigned
                                           ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                                           : 'bg-rose-100 text-rose-800 border border-rose-300'
@@ -12695,7 +12689,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                       {isAr ? (isStepAssigned ? '✓ مُكتمل' : '⚠️ مطلوب') : (isStepAssigned ? '✓ Done' : '⚠️ Required')}
                                     </span>
                                   ) : (
-                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
                                       {isAr ? 'اختياري' : 'Optional'}
                                     </span>
                                   )}
@@ -12752,7 +12746,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                     >
                                       <User className="h-2.5 w-2.5 text-indigo-600 shrink-0" />
                                       <span className="truncate max-w-[110px]">{w.workerName}</span>
-                                      {w.isManual && <span className="text-[8px] text-amber-600 font-mono">({isAr ? 'مؤقت' : 'M'})</span>}
+                                      {w.isManual && <span className="text-[10px] text-amber-600 font-mono">({isAr ? 'مؤقت' : 'M'})</span>}
                                       <button
                                         type="button"
                                         onClick={() => handleToggleWorkerInPalletStep(step.stepNum, { id: w.workerId, name: w.workerName, isManual: w.isManual })}
@@ -12958,7 +12952,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               setPalletFormData((prev) => ({ ...prev, imageUrl: compressed }));
                             } catch (err) {
                               console.error('Failed to process pallet image:', err);
-                              alert(isAr ? 'فشل معالجة الصورة.' : 'Failed to process image.');
+                              showAlert({ message: isAr ? 'فشل معالجة الصورة.' : 'Failed to process image.', variant: 'error' });
                             }
                           }}
                           className="hidden"
@@ -12983,7 +12977,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             setPalletFormData((prev) => ({ ...prev, imageUrl: compressed }));
                           } catch (err) {
                             console.error('Failed to process pallet image:', err);
-                            alert(isAr ? 'فشل معالجة الصورة.' : 'Failed to process image.');
+                            showAlert({ message: isAr ? 'فشل معالجة الصورة.' : 'Failed to process image.', variant: 'error' });
                           }
                         }}
                         className="hidden"
@@ -13054,7 +13048,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* PLAN ASSIGNMENT MODAL (Sub-Tab 1) - HIGH CONTRAST MODULAR CARDS */}
       {showPlanModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-6xl w-full p-6 sm:p-7 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             {/* Modal Header with Subtle Micro-MO Badge */}
             <div className="sticky -top-7 -mt-7 pt-7 bg-white z-20 flex justify-between items-center border-b border-slate-100 pb-3">
@@ -13094,7 +13088,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     )}
                   </button>
                   {copiedId === planFormData.orderNumber && (
-                    <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 animate-in fade-in">
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded border border-emerald-200 animate-in fade-in">
                       {isAr ? 'تم النسخ' : 'Copied'}
                     </span>
                   )}
@@ -13385,6 +13379,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <label className="block font-bold text-slate-800 mb-1">{isAr ? 'الكمية بالكرتونة *' : 'Target Cartons *'}</label>
                     <input
                       type="number"
+                      placeholder="0"
                       min="1"
                       required
                       value={planFormData.plannedQtyLarge}
@@ -13409,6 +13404,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     <label className="block font-bold text-slate-800 mb-1">{isAr ? 'إجمالي العبوات المكافئة *' : 'Total Units *'}</label>
                     <input
                       type="number"
+                      placeholder="0"
                       min="1"
                       required
                       value={planFormData.plannedQtySmall}
@@ -13443,6 +13439,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       min="1"
                       required
                       value={planFormData.importanceRank}
@@ -13721,7 +13718,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 )}
 
                 {/* Steps and Multi-Worker Staffing Grid Grouped by Mandatoriness */}
-                <div className="space-y-4 max-h-96 overflow-y-auto pr-1">
+                <div className="space-y-4 max-h-96 overflow-y-auto pe-1">
                   {(!planFormData.stepStaffing || planFormData.stepStaffing.length === 0) ? (
                     <div className="p-5 text-center text-slate-400 bg-white rounded-2xl border border-slate-200 text-xs space-y-2">
                       <div>
@@ -13833,7 +13830,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                     >
                                       <User className="h-2.5 w-2.5 text-indigo-600 shrink-0" />
                                       <span className="truncate max-w-[110px]">{w.workerName}</span>
-                                      {w.isManual && <span className="text-[8px] text-amber-600 font-mono">({isAr ? 'مؤقت' : 'M'})</span>}
+                                      {w.isManual && <span className="text-[10px] text-amber-600 font-mono">({isAr ? 'مؤقت' : 'M'})</span>}
                                       <button
                                         type="button"
                                         onClick={() => handleToggleWorkerInPlanStep(step.stepNum, { id: w.workerId, name: w.workerName, isManual: w.isManual })}
@@ -13927,7 +13924,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {step.mandatory ? (
                                     <span
-                                      className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold flex items-center gap-0.5 ${
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold flex items-center gap-0.5 ${
                                         isStepAssigned
                                           ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                           : 'bg-amber-50 text-amber-800 border border-amber-200'
@@ -13936,7 +13933,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                       {isAr ? (isStepAssigned ? '✓ مُعيّن' : 'مؤجل') : (isStepAssigned ? '✓ Assigned' : 'Pending')}
                                     </span>
                                   ) : (
-                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
                                       {isAr ? 'اختياري' : 'Optional'}
                                     </span>
                                   )}
@@ -13991,7 +13988,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                     >
                                       <User className="h-2.5 w-2.5 text-indigo-600 shrink-0" />
                                       <span className="truncate max-w-[110px]">{w.workerName}</span>
-                                      {w.isManual && <span className="text-[8px] text-amber-600 font-mono">({isAr ? 'مؤقت' : 'M'})</span>}
+                                      {w.isManual && <span className="text-[10px] text-amber-600 font-mono">({isAr ? 'مؤقت' : 'M'})</span>}
                                       <button
                                         type="button"
                                         onClick={() => handleToggleWorkerInPlanStep(step.stepNum, { id: w.workerId, name: w.workerName, isManual: w.isManual })}
@@ -14317,14 +14314,14 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                           {/* Auto-Pick & Ambiguity Helper Badges */}
                                           {isAutoPickVariant && selectedVariantSuffix && !isBomMandatory && (
                                             <div className="pt-0.5">
-                                              <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 shadow-2xs">
+                                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 shadow-2xs">
                                                 ✓ {isAr ? (variantReason === 'preferred_sufficient' ? 'تم اختيار التنوع المفضل (رصيد كافٍ)' : 'تم الاختيار التلقائي (رصيد وحيد كافٍ)') : 'Variant Auto-Picked'}
                                               </span>
                                             </div>
                                           )}
                                           {!selectedVariantSuffix && !isBomMandatory && variationsList.length > 0 && (
                                             <div className="pt-0.5">
-                                              <span className="text-[9px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
+                                              <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
                                                 ⚠️ {variantReason === 'multiple_sufficient'
                                                   ? (isAr ? 'توجد عدة تنوعات برصيد كافٍ (حدد المطلوب)' : 'Multiple variants in stock (select one)')
                                                   : variantReason === 'preferred_insufficient'
@@ -14390,19 +14387,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                       </select>
 
                                       {isAutoPickLot && selectedLotNumber && (
-                                        <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 shadow-2xs">
+                                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1 shadow-2xs">
                                           ✓ {isAr ? 'تم اختيار أقدم لوط متاح (FIFO)' : 'Oldest FIFO Auto-Selected'}
                                         </span>
                                       )}
 
                                       {!selectedLotNumber && variantLots.length > 0 && (
-                                        <span className="text-[9px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
+                                        <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
                                           ⚠️ {isAr ? 'يرجى تحديد اللوط يدوياً' : 'Please select LOT manually'}
                                         </span>
                                       )}
 
                                       {variantLots.length === 0 && (
-                                        <span className="text-[9px] font-medium text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
+                                        <span className="text-[10px] font-medium text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-md inline-flex items-center gap-1">
                                           ⚠️ {isAr ? 'لا يوجد رصيد متاح' : 'No available stock'}
                                         </span>
                                       )}
@@ -14427,7 +14424,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                         <b className="text-emerald-950">{selectedLotNumber ? lotFloorStock.toLocaleString() : '—'}</b>
                                       </div>
                                       {c.priorReservedFloor > 0 && (
-                                        <div className="bg-amber-50 text-amber-900 border border-amber-200 px-1.5 py-0.5 rounded text-[9px] font-sans">
+                                        <div className="bg-amber-50 text-amber-900 border border-amber-200 px-1.5 py-0.5 rounded text-[10px] font-sans">
                                           <span>{isAr ? 'محجوز لأوامر بالخطة: ' : 'Committed in plan: '}</span>
                                           <b className="font-mono font-bold text-amber-950">{c.priorReservedFloor.toLocaleString()}</b>
                                         </div>
@@ -14468,7 +14465,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                       )}
                                       {planBottleneckInfo?.bottleneckComps?.some((b) => b.itemId === c.itemId) && (
                                         <div className="pt-1">
-                                          <span className="px-2 py-0.5 rounded-md text-[9px] font-bold bg-amber-100 text-amber-950 border border-amber-300 block">
+                                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-950 border border-amber-300 block">
                                             {isAr
                                               ? `أقصى إنتاج: ${Math.floor(c.totalCompanyStock / (c.standardQty || 1))} كرتونة`
                                               : `Max: ${Math.floor(c.totalCompanyStock / (c.standardQty || 1))} ctns`}
@@ -14500,7 +14497,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   <span>{isAr ? 'حفظ وتثبيت بالخطة' : 'Save Plan Order'}</span>
@@ -14521,7 +14518,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         const bottleneckList = bottleneckInfo.bottleneckComps || [];
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
               {/* Header */}
               <div className="flex items-start justify-between border-b border-slate-100 pb-3">
@@ -14707,7 +14704,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* GLOBAL BREAK MODAL (Sub-Tab 3) */}
       {showBreakModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
               <Coffee className="h-5 w-5 text-amber-600" />
@@ -14795,7 +14792,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* QUICK ADD MANUAL WORKER MODAL */}
       {showQuickWorkerModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
@@ -14883,7 +14880,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* PRE-FILLED FLOOR TRANSFER MODAL (LOCKED TO PRODUCTION FLOOR WH) */}
       {showFloorTransferModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-5xl w-full p-6 sm:p-7 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             {/* Modal Header */}
             <div className="sticky -top-7 -mt-7 pt-7 bg-white z-20 flex justify-between items-center border-b border-slate-100 pb-3">
@@ -15148,6 +15145,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 <div className="flex items-center justify-center gap-1">
                                   <input
                                     type="number"
+                                    placeholder="0"
                                     min="1"
                                     value={line.qtySmallUnits}
                                     onChange={(e) => {
@@ -15169,6 +15167,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                 <div className="flex items-center justify-center gap-1">
                                   <input
                                     type="number"
+                                    placeholder="0"
                                     step="0.1"
                                     min="0"
                                     value={line.qtyLargeUnits}
@@ -15184,7 +15183,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                                   />
                                   <span className="text-[10px] text-slate-700 font-bold">{line.largeUnitName}</span>
                                 </div>
-                                <span className="text-[9px] text-slate-400 font-mono block mt-0.5">
+                                <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
                                   {isAr ? `شدة: ${line.packagingRatio}` : `Ratio: ${line.packagingRatio}`}
                                 </span>
                               </td>
@@ -15306,7 +15305,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             </div>
 
             {/* Popover Body: Scrollable step list */}
-            <div className="space-y-1.5 flex-1 overflow-y-auto pr-1">
+            <div className="space-y-1.5 flex-1 overflow-y-auto pe-1">
               {activeStaffPopover.hasSteps ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {(activeStaffPopover.pallet.stepStaffing || []).map((step) => {
@@ -15315,21 +15314,21 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                     return (
                       <div key={step.stepNum} className="p-1.5 bg-slate-50 border border-slate-200/80 rounded-lg text-[10px] flex items-center justify-between gap-1">
                         <div className="flex items-center gap-1 truncate">
-                          <span className="w-4 h-4 rounded-full bg-slate-200 text-slate-700 font-mono text-[9px] font-bold flex items-center justify-center shrink-0">
+                          <span className="w-4 h-4 rounded-full bg-slate-200 text-slate-700 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
                             {step.stepNum}
                           </span>
                           <span className="font-bold text-slate-800 truncate">{step.stepName}:</span>
-                          {step.mandatory && <span className="text-[8px] text-emerald-600 font-black">★</span>}
+                          {step.mandatory && <span className="text-[10px] text-emerald-600 font-black">★</span>}
                         </div>
                         <div className="flex flex-wrap items-center gap-1 justify-end">
                           {workers.length > 0 ? (
                             workers.map((w, wIdx) => (
-                              <span key={wIdx} className="px-1.5 py-0.2 bg-indigo-50 text-indigo-900 border border-indigo-200 rounded font-semibold text-[9px]">
+                              <span key={wIdx} className="px-1.5 py-0.2 bg-indigo-50 text-indigo-900 border border-indigo-200 rounded font-semibold text-[10px]">
                                 {w.workerName}
                               </span>
                             ))
                           ) : (
-                            <span className="text-amber-600 text-[9px] italic">{isAr ? 'غير محدد' : 'Unassigned'}</span>
+                            <span className="text-amber-600 text-[10px] italic">{isAr ? 'غير محدد' : 'Unassigned'}</span>
                           )}
                         </div>
                       </div>
@@ -15452,6 +15451,8 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       {/* High-Resolution In-App Image Preview Lightbox Popover */}
       {imagePreviewModal && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-[99999] animate-in fade-in duration-150"
           onClick={() => setImagePreviewModal(null)}
         >
@@ -15500,7 +15501,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* 1. MODAL: FIXES REQUIRED & PENDING REWORKS (تصليحات مطلوبة) */}
       {showFixesModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -15589,7 +15590,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                         <button
                           type="button"
                           onClick={() => handleAddProductReworkToPlan(prod)}
-                          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                          className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                         >
                           <Plus className="h-4 w-4" />
                           <span>{isAr ? 'إدراج كأمر تصليح بالخطة' : 'Add Rework to Plan'}</span>
@@ -15667,7 +15668,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* 2. MODAL: PENDING FLOOR RECEIPT HANDSHAKE (تأكيد استلام مرتجعات بالصالة) */}
       {showFloorReceiptsModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-3xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -15771,7 +15772,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                               {Array.isArray(item.faultTags) && item.faultTags.length > 0 && (
                                 <div className="flex flex-wrap gap-1 mt-1">
                                   {item.faultTags.map((t, tIdx) => (
-                                    <span key={tIdx} className="px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[9px] font-bold">
+                                    <span key={tIdx} className="px-1.5 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded text-[10px] font-bold">
                                       {t}
                                     </span>
                                   ))}
@@ -15849,7 +15850,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* 4. MODAL: ACCUMULATED FLOOR STAGED SCRAP & VENDOR RETURNS (الخامات المتراكمة بالصالة) */}
       {showStagedScrapModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -15928,12 +15929,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                             </div>
                             <div className="flex flex-wrap items-center gap-1">
                               {item.variantCode && (
-                                <span className="font-mono text-[9px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-semibold">
+                                <span className="font-mono text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-semibold">
                                   {item.variantCode}
                                 </span>
                               )}
                               {item.lotNumber && (
-                                <span className="font-mono text-[9px] bg-purple-50 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded font-bold">
+                                <span className="font-mono text-[10px] bg-purple-50 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded font-bold">
                                   LOT: {item.lotNumber}
                                 </span>
                               )}
@@ -15966,7 +15967,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* 5. MODAL: LOG FLOOR SCRAP / VENDOR RETURN (تسجيل هالك أو مرتجع للمورد) */}
       {showLogFloorScrapModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -16054,7 +16055,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           {isAr ? 'النوع / المتغير:' : 'Variant:'}
                         </label>
                         {scrapLogFormData.variantCode && (
-                          <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200" title={isAr ? 'تم تحديده تلقائياً بناءً على أمر التشغيل' : 'Auto-selected from Work Order'}>
+                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200" title={isAr ? 'تم تحديده تلقائياً بناءً على أمر التشغيل' : 'Auto-selected from Work Order'}>
                             {isAr ? 'تلقائي (قابل للتعديل)' : 'Auto-selected'}
                           </span>
                         )}
@@ -16087,7 +16088,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                           {isAr ? 'رقم التشغيلة (LOT):' : 'LOT Number:'}
                         </label>
                         {scrapLogFormData.lotNumber && (
-                          <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200" title={isAr ? 'تم تحديده تلقائياً بناءً على أمر التشغيل' : 'Auto-selected from Work Order'}>
+                          <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200" title={isAr ? 'تم تحديده تلقائياً بناءً على أمر التشغيل' : 'Auto-selected from Work Order'}>
                             {isAr ? 'تلقائي (قابل للتعديل)' : 'Auto-selected'}
                           </span>
                         )}
@@ -16135,6 +16136,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                       <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الكمية التالفة: *' : 'Quantity: *'}</label>
                       <input
                         type="number"
+                        placeholder="0"
                         min={isFrac ? "0.001" : "1"}
                         step={isFrac ? "0.001" : "1"}
                         value={scrapLogFormData.quantity}
@@ -16231,7 +16233,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* 5. MODAL: TRANSFER STAGED FINISHED PALLETS TO FINISHED GOODS WAREHOUSE */}
       {showTransferFgModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -16377,7 +16379,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       {/* 6. MODAL: FLEXIBLE SCRAP & RETURNS ALLOCATION (WITH CUSTOM / PARTIAL QUANTITIES) */}
       {scrapAllocationModalItem && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[90vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -16472,6 +16474,7 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                 <div className="flex gap-2">
                   <input
                     type="number"
+                    placeholder="0"
                     min="0.001"
                     max={Number(scrapAllocationModalItem.quantity)}
                     step="any"

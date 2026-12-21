@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
   collection,
@@ -31,10 +32,13 @@ import {
   getRecordDepartmentIds,
 } from '../utils/personnelDirectory.js';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
+import FilterToggleButton from './FilterToggleButton.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 const COLOR_KEYS = Object.keys(DEPARTMENT_COLOR_MAP);
 
 export default function DepartmentsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin =
@@ -50,6 +54,7 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
   const [employees, setEmployees] = useState([]);
   const [users, setUsers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingDeptId, setEditingDeptId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -229,14 +234,12 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
     if (!canDelete) return;
     const count = deptStatsMap[dept.id]?.total || 0;
     if (count > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف القسم "${dept.nameAr}" لوجود (${count}) موظف مرتبط به. انقل الموظفين لقسم آخر أولاً.`
-          : `Cannot delete "${dept.nameEn}" while ${count} active staff member(s) are assigned to it.`
-      );
+          : `Cannot delete "${dept.nameEn}" while ${count} active staff member(s) are assigned to it.`, variant: 'error' });
       return;
     }
-    if (!window.confirm(isAr ? `تأكيد حذف القسم "${dept.nameAr}"؟` : `Delete department "${dept.nameEn}"?`)) return;
+    if (!(await showConfirm({ message: isAr ? `تأكيد حذف القسم "${dept.nameAr}"؟` : `Delete department "${dept.nameEn}"?`, variant: 'danger' }))) return;
     try {
       await deleteDoc(doc(db, 'departments', dept.id));
       showToast(isAr ? 'تم حذف القسم' : 'Department deleted');
@@ -246,7 +249,7 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-5" dir={isAr ? 'rtl' : 'ltr'}>
+    <div className="w-full p-4 sm:p-6 max-w-7xl mx-auto space-y-5" dir={isAr ? 'rtl' : 'ltr'}>
       {toastMsg && (
         <div
           className={`fixed bottom-5 end-5 z-50 px-4 py-2.5 rounded-2xl shadow-xl text-xs font-black flex items-center gap-2 border ${
@@ -261,55 +264,72 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
       )}
 
       {/* Action & Search Ribbon (Global TabPageHeaderBanner sits above) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder={isAr ? 'ابحث باسم القسم أو الكود...' : 'Search by department name or code...'}
-            className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-indigo-500"
-          />
+      <div className="bg-white rounded-2xl border border-slate-200 p-3 space-y-3 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold text-slate-600">
+            <span>
+              {isAr ? 'الأقسام:' : 'Depts:'}{' '}
+              <strong className="font-mono text-slate-900">{departments.length}</strong>
+            </span>
+            <span>•</span>
+            <span>
+              {isAr ? 'الموظفين:' : 'Staff:'}{' '}
+              <strong className="font-mono text-indigo-700">{employees.filter((e) => getRecordDepartmentIds(e, departments).length > 0).length}</strong>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <FilterToggleButton
+              isOpen={isFiltersOpen}
+              onClick={() => setIsFiltersOpen((prev) => !prev)}
+              activeCount={searchTerm.trim() ? 1 : 0}
+              isAr={isAr}
+              size="sm"
+            />
+            {canCreate && missingDefaultsCount > 0 && (
+              <button
+                type="button"
+                disabled={isSeeding}
+                onClick={handleSeedDefaults}
+                className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                <span>
+                  {isSeeding
+                    ? (isAr ? 'جاري الإنشاء...' : 'Seeding...')
+                    : isAr
+                    ? `الأقسام الافتراضية (${missingDefaultsCount})`
+                    : `Seed Defaults (${missingDefaultsCount})`}
+                </span>
+              </button>
+            )}
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isAr ? 'إضافة قسم' : 'Add Department'}</span>
+              </button>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 text-xs font-bold text-slate-600">
-          <span>
-            {isAr ? 'الأقسام:' : 'Depts:'}{' '}
-            <strong className="font-mono text-slate-900">{departments.length}</strong>
-          </span>
-          <span>•</span>
-          <span>
-            {isAr ? 'الموظفين:' : 'Staff:'}{' '}
-            <strong className="font-mono text-indigo-700">{employees.filter((e) => getRecordDepartmentIds(e, departments).length > 0).length}</strong>
-          </span>
-          {canCreate && missingDefaultsCount > 0 && (
-            <button
-              type="button"
-              disabled={isSeeding}
-              onClick={handleSeedDefaults}
-              className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              <span>
-                {isSeeding
-                  ? (isAr ? 'جاري الإنشاء...' : 'Seeding...')
-                  : isAr
-                  ? `الأقسام الافتراضية (${missingDefaultsCount})`
-                  : `Seed Defaults (${missingDefaultsCount})`}
-              </span>
-            </button>
-          )}
-          {canCreate && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isAr ? 'إضافة قسم' : 'Add Department'}</span>
-            </button>
-          )}
-        </div>
+
+        {isFiltersOpen && (
+          <div className="pt-2 border-t border-slate-100">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'ابحث باسم القسم أو الكود...' : 'Search by department name or code...'}
+                className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-200 rounded-xl outline-none focus:border-indigo-500 bg-slate-50/50 focus:bg-white"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Departments Grid */}
@@ -360,26 +380,29 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(dept)}
-                            className="p-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 transition cursor-pointer"
-                            title={isAr ? 'تعديل القسم' : 'Edit Department'}
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteDepartment(dept)}
-                            className="p-1.5 rounded-xl bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-500 hover:text-rose-600 transition cursor-pointer"
-                            title={isAr ? 'حذف القسم' : 'Delete Department'}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <RowActionMenu
+                          isAr={isAr}
+                          size="xs"
+                          items={[
+                            {
+                              key: 'edit',
+                              label: isAr ? 'تعديل القسم' : 'Edit Department',
+                              icon: Edit2,
+                              tone: 'info',
+                              hidden: !canEdit,
+                              onClick: () => openEditModal(dept),
+                            },
+                            {
+                              key: 'delete',
+                              label: isAr ? 'حذف القسم' : 'Delete Department',
+                              icon: Trash2,
+                              tone: 'danger',
+                              dividerBefore: true,
+                              hidden: !canDelete,
+                              onClick: () => handleDeleteDepartment(dept),
+                            },
+                          ]}
+                        />
                       </div>
                     </div>
 
@@ -398,21 +421,21 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
                     <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100 text-center">
                       <div className="p-1.5 rounded-xl bg-slate-50 border border-slate-100">
                         <div className="font-mono text-sm font-black text-slate-900">{st.total}</div>
-                        <div className="text-[9px] font-bold text-slate-500 flex items-center justify-center gap-0.5">
+                        <div className="text-[10px] font-bold text-slate-500 flex items-center justify-center gap-0.5">
                           <Users className="w-2.5 h-2.5" />
                           <span>{isAr ? 'إجمالي' : 'Total'}</span>
                         </div>
                       </div>
                       <div className="p-1.5 rounded-xl bg-emerald-50/70 border border-emerald-100">
                         <div className="font-mono text-sm font-black text-emerald-800">{st.systemUsers}</div>
-                        <div className="text-[9px] font-bold text-emerald-700 flex items-center justify-center gap-0.5">
+                        <div className="text-[10px] font-bold text-emerald-700 flex items-center justify-center gap-0.5">
                           <UserCheck className="w-2.5 h-2.5" />
                           <span>{isAr ? 'مستخدم نظام' : 'Sys Users'}</span>
                         </div>
                       </div>
                       <div className="p-1.5 rounded-xl bg-amber-50/70 border border-amber-100">
                         <div className="font-mono text-sm font-black text-amber-800">{st.nonSystemWorkers}</div>
-                        <div className="text-[9px] font-bold text-amber-700 flex items-center justify-center gap-0.5">
+                        <div className="text-[10px] font-bold text-amber-700 flex items-center justify-center gap-0.5">
                           <HardHat className="w-2.5 h-2.5" />
                           <span>{isAr ? 'عمالة' : 'Workers'}</span>
                         </div>
@@ -442,6 +465,8 @@ export default function DepartmentsMaster({ currentUser = {}, permissions = null
       {/* Create / Edit Department Modal */}
       {isModalOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !isSaving && setIsModalOpen(false)}
         >

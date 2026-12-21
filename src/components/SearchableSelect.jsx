@@ -34,7 +34,8 @@ export default function SearchableSelect({
   emptyText,
   required = false,
   onCreateNew = null,
-  createLabel = ''
+  createLabel = '',
+  allowWrap = false
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -208,6 +209,7 @@ export default function SearchableSelect({
       {/* Main Trigger Button */}
       <div
         onClick={() => !disabled && setIsOpen(!isOpen)}
+        title={selectedOption ? `${selectedOption.sublabel ? `[${selectedOption.sublabel}] ` : ''}${selectedOption.label}` : placeholder}
         className={`w-full min-h-[34px] px-2.5 py-1.5 border rounded-xl flex items-center justify-between gap-2 text-xs transition cursor-pointer ${
           disabled
             ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
@@ -216,9 +218,9 @@ export default function SearchableSelect({
             : 'bg-white border-slate-300 hover:border-slate-400'
         }`}
       >
-        <div className="flex-1 min-w-0 truncate font-medium text-start">
+        <div className={`flex-1 min-w-0 font-medium text-start ${allowWrap ? '' : 'truncate'}`}>
           {selectedOption ? (
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className={`flex items-center gap-1.5 min-w-0 ${allowWrap ? 'flex-wrap leading-snug' : ''}`}>
               {(() => {
                 const iconEl = renderOptionIcon(selectedOption.icon, 'w-3.5 h-3.5 shrink-0');
                 if (!iconEl) return null;
@@ -244,7 +246,7 @@ export default function SearchableSelect({
                   [{selectedOption.sublabel}]
                 </span>
               )}
-              <span className="font-bold text-slate-900 truncate">
+              <span className={`font-bold text-slate-900 ${allowWrap ? 'break-words whitespace-normal' : 'truncate'}`}>
                 {selectedOption.label}
               </span>
               {selectedOption.isLinked && (

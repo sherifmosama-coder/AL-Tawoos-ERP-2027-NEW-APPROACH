@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { getNextSequentialId } from '../../utils/sequentialId';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -47,8 +48,8 @@ export function ManualDeductionModal({
     usableAfterDate: todayStr,
     baseAmount: '',
     taxMode: 'pre_vat',
-    customVatRate: 14,
-    customWhtRate: 1,
+    customVatRate: '',
+    customWhtRate: '',
     requiresEtaInvoice: false,
     notes: ''
   });
@@ -67,15 +68,21 @@ export function ManualDeductionModal({
         usableAfterDate: normalizeDateStr(editingDeduction.usableAfterDate) || todayStr,
         baseAmount: editingDeduction.baseAmount !== undefined ? String(editingDeduction.baseAmount) : '',
         taxMode: editingDeduction.taxMode || 'pre_vat',
-        customVatRate: Number(editingDeduction.customVatRate ?? 14),
-        customWhtRate: Number(editingDeduction.customWhtRate ?? 1),
+        customVatRate:
+          editingDeduction.customVatRate !== undefined && editingDeduction.customVatRate !== null && Number(editingDeduction.customVatRate) !== 0
+            ? String(editingDeduction.customVatRate)
+            : '',
+        customWhtRate:
+          editingDeduction.customWhtRate !== undefined && editingDeduction.customWhtRate !== null && Number(editingDeduction.customWhtRate) !== 0
+            ? String(editingDeduction.customWhtRate)
+            : '',
         requiresEtaInvoice: Boolean(editingDeduction.etaInvoice?.required),
         notes: editingDeduction.notes || ''
       });
     } else {
-      const nextNum = (existingDeductions || []).filter((d) => d.sourceType === 'manual').length + 1;
+      const manualDeds = (existingDeductions || []).filter((d) => d.sourceType === 'manual');
       setForm({
-        voucherCode: `X-MAN-${String(nextNum).padStart(3, '0')}`,
+        voucherCode: getNextSequentialId(manualDeds, { prefix: 'X-MAN-', field: ['voucherCode', 'code', 'id'], pad: 3 }),
         clientId: '',
         clientName: '',
         brandLine: 'tawoos',
@@ -83,8 +90,8 @@ export function ManualDeductionModal({
         usableAfterDate: todayStr,
         baseAmount: '',
         taxMode: 'pre_vat',
-        customVatRate: 14,
-        customWhtRate: 1,
+        customVatRate: '',
+        customWhtRate: '',
         requiresEtaInvoice: false,
         notes: ''
       });
@@ -197,7 +204,7 @@ export function ManualDeductionModal({
   if (!isOpen) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-violet-50/80 via-white to-slate-50 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -304,6 +311,7 @@ export function ManualDeductionModal({
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   value={form.baseAmount}
                   onChange={(e) => setForm((p) => ({ ...p, baseAmount: e.target.value }))}
@@ -337,10 +345,12 @@ export function ManualDeductionModal({
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">VAT %</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.1"
                     value={form.customVatRate}
                     onChange={(e) => setForm((p) => ({ ...p, customVatRate: e.target.value }))}
+                    placeholder="14"
                     className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl"
                   />
                 </div>
@@ -348,10 +358,12 @@ export function ManualDeductionModal({
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">WHT %</label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     step="0.1"
                     value={form.customWhtRate}
                     onChange={(e) => setForm((p) => ({ ...p, customWhtRate: e.target.value }))}
+                    placeholder="1"
                     className="w-full px-3 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl"
                   />
                 </div>
@@ -439,8 +451,8 @@ export function DeductionSettlementModal({
       date: todayStr,
       collectionRef: '',
       invoiceRefs: '',
-      appliedAmount: rem !== 0 ? String(rem) : '',
-      actualDeducted: rem !== 0 ? String(rem) : '',
+      appliedAmount: '',
+      actualDeducted: '',
       notes: ''
     });
   }, [isOpen, voucher, todayStr]);
@@ -498,7 +510,7 @@ export function DeductionSettlementModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-emerald-50/80 via-white to-slate-50 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -585,9 +597,11 @@ export function DeductionSettlementModal({
                 <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'المعتمد من البند (بقيمة)' : 'Expected Applied'}</label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   value={newEntry.appliedAmount}
                   onChange={(e) => setNewEntry((p) => ({ ...p, appliedAmount: e.target.value }))}
+                  placeholder={remaining !== 0 ? String(remaining) : '0.00'}
                   className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
                 />
               </div>
@@ -595,9 +609,11 @@ export function DeductionSettlementModal({
                 <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'المخصوم فعلياً من العميل' : 'Actual Deducted'}</label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   value={newEntry.actualDeducted}
                   onChange={(e) => setNewEntry((p) => ({ ...p, actualDeducted: e.target.value }))}
+                  placeholder={remaining !== 0 ? String(remaining) : '0.00'}
                   className="w-full px-2.5 py-1.5 text-xs font-mono font-bold bg-white border border-slate-300 rounded-lg"
                 />
               </div>
@@ -767,7 +783,7 @@ export function DeductionEtaInvoiceModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden flex flex-col">
         <div className="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-sky-50/80 via-white to-slate-50 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -862,9 +878,11 @@ export function DeductionEtaInvoiceModal({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 value={eta.etaTotalAmount}
                 onChange={(e) => setEta((p) => ({ ...p, etaTotalAmount: e.target.value }))}
+                placeholder={expected !== 0 ? String(expected) : '0.00'}
                 className="w-full px-3 py-2 text-xs font-mono font-bold bg-white border border-slate-300 rounded-xl"
               />
             </div>

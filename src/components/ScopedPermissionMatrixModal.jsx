@@ -22,6 +22,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
+import { useNotification } from '../context/NotificationContext';
 
 export default function ScopedPermissionMatrixModal({
   isOpen,
@@ -35,6 +36,7 @@ export default function ScopedPermissionMatrixModal({
   usersList = [],
   departmentsList = null,
 }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -349,7 +351,7 @@ export default function ScopedPermissionMatrixModal({
       }, 900);
     } catch (err) {
       console.error('Error saving permissions matrix:', err);
-      alert(isAr ? `حدث خطأ أثناء حفظ الصلاحيات: ${err?.message || ''}` : `Error saving permissions matrix: ${err?.message || ''}`);
+      showAlert({ message: isAr ? `حدث خطأ أثناء حفظ الصلاحيات: ${err?.message || ''}` : `Error saving permissions matrix: ${err?.message || ''}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -361,7 +363,7 @@ export default function ScopedPermissionMatrixModal({
   const activeColumns = isDeptMode ? visibleDepts : visibleUsers;
 
   return (
-    <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-[9999] animate-in fade-in duration-150">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-[9999] animate-in fade-in duration-150">
       <div className="bg-white rounded-3xl max-w-6xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden space-y-3.5" dir={isAr ? 'rtl' : 'ltr'}>
         {isSaving && (
           <PeacockLoader
@@ -580,7 +582,7 @@ export default function ScopedPermissionMatrixModal({
                               <button
                                 type="button"
                                 onClick={() => handleResetUserToDept(u.id)}
-                                className="mt-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[9px] font-black inline-flex items-center gap-1 cursor-pointer"
+                                className="mt-1 px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-black inline-flex items-center gap-1 cursor-pointer"
                                 title={isAr ? 'مسح كافة التخصيصات الفردية والعودة لصلاحيات القسم' : 'Clear custom overrides and inherit from department'}
                               >
                                 <RotateCcw className="w-2.5 h-2.5" />
@@ -603,7 +605,7 @@ export default function ScopedPermissionMatrixModal({
                           <Layers className="h-4 w-4 text-emerald-600 shrink-0" />
                           <span>{isAr ? `إتاحة تبويب: ${tab.labelAr}` : `Tab: ${tab.labelEn}`}</span>
                         </div>
-                        <span className="text-[9px] font-mono text-slate-400">({tab.id})</span>
+                        <span className="text-[10px] font-mono text-slate-400">({tab.id})</span>
                       </td>
                       {activeColumns.map((col) => {
                         if (isDeptMode) {
@@ -629,7 +631,7 @@ export default function ScopedPermissionMatrixModal({
                                 onChange={() => handleToggleCell(col.id, 'modules', tab.id)}
                                 className={`h-4 w-4 rounded cursor-pointer ${info.hasUserOverride ? 'accent-amber-600 ring-2 ring-amber-400' : 'accent-emerald-600'}`}
                               />
-                              <span className={`text-[8px] font-black ${info.hasUserOverride ? 'text-amber-700' : 'text-slate-400'}`}>
+                              <span className={`text-[10px] font-black ${info.hasUserOverride ? 'text-amber-700' : 'text-slate-400'}`}>
                                 {info.hasUserOverride ? (isAr ? 'مخصّص' : 'Custom') : info.source === 'department' ? (isAr ? 'قسم' : 'Dept') : (isAr ? 'افتراضي' : 'Def')}
                               </span>
                             </div>

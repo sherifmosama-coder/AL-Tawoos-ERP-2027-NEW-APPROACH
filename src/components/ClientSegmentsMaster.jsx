@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
+import FilterToggleButton from './FilterToggleButton';
+import PeacockLoader from './PeacockLoader';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
+import { getNextSequentialId } from '../utils/sequentialId';
 import {
   collection,
   onSnapshot,
@@ -84,6 +88,7 @@ import {
   Gift,
   Target
 } from 'lucide-react';
+import { useNotification } from '../context/NotificationContext';
 
 // Mortar and Pestle icon for Apothecary, Spices & Herbs (عطارة وتوابل وأعشاب)
 export const MortarPestle = ({ size = 24, className = '', strokeWidth = 2, ...props }) => (
@@ -411,6 +416,7 @@ export const PRESET_DEFAULT_SEGMENTS = [
 ];
 
 export default function ClientSegmentsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -437,6 +443,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
   const [segments, setSegments] = useState([]);
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Modal State
@@ -520,7 +527,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
     setIconCategoryFilter('all');
     setIconSearchQuery('');
     setFormData({
-      id: `seg_${Date.now()}`,
+      id: getNextSequentialId(segments, { prefix: 'SEG-', field: 'id', pad: 2 }),
       nameAr: '',
       nameEn: '',
       color: DEFAULT_SEGMENT_COLORS[Math.floor(Math.random() * DEFAULT_SEGMENT_COLORS.length)],
@@ -590,11 +597,9 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
   const handleDeleteSegment = async (segment) => {
     const linkedCount = getLinkedClientsCount(segment.id);
     if (linkedCount > 0) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `لا يمكن حذف هذا التصنيف لوجود (${linkedCount}) عميل مرتبطين به حالياً. يرجى إعادة تعيين قطاعات هؤلاء العملاء أولاً.`
-          : `Cannot delete this segment because (${linkedCount}) client(s) are currently assigned to it.`
-      );
+          : `Cannot delete this segment because (${linkedCount}) client(s) are currently assigned to it.`, variant: 'error' });
       return;
     }
 
@@ -603,12 +608,12 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
       setDeleteConfirmSegment(null);
     } catch (err) {
       console.error('Error deleting client segment:', err);
-      alert(isAr ? 'حدث خطأ أثناء حذف التصنيف' : 'Error deleting segment');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التصنيف' : 'Error deleting segment', variant: 'error' });
     }
   };
 
   const handleSeedDefaultSegments = async () => {
-    if (!confirm(isAr ? 'هل ترغب في تثبيت التصنيفات والقطاعات الافتراضية للعملاء؟' : 'Install default client segments?')) {
+    if (!(await showConfirm({ message: isAr ? 'هل ترغب في تثبيت التصنيفات والقطاعات الافتراضية للعملاء؟' : 'Install default client segments?', variant: 'warning' }))) {
       return;
     }
 
@@ -623,7 +628,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
       }
     } catch (err) {
       console.error('Error seeding segments:', err);
-      alert(isAr ? 'فشل تثبيت التصنيفات الافتراضية' : 'Failed to seed default segments');
+      showAlert({ message: isAr ? 'فشل تثبيت التصنيفات الافتراضية' : 'Failed to seed default segments', variant: 'error' });
     } finally {
       setIsSeeding(false);
     }
@@ -642,20 +647,9 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
 
   return (
     <div className="space-y-6">
-      {/* Search, Stats & Action Ribbon */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3 flex-1">
-          <div className="relative w-full sm:w-80">
-            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث في أسماء التصنيفات...' : 'Search segment names...'}
-              className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500"
-            />
-          </div>
-
+      {/* Stats, Collapsible Search & Action Ribbon */}
+      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
           <div className="text-xs font-bold text-slate-500 flex items-center gap-2">
             <span>
               {isAr ? 'التصنيفات:' : 'Segments:'}{' '}
@@ -667,39 +661,62 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
               <strong className="text-purple-600 font-black">{clients.length}</strong>
             </span>
           </div>
-        </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2 flex-wrap shrink-0">
-          {segments.length === 0 && (
-            <button
-              onClick={handleSeedDefaultSegments}
-              disabled={isSeeding}
-              className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-md hover:from-purple-700 hover:to-indigo-700 transition cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4" />
-              {isSeeding
-                ? (isAr ? 'جاري التثبيت...' : 'Seeding...')
-                : (isAr ? 'تثبيت التصنيفات الافتراضية' : 'Install Default Segments')}
-            </button>
-          )}
+          {/* Action Buttons */}
+          <div className="flex items-center gap-2 flex-wrap shrink-0 ms-auto">
+            <FilterToggleButton
+              size="sm"
+              isOpen={isFiltersOpen}
+              onClick={() => setIsFiltersOpen((v) => !v)}
+              activeCount={searchQuery.trim() !== '' ? 1 : 0}
+              isAr={isAr}
+            />
 
-          {canCreate && (
-            <button
-              onClick={handleOpenCreateModal}
-              className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
+            {segments.length === 0 && (
+              <button
+                onClick={handleSeedDefaultSegments}
+                disabled={isSeeding}
+                className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-xl text-xs font-bold shadow-md hover:from-purple-700 hover:to-indigo-700 transition cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                {isSeeding
+                  ? (isAr ? 'جاري التثبيت...' : 'Seeding...')
+                  : (isAr ? 'تثبيت التصنيفات الافتراضية' : 'Install Default Segments')}
+              </button>
+            )}
+
+            {canCreate && (
+              <button
+                onClick={handleOpenCreateModal}
+                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>{isAr ? 'إضافة تصنيف جديد' : 'New Segment'}</span>
-            </button>
+              </button>
           )}
         </div>
+        </div>
+
+        {isFiltersOpen && (
+          <div className="pt-3 border-t border-slate-100 animate-in fade-in duration-150">
+            <div className="relative w-full sm:max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'بحث في أسماء التصنيفات...' : 'Search segment names...'}
+                className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Cards Grid */}
       {loading ? (
-        <div className="p-12 text-center text-slate-400 font-bold">
-          {isAr ? 'جاري تحميل التصنيفات...' : 'Loading segments...'}
+        <div className="p-14 text-center bg-white rounded-2xl border border-slate-200">
+          <PeacockLoader size="md" text={isAr ? 'جاري تحميل التصنيفات...' : 'Loading segments...'} />
         </div>
       ) : filteredSegments.length === 0 ? (
         <div className="bg-white rounded-2xl p-12 text-center border border-slate-200 space-y-4">
@@ -763,25 +780,30 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 opacity-90 group-hover:opacity-100 transition">
-                      {canEdit && (
-                        <button
-                          onClick={() => handleOpenEditModal(seg)}
-                          className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition"
-                          title={isAr ? 'تعديل التصنيف' : 'Edit Segment'}
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-                      )}
-                      {canDelete && (
-                        <button
-                          onClick={() => setDeleteConfirmSegment(seg)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                          title={isAr ? 'حذف التصنيف' : 'Delete Segment'}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      <RowActionMenu
+                        isAr={isAr}
+                        size="xs"
+                        items={[
+                          {
+                            key: 'edit',
+                            label: isAr ? 'تعديل التصنيف' : 'Edit Segment',
+                            icon: Edit3,
+                            tone: 'info',
+                            hidden: !canEdit,
+                            onClick: () => handleOpenEditModal(seg),
+                          },
+                          {
+                            key: 'delete',
+                            label: isAr ? 'حذف التصنيف' : 'Delete Segment',
+                            icon: Trash2,
+                            tone: 'danger',
+                            dividerBefore: true,
+                            hidden: !canDelete,
+                            onClick: () => setDeleteConfirmSegment(seg),
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
 
@@ -814,7 +836,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
 
       {/* Create / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden animate__animated animate__fadeInUp animate__faster">
             <div className="px-6 py-5 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -890,6 +912,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
                   </label>
                   <input
                     type="number"
+                    placeholder="0"
                     min="1"
                     value={formData.displayOrder}
                     onChange={(e) => setFormData({ ...formData, displayOrder: e.target.value })}
@@ -1170,7 +1193,7 @@ export default function ClientSegmentsMaster({ currentUser = {}, permissions = n
 
       {/* Delete Confirmation Modal */}
       {deleteConfirmSegment && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 space-y-4 text-center">
             <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />

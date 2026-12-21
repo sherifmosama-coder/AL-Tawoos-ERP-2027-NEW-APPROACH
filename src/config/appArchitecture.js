@@ -7,11 +7,12 @@
  * 4. Sensitive Field Privacy Masking
  * 5. Single Source of Truth (SSOT) Inventory Ledger Taxonomy
  * 6. Reusable Row-Level Collaborative Comments & Per-Message Task Engine
+ * 7. Strict Sequential ID Generation & Create Collision Guards (src/utils/sequentialId.js)
  */
 
 export const APP_ARCHITECTURE = {
-  version: "4.1.0",
-  lastUpdated: "2026-11-28",
+  version: "4.2.0",
+  lastUpdated: "2026-12-21",
   
   modules: {
     master_data: {
@@ -72,7 +73,7 @@ export const APP_ARCHITECTURE = {
             { key: "canDelete", labelAr: "حذف مورد", labelEn: "Delete Supplier" },
           ],
           fields: {
-            id: { labelAr: "كود المورد", labelEn: "Supplier ID", type: "string", required: true, sample: "SUP-101" },
+            id: { labelAr: "كود المورد", labelEn: "Supplier ID", type: "string", required: true, sample: "SUP-81" },
             name: { labelAr: "اسم الشهرة التجاري", labelEn: "Trade Name", type: "string", required: true, sample: "شركة الأهرام للبلاستيك والعبوات" },
             taxpayerLegalName: { labelAr: "اسم الممول القانوني", labelEn: "Legal Taxpayer Name", type: "string", sample: "شركة الأهرام لصناعة البلاستيك ش.م.م" },
             taxCardNumber: { labelAr: "البطاقة الضريبية", labelEn: "Tax Card ID", type: "string", isSensitive: true, sample: "123-456-789" },
@@ -372,7 +373,7 @@ export const APP_ARCHITECTURE = {
             { key: "canDelete", labelAr: "حذف سجل العامل", labelEn: "Delete Worker" },
           ],
           fields: {
-            workerNumber: { labelAr: "رقم العامل / الكود", labelEn: "Worker Number", type: "string", required: true, sample: "EMP-1042" },
+            workerNumber: { labelAr: "رقم العامل / الكود", labelEn: "Worker Number", type: "string", required: true, sample: "WRK-01" },
             nameAr: { labelAr: "اسم العامل (عربي)", labelEn: "Worker Name (Ar)", type: "string", required: true, sample: "محمود حسن علي" },
             nameEn: { labelAr: "اسم العامل (إنجليزي)", labelEn: "Worker Name (En)", type: "string", sample: "Mahmoud Hassan" },
             role: { labelAr: "المسمى الوظيفي / الدور", labelEn: "Role", type: "enum", options: ["operator", "maintenance_tech", "qc_inspector", "line_leader", "assistant", "forklift_driver"], sample: "operator" },
@@ -739,15 +740,17 @@ export const APP_ARCHITECTURE = {
         },
         fg_balances: {
           id: "fg_balances",
-          collection: "finished_products",
-          labelAr: "أرصدة مخزون المنتج التام (FG SSOT)",
-          labelEn: "FG Stock Balances",
+          collection: ["finished_products", "fg_daily_stocktakes"],
+          labelAr: "أرصدة مخزون المنتج التام (FG SSOT) والجرد اليومي",
+          labelEn: "FG Stock Balances & Daily Stocktake",
           icon: "Boxes",
-          descAr: "نظرة موحدة لحظية لأرصدة المنتج التام (بالكرتونة والوحدة الصغرى) متضمنة الرصيد الافتتاحي، الاستلامات المعتمدة، السحب التالف، صرف المبيعات، والطلبات قيد التجهيز.",
+          descAr: "نظرة موحدة لحظية لأرصدة المنتج التام (بالكرتونة والوحدة الصغرى) متضمنة الجرد اليومي ومقارنة الإقفال المتوقع واعتماد التسويات.",
           actions: [
             { key: "canViewKardex", labelAr: "عرض كارت حركة المنتج التام (FG Kardex)", labelEn: "View FG Product Kardex" },
-            { key: "canExport", labelAr: "تصدير أرصدة المنتج التام (CSV)", labelEn: "Export FG Stock CSV" },
+            { key: "canExport", labelAr: "تصدير أرصدة المنتج التام والجرد (CSV/PDF)", labelEn: "Export FG Stock & Stocktake CSV/PDF" },
             { key: "canPrint", labelAr: "طباعة كارت حركة المنتج التام", labelEn: "Print FG Kardex" },
+            { key: "canPerformDailyStocktake", labelAr: "تسجيل وتعديل الجرد اليومي للمنتج التام", labelEn: "Record & Adjust FG Daily Stocktake" },
+            { key: "canApproveDailyStocktake", labelAr: "اعتماد فروقات الجرد اليومي للمنتج التام", labelEn: "Approve FG Daily Stocktake Discrepancies" },
           ],
           fields: {
             unitCost: { labelAr: "متوسط تكلفة الوحدة التامة", labelEn: "Avg FG Unit Cost", type: "number", isSensitive: true },
@@ -801,17 +804,42 @@ export const APP_ARCHITECTURE = {
         },
         banks: {
           id: "banks",
-          collection: "corporate_banks,system_config",
+          collection: "corporate_banks,bank_transactions,bank_statements,system_config",
           labelAr: "الحسابات البنكية والشيكات",
           labelEn: "Bank Accounts & Cheques",
           icon: "Landmark",
           subtabs: [
             { id: "overview", labelAr: "دليل الحسابات والأرصدة", labelEn: "Accounts Directory Overview", isDefault: true },
+            { id: "facilities", labelAr: "القروض والتسهيلات وصناديق الاستثمار", labelEn: "Loans, Overdrafts & Funds" },
+            { id: "journal", labelAr: "سجل الحركات البنكية", labelEn: "Transactions Journal" },
+            { id: "statements", labelAr: "كشوف الحساب والتدفقات النقدية", labelEn: "Bank Statements & Forecast" },
+            { id: "cheques", labelAr: "الشيكات وطباعتها", labelEn: "Cheques & Printing" },
             { id: "configuration", labelAr: "التهيئة والإعدادات", labelEn: "Configuration" }
           ],
           actions: [
-            { key: "canView", labelAr: "معاينة الحسابات البنكية", labelEn: "View Banks" },
-            { key: "canConfigureBanks", labelAr: "تهيئة قواعد البنوك والأرصدة الافتتاحية ودفاتر الشيكات والشعارات", labelEn: "Configure Bank Rules, Opening Balances, Cheque Books & Branding" },
+            { key: "canView", labelAr: "معاينة دليل الحسابات والأرصدة البنكية", labelEn: "View Bank Accounts Directory & Balances" },
+            { key: "canReorderBankAccounts", labelAr: "إعادة ترتيب أولوية الحسابات وتحديد الحساب الرئيسي", labelEn: "Reorder Bank Account Priority & Set Main Account" },
+            { key: "canViewFacilities", labelAr: "معاينة القروض والتسهيلات وصناديق الاستثمار", labelEn: "View Loans, Overdrafts & Investment Funds" },
+            { key: "canManageFacilityPrograms", labelAr: "تعيين وتعديل برامج القروض والتسهيلات وقوالب المبادرات", labelEn: "Assign & Tune Facility Programs & Templates" },
+            { key: "canPostFacilityTransactions", labelAr: "ترحيل أقساط وفوائد القروض وعمولات التسهيلات", labelEn: "Post Loan Installments, Interest & Overdraft Charges" },
+            { key: "canManageFundNav", labelAr: "تحديث وتقييم أسعار وثائق صناديق الاستثمار (NAV / جلب ذكي)", labelEn: "Update & AI-Fetch Investment Fund Unit NAV" },
+            { key: "canViewJournal", labelAr: "معاينة سجل الحركات البنكية التفصيلي", labelEn: "View Bank Transactions Journal" },
+            { key: "canCreateBankTx", labelAr: "إضافة حركات بنكية جديدة", labelEn: "Create Bank Transactions" },
+            { key: "canEditBankTx", labelAr: "تعديل الحركات وتأكيد تاريخ الاستحقاق الفعلي", labelEn: "Edit Transactions & Confirm Value Date" },
+            { key: "canMarkRevised", labelAr: "اعتماد مراجعة الحركة البنكية (Revised Lock)", labelEn: "Toggle Revised Audit Lock" },
+            { key: "canReverseOrCancelBankTx", labelAr: "إلغاء أو عكس حركات بنكية", labelEn: "Cancel or Reverse Bank Transactions" },
+            { key: "canViewBankAudit", labelAr: "عرض سجل التعديلات التفصيلي للحركات البنكية", labelEn: "View Bank Transaction Audit Trail" },
+            { key: "canViewStatements", labelAr: "معاينة كشوف الحساب البنكية وتقويم التغطية", labelEn: "View Bank Statements & Coverage Calendar" },
+            { key: "canUploadBankStatements", labelAr: "رفع وتعديل كشوف الحساب البنكية PDF وإجراء التسوية", labelEn: "Upload & Edit Bank Statement PDFs & Reconcile" },
+            { key: "canSignOffBankStatements", labelAr: "اعتماد وإغلاق مطابقة كشف الحساب البنكي", labelEn: "Sign Off & Lock Reconciled Bank Statement Periods" },
+            { key: "canDeleteBankStatements", labelAr: "حذف كشوف الحساب البنكية المرفوعة", labelEn: "Delete Uploaded Bank Statements" },
+            { key: "canViewCheques", labelAr: "معاينة سجل الشيكات الصادرة ودفاتر الشيكات", labelEn: "View Outgoing Cheques Register & Cheque Books" },
+            { key: "canIssueCheque", labelAr: "إصدار شيكات صادرة وإدراجها في سجل الحركات", labelEn: "Issue Outgoing Cheques to Ledger" },
+            { key: "canPrintCheque", labelAr: "طباعة وإعادة طباعة أوراق الشيكات (1:1)", labelEn: "Print & Reprint Physical Cheque Leaves (1:1)" },
+            { key: "canUploadChequeCopy", labelAr: "رفع صورة الشيك المطبوع / الموقع على سجل الحركات", labelEn: "Upload Printed/Signed Cheque Copy to Ledger" },
+            { key: "canCalibrateChequeTemplates", labelAr: "معايرة وحفظ قوالب ومواضع طباعة الشيكات", labelEn: "Calibrate & Save Cheque Print Templates" },
+            { key: "canManageChequeBooks", labelAr: "إدارة دفاتر الشيكات وإلغاء / استعادة الأوراق التالفة", labelEn: "Manage Cheque Book Ranges & Void/Restore Damaged Leaves" },
+            { key: "canConfigureBanks", labelAr: "تهيئة قواعد البنوك، الأرصدة الافتتاحية، الشعارات، البنوك الأخرى، AI NAV والاستيراد", labelEn: "Configure Bank Rules, Opening Balances, Branding, Counterparties, AI NAV & Seed" },
           ],
           fields: {
             id: { labelAr: "كود الحساب البنكي", labelEn: "Bank ID", type: "string", sample: "BANK-01" },
@@ -819,11 +847,12 @@ export const APP_ARCHITECTURE = {
             accountType: { labelAr: "طبيعة الحساب", labelEn: "Account Nature", type: "enum", options: ["current", "saving", "overdraft", "investment", "loan"], sample: "current" },
             openingBalance: { labelAr: "الرصيد الافتتاحي", labelEn: "Opening Balance", type: "number", isSensitive: true, sample: 589404.38 },
             currentBalance: { labelAr: "الرصيد الدفتري الحالي", labelEn: "Current Book Balance", type: "number", isSensitive: true, sample: 589404.38 },
+            creditLimit: { labelAr: "الحد الائتماني للتسهيل / القرض", labelEn: "Facility / Loan Credit Limit", type: "number", isSensitive: true, sample: 5000000 },
           }
         },
         dues_tracking: {
           id: "dues_tracking",
-          collection: "dues_settlements,dues_batches,wht_notes",
+          collection: "dues_settlements,dues_batches,wht_notes,client_settlements",
           labelAr: "متابعة الاستحقاقات والدفعات",
           labelEn: "Dues & Installments Tracking",
           icon: "Receipt",
@@ -1190,6 +1219,27 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canRegisterAccountantReturn: true,
       canResolveReturnDiscrepancy: true,
       canConfigureBanks: true,
+      canReorderBankAccounts: true,
+      canViewFacilities: true,
+      canManageFacilityPrograms: true,
+      canPostFacilityTransactions: true,
+      canManageFundNav: true,
+      canViewJournal: true,
+      canCreateBankTx: true,
+      canEditBankTx: true,
+      canMarkRevised: true,
+      canReverseOrCancelBankTx: true,
+      canViewBankAudit: true,
+      canViewStatements: true,
+      canUploadBankStatements: true,
+      canSignOffBankStatements: true,
+      canDeleteBankStatements: true,
+      canViewCheques: true,
+      canIssueCheque: true,
+      canPrintCheque: true,
+      canUploadChequeCopy: true,
+      canCalibrateChequeTemplates: true,
+      canManageChequeBooks: true,
       canIssueInvoice: true,
       canApproveAndSubmitEta: true,
       canVoidInvoice: true,
@@ -1318,6 +1368,27 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       canRegisterAccountantReturn: false,
       canResolveReturnDiscrepancy: false,
       canConfigureBanks: false,
+      canReorderBankAccounts: false,
+      canViewFacilities: true,
+      canManageFacilityPrograms: false,
+      canPostFacilityTransactions: true,
+      canManageFundNav: true,
+      canViewJournal: true,
+      canCreateBankTx: true,
+      canEditBankTx: true,
+      canMarkRevised: false,
+      canReverseOrCancelBankTx: false,
+      canViewBankAudit: true,
+      canViewStatements: true,
+      canUploadBankStatements: true,
+      canSignOffBankStatements: false,
+      canDeleteBankStatements: false,
+      canViewCheques: true,
+      canIssueCheque: true,
+      canPrintCheque: true,
+      canUploadChequeCopy: true,
+      canCalibrateChequeTemplates: false,
+      canManageChequeBooks: false,
       canIssueInvoice: true,
       canApproveAndSubmitEta: false,
       canVoidInvoice: false,
@@ -1836,10 +1907,14 @@ export function getMasterCollectionsRegistry(architecture = APP_ARCHITECTURE) {
   const masterTabs = architecture?.modules?.master_data?.tabs || {};
   const collections = new Set([
     'users',
+    'user_overrides',
     'system_config',
     'chart_of_accounts',
     'clients',
     'client_segments',
+    'client_contracts',
+    'price_lists',
+    'pricing_strategies',
     'cash_safes',
     'corporate_banks',
     'bank_accounts',
@@ -1875,7 +1950,7 @@ export const DUES_TRACKING_ARCHITECTURE = {
   tabId: 'dues_tracking',
   module: 'finance',
   subtabs: ['suppliers', 'clients'],
-  collections: ['dues_settlements', 'dues_batches', 'wht_notes'],
+  collections: ['dues_settlements', 'dues_batches', 'wht_notes', 'client_settlements'],
   rules: {
     paymentTermsInheritance: 'Each PO, GRN (+), and RTN (-) inherits and snapshots paymentTermsSnapshot (1..4 tranches with percent %, days grace period, and baseDate: advance_payment | delivery_date | end_of_month) and whtComplianceSnapshot from Supplier Master.',
     independentReturns: 'Each RTN (Return Note) is treated independently in terms of due dates and negative netPayable tranches according to its VAT/WHT assignment, regardless of LOT/price linkedGrnId.',
@@ -2008,12 +2083,13 @@ export const CLIENT_CONTRACTS_AND_DEDUCTIONS_ARCHITECTURE = {
  * Finance Bank Accounts, 3-Date Engine, Branding & Rules Configuration Architecture
  */
 export const BANKS_AND_TREASURY_CONFIG_ARCHITECTURE = {
-  version: '1.0-phase1-accounts-config-and-branding',
-  collections: ['corporate_banks', 'system_config'],
+  version: '2.0-phase2-bank-journal-and-clearing',
+  collections: ['corporate_banks', 'bank_transactions', 'system_config'],
   configDocPath: 'system_config/bank_configuration',
   rules: {
-    ssotAccountOwnership: 'Master Data Bank Accounts Master (corporate_banks) is the canonical account SSOT supporting 5 natures (current, saving, overdraft, investment, loan), optional CPS tag on current accounts, cheque-book toggle, nature-specific limits/terms, and custom short Bank Group codes without Authorized Signatories UI. Finance Banks renders a permission-gated shortcut to Master Data.',
+    ssotAccountOwnership: 'Master Data Bank Accounts Master (corporate_banks) is the canonical account SSOT supporting 5 natures (current, saving, overdraft, investment, loan), optional CPS tag on current accounts, cheque-book toggle, nature-specific limits/terms, optional glAccountCode, and custom short Bank Group codes without Authorized Signatories UI. Finance Banks renders a permission-gated shortcut to Master Data.',
     threeDateAndFeeRulesEngine: 'bankEngine.js models 3 transaction dates (postingDate, expectedValueDate, valueDate), resolves fee formulas (none, fixed, percent with min/max cap, fixed_plus_percent) and clearing timeframes (Egypt Sun-Thu working days vs calendar days) across Transaction > Account Override > Counterparty Override > Bank Rule precedence.',
-    brandingAndCustomizableSeed: 'system_config/bank_configuration stores per-group logoDataUrl (compressed PNG/SVG <=160px) and coordinated color schemes (bankBrands), Cheque Book Serial Ranges (chequeBookRanges with overlap detection), and Counterparty Banks Directory. BankSeedImportModal supports customizable import of the 25 BANKS 25-26 accounts, 19 counterparties, 5 cheque books, and baseline bank rules.'
+    brandingAndCustomizableSeed: 'system_config/bank_configuration stores per-group logoDataUrl (compressed PNG/SVG <=160px) and coordinated color schemes (bankBrands), Cheque Book Serial Ranges (chequeBookRanges with overlap detection), and Counterparty Banks Directory. BankSeedImportModal supports customizable import of the 25 BANKS 25-26 accounts, 19 counterparties, 5 cheque books, and baseline bank rules.',
+    bankTransactionsJournalAndClearing: 'bank_transactions is strictly server-owned via me-central1 transactional callables (financePostBankTransaction, financeUpdateBankTransaction, financeToggleBankTxRevised, financeReverseBankTransaction). Only Done (valueDate confirmed) transactions mutate corporate_banks.currentBalance and post Cash-at-Bank / Facility GL (journal_entries/JE-BNK-*). Server automatically routes external cheques (cheque_in/cheque_out) entering Not Yet through 1020302/2020103 Notes Transit JE (without manual UI checkbox), while Expected acts strictly as a Non-Binding Forecast (0 GL, 0 actual balance impact, visible in Projected/Waterfall/Pending views). Fees > 0 auto-sync linked .2 Bank Charges rows (3020301); Own-Account transfers auto-sync mirrored .3 sibling rows; Cash Deposit/Withdrawal supports optional cash_safes sync without GL double-posting; Revised toggles edit locks with full before/after field diffs in auditTrail[] and audit_logs.'
   }
 };

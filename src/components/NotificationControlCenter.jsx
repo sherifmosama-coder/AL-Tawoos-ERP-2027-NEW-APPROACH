@@ -59,8 +59,10 @@ import {
   createActionRequired,
   reconcilePendingActions
 } from '../utils/notificationEngine';
+import { useNotification } from '../context/NotificationContext';
 
 export default function NotificationControlCenter({ currentUser }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -206,7 +208,7 @@ export default function NotificationControlCenter({ currentUser }) {
       setRoutingSaveSuccess(true);
       setTimeout(() => setRoutingSaveSuccess(false), 3000);
     } catch (e) {
-      alert(`Error saving event routing matrix: ${e.message}`);
+      showAlert({ message: `Error saving event routing matrix: ${e.message}`, variant: 'error' });
     } finally {
       setIsSavingRouting(false);
     }
@@ -227,7 +229,7 @@ export default function NotificationControlCenter({ currentUser }) {
       setConfigSaveSuccess(true);
       setTimeout(() => setConfigSaveSuccess(false), 3000);
     } catch (e) {
-      alert(`Error saving configuration: ${e.message}`);
+      showAlert({ message: `Error saving configuration: ${e.message}`, variant: 'error' });
     } finally {
       setIsSavingConfig(false);
     }
@@ -301,7 +303,7 @@ export default function NotificationControlCenter({ currentUser }) {
       }
     } else if (targetMode === 'direct_sub') {
       if (!customSubscriptionId.trim()) {
-        alert(isAr ? 'يرجى إدخال معرف الاشتراك (Subscription ID)' : 'Please enter a Subscription ID');
+        showAlert({ message: isAr ? 'يرجى إدخال معرف الاشتراك (Subscription ID)' : 'Please enter a Subscription ID', variant: 'warning' });
         setIsSending(false);
         return;
       }
@@ -356,9 +358,9 @@ export default function NotificationControlCenter({ currentUser }) {
         createdBy: currentUser?.id || 'admin',
         createdByName: currentUser?.name || 'Admin Tester'
       });
-      alert(isAr ? `✓ تم إنشاء الإجراء في قائمة المهام بنجاح: ${actId}` : `Action created successfully: ${actId}`);
+      showAlert({ message: isAr ? `✓ تم إنشاء الإجراء في قائمة المهام بنجاح: ${actId}` : `Action created successfully: ${actId}`, variant: 'success' });
     } catch (e) {
-      alert(`Error creating action: ${e.message}`);
+      showAlert({ message: `Error creating action: ${e.message}`, variant: 'error' });
     }
   };
 
@@ -743,7 +745,7 @@ export default function NotificationControlCenter({ currentUser }) {
                           <p className="font-extrabold text-slate-900 flex items-center gap-1.5">
                             <span>{isAr ? (user.nameAr || user.name) : user.name}</span>
                             {isCurrent && (
-                              <span className="px-1.5 py-0.2 bg-emerald-500 text-white rounded text-[9px] font-black">
+                              <span className="px-1.5 py-0.2 bg-emerald-500 text-white rounded text-[10px] font-black">
                                 {isAr ? 'أنت' : 'You'}
                               </span>
                             )}

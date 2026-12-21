@@ -16,6 +16,7 @@ import {
 } from "./auth/brandedMailer.js";
 import {
   financePostCashVoucher,
+  financeFinalizeCashDraft,
   financeApproveCashVoucher,
   financeRejectCashVoucher,
   financeReverseCashVoucher,
@@ -31,9 +32,43 @@ import {
   financeReverseJournalEntry,
 } from "./finance/journalEngine.js";
 import {
+  financePostBankTransaction,
+  financeUpdateBankTransaction,
+  financeToggleBankTxRevised,
+  financeReverseBankTransaction,
+  financeRecordChequePrint,
+  financeAttachChequeCopy,
+  financeArchivePrintedVoucher,
+  financeSignOffBankStatement,
+  financeSyncOpeningTreasuryGl,
+} from "./finance/bankTransactionsEngine.js";
+import { financePostOpeningTreasuryTab } from "./finance/openingBalancesTreasuryEngine.js";
+import { financePostOpeningPartnersTab } from "./finance/openingBalancesPartnersEngine.js";
+import { financePostOpeningBalanceSheetTab } from "./finance/openingBalancesClosingEngine.js";
+import { inventoryPostOpeningStockTab } from "./inventory/openingBalancesInventoryEngine.js";
+import {
+  financeSaveGlobalBankOrdering,
+  financePostLoanInstallment,
+  financePostOverdraftCharges,
+  financePushFacilityScheduleToLedger,
+  financeGetAiNavConfigStatus,
+  financeSaveAiNavConfig,
+  financeFetchInvestmentFundNav,
+  scheduledFetchInvestmentNavs,
+  financeApplyInvestmentNavUpdate,
+} from "./finance/facilitiesAndFundsEngine.js";
+import {
   financeReleaseDuesBatchPayment,
   financeIssueWhtNote,
+  financeAllocateSupplierPaymentsToDues,
+  financeReverseSupplierPaymentAllocation,
+  financePrepareClientCollectionVoucher,
+  financeCancelPreparedDuesVoucher,
 } from "./finance/duesSettlementEngine.js";
+import {
+  financeVerifyMasterLedgerPin,
+  financeSetMasterLedgerPin,
+} from "./finance/dualLedgerSecurityEngine.js";
 import {
   inventoryPostGoodsReceiptOrReturn,
   inventoryReverseGoodsReceipt,
@@ -47,18 +82,24 @@ import {
   inventoryPostSparePartsConsumption,
   inventoryCancelSparePartsConsumption,
   inventoryAcceptFgTransfer,
+  inventoryResolveFaultyFgReturn,
 } from "./inventory/stockControlEngine.js";
 import {
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
 } from "./inventory/productionInventoryEngine.js";
 import {
+  inventorySaveFgDailyStocktake,
+  inventoryApproveFgDailyStocktake,
+  inventoryReopenFgDailyStocktake,
+  inventoryToggleFgStocktakeUnlock,
+} from "./inventory/fgStocktakeEngine.js";
+import {
   salesConfirmTruckDispatch,
   salesRequestDispatchExceptionApproval,
   salesResolveDispatchExceptionApproval,
   salesAssignDeferredPallets,
   salesReconcilePendingDispatchStock,
-  scheduledReconcilePendingDispatchStock,
   salesSubmitReturnStep,
   salesFinalizeReturnHandshake,
   salesMintPrintDocNumber,
@@ -79,7 +120,6 @@ import {
   salesSyncEtaDocuments,
   salesVerifyEtaCodes,
   salesArchiveEtaPdf,
-  scheduledEtaSyncAndArchive,
 } from "./sales/etaIntegrationEngine.js";
 import {
   salesSyncOrderDeliveryGl,
@@ -91,10 +131,15 @@ import {
   financeReverseClientAdvanceSettlement,
 } from "./finance/clientReceivablesEngine.js";
 import {
+  financeApplyClientManyToManySettlement,
+  financeReverseClientManyToManySettlement,
+} from "./finance/clientManyToManyEngine.js";
+import {
   aggregatesRebuildAll,
-  scheduledAggregatesRollup,
 } from "./aggregates/rollupsEngine.js";
 import { systemSoftDeleteDocument } from "./shared/softDeleteEngine.js";
+import { systemGetFirebaseQuota } from "./system/quotaMonitoringEngine.js";
+import { systemExecuteFactoryReset } from "./system/factoryResetEngine.js";
 
 initializeApp();
 const db = getFirestore();
@@ -108,6 +153,7 @@ export {
   saveSmtpConfig,
   sendTestSmtpEmail,
   financePostCashVoucher,
+  financeFinalizeCashDraft,
   financeApproveCashVoucher,
   financeRejectCashVoucher,
   financeReverseCashVoucher,
@@ -119,8 +165,31 @@ export {
   financeExecuteSafeCountAudit,
   financePostManualJournalEntry,
   financeReverseJournalEntry,
+  financePostBankTransaction,
+  financeUpdateBankTransaction,
+  financeToggleBankTxRevised,
+  financeReverseBankTransaction,
+  financeRecordChequePrint,
+  financeAttachChequeCopy,
+  financeArchivePrintedVoucher,
+  financeSignOffBankStatement,
+  financeSaveGlobalBankOrdering,
+  financePostLoanInstallment,
+  financePostOverdraftCharges,
+  financePushFacilityScheduleToLedger,
+  financeGetAiNavConfigStatus,
+  financeSaveAiNavConfig,
+  financeFetchInvestmentFundNav,
+  scheduledFetchInvestmentNavs,
+  financeApplyInvestmentNavUpdate,
+  financeVerifyMasterLedgerPin,
+  financeSetMasterLedgerPin,
   financeReleaseDuesBatchPayment,
   financeIssueWhtNote,
+  financeAllocateSupplierPaymentsToDues,
+  financeReverseSupplierPaymentAllocation,
+  financePrepareClientCollectionVoucher,
+  financeCancelPreparedDuesVoucher,
   inventoryPostGoodsReceiptOrReturn,
   inventoryReverseGoodsReceipt,
   inventoryCreateStockTransfer,
@@ -131,14 +200,18 @@ export {
   inventoryPostSparePartsConsumption,
   inventoryCancelSparePartsConsumption,
   inventoryAcceptFgTransfer,
+  inventoryResolveFaultyFgReturn,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
+  inventorySaveFgDailyStocktake,
+  inventoryApproveFgDailyStocktake,
+  inventoryReopenFgDailyStocktake,
+  inventoryToggleFgStocktakeUnlock,
   salesConfirmTruckDispatch,
   salesRequestDispatchExceptionApproval,
   salesResolveDispatchExceptionApproval,
   salesAssignDeferredPallets,
   salesReconcilePendingDispatchStock,
-  scheduledReconcilePendingDispatchStock,
   salesSubmitReturnStep,
   salesFinalizeReturnHandshake,
   salesMintPrintDocNumber,
@@ -155,15 +228,22 @@ export {
   salesSyncEtaDocuments,
   salesVerifyEtaCodes,
   salesArchiveEtaPdf,
-  scheduledEtaSyncAndArchive,
   salesSyncOrderDeliveryGl,
   salesBackfillDeliveredInvoicesGl,
   financeSyncOpeningFgInventoryGl,
+  financeSyncOpeningTreasuryGl,
+  financePostOpeningTreasuryTab,
+  financePostOpeningPartnersTab,
+  financePostOpeningBalanceSheetTab,
+  inventoryPostOpeningStockTab,
   financeApplyClientAdvanceToInvoices,
   financeReverseClientAdvanceSettlement,
+  financeApplyClientManyToManySettlement,
+  financeReverseClientManyToManySettlement,
   aggregatesRebuildAll,
-  scheduledAggregatesRollup,
   systemSoftDeleteDocument,
+  systemGetFirebaseQuota,
+  systemExecuteFactoryReset,
 };
 
 // Note: Firestore Eventarc triggers (onDocumentCreated / onDocumentWritten) require co-located
@@ -240,7 +320,7 @@ function getCairoDateKey(ms = Date.now()) {
 
 export const scheduledSystemRestoreSnapshot = onSchedule(
   {
-    schedule: "every 15 minutes",
+    schedule: "0 0,12 * * *",
     region: "me-central1",
     timeZone: "Africa/Cairo",
     memory: "512MiB",

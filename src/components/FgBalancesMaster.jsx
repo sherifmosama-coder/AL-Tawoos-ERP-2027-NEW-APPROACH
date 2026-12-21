@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
   Search,
@@ -15,7 +15,6 @@ import {
   PackageCheck,
   Clock,
   Layers,
-  Filter,
   RotateCcw,
   Truck,
   Factory,
@@ -23,8 +22,13 @@ import {
   Lock,
   ShieldAlert,
   Calendar,
+  ClipboardCheck,
 } from 'lucide-react';
 import PeacockLoader from './PeacockLoader';
+import FgDailyStocktakePanel from './FgDailyStocktakePanel';
+import FilterToggleButton from './FilterToggleButton';
+import FolderTabs from './FolderTabs';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import { RowCommentButton } from './comments';
 import { buildFgStockMatrix } from '../utils/fgStockEngine';
 import { canAccessAction, canAccessField } from '../config/appArchitecture';
@@ -70,6 +74,11 @@ const MOVEMENT_TYPE_META = {
     labelEn: 'WH Confirmed Client Return',
     badgeClass: 'bg-teal-50 text-teal-800 border-teal-300',
   },
+  STOCKTAKE_ADJUST: {
+    labelAr: 'تسوية جرد يومي',
+    labelEn: 'Daily Stocktake Adjust',
+    badgeClass: 'bg-purple-50 text-purple-800 border-purple-300',
+  },
 };
 
 function fmtNum(n, decimals = 2) {
@@ -100,6 +109,12 @@ function TransactionEquationStrip({ item, largeUnitName, smallUnit, isAr, compac
       <span className="px-1.5 py-0.5 rounded bg-indigo-50 font-mono font-bold text-indigo-800">
         {isAr ? 'صرف مبيعات:' : 'Disp:'} -{fmtNum(item.dispatchedOutLarge)}
       </span>
+      {Math.abs(Number(item.stocktakeAdjustLarge) || 0) > 0.0001 && (
+        <span className="px-1.5 py-0.5 rounded bg-purple-50 font-mono font-bold text-purple-800 border border-purple-200">
+          {isAr ? 'تسوية جرد:' : 'Adj:'}{' '}
+          {Number(item.stocktakeAdjustLarge) > 0 ? `+${fmtNum(item.stocktakeAdjustLarge)}` : fmtNum(item.stocktakeAdjustLarge)}
+        </span>
+      )}
       <span className="px-2 py-0.5 rounded bg-emerald-700 text-white font-mono font-extrabold">
         = {fmtNum(item.physicalOnHandLarge)} {largeUnitName} ({fmtNum(item.physicalOnHandSmall, 0)} {smallUnit})
       </span>
@@ -112,11 +127,48 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const isAr = i18n.language === 'ar';
 
   // RBAC Gates
+  const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
   const canExport = canAccessAction(permissions, 'fg_balances', 'canExport', currentUser);
   const canViewKardex = canAccessAction(permissions, 'fg_balances', 'canViewKardex', currentUser);
   const canPrintKardex = canAccessAction(permissions, 'fg_balances', 'canPrint', currentUser);
+  const canPerformDailyStocktake = canAccessAction(permissions, 'fg_balances', 'canPerformDailyStocktake', currentUser);
+  const canApproveDailyStocktake = Boolean(isGeneralAdmin);
   const canViewPrices = canAccessField(permissions, 'fg_balances', 'unitCost', currentUser);
   const canViewTotals = canAccessField(permissions, 'fg_balances', 'totalValue', currentUser);
+
+  const VALID_FG_SUBTABS = ['balances', 'stocktake'];
+  const [activeSubTab, setActiveSubTab] = useState(() => {
+    const params = getScopedHashParams(['fg_balances']);
+    const s = params.get('subTab');
+    if (s && VALID_FG_SUBTABS.includes(s)) return s;
+    if (params.get('stocktakeDate') || params.get('mobileStocktake')) return 'stocktake';
+    const focus = typeof window !== 'undefined' ? window.__appFocusFgBalances : null;
+    if (focus?.subTab && VALID_FG_SUBTABS.includes(focus.subTab)) return focus.subTab;
+    return 'balances';
+  }); // 'balances' | 'stocktake'
+
+  useEffect(() => {
+    const applyFocus = (detail) => {
+      if (!detail) return;
+      const targetSub = detail.subTab || (detail.stocktakeDate || detail.mobileStocktake ? 'stocktake' : '');
+      if (targetSub && VALID_FG_SUBTABS.includes(targetSub)) {
+        setActiveSubTab(targetSub);
+      }
+    };
+    const onFocusEvent = (e) => applyFocus(e?.detail);
+    window.addEventListener('app_focus_fg_balances', onFocusEvent);
+    return () => window.removeEventListener('app_focus_fg_balances', onFocusEvent);
+  }, []);
+
+  useEffect(() => {
+    syncTabHashParams(['fg_balances'], 'production', (params) => {
+      params.set('subTab', activeSubTab);
+      if (activeSubTab !== 'stocktake') {
+        params.delete('stocktakeDate');
+        params.delete('mobileStocktake');
+      }
+    });
+  }, [activeSubTab]);
 
   // Firestore Collections State
   const [finishedProducts, setFinishedProducts] = useState([]);
@@ -126,9 +178,12 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
   const [faultyReturns, setFaultyReturns] = useState([]);
   const [salesOrders, setSalesOrders] = useState([]);
   const [truckDispatches, setTruckDispatches] = useState([]);
+  const [fgStocktakes, setFgStocktakes] = useState([]);
+  const [companyProfile, setCompanyProfile] = useState({});
   const [loading, setLoading] = useState(true);
 
   // Filters & Period State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [lineFilter, setLineFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
@@ -146,6 +201,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
 
   // Kardex Modal State
   const [kardexSkuCode, setKardexSkuCode] = useState(null);
+  const [isKardexFiltersOpen, setIsKardexFiltersOpen] = useState(false);
   const [kardexTypeFilter, setKardexTypeFilter] = useState('all');
   const [kardexOptionFilter, setKardexOptionFilter] = useState('all');
   const [kardexStartDate, setKardexStartDate] = useState('');
@@ -195,6 +251,14 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       setTruckDispatches(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
+    const unsubStocktakes = onSnapshot(collection(db, 'fg_daily_stocktakes'), (snap) => {
+      setFgStocktakes(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+    });
+
+    const unsubCompany = onSnapshot(doc(db, 'system_config', 'company_profile'), (snap) => {
+      if (snap.exists()) setCompanyProfile(snap.data() || {});
+    });
+
     return () => {
       mounted = false;
       unsubProducts();
@@ -204,8 +268,20 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       unsubFaulty();
       unsubOrders();
       unsubDispatches();
+      unsubStocktakes();
+      unsubCompany();
     };
   }, []);
+
+  const pendingStocktakeDiscrepancies = useMemo(
+    () =>
+      fgStocktakes.filter(
+        (s) =>
+          s.status === 'discrepancy_pending' ||
+          (s.status === 'draft' && (s.hasDiscrepancy || Number(s.discrepancyCount) > 0))
+      ).length,
+    [fgStocktakes]
+  );
 
   // Build SSOT Matrix scoped to chosen [periodStartDate, periodEndDate]
   const { skuList, skuMap, totals } = useMemo(() => {
@@ -216,10 +292,11 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       faultyReturns,
       salesOrders,
       truckDispatches,
+      fgStocktakes,
       startDate: periodStartDate,
       endDate: periodEndDate,
     });
-  }, [finishedProducts, stagedPallets, stockTransfers, faultyReturns, salesOrders, truckDispatches, periodStartDate, periodEndDate]);
+  }, [finishedProducts, stagedPallets, stockTransfers, faultyReturns, salesOrders, truckDispatches, fgStocktakes, periodStartDate, periodEndDate]);
 
   const categoryMap = useMemo(() => {
     const map = {};
@@ -486,6 +563,55 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
 
   return (
     <div className="space-y-4 pb-12" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* Folder-Style Subtab Bar + Merged Workspace Canvas */}
+      <div>
+        <div className="print:hidden">
+          <FolderTabs
+            size="md"
+            ariaLabel={isAr ? 'تبويبات أرصدة وجرد المنتج التام' : 'FG Stock Balances & Stocktake Subtabs'}
+            activeId={activeSubTab}
+            onChange={setActiveSubTab}
+            tabs={[
+              {
+                id: 'balances',
+                icon: Boxes,
+                label: isAr ? 'أرصدة مخزون المنتج التام' : 'FG Stock Balances',
+              },
+              {
+                id: 'stocktake',
+                icon: ClipboardCheck,
+                label: isAr ? 'الجرد اليومي للمنتج التام (أيام العمل)' : 'Daily Stocktake (Working Days)',
+                badge:
+                  pendingStocktakeDiscrepancies > 0 ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-rose-600 text-white">
+                      {pendingStocktakeDiscrepancies} !
+                    </span>
+                  ) : null,
+              },
+            ]}
+          />
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
+          {activeSubTab === 'stocktake' ? (
+        <FgDailyStocktakePanel
+          finishedProducts={finishedProducts}
+          categories={categories}
+          stagedPallets={stagedPallets}
+          stockTransfers={stockTransfers}
+          faultyReturns={faultyReturns}
+          salesOrders={salesOrders}
+          truckDispatches={truckDispatches}
+          fgStocktakes={fgStocktakes}
+          companyProfile={companyProfile}
+          currentUser={currentUser}
+          canPerformStocktake={canPerformDailyStocktake}
+          canApproveStocktake={canApproveDailyStocktake}
+          canExport={canExport}
+          isAr={isAr}
+        />
+      ) : (
+        <>
       {/* KPI Summary Strip (Strictly Cartons & Small Units — NO Weight / Tons) */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 print:hidden">
         <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
@@ -587,155 +713,199 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
         </div>
       </div>
 
-      {/* Filters, Period Selection & Actions Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3 print:hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="h-4 w-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'ابحث باسم المنتج التام، كود الصنف، أو خيار التعبئة...' : 'Search by product name, SKU, or option...'}
-              className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-emerald-500 outline-none"
-            />
-          </div>
+      {/* Primary Actions & Filter Toggle Ribbon */}
+      {(() => {
+        const balancesFilterCount = [
+          searchTerm.trim() !== '',
+          lineFilter !== 'all',
+          brandFilter !== 'all',
+          healthFilter !== 'all',
+          showInactive,
+          Boolean(periodStartDate || periodEndDate),
+        ].filter(Boolean).length;
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={lineFilter}
-              onChange={(e) => setLineFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
-            >
-              <option value="all">{isAr ? 'كل خطوط الإنتاج' : 'All Production Lines'}</option>
-              {categories.map((cat) => (
-                <option key={cat.key || cat.id} value={cat.key || cat.id}>
-                  {isAr ? cat.nameAr : cat.nameEn || cat.nameAr}
-                </option>
-              ))}
-            </select>
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {hasPeriodFilter && (
+                  <span className="text-[11px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-lg">
+                    {isAr
+                      ? `فترة: ${periodStartDate || 'البداية'} ← ${periodEndDate || 'الآن'}`
+                      : `Period: ${periodStartDate || 'start'} → ${periodEndDate || 'now'}`}
+                  </span>
+                )}
+                {balancesFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setLineFilter('all');
+                      setBrandFilter('all');
+                      setHealthFilter('all');
+                      setShowInactive(false);
+                      applyPeriodPreset('all');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
 
-            <select
-              value={brandFilter}
-              onChange={(e) => setBrandFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
-            >
-              <option value="all">{isAr ? 'كل العلامات التجارية' : 'All Brands'}</option>
-              <option value="own_brand">{isAr ? 'الطاووس (Own Brand)' : 'Al-Tawoos (Own Brand)'}</option>
-              <option value="private_label">{isAr ? 'تصنيع للغير (Private Label)' : 'Private Label'}</option>
-            </select>
+              <div className="flex flex-wrap items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((prev) => !prev)}
+                  activeCount={balancesFilterCount}
+                  isAr={isAr}
+                />
+                {canExport && (
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'تصدير CSV' : 'Export CSV'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
 
-            <select
-              value={healthFilter}
-              onChange={(e) => setHealthFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
-            >
-              <option value="all">{isAr ? 'كل حالات المخزون' : 'All Stock Health'}</option>
-              <option value="in_stock">{isAr ? 'متاح فقط (> 0)' : 'In Stock Only (> 0)'}</option>
-              <option value="low">{isAr ? 'وصل لحد إعادة الطلب' : 'Low Stock Alert'}</option>
-              <option value="out_or_negative">{isAr ? 'رصيد صفري أو سالب' : 'Out / Negative Stock'}</option>
-              <option value="has_preparing">{isAr ? 'عليه أوامر تجهيز (Prepare)' : 'Has Preparing Orders'}</option>
-              <option value="has_pipeline">{isAr ? 'له رصيد قيد التحويل / الصالة' : 'Has Pipeline Stock'}</option>
-            </select>
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-3 animate-in fade-in duration-150">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative flex-1 min-w-[220px]">
+                    <Search className="h-4 w-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                    <input
+                      type="text"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      placeholder={isAr ? 'ابحث باسم المنتج التام، كود الصنف، أو خيار التعبئة...' : 'Search by product name, SKU, or option...'}
+                      className="w-full ps-9 pe-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:border-blue-500 outline-none"
+                    />
+                  </div>
 
-            <label className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={showInactive}
-                onChange={(e) => setShowInactive(e.target.checked)}
-                className="rounded border-slate-300 text-emerald-600"
-              />
-              <span>{isAr ? 'إظهار المعطل الصفرية' : 'Show Zero Inactive'}</span>
-            </label>
+                  <select
+                    value={lineFilter}
+                    onChange={(e) => setLineFilter(e.target.value)}
+                    className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
+                  >
+                    <option value="all">{isAr ? 'كل خطوط الإنتاج' : 'All Production Lines'}</option>
+                    {categories.map((cat) => (
+                      <option key={cat.key || cat.id} value={cat.key || cat.id}>
+                        {isAr ? cat.nameAr : cat.nameEn || cat.nameAr}
+                      </option>
+                    ))}
+                  </select>
 
-            {canExport && (
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs transition cursor-pointer"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>{isAr ? 'تصدير CSV' : 'Export CSV'}</span>
-              </button>
+                  <select
+                    value={brandFilter}
+                    onChange={(e) => setBrandFilter(e.target.value)}
+                    className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
+                  >
+                    <option value="all">{isAr ? 'كل العلامات التجارية' : 'All Brands'}</option>
+                    <option value="own_brand">{isAr ? 'الطاووس (Own Brand)' : 'Al-Tawoos (Own Brand)'}</option>
+                    <option value="private_label">{isAr ? 'تصنيع للغير (Private Label)' : 'Private Label'}</option>
+                  </select>
+
+                  <select
+                    value={healthFilter}
+                    onChange={(e) => setHealthFilter(e.target.value)}
+                    className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-white text-slate-800"
+                  >
+                    <option value="all">{isAr ? 'كل حالات المخزون' : 'All Stock Health'}</option>
+                    <option value="in_stock">{isAr ? 'متاح فقط (> 0)' : 'In Stock Only (> 0)'}</option>
+                    <option value="low">{isAr ? 'وصل لحد إعادة الطلب' : 'Low Stock Alert'}</option>
+                    <option value="out_or_negative">{isAr ? 'رصيد صفري أو سالب' : 'Out / Negative Stock'}</option>
+                    <option value="has_preparing">{isAr ? 'عليه أوامر تجهيز (Prepare)' : 'Has Preparing Orders'}</option>
+                    <option value="has_pipeline">{isAr ? 'له رصيد قيد التحويل / الصالة' : 'Has Pipeline Stock'}</option>
+                  </select>
+
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={showInactive}
+                      onChange={(e) => setShowInactive(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                    <span>{isAr ? 'إظهار المعطل الصفرية' : 'Show Zero Inactive'}</span>
+                  </label>
+                </div>
+
+                {/* Period Selection Strip */}
+                <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-700">
+                      <Calendar className="h-3.5 w-3.5 text-teal-700" />
+                      <span>{isAr ? 'فترة عرض الأرصدة والحركة:' : 'Balance Period:'}</span>
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-500">{isAr ? 'من:' : 'From:'}</span>
+                      <input
+                        type="date"
+                        value={periodStartDate}
+                        onChange={(e) => setPeriodStartDate(e.target.value)}
+                        className="px-2.5 py-1 border border-slate-300 rounded-lg bg-slate-50 font-mono text-xs font-bold text-slate-800 focus:bg-white focus:border-teal-600 outline-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-500">{isAr ? 'إلى:' : 'To:'}</span>
+                      <input
+                        type="date"
+                        value={periodEndDate}
+                        onChange={(e) => setPeriodEndDate(e.target.value)}
+                        className="px-2.5 py-1 border border-slate-300 rounded-lg bg-slate-50 font-mono text-xs font-bold text-slate-800 focus:bg-white focus:border-teal-600 outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1 ms-1">
+                      {[
+                        { id: 'all', labelAr: 'الكل (الحالي)', labelEn: 'All (Live)' },
+                        { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
+                        { id: 'last7', labelAr: 'آخر 7 أيام', labelEn: '7 Days' },
+                        { id: 'last30', labelAr: 'آخر 30 يوم', labelEn: '30 Days' },
+                        { id: 'this_month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
+                      ].map((p) => {
+                        const isActivePreset = p.id === 'all' && !hasPeriodFilter;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => applyPeriodPreset(p.id)}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                              isActivePreset
+                                ? 'bg-teal-700 text-white border-teal-700'
+                                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {isAr ? p.labelAr : p.labelEn}
+                          </button>
+                        );
+                      })}
+
+                      {hasPeriodFilter && (
+                        <button
+                          type="button"
+                          onClick={() => applyPeriodPreset('all')}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>{isAr ? 'مسح الفترة' : 'Clear'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
           </div>
-        </div>
-
-        {/* Period Selection Strip */}
-        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-700">
-              <Calendar className="h-3.5 w-3.5 text-teal-700" />
-              <span>{isAr ? 'فترة عرض الأرصدة والحركة:' : 'Balance Period:'}</span>
-            </span>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-500">{isAr ? 'من:' : 'From:'}</span>
-              <input
-                type="date"
-                value={periodStartDate}
-                onChange={(e) => setPeriodStartDate(e.target.value)}
-                className="px-2.5 py-1 border border-slate-300 rounded-lg bg-slate-50 font-mono text-xs font-bold text-slate-800 focus:bg-white focus:border-teal-600 outline-none"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-500">{isAr ? 'إلى:' : 'To:'}</span>
-              <input
-                type="date"
-                value={periodEndDate}
-                onChange={(e) => setPeriodEndDate(e.target.value)}
-                className="px-2.5 py-1 border border-slate-300 rounded-lg bg-slate-50 font-mono text-xs font-bold text-slate-800 focus:bg-white focus:border-teal-600 outline-none"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1 ms-1">
-              {[
-                { id: 'all', labelAr: 'الكل (الحالي)', labelEn: 'All (Live)' },
-                { id: 'today', labelAr: 'اليوم', labelEn: 'Today' },
-                { id: 'last7', labelAr: 'آخر 7 أيام', labelEn: '7 Days' },
-                { id: 'last30', labelAr: 'آخر 30 يوم', labelEn: '30 Days' },
-                { id: 'this_month', labelAr: 'هذا الشهر', labelEn: 'This Month' },
-              ].map((p) => {
-                const isActivePreset = p.id === 'all' && !hasPeriodFilter;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => applyPeriodPreset(p.id)}
-                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
-                      isActivePreset
-                        ? 'bg-teal-700 text-white border-teal-700'
-                        : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {isAr ? p.labelAr : p.labelEn}
-                  </button>
-                );
-              })}
-
-              {hasPeriodFilter && (
-                <button
-                  type="button"
-                  onClick={() => applyPeriodPreset('all')}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition cursor-pointer"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>{isAr ? 'مسح الفترة' : 'Clear'}</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {hasPeriodFilter && (
-            <span className="text-[11px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-lg">
-              {isAr
-                ? `يتم احتساب افتتاحي ما قبل (${periodStartDate || 'البداية'}) وصافي حركات الفترة حتى (${periodEndDate || 'الآن'})`
-                : `Period Carry-Forward Opening (< ${periodStartDate || 'start'}) + Net Activity (<= ${periodEndDate || 'now'})`}
-            </span>
-          )}
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Main FG Balances Table */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden print:hidden">
@@ -935,7 +1105,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                             </span>
                           )}
                           {sku.reorderLevel > 0 && (
-                            <div className="text-[9px] font-mono text-slate-400 mt-0.5">
+                            <div className="text-[10px] font-mono text-slate-400 mt-0.5">
                               Min: {fmtNum(sku.reorderLevel, 0)}
                             </div>
                           )}
@@ -1197,8 +1367,18 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                     <div className="font-mono font-extrabold text-slate-800 truncate flex items-center gap-1.5">
                                                       <span>{pal.palletId}</span>
                                                       {pal.isReturnPallet && (
-                                                        <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                                        <span className="px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
                                                           {isAr ? 'مرتجع' : 'RET'}
+                                                        </span>
+                                                      )}
+                                                      {pal.lotType === 'opening' && (
+                                                        <span className="px-1 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                                          OB
+                                                        </span>
+                                                      )}
+                                                      {pal.lotType === 'stocktake' && (
+                                                        <span className="px-1 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-bold">
+                                                          {isAr ? 'جرد' : 'ST'}
                                                         </span>
                                                       )}
                                                     </div>
@@ -1207,7 +1387,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                       {pal.batchRangeDisplay ? `Batch: ${pal.batchRangeDisplay}` : pal.acceptedAt || '—'}
                                                     </div>
                                                     {Number(pal.costPerLarge || 0) > 0 && (
-                                                      <div className="text-[9px] font-mono font-bold text-indigo-700">
+                                                      <div className="text-[10px] font-mono font-bold text-indigo-700">
                                                         {fmtNum(pal.costPerLarge, 2)} {isAr ? `ج.م/${sku.largeUnitName}` : `EGP/${sku.largeUnitName}`}
                                                       </div>
                                                     )}
@@ -1216,7 +1396,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
                                                     <div className={`font-extrabold ${isDepleted ? 'text-slate-400' : 'text-emerald-700'}`}>
                                                       {fmtNum(remLarge)} / {fmtNum(pal.qtyLarge)} {sku.largeUnitName}
                                                     </div>
-                                                    <div className="text-[9px] text-slate-500">
+                                                    <div className="text-[10px] text-slate-500">
                                                       {fmtNum(pal.qtySmall, 0)} {sku.smallUnit}
                                                       {Number(pal.dispatchedQtyLarge || 0) > 0 && (
                                                         <span className="ms-1 text-amber-700">
@@ -1290,6 +1470,8 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
       {/* IMAGE PREVIEW LIGHTBOX */}
       {imagePreview && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setImagePreview(null)}
         >
@@ -1323,7 +1505,7 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
 
       {/* KARDEX MOVEMENT LEDGER MODAL */}
       {kardexTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 print:static print:bg-white print:p-0">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 print:static print:bg-white print:p-0">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden print:shadow-none print:border-none print:max-h-none">
             {/* Modal Header */}
             <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 print:bg-white print:text-slate-900 print:border-b-2 print:border-slate-900">
@@ -1370,69 +1552,92 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
               </div>
             </div>
 
-            {/* Kardex Filters */}
-            <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2.5 text-xs print:hidden">
-              <div className="flex items-center gap-1.5 text-slate-600 font-bold">
-                <Filter className="h-3.5 w-3.5" />
-                <span>{isAr ? 'تصفية:' : 'Filter:'}</span>
-              </div>
+            {/* Kardex Filters Toggle & Expandable Strip */}
+            {(() => {
+              const kardexFilterCount = [
+                kardexTypeFilter !== 'all',
+                kardexOptionFilter !== 'all',
+                Boolean(kardexStartDate),
+                Boolean(kardexEndDate),
+              ].filter(Boolean).length;
+              return (
+                <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-200 space-y-2 text-xs print:hidden">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <FilterToggleButton
+                        isOpen={isKardexFiltersOpen}
+                        onClick={() => setIsKardexFiltersOpen((v) => !v)}
+                        activeCount={kardexFilterCount}
+                        isAr={isAr}
+                        size="sm"
+                      />
+                      <span className="text-[11px] font-bold text-slate-500">
+                        {isAr ? 'سجل حركات المنتج' : 'Product Movement Ledger'}
+                      </span>
+                    </div>
+                    {kardexFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setKardexTypeFilter('all');
+                          setKardexOptionFilter('all');
+                          setKardexStartDate('');
+                          setKardexEndDate('');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold transition cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>{isAr ? 'إعادة' : 'Reset'}</span>
+                      </button>
+                    )}
+                  </div>
 
-              <select
-                value={kardexTypeFilter}
-                onChange={(e) => setKardexTypeFilter(e.target.value)}
-                className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-bold text-slate-800"
-              >
-                <option value="all">{isAr ? 'كل أنواع الحركات' : 'All Movement Types'}</option>
-                {Object.entries(MOVEMENT_TYPE_META).map(([key, meta]) => (
-                  <option key={key} value={key}>
-                    {isAr ? meta.labelAr : meta.labelEn}
-                  </option>
-                ))}
-              </select>
+                  {isKardexFiltersOpen && (
+                    <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-2.5 animate-in fade-in duration-100">
+                      <select
+                        value={kardexTypeFilter}
+                        onChange={(e) => setKardexTypeFilter(e.target.value)}
+                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-bold text-slate-800"
+                      >
+                        <option value="all">{isAr ? 'كل أنواع الحركات' : 'All Movement Types'}</option>
+                        {Object.entries(MOVEMENT_TYPE_META).map(([key, meta]) => (
+                          <option key={key} value={key}>
+                            {isAr ? meta.labelAr : meta.labelEn}
+                          </option>
+                        ))}
+                      </select>
 
-              <select
-                value={kardexOptionFilter}
-                onChange={(e) => setKardexOptionFilter(e.target.value)}
-                className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-bold text-slate-800"
-              >
-                <option value="all">{isAr ? 'كل خيارات التعبئة' : 'All Options'}</option>
-                {(kardexTarget.optionsBreakdown || []).map((o) => (
-                  <option key={o.suffix} value={o.suffix}>
-                    {isAr ? o.nameAr : o.nameEn || o.nameAr} ({o.optionCode})
-                  </option>
-                ))}
-              </select>
+                      <select
+                        value={kardexOptionFilter}
+                        onChange={(e) => setKardexOptionFilter(e.target.value)}
+                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-bold text-slate-800"
+                      >
+                        <option value="all">{isAr ? 'كل خيارات التعبئة' : 'All Options'}</option>
+                        {(kardexTarget.optionsBreakdown || []).map((o) => (
+                          <option key={o.suffix} value={o.suffix}>
+                            {isAr ? o.nameAr : o.nameEn || o.nameAr} ({o.optionCode})
+                          </option>
+                        ))}
+                      </select>
 
-              <input
-                type="date"
-                value={kardexStartDate}
-                onChange={(e) => setKardexStartDate(e.target.value)}
-                className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-800"
-              />
-              <span className="text-slate-400 font-bold">→</span>
-              <input
-                type="date"
-                value={kardexEndDate}
-                onChange={(e) => setKardexEndDate(e.target.value)}
-                className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-800"
-              />
-
-              {(kardexTypeFilter !== 'all' || kardexOptionFilter !== 'all' || kardexStartDate || kardexEndDate) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setKardexTypeFilter('all');
-                    setKardexOptionFilter('all');
-                    setKardexStartDate('');
-                    setKardexEndDate('');
-                  }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold transition cursor-pointer"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  <span>{isAr ? 'إعادة' : 'Reset'}</span>
-                </button>
-              )}
-            </div>
+                      <input
+                        type="date"
+                        value={kardexStartDate}
+                        onChange={(e) => setKardexStartDate(e.target.value)}
+                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-800"
+                      />
+                      <span className="text-slate-400 font-bold">→</span>
+                      <input
+                        type="date"
+                        value={kardexEndDate}
+                        onChange={(e) => setKardexEndDate(e.target.value)}
+                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-mono font-bold text-slate-800"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Period KPI Summary */}
             <div className="px-5 py-3 bg-white border-b border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -1546,6 +1751,10 @@ export default function FgBalancesMaster({ currentUser = {}, permissions = null 
           </div>
         </div>
       )}
+        </>
+      )}
+        </div>
+      </div>
     </div>
   );
 }

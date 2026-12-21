@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
+import { getNextSequentialId } from '../utils/sequentialId';
 import {
   collection,
   onSnapshot,
@@ -38,6 +40,8 @@ import {
   UserPlus
 } from 'lucide-react';
 import { getTabConfig, hexToRgb } from '../utils/tabAppearanceConfig';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 // 14 Initial Processes from proposal spreadsheet
 export const INITIAL_SEEDED_PROCESSES = [
@@ -250,6 +254,7 @@ export const INITIAL_SEEDED_PROCESSES = [
 ];
 
 export default function ProductionProcessesMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -261,6 +266,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
   const [systemUsers, setSystemUsers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   // Modals
@@ -463,12 +469,12 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
     try {
       const code = (formData.processCode || '').trim();
       if (!code) {
-        alert(isAr ? 'يرجى إدخال كود مسار التشغيل (مثال: Proc.115)' : 'Process Code is required (e.g. Proc.115)');
+        showAlert({ message: isAr ? 'يرجى إدخال كود مسار التشغيل (مثال: Proc.115)' : 'Process Code is required (e.g. Proc.115)', variant: 'warning' });
         return;
       }
 
       if (!formData.nameAr?.trim() && !formData.nameEn?.trim()) {
-        alert(isAr ? 'يرجى إدخال اسم مسار التشغيل بالعربية أو الإنجليزية' : 'Process Name is required');
+        showAlert({ message: isAr ? 'يرجى إدخال اسم مسار التشغيل بالعربية أو الإنجليزية' : 'Process Name is required', variant: 'warning' });
         return;
       }
 
@@ -477,11 +483,9 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
         (p) => (p.processCode?.toLowerCase() === code.toLowerCase() || p.id?.toLowerCase() === code.toLowerCase()) && p.id !== formData.id
       );
       if (codeCollision) {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `كود المسار (${code}) مستخدم بالفعل في مسار "${codeCollision.nameAr || codeCollision.nameEn}". يرجى اختيار كود فريد.`
-            : `Process code (${code}) is already in use by "${codeCollision.nameEn || codeCollision.nameAr}". Please choose a unique code.`
-        );
+            : `Process code (${code}) is already in use by "${codeCollision.nameEn || codeCollision.nameAr}". Please choose a unique code.`, variant: 'warning' });
         return;
       }
 
@@ -528,7 +532,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       );
     } catch (err) {
       console.error('Error saving process:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المسار' : 'Failed to save process');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المسار' : 'Failed to save process', variant: 'error' });
     }
   };
 
@@ -537,7 +541,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
     const confirmMsg = isAr
       ? `هل أنت متأكد من حذف مسار التشغيل (${p.processCode} - ${p.nameAr})؟`
       : `Are you sure you want to delete process (${p.processCode} - ${p.nameEn || p.nameAr})?`;
-    if (window.confirm(confirmMsg)) {
+    if (await showConfirm({ message: confirmMsg, variant: 'warning' })) {
       try {
         await deleteDoc(doc(db, 'production_processes', p.id));
         showToast(isAr ? 'تم حذف مسار التشغيل' : 'Process deleted');
@@ -570,7 +574,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
     e.preventDefault();
     if (!newWorkerName.trim()) return;
     try {
-      const workerId = `EMP-${Date.now()}`;
+      const workerId = getNextSequentialId(manualWorkers, { prefix: 'EMP-', field: ['employeeCode', 'id'], minNumber: 0 });
       await setDoc(doc(db, 'employees', workerId), {
         id: workerId,
         employeeCode: workerId,
@@ -619,74 +623,83 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
 
       {/* Top Filter, Search & Action Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Search Box */}
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="h-4 w-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث بالكود أو الاسم أو الخطوة...' : 'Search code, name, step...'}
-              className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
-            />
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={(searchQuery.trim() ? 1 : 0) + (selectedCategory !== 'all' ? 1 : 0)}
+            isAr={isAr}
+            size="sm"
+          />
 
           {/* Action Buttons */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setShowWorkerDrawer(true)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl shadow-2xs hover:shadow-xs transition cursor-pointer"
-            >
-              <Users className="h-4 w-4 text-indigo-600 shrink-0" />
-              <span>{isAr ? 'طاقم العمالة والمشغلين' : 'Workers Roster'}</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-700 font-mono font-bold">
-                {combinedWorkerPool.length}
+          <button
+            type="button"
+            onClick={() => setShowWorkerDrawer(true)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl shadow-2xs hover:shadow-xs transition cursor-pointer"
+          >
+            <Users className="h-4 w-4 text-indigo-600 shrink-0" />
+            <span>{isAr ? 'طاقم العمالة والمشغلين' : 'Workers Roster'}</span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-700 font-mono font-bold">
+              {combinedWorkerPool.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenCreateProcess}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            <span>{isAr ? 'إضافة مسار تشغيل جديد' : 'New Process'}</span>
+          </button>
+        </div>
+
+        {isFiltersOpen && (
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            {/* Search Box */}
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="h-4 w-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'بحث بالكود أو الاسم أو الخطوة...' : 'Search code, name, step...'}
+                className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
+              />
+            </div>
+
+            {/* Category Chips */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-bold text-slate-400 me-1 flex items-center gap-1">
+                <span>{isAr ? 'القسم:' : 'Category:'}</span>
               </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleOpenCreateProcess}
-              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition cursor-pointer"
-            >
-              <Plus className="h-4 w-4 shrink-0" />
-              <span>{isAr ? 'إضافة مسار تشغيل جديد' : 'New Process'}</span>
-            </button>
+              {[
+                { id: 'all', labelAr: 'كافة المسارات', labelEn: 'All Processes' },
+                { id: 'vinegar', labelAr: 'الخل والعبوات العادية', labelEn: 'Vinegar & Bottles' },
+                { id: 'gallons', labelAr: 'الجوالين', labelEn: 'Gallons' },
+                { id: 'jerrycans', labelAr: 'الجراكن', labelEn: 'Jerrycans' },
+                { id: 'bundles', labelAr: 'عروض وباندل', labelEn: 'Bundles & Offers' },
+                { id: 'liquids', labelAr: 'سوائل خفيفة', labelEn: 'Light Liquids' },
+                { id: 'tahina', labelAr: 'طحينة', labelEn: 'Tahini' },
+                { id: 'rice', labelAr: 'أرز', labelEn: 'Rice' }
+              ].map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-xl transition cursor-pointer ${
+                    selectedCategory === cat.id
+                      ? 'bg-indigo-600 text-white shadow-2xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {isAr ? cat.labelAr : cat.labelEn}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-
-        {/* Category Chips */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-          <span className="text-xs font-bold text-slate-400 me-1 flex items-center gap-1">
-            <Filter className="h-3.5 w-3.5" />
-            <span>{isAr ? 'القسم:' : 'Category:'}</span>
-          </span>
-          {[
-            { id: 'all', labelAr: 'كافة المسارات', labelEn: 'All Processes' },
-            { id: 'vinegar', labelAr: 'الخل والعبوات العادية', labelEn: 'Vinegar & Bottles' },
-            { id: 'gallons', labelAr: 'الجوالين', labelEn: 'Gallons' },
-            { id: 'jerrycans', labelAr: 'الجراكن', labelEn: 'Jerrycans' },
-            { id: 'bundles', labelAr: 'عروض وباندل', labelEn: 'Bundles & Offers' },
-            { id: 'liquids', labelAr: 'سوائل خفيفة', labelEn: 'Light Liquids' },
-            { id: 'tahina', labelAr: 'طحينة', labelEn: 'Tahini' },
-            { id: 'rice', labelAr: 'أرز', labelEn: 'Rice' }
-          ].map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setSelectedCategory(cat.id)}
-              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition cursor-pointer ${
-                selectedCategory === cat.id
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {isAr ? cat.labelAr : cat.labelEn}
-            </button>
-          ))}
-        </div>
+        )}
       </div>
 
       {/* Processes Grid */}
@@ -719,31 +732,35 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                     </h4>
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleDuplicateProcess(process)}
-                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                      title={isAr ? 'نسخ / استنساخ المسار كقالب جديد' : 'Duplicate Process as New'}
-                    >
-                      <Copy className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingProcess(process)}
-                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                      title={isAr ? 'تعديل المسار والخطوات' : 'Edit process & steps'}
-                    >
-                      <Edit3 className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteProcess(process)}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                      title={isAr ? 'حذف المسار' : 'Delete process'}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <RowActionMenu
+                      isAr={isAr}
+                      size="xs"
+                      items={[
+                        {
+                          key: 'edit',
+                          label: isAr ? 'تعديل المسار والخطوات' : 'Edit Process & Steps',
+                          icon: Edit3,
+                          tone: 'primary',
+                          onClick: () => setEditingProcess(process),
+                        },
+                        {
+                          key: 'duplicate',
+                          label: isAr ? 'نسخ المسار كقالب جديد' : 'Duplicate as New',
+                          icon: Copy,
+                          tone: 'info',
+                          onClick: () => handleDuplicateProcess(process),
+                        },
+                        {
+                          key: 'delete',
+                          label: isAr ? 'حذف المسار' : 'Delete Process',
+                          icon: Trash2,
+                          tone: 'danger',
+                          dividerBefore: true,
+                          onClick: () => handleDeleteProcess(process),
+                        },
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -774,7 +791,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                       {isAr ? 'تسلسل الخطوات التنفيذية:' : 'Step Workflow Sequence:'}
                     </span>
-                    <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pr-1">
+                    <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto pe-1">
                       {steps.map((step, idx) => (
                         <span
                           key={idx}
@@ -785,9 +802,9 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                           }`}
                           title={`${step.name}: ${step.desc} (${step.mandatory ? (isAr ? 'إلزامي' : 'Mandatory') : (isAr ? 'اختياري' : 'Optional')})`}
                         >
-                          <span className="text-[9px] font-mono text-slate-400">#{step.stepNum || idx + 1}</span>
+                          <span className="text-[10px] font-mono text-slate-400">#{step.stepNum || idx + 1}</span>
                           <span>{step.name}</span>
-                          {step.mandatory && <span className="text-[8px] text-emerald-600 font-black">★</span>}
+                          {step.mandatory && <span className="text-[10px] text-emerald-600 font-black">★</span>}
                         </span>
                       ))}
                     </div>
@@ -880,7 +897,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       {/* 1. PROCESS & STEP BUILDER MODAL */}
       {/* ========================================================================= */}
       {editingProcess && (
-        <div className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[90vh] shadow-2xl flex flex-col border border-slate-200 overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
@@ -1219,7 +1236,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       {/* 2. PRODUCT COMPATIBILITY MAPPING MODAL */}
       {/* ========================================================================= */}
       {mappingProcess && (
-        <div className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[85vh] shadow-2xl flex flex-col border border-slate-200 overflow-hidden">
             {/* Header */}
             <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
@@ -1277,7 +1294,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[50vh] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[50vh] overflow-y-auto pe-1">
                 {finishedProducts.map((prod) => {
                   const isChecked = (mappingProcess.compatibleProductIds || []).includes(prod.id);
 
@@ -1347,7 +1364,7 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
       {/* 3. WORKERS ROSTER DRAWER (HR FORWARD-COMPATIBLE) */}
       {/* ========================================================================= */}
       {showWorkerDrawer && (
-        <div className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
           <div className="bg-white max-w-md w-full h-full shadow-2xl flex flex-col border-s border-slate-200">
             {/* Drawer Header */}
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">

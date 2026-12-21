@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import RowActionMenu from './RowActionMenu';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import {
   Users,
@@ -40,8 +42,10 @@ import {
   Save,
   ShieldCheck,
   MoreVertical,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Search
 } from 'lucide-react';
+import FilterToggleButton from './FilterToggleButton';
 import { collection, onSnapshot, doc, setDoc, deleteDoc } from 'firebase/firestore';
 import { db, fileToDataUrl } from '../firebase.js';
 import {
@@ -62,12 +66,14 @@ import {
   deleteCustodyAdvanceDraft,
   updateCustodyOrAdvanceRecord
 } from '../utils/cashLedgerEngine.js';
+import { sortBankAccountsGlobal, getAccountDisplayName } from '../utils/bankEngine.js';
 import AttachmentViewerModal from './AttachmentViewerModal.jsx';
 import { RowCommentButton } from './comments';
 import CustodyAcknowledgmentPrintSlip from './CustodyAcknowledgmentPrintSlip.jsx';
 import EditCustodyModal from './EditCustodyModal.jsx';
 import SearchableSelect from './SearchableSelect.jsx';
 import { highlightTargetRow } from '../utils/notificationEngine.js';
+import { useNotification } from '../context/NotificationContext';
 
 // Expense Categories for Itemized Custody Liquidation
 const CUSTODY_EXPENSE_CATEGORIES = [
@@ -116,11 +122,13 @@ export default function CustodiesAdvancesMaster({
   allSafes = [],
   currentUser
 }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [selectedAttachmentForView, setSelectedAttachmentForView] = useState(null);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   const upcomingMonths = useMemo(() => getUpcomingMonths(18), []);
@@ -138,14 +146,29 @@ export default function CustodiesAdvancesMaster({
 
   // Live Drafts Collection Subscription
   const [draftsList, setDraftsList] = useState([]);
+  const [liveCorporateBanks, setLiveCorporateBanks] = useState([]);
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'custody_advance_drafts'), (snap) => {
       const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
       list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
       setDraftsList(list);
     });
-    return () => unsub();
+    const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((b) => !b.isDeleted && b.isActive !== false);
+      setLiveCorporateBanks(sortBankAccountsGlobal(list));
+    });
+    return () => {
+      unsub();
+      unsubBanks();
+    };
   }, []);
+
+  const selectableBankAccounts = useMemo(
+    () => (liveCorporateBanks.length > 0 ? liveCorporateBanks : CORPORATE_BANK_ACCOUNTS),
+    [liveCorporateBanks]
+  );
 
   // Action feedback alert toast
   const [actionAlert, setActionAlert] = useState(null); // { type: 'success' | 'error', text: '' }
@@ -337,7 +360,10 @@ export default function CustodiesAdvancesMaster({
   });
 
   // 1. Issue Modal Resolvers
-  const isIssueBank = Boolean(issueSourceId?.startsWith('BANK-'));
+  const isIssueBank = Boolean(
+    issueSourceId?.startsWith('BANK-') ||
+      selectableBankAccounts.some((b) => b.id === issueSourceId)
+  );
   const selectedIssueSafe = useMemo(() => {
     return allSafes.find((s) => s.id === issueSourceId) || allSafes[0];
   }, [allSafes, issueSourceId]);
@@ -495,7 +521,13 @@ export default function CustodiesAdvancesMaster({
       amount: numIssueAmount,
       currency: 'EGP',
       sourceSafeId: issueSourceId,
-      sourceSafeName: allSafes.find((s) => s.id === issueSourceId)?.nameAr || CORPORATE_BANK_ACCOUNTS.find((b) => b.id === issueSourceId)?.bankNameAr || issueSourceId,
+      sourceSafeName:
+        allSafes.find((s) => s.id === issueSourceId)?.nameAr ||
+        getAccountDisplayName(
+          selectableBankAccounts.find((b) => b.id === issueSourceId) || {},
+          isAr
+        ) ||
+        issueSourceId,
       denominations: isIssueBank ? {} : issueDenoms,
       notes: issueNotes,
       date: new Date().toISOString(),
@@ -1082,7 +1114,7 @@ export default function CustodiesAdvancesMaster({
   };
 
   const handleDeleteDraft = async (draftId) => {
-    if (!window.confirm(isAr ? 'هل أنت متأكد من حذف هذه المسودة نهائياً؟' : 'Are you sure you want to delete this draft?')) {
+    if (!(await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذه المسودة نهائياً؟' : 'Are you sure you want to delete this draft?', variant: 'danger' }))) {
       return;
     }
     try {
@@ -1092,7 +1124,7 @@ export default function CustodiesAdvancesMaster({
         text: isAr ? 'تم حذف المسودة بنجاح' : 'Draft deleted successfully'
       });
     } catch (err) {
-      alert(err.message || 'Failed to delete draft');
+      showAlert({ message: err.message || 'Failed to delete draft', variant: 'error' });
     }
   };
 
@@ -1669,64 +1701,106 @@ export default function CustodiesAdvancesMaster({
       </div>
 
       {/* ========================================================================= */}
-      {/* 2. SEARCH & DEDICATED 2-TIER ACTION BUTTON STACKS                         */}
+      {/* 2. DEDICATED 2-TIER ACTION BUTTON STACKS & COLLAPSIBLE FILTERS            */}
       {/* ========================================================================= */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={isAr ? 'بحث بالاسم أو كود الموظف...' : 'Search by worker name or employee ID...'}
-          className="w-full lg:w-72 px-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-1 focus:ring-amber-500 focus:outline-none"
-        />
+      {(() => {
+        const custodiesFilterCount = [
+          searchQuery.trim() !== '',
+          activeHubTab === 'all_records' && masterRegisterTypeFilter !== 'all',
+          activeHubTab === 'all_records' && masterRegisterStatusFilter !== 'all',
+        ].filter(Boolean).length;
 
-        {/* Action Button Stacks: Custodies (Amber) & Advances (Purple) */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Custody Stack: Issue (Top) + Settle (Beneath, subtle tone) */}
-          <div className="flex flex-col gap-1.5 min-w-[170px]">
-            <button
-              type="button"
-              onClick={() => handleOpenIssue('custody_issue')}
-              className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-sm active:scale-[0.98]"
-              title={isAr ? 'صرف عهدة نقدية جديدة' : 'Issue new operational custody'}
-            >
-              <PlusCircle className="h-4 w-4" />
-              <span>{isAr ? 'صرف عهدة جديدة +' : '+ Issue Custody'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleOpenSettleCustody()}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100/90 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs active:scale-[0.98]"
-              title={isAr ? 'تسوية عهدة نقدية (رد نقدية أو تسوية بمصروفات وفواتير)' : 'Settle custody (cash return or expense bills)'}
-            >
-              <FileCheck className="h-3.5 w-3.5 text-amber-700" />
-              <span>{isAr ? 'تسوية عهدة نقدية' : 'Settle Custody'}</span>
-            </button>
-          </div>
+        return (
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              {/* Action Button Stacks: Custodies (Amber) & Advances (Purple) */}
+              <div className="flex flex-wrap items-center gap-3">
+                {/* Custody Stack: Issue (Top) + Settle (Beneath, subtle tone) */}
+                <div className="flex flex-col gap-1.5 min-w-[170px]">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenIssue('custody_issue')}
+                    className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-sm active:scale-[0.98]"
+                    title={isAr ? 'صرف عهدة نقدية جديدة' : 'Issue new operational custody'}
+                  >
+                    <PlusCircle className="h-4 w-4" />
+                    <span>{isAr ? 'صرف عهدة جديدة +' : '+ Issue Custody'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSettleCustody()}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100/90 text-amber-900 border border-amber-300 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs active:scale-[0.98]"
+                    title={isAr ? 'تسوية عهدة نقدية (رد نقدية أو تسوية بمصروفات وفواتير)' : 'Settle custody (cash return or expense bills)'}
+                  >
+                    <FileCheck className="h-3.5 w-3.5 text-amber-700" />
+                    <span>{isAr ? 'تسوية عهدة نقدية' : 'Settle Custody'}</span>
+                  </button>
+                </div>
 
-          {/* Advance Stack: Issue (Top) + Settle (Beneath, subtle tone) */}
-          <div className="flex flex-col gap-1.5 min-w-[170px]">
-            <button
-              type="button"
-              onClick={() => handleOpenIssue('salary_advance')}
-              className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-sm active:scale-[0.98]"
-              title={isAr ? 'صرف سلفة شخصية للعاملين' : 'Issue staff salary advance'}
-            >
-              <PlusCircle className="h-4 w-4" />
-              <span>{isAr ? 'صرف سلفة شخصية +' : '+ Issue Advance'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleOpenSettleAdvance()}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-50 hover:bg-purple-100/90 text-purple-900 border border-purple-300 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs active:scale-[0.98]"
-              title={isAr ? 'سداد أو جدولة تسوية سلفة (نقدي / خصم راتب / أقساط)' : 'Settle salary advance (cash / single deduction / installments)'}
-            >
-              <RotateCcw className="h-3.5 w-3.5 text-purple-700" />
-              <span>{isAr ? 'سداد / تسوية سلفة' : 'Settle Advance'}</span>
-            </button>
+                {/* Advance Stack: Issue (Top) + Settle (Beneath, subtle tone) */}
+                <div className="flex flex-col gap-1.5 min-w-[170px]">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenIssue('salary_advance')}
+                    className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-sm active:scale-[0.98]"
+                    title={isAr ? 'صرف سلفة شخصية للعاملين' : 'Issue staff salary advance'}
+                  >
+                    <PlusCircle className="h-4 w-4" />
+                    <span>{isAr ? 'صرف سلفة شخصية +' : '+ Issue Advance'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenSettleAdvance()}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-50 hover:bg-purple-100/90 text-purple-900 border border-purple-300 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs active:scale-[0.98]"
+                    title={isAr ? 'سداد أو جدولة تسوية سلفة (نقدي / خصم راتب / أقساط)' : 'Settle salary advance (cash / single deduction / installments)'}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5 text-purple-700" />
+                    <span>{isAr ? 'سداد / تسوية سلفة' : 'Settle Advance'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 ms-auto">
+                {custodiesFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setMasterRegisterTypeFilter('all');
+                      setMasterRegisterStatusFilter('all');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>{isAr ? 'ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={custodiesFilterCount}
+                  isAr={isAr}
+                />
+              </div>
+            </div>
+
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="h-3.5 w-3.5 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={isAr ? 'بحث بالاسم أو كود الموظف...' : 'Search by worker name or employee ID...'}
+                    className="w-full ps-9 pe-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* 3. SUB-TABS NAVIGATION & WORKFLOW REGISTRIES                              */}
@@ -1861,8 +1935,9 @@ export default function CustodiesAdvancesMaster({
         {/* ----------------------------------------------------------------------- */}
         {activeHubTab === 'all_records' && (
           <div className="space-y-4">
-            {/* Filter Bar & Quick Stats */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
+            {/* Total Pending Overview Strip + Collapsible Type/Status Filters */}
+            {isFiltersOpen && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs animate-in fade-in duration-150">
               <div className="flex flex-wrap items-center gap-2">
                 {/* Type Filters */}
                 <div className="flex items-center bg-slate-100 p-1 rounded-xl">
@@ -1946,6 +2021,7 @@ export default function CustodiesAdvancesMaster({
                 </span>
               </div>
             </div>
+            )}
 
             {/* Master Table */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
@@ -2017,7 +2093,7 @@ export default function CustodiesAdvancesMaster({
 
                             {/* Type Badge */}
                             <td className="py-3 px-3 text-center">
-                              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10.5px] font-bold ${
+                              <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
                                 isCustody
                                   ? 'bg-amber-100 text-amber-900 border border-amber-200'
                                   : 'bg-purple-100 text-purple-900 border border-purple-200'
@@ -2061,7 +2137,7 @@ export default function CustodiesAdvancesMaster({
                             {/* Remaining Amount */}
                             <td className="py-3 px-3 text-end font-mono font-black text-xs">
                               {isSettled ? (
-                                <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 text-[10.5px] font-bold">
+                                <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 text-[11px] font-bold">
                                   0.00 {isAr ? 'ج.م (مسوى)' : 'EGP (Settled)'}
                                 </span>
                               ) : (
@@ -2301,51 +2377,42 @@ export default function CustodiesAdvancesMaster({
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-1.5">
-                            {/* 1. Settle with expense invoices */}
-                            {hasCustody && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSettleCustody(r.workerId, 'expense_bill')}
-                                className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-[11px] font-bold border border-amber-200 transition cursor-pointer"
-                                title={isAr ? 'تسوية العهدة بمصروفات ومستندات' : 'Liquidate custody with expense bills'}
-                              >
-                                {isAr ? 'تسوية بمصروفات' : 'Settle Bills'}
-                              </button>
-                            )}
-
-                            {/* 2. Return Cash to Safe or Bank */}
-                            {hasCustody && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSettleCustody(r.workerId, 'cash_return')}
-                                className="px-2.5 py-1 bg-amber-100/70 hover:bg-amber-200/80 text-amber-950 rounded-lg text-[11px] font-bold border border-amber-300 transition cursor-pointer"
-                                title={isAr ? 'رد نقدية العهدة للخزينة أو البنك' : 'Return custody cash to vault/bank'}
-                              >
-                                {isAr ? 'رد نقدية' : 'Return Cash'}
-                              </button>
-                            )}
-
-                            {/* 3. Repay advance */}
-                            {hasAdvance && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSettleAdvance(r.workerId, 'cash')}
-                                className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-900 rounded-lg text-[11px] font-bold border border-purple-200 transition cursor-pointer"
-                                title={isAr ? 'سداد أو تسوية سلفة نقدية أو خصم راتب' : 'Settle / Repay advance'}
-                              >
-                                {isAr ? 'سداد سلفة' : 'Repay Advance'}
-                              </button>
-                            )}
-
-                            {/* 4. View Statement */}
-                            <button
-                              type="button"
-                              onClick={() => setSelectedRecord(r)}
-                              className="p-1 text-slate-400 hover:text-slate-700 rounded transition cursor-pointer"
-                              title={isAr ? 'عرض كشف حساب العهدة' : 'View Account Statement'}
-                            >
-                              <Eye className="h-4 w-4" />
-                            </button>
+                            <RowActionMenu
+                              isAr={isAr}
+                              items={[
+                                {
+                                  key: 'settle_bills',
+                                  label: isAr ? 'تسوية بمصروفات' : 'Settle Bills',
+                                  icon: Wallet,
+                                  tone: 'warning',
+                                  hidden: !hasCustody,
+                                  onClick: () => handleOpenSettleCustody(r.workerId, 'expense_bill'),
+                                },
+                                {
+                                  key: 'return_cash',
+                                  label: isAr ? 'رد نقدية' : 'Return Cash',
+                                  icon: Wallet,
+                                  tone: 'warning',
+                                  hidden: !hasCustody,
+                                  onClick: () => handleOpenSettleCustody(r.workerId, 'cash_return'),
+                                },
+                                {
+                                  key: 'repay_advance',
+                                  label: isAr ? 'سداد سلفة' : 'Repay Advance',
+                                  icon: Wallet,
+                                  tone: 'purple',
+                                  hidden: !hasAdvance,
+                                  onClick: () => handleOpenSettleAdvance(r.workerId, 'cash'),
+                                },
+                                {
+                                  key: 'statement',
+                                  label: isAr ? 'عرض كشف حساب العهدة' : 'View Account Statement',
+                                  icon: Eye,
+                                  dividerBefore: hasCustody || hasAdvance,
+                                  onClick: () => setSelectedRecord(r),
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -2444,45 +2511,44 @@ export default function CustodiesAdvancesMaster({
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-1.5">
-                            {!isSettled && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenSettleCustody(c.workerId, 'expense_bill', c.id)}
-                                  className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-900 rounded-lg text-[11px] font-bold border border-amber-200 transition cursor-pointer"
-                                  title={isAr ? 'تسوية العهدة بمصروفات ومستندات' : 'Liquidate custody with expense bills'}
-                                >
-                                  {isAr ? 'تسوية فواتير' : 'Settle Bills'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenSettleCustody(c.workerId, 'cash_return', c.id)}
-                                  className="px-2.5 py-1 bg-amber-100/70 hover:bg-amber-200/80 text-amber-950 rounded-lg text-[11px] font-bold border border-amber-300 transition cursor-pointer"
-                                  title={isAr ? 'رد نقدية للخزينة' : 'Return cash to safe'}
-                                >
-                                  {isAr ? 'رد نقدية' : 'Return Cash'}
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => setEditModal({ isOpen: true, item: c })}
-                              className="p-1 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded transition cursor-pointer"
-                              title={isAr ? 'تعديل بيانات العهدة والمستندات' : 'Edit custody details & attachments'}
-                            >
-                              <Edit className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const rec = custodyRecords.find((r) => r.workerId === c.workerId);
-                                if (rec) setSelectedRecord(rec);
-                              }}
-                              className="p-1 text-slate-400 hover:text-slate-700 rounded transition cursor-pointer"
-                              title={isAr ? 'عرض كشف الحركات' : 'View History'}
-                            >
-                              <Eye className="h-4 w-4" />
-                            </button>
+                            <RowActionMenu
+                              isAr={isAr}
+                              items={[
+                                {
+                                  key: 'settle_bills',
+                                  label: isAr ? 'تسوية فواتير' : 'Settle Bills',
+                                  icon: Wallet,
+                                  tone: 'warning',
+                                  hidden: isSettled,
+                                  onClick: () => handleOpenSettleCustody(c.workerId, 'expense_bill', c.id),
+                                },
+                                {
+                                  key: 'return_cash',
+                                  label: isAr ? 'رد نقدية' : 'Return Cash',
+                                  icon: Wallet,
+                                  tone: 'warning',
+                                  hidden: isSettled,
+                                  onClick: () => handleOpenSettleCustody(c.workerId, 'cash_return', c.id),
+                                },
+                                {
+                                  key: 'edit',
+                                  label: isAr ? 'تعديل بيانات العهدة' : 'Edit Custody',
+                                  icon: Edit,
+                                  tone: 'info',
+                                  dividerBefore: !isSettled,
+                                  onClick: () => setEditModal({ isOpen: true, item: c }),
+                                },
+                                {
+                                  key: 'history',
+                                  label: isAr ? 'عرض كشف الحركات' : 'View History',
+                                  icon: Eye,
+                                  onClick: () => {
+                                    const rec = custodyRecords.find((r) => r.workerId === c.workerId);
+                                    if (rec) setSelectedRecord(rec);
+                                  },
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -2734,36 +2800,33 @@ export default function CustodiesAdvancesMaster({
                         </td>
                         <td className="py-3 px-4 text-center">
                           <div className="flex items-center justify-center gap-1.5">
-                            {/* Resume / Finalize button */}
-                            <button
-                              type="button"
-                              onClick={() => handleResumeDraft(d)}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-xs flex items-center gap-1"
-                              title={isAr ? 'استكمال الإجراء واعتماد الصرف' : 'Resume & Finalize Disbursement'}
-                            >
-                              <Edit className="h-3 w-3" />
-                              <span>{isAr ? 'استكمال / صرف' : 'Resume'}</span>
-                            </button>
-
-                            {/* Direct Print acknowledgment */}
-                            <button
-                              type="button"
-                              onClick={() => handleDirectPrintDraft(d)}
-                              className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-lg border border-slate-200 transition cursor-pointer"
-                              title={isAr ? 'طباعة إقرار الاستلام والتعهد' : 'Print acknowledgment form'}
-                            >
-                              <Printer className="h-3.5 w-3.5" />
-                            </button>
-
-                            {/* Delete draft */}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDraft(d.id)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200 transition cursor-pointer"
-                              title={isAr ? 'حذف المسودة' : 'Delete Draft'}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            <RowActionMenu
+                              isAr={isAr}
+                              items={[
+                                {
+                                  key: 'resume',
+                                  label: isAr ? 'استكمال / صرف' : 'Resume & Finalize',
+                                  icon: Edit,
+                                  tone: 'success',
+                                  onClick: () => handleResumeDraft(d),
+                                },
+                                {
+                                  key: 'print',
+                                  label: isAr ? 'طباعة إقرار الاستلام' : 'Print Acknowledgment',
+                                  icon: Printer,
+                                  tone: 'warning',
+                                  onClick: () => handleDirectPrintDraft(d),
+                                },
+                                {
+                                  key: 'delete',
+                                  label: isAr ? 'حذف المسودة' : 'Delete Draft',
+                                  icon: Trash2,
+                                  tone: 'danger',
+                                  dividerBefore: true,
+                                  onClick: () => handleDeleteDraft(d.id),
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -2780,7 +2843,7 @@ export default function CustodiesAdvancesMaster({
       {/* 4. ISSUE MODAL (CUSTODY OR ADVANCE)                                       */}
       {/* ========================================================================= */}
       {issueModal.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className={`px-6 py-4 text-white flex items-center justify-between shrink-0 ${
               issueModal.type === 'custody_issue' ? 'bg-gradient-to-r from-amber-600 to-amber-700' : 'bg-gradient-to-r from-purple-600 to-purple-700'
@@ -2880,9 +2943,9 @@ export default function CustodiesAdvancesMaster({
                     ))}
                   </optgroup>
                   <optgroup label={isAr ? 'الحسابات البنكية المعتمدة (تحويل بنكي / شيك)' : 'Corporate Bank Accounts'}>
-                    {CORPORATE_BANK_ACCOUNTS.map((b) => (
+                    {selectableBankAccounts.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {isAr ? b.bankNameAr : b.bankNameEn} — ({b.accountNumber})
+                        {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
                       </option>
                     ))}
                   </optgroup>
@@ -2981,7 +3044,7 @@ export default function CustodiesAdvancesMaster({
                                 : 'border-slate-200 bg-white text-slate-900 focus:ring-1 focus:ring-slate-900'
                             }`}
                           />
-                          <div className="flex items-center justify-between text-[9px] text-slate-400 mt-0.5 font-mono">
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5 font-mono">
                             <span>{isNegative ? (isAr ? 'فكة مرتدة' : 'Change') : `${isAr ? 'متاح:' : 'Avail:'} ${avail}`}</span>
                             <span className={`font-bold ${isNegative ? 'text-amber-800' : 'text-slate-600'}`}>
                               {(numCount * denom).toLocaleString()}
@@ -3021,13 +3084,16 @@ export default function CustodiesAdvancesMaster({
                 <label className="block font-bold text-slate-700 mb-1">
                   {isAr ? 'المستندات المؤيدة الإضافية (طلب صرف، فواتير أولية):' : 'Additional Supporting Documents (Request form, initial quote):'}
                 </label>
-                <label className="flex items-center justify-center gap-1.5 p-3 border-2 border-dashed border-slate-300 rounded-xl hover:bg-slate-50 transition cursor-pointer">
-                  <Upload className="h-4 w-4 text-slate-400" />
-                  <span className="text-slate-600 font-bold">
-                    {isAr ? 'إرفاق صور أو ملفات PDF' : 'Attach receipt images or PDFs'}
-                  </span>
-                  <input type="file" multiple accept="image/*,application/pdf" onChange={(e) => handleFileUpload(e, setIssueAttachments)} className="hidden" />
-                </label>
+                <SplitUploadQrButton
+                  isAr={isAr}
+                  multiple
+                  accept="image/*,application/pdf"
+                  label={isAr ? 'إرفاق صور أو ملفات PDF' : 'Attach Images or PDFs'}
+                  sessionLabel={isAr ? 'مرفقات صرف العهدة' : 'Custody Issue Attachments'}
+                  currentUser={currentUser}
+                  onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } }, setIssueAttachments)}
+                  className="w-full"
+                />
                 {issueAttachments.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-2">
                     {issueAttachments.map((a, i) => (
@@ -3251,7 +3317,7 @@ export default function CustodiesAdvancesMaster({
       {/* 5. CUSTODY SETTLEMENT MODAL (تسوية عهدة: توريد نقدي أو بنود فواتير متعددة)   */}
       {/* ========================================================================= */}
       {custodySettleModal.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             {/* Header */}
             <div className="bg-gradient-to-r from-amber-600 to-amber-700 px-6 py-4 text-white flex items-center justify-between shrink-0">
@@ -3445,9 +3511,9 @@ export default function CustodiesAdvancesMaster({
                         ))}
                       </optgroup>
                       <optgroup label={isAr ? 'الحسابات البنكية المعتمدة (إيداع بنكي مباشر)' : 'Corporate Bank Accounts'}>
-                        {CORPORATE_BANK_ACCOUNTS.map((b) => (
+                        {selectableBankAccounts.map((b) => (
                           <option key={b.id} value={b.id}>
-                            {isAr ? b.bankNameAr : b.bankNameEn} — ({b.accountNumber})
+                            {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
                           </option>
                         ))}
                       </optgroup>
@@ -3547,7 +3613,7 @@ export default function CustodiesAdvancesMaster({
                                     : 'border-slate-200 bg-white text-slate-900 focus:ring-1 focus:ring-slate-900'
                                 }`}
                               />
-                              <div className="flex items-center justify-between text-[9px] text-slate-400 mt-0.5 font-mono">
+                              <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5 font-mono">
                                 <span>{isNegative ? `${isAr ? 'فكة متاحة:' : 'Avail chg:'} ${availInSafe}` : (isAr ? 'مستلم' : 'Inflow')}</span>
                                 <span className={`font-bold ${isNegative ? 'text-amber-800' : 'text-slate-600'}`}>
                                   {(numCount * denom).toLocaleString()}
@@ -3784,13 +3850,17 @@ export default function CustodiesAdvancesMaster({
                 <label className="block font-bold text-slate-700 mb-1">
                   {isAr ? 'الفواتير الضريبية وإيصالات الصرف المؤيدة:' : 'Tax Invoices & Expense Receipts:'}
                 </label>
-                <label className="flex items-center justify-center gap-1.5 p-3 border-2 border-dashed border-slate-300 rounded-xl hover:bg-slate-50 transition cursor-pointer">
-                  <Upload className="h-4 w-4 text-slate-400" />
-                  <span className="text-slate-600 font-bold">
-                    {isAr ? 'إرفاق صور وفواتير ضريبية (PNG, JPG, PDF)' : 'Attach invoice scans & receipts'}
-                  </span>
-                  <input type="file" multiple accept="image/*,application/pdf" onChange={(e) => handleFileUpload(e, setCustodySettleAttachments)} className="hidden" />
-                </label>
+                <SplitUploadQrButton
+                  isAr={isAr}
+                  variant="amber"
+                  multiple
+                  accept="image/*,application/pdf"
+                  label={isAr ? 'إرفاق صور وفواتير ضريبية' : 'Attach Invoices & Receipts'}
+                  sessionLabel={isAr ? 'فواتير تسوية العهدة' : 'Custody Settlement Invoices'}
+                  currentUser={currentUser}
+                  onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } }, setCustodySettleAttachments)}
+                  className="w-full"
+                />
                 {custodySettleAttachments.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-2">
                     {custodySettleAttachments.map((a, i) => (
@@ -3844,7 +3914,7 @@ export default function CustodiesAdvancesMaster({
       {/* 6. ADVANCE SETTLEMENT MODAL (سداد نقدي / خصم راتب شهر / تقسيط مجدول)       */}
       {/* ========================================================================= */}
       {advanceSettleModal.isOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             {/* Header */}
             <div className="bg-gradient-to-r from-purple-600 to-purple-700 px-6 py-4 text-white flex items-center justify-between shrink-0">
@@ -4061,9 +4131,9 @@ export default function CustodiesAdvancesMaster({
                         ))}
                       </optgroup>
                       <optgroup label={isAr ? 'الحسابات البنكية المعتمدة (تحويل أو إيداع بنكي)' : 'Corporate Bank Accounts'}>
-                        {CORPORATE_BANK_ACCOUNTS.map((b) => (
+                        {selectableBankAccounts.map((b) => (
                           <option key={b.id} value={b.id}>
-                            {isAr ? b.bankNameAr : b.bankNameEn} — ({b.accountNumber})
+                            {getAccountDisplayName(b, isAr)} — ({b.accountNumber || b.id})
                           </option>
                         ))}
                       </optgroup>
@@ -4163,7 +4233,7 @@ export default function CustodiesAdvancesMaster({
                                     : 'border-slate-200 bg-white text-slate-900 focus:ring-1 focus:ring-slate-900'
                                 }`}
                               />
-                              <div className="flex items-center justify-between text-[9px] text-slate-400 mt-0.5 font-mono">
+                              <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5 font-mono">
                                 <span>{isNegative ? `${isAr ? 'فكة متاحة:' : 'Avail chg:'} ${availInSafe}` : (isAr ? 'مستلم' : 'Inflow')}</span>
                                 <span className={`font-bold ${isNegative ? 'text-amber-800' : 'text-slate-600'}`}>
                                   {(numCount * denom).toLocaleString()}
@@ -4217,6 +4287,7 @@ export default function CustodiesAdvancesMaster({
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="any"
                         min="1"
                         max={advanceOutstandingBalance || undefined}
@@ -4519,7 +4590,7 @@ export default function CustodiesAdvancesMaster({
       {/* 7. STATEMENT OF CUSTODY HISTORY MODAL                                     */}
       {/* ========================================================================= */}
       {selectedRecord && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className={`bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden my-auto ${isAr ? 'text-right' : 'text-left'}`}>
             <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between shrink-0">
               <div>

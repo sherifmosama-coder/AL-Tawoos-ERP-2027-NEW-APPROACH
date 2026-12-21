@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import { db } from '../firebase';
 import {
   collection,
@@ -20,6 +22,8 @@ import {
   Phone,
   Briefcase
 } from 'lucide-react';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 const WORKER_ROLES = [
   { value: 'operator', labelAr: 'فني تشغيل ماكينات', labelEn: 'Machine Operator' },
@@ -39,6 +43,7 @@ const DEPARTMENTS = [
 ];
 
 export default function ProductionWorkersMaster({ currentUser = {}, permissions = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -46,6 +51,7 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
   const [workers, setWorkers] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingWorkerId, setEditingWorkerId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -101,7 +107,7 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
 
   // Open modal for add
   const handleOpenAdd = () => {
-    const nextId = `WRK-${Date.now().toString().slice(-6)}`;
+    const nextId = getNextSequentialId(workers, { prefix: 'WRK-', field: 'id', pad: 2 });
     setEditingWorkerId(null);
     setFormData({
       id: nextId,
@@ -136,14 +142,21 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم العامل / الفني.' : 'Please enter worker name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم العامل / الفني.' : 'Please enter worker name.', variant: 'warning' });
       return;
     }
 
-    const workerId = formData.id || `WRK-${Date.now()}`;
+    const workerId = editingWorkerId || formData.id || getNextSequentialId(workers, { prefix: 'WRK-', field: 'id', pad: 2 });
 
     setIsSaving(true);
     try {
+      if (!editingWorkerId) {
+        await assertDocDoesNotExist(db, 'production_workers', workerId, {
+          isAr,
+          labelAr: 'عامل',
+          labelEn: 'worker',
+        });
+      }
       await setDoc(
         doc(db, 'production_workers', workerId),
         {
@@ -164,7 +177,7 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
       showToast(isAr ? 'تم حفظ بيانات العامل بنجاح' : 'Worker profile saved successfully');
     } catch (err) {
       console.error('Error saving worker:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ بيانات العامل.' : 'Failed to save worker.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ بيانات العامل.' : 'Failed to save worker.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -173,17 +186,17 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
   // Delete worker
   const handleDelete = async (workerId) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'حذف العمالة مقتصر على المسؤول العام فقط.' : 'Only General Admin can remove workers.');
+      showAlert({ message: isAr ? 'حذف العمالة مقتصر على المسؤول العام فقط.' : 'Only General Admin can remove workers.', variant: 'warning' });
       return;
     }
 
-    if (window.confirm(isAr ? 'هل أنت متأكد من حذف هذا السجل نهائياً؟' : 'Permanently remove this worker?')) {
+    if (await showConfirm({ message: isAr ? 'هل أنت متأكد من حذف هذا السجل نهائياً؟' : 'Permanently remove this worker?', variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'production_workers', workerId));
         showToast(isAr ? 'تم حذف السجل بنجاح' : 'Worker removed successfully');
       } catch (err) {
         console.error('Error deleting worker:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف السجل.' : 'Failed to delete worker.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف السجل.' : 'Failed to delete worker.', variant: 'error' });
       }
     }
   };
@@ -238,41 +251,53 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
       </div>
 
       {/* Filter and Action Bar */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1 max-w-xl">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث بالاسم، الكود، أو رقم الهاتف...' : 'Search by name, ID or phone...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
-          </div>
+      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={(searchTerm.trim() ? 1 : 0) + (roleFilter !== 'all' ? 1 : 0)}
+            isAr={isAr}
+            size="sm"
+          />
 
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 font-semibold focus:outline-none cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كافة الأدوار والوظائف' : 'All Roles'}</option>
-            {WORKER_ROLES.map((r) => (
-              <option key={r.value} value={r.value}>
-                {isAr ? r.labelAr : r.labelEn}
-              </option>
-            ))}
-          </select>
+          {isGeneralAdmin && (
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'إضافة فني / عامل جديد' : 'Add Worker'}</span>
+            </button>
+          )}
         </div>
 
-        {isGeneralAdmin && (
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'إضافة فني / عامل جديد' : 'Add Worker'}</span>
-          </button>
+        {isFiltersOpen && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+              <input
+                type="text"
+                placeholder={isAr ? 'بحث بالاسم، الكود، أو رقم الهاتف...' : 'Search by name, ID or phone...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 font-semibold focus:outline-none cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كافة الأدوار والوظائف' : 'All Roles'}</option>
+              {WORKER_ROLES.map((r) => (
+                <option key={r.value} value={r.value}>
+                  {isAr ? r.labelAr : r.labelEn}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
       </div>
 
@@ -340,20 +365,26 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
                     {isGeneralAdmin && (
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            onClick={() => handleOpenEdit(w)}
-                            className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition"
-                            title={isAr ? 'تعديل' : 'Edit'}
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(w.id)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title={isAr ? 'حذف' : 'Delete'}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل' : 'Edit',
+                                icon: Edit2,
+                                tone: 'success',
+                                onClick: () => handleOpenEdit(w),
+                              },
+                              {
+                                key: 'delete',
+                                label: isAr ? 'حذف' : 'Delete',
+                                icon: Trash2,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                onClick: () => handleDelete(w.id),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     )}
@@ -367,7 +398,7 @@ export default function ProductionWorkersMaster({ currentUser = {}, permissions 
 
       {/* Add / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-extrabold text-sm text-slate-900">

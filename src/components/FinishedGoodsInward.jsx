@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
   Boxes,
@@ -16,7 +17,6 @@ import {
   Users,
   Layers,
   Search,
-  Filter,
   X,
   Eye,
   FileText,
@@ -31,7 +31,10 @@ import {
   ChevronUp,
   Package,
   ShieldAlert,
-  Activity
+  Activity,
+  Smartphone,
+  Monitor,
+  ScanLine
 } from 'lucide-react';
 import { collection, doc, getDoc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -42,6 +45,11 @@ import { useNotification } from '../context/NotificationContext';
 import BatchRangeDisplay from './BatchRangeDisplay';
 import PalletThermalPrintModal from './PalletThermalPrintModal';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
+import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
+import QrScannerModal from './QrScannerModal';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
+import { buildFgInwardMobileGateUrl } from '../utils/qrNavigationHelpers';
 import {
   completeActionRequired,
   createNotification
@@ -113,6 +121,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
   const [expandedDates, setExpandedDates] = useState({});
 
   // Filters State for the Historical Pallet Repository
+  const [isLedgerFiltersOpen, setIsLedgerFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedWarehouseFilter, setSelectedWarehouseFilter] = useState('ALL');
   const [selectedProductFilter, setSelectedProductFilter] = useState('ALL');
@@ -124,6 +133,24 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
   const [imagePreviewUrl, setImagePreviewUrl] = useState(null);
   const [intermediateRecipes, setIntermediateRecipes] = useState([]);
   const [thermalPrintItems, setThermalPrintItems] = useState(null);
+  const [isPalletScannerOpen, setIsPalletScannerOpen] = useState(false);
+  const [isMobileGateMode, setIsMobileGateMode] = useState(() => {
+    const params = getScopedHashParams(['fg_inward']);
+    const urlMob = params.get('mobileGate') || (typeof window !== 'undefined' ? window.__appFocusFgInward?.mobileGate : '');
+    if (urlMob === '1' || urlMob === 'true') return true;
+    return typeof window !== 'undefined' ? window.innerWidth < 768 : false;
+  });
+
+  const toggleMobileGateMode = (nextVal) => {
+    const resolved = typeof nextVal === 'function' ? nextVal(isMobileGateMode) : Boolean(nextVal);
+    setIsMobileGateMode(resolved);
+    syncTabHashParams(['fg_inward'], 'production', (params) => {
+      if (resolved) params.set('mobileGate', '1');
+      else params.delete('mobileGate');
+    });
+  };
+
+  const fgInwardQrUrl = useMemo(() => buildFgInwardMobileGateUrl(), []);
 
   // Subscribe to Cloud Collections
   useEffect(() => {
@@ -464,10 +491,10 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
       <button
         type="button"
         onClick={(e) => handleCopyCode(e, displayCode, idKey)}
-        className={`inline-flex items-center gap-1 px-1.5 py-0.5 bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 rounded text-[9px] font-mono border border-slate-200/80 cursor-pointer transition select-all shrink-0 max-w-full truncate ${className}`}
+        className={`inline-flex items-center gap-1 px-1.5 py-0.5 bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 rounded text-[10px] font-mono border border-slate-200/80 cursor-pointer transition select-all shrink-0 max-w-full truncate ${className}`}
         title={isAr ? `اضغط لنسخ ${label || ''}: ${displayCode}` : `Click to copy ${label || ''}: ${displayCode}`}
       >
-        {label && <span className="text-slate-400 font-sans text-[8.5px]">{label}:</span>}
+        {label && <span className="text-slate-400 font-sans text-[10px]">{label}:</span>}
         <span className="font-bold truncate max-w-[110px]">{displayCode}</span>
         {isCopied ? (
           <Check className="h-2.5 w-2.5 text-emerald-600 shrink-0" />
@@ -1131,6 +1158,23 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
     setApplyToAllInTrn(false);
   };
 
+  useEffect(() => {
+    const handleFocusFgInward = (e) => {
+      const detail = e?.detail || {};
+      if (detail.mobileGate === '1' || detail.mobileGate === 'true') {
+        setIsMobileGateMode(true);
+      }
+      if (detail.palletId) {
+        const pendingMatch = pendingInwardPallets.find((p) => (p.palletId || p.id) === detail.palletId);
+        if (pendingMatch && pendingMatch.canRespondToPallet) {
+          handleOpenResponseModal(pendingMatch);
+        }
+      }
+    };
+    window.addEventListener('app_focus_fg_inward', handleFocusFgInward);
+    return () => window.removeEventListener('app_focus_fg_inward', handleFocusFgInward);
+  }, [pendingInwardPallets]);
+
   // Direct Inward Acceptance from Response Modal (No Extra Confirmation Modal)
   const handleAcceptFromResponseModal = async (palletItem, applyToAll = false) => {
     if (!palletItem) return;
@@ -1438,7 +1482,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12 animate-in fade-in duration-150">
+    <div className="w-full space-y-6 max-w-7xl mx-auto pb-12 animate-in fade-in duration-150">
       {/* ========================================================================= */}
       {/* SECTION 1: CUSTODIAN INWARD VERIFICATION GATE (بوابة فحص واعتماد أمناء العهدة) */}
       {/* ========================================================================= */}
@@ -1464,7 +1508,54 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
               </h3>
             </div>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsPalletScannerOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition cursor-pointer shadow-2xs"
+              title={isAr ? 'مسح باركود الباليتة المطبوع لفتحها فوراً' : 'Scan printed pallet QR tag to inspect/accept immediately'}
+            >
+              <ScanLine className="h-3.5 w-3.5" />
+              <span>{isAr ? 'مسح باليتة (QR)' : 'Scan Pallet'}</span>
+            </button>
+
+            <MobileDeepLinkQrButton
+              targetUrl={fgInwardQrUrl}
+              isAr={isAr}
+              buttonLabelAr="QR بوابة الموبايل"
+              buttonLabelEn="Gate Mobile QR"
+              titleAr="امسح الكود لفتح بوابة الاستلام على الموبايل"
+              titleEn="Scan to open FG Inward Gate on your phone"
+              subtitleAr="يفتح بوابة اعتماد الباليتات وأرشيف الجوازات على الهاتف فوراً مع المزامنة اللحظية."
+              subtitleEn="Opens mobile-optimized inward receiving gate directly and syncs decisions live to desktop."
+            />
+
+            <button
+              type="button"
+              onClick={() => toggleMobileGateMode((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
+                isMobileGateMode
+                  ? 'bg-blue-50 text-blue-800 border-blue-300'
+                  : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
+              }`}
+              title={isMobileGateMode ? (isAr ? 'وضع الديسكتوب العادي' : 'Desktop Grid View') : (isAr ? 'وضع البوابة للموبايل' : 'Mobile Receiving View')}
+            >
+              {isMobileGateMode ? <Monitor className="h-3.5 w-3.5 text-blue-600" /> : <Smartphone className="h-3.5 w-3.5 text-slate-500" />}
+              <span>{isMobileGateMode ? (isAr ? 'عرض عادي' : 'Standard View') : (isAr ? 'وضع الموبايل' : 'Mobile View')}</span>
+            </button>
+          </div>
         </div>
+
+        {isMobileGateMode && (
+          <div className="px-3 py-2 rounded-2xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {isAr
+                ? 'وضع الاستلام الميداني للموبايل نشط — امسح ملصق الباليتة أو اختر البطاقة للاعتماد الفوري.'
+                : 'Mobile Dock Receiving Mode active — scan a pallet tag or tap a card to inspect & accept.'}
+            </span>
+          </div>
+        )}
 
         {pendingInwardPallets.length === 0 ? (
           <div className="p-6 text-center text-amber-900/60 bg-white/60 rounded-2xl border border-amber-200/60 space-y-1">
@@ -1474,8 +1565,8 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
             </p>
           </div>
         ) : (
-          /* Dense Responsive Grid of Mini-Cards (25% Size) */
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+          /* Dense Responsive Grid of Mini-Cards (larger touch targets in Mobile Gate mode) */
+          <div className={isMobileGateMode ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5'}>
             {pendingInwardPallets.map((item) => {
               return (
                 <div
@@ -1542,7 +1633,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                             {tanksInfo.tanks.map((t) => `${t.qaAcidity || t.concentration || 5.0}%`).join(', ')}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between text-[9px] text-cyan-700 font-medium pt-0.5 border-t border-cyan-100">
+                        <div className="flex items-center justify-between text-[10px] text-cyan-700 font-medium pt-0.5 border-t border-cyan-100">
                           <span>{isAr ? 'تانكات السائل ونتائج QA' : 'Liquid Tanks & QA'}</span>
                           <span className="text-emerald-700 font-bold bg-emerald-100/70 px-1 py-0.2 rounded flex items-center gap-0.5">
                             <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
@@ -1630,115 +1721,133 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
       {/* SECTION 2: PERMANENT HISTORICAL REPOSITORY OF RECEIVED PALLETS            */}
       {/* ========================================================================= */}
       <div className="p-4 sm:p-5 bg-white border-2 border-slate-300 rounded-3xl shadow-sm space-y-4">
-        {/* Section Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2.5 bg-indigo-50 text-indigo-700 rounded-2xl">
-              <Boxes className="h-6 w-6" />
-            </div>
-            <div>
-              <h3
-                className="font-extrabold text-base text-slate-900 flex items-center gap-2"
-                title={
-                  isAr
-                    ? 'سجل دائم مبوب حسب التاريخ ثم الصنف ثم خيار التعبئة، مع تفاصيل جواز الباليتة، الخامات المستهلكة، ومسار التشغيل وطاقم العمل.'
-                    : '3-tier historical ledger grouped by Date -> Product -> Packaging Option with complete lifetime pallet passport.'
-                }
-              >
-                <span>{isAr ? 'أرشيف جوازات البالتات المستلمة' : 'Accepted Pallets Ledger'}</span>
-                <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-900 rounded-full font-mono text-xs font-black">
-                  {filteredAcceptedPallets.length}
-                </span>
-              </h3>
-            </div>
-          </div>
-        </div>
+        {/* Section Header + Filter Toggler */}
+        {(() => {
+          const inwardFilterCount = [
+            searchQuery.trim() !== '',
+            selectedWarehouseFilter !== 'ALL',
+            selectedProductFilter !== 'ALL',
+            Boolean(dateFromFilter || dateToFilter),
+          ].filter(Boolean).length;
 
-        {/* Filter Controls Bar */}
-        <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {/* Search Input */}
-            <div className="relative">
-              <Search className="absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={isAr ? 'بحث برقم الباليتة، الصنف، أمر التشغيل...' : 'Search pallet ID, product, order...'}
-                className="w-full pr-9 pl-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
+          return (
+            <>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2.5 bg-indigo-50 text-indigo-700 rounded-2xl">
+                    <Boxes className="h-6 w-6" />
+                  </div>
+                  <div>
+                    <h3
+                      className="font-extrabold text-base text-slate-900 flex items-center gap-2"
+                      title={
+                        isAr
+                          ? 'سجل دائم مبوب حسب التاريخ ثم الصنف ثم خيار التعبئة، مع تفاصيل جواز الباليتة، الخامات المستهلكة، ومسار التشغيل وطاقم العمل.'
+                          : '3-tier historical ledger grouped by Date -> Product -> Packaging Option with complete lifetime pallet passport.'
+                      }
+                    >
+                      <span>{isAr ? 'أرشيف جوازات البالتات المستلمة' : 'Accepted Pallets Ledger'}</span>
+                      <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-900 rounded-full font-mono text-xs font-black">
+                        {filteredAcceptedPallets.length}
+                      </span>
+                    </h3>
+                  </div>
+                </div>
 
-            {/* Target Warehouse Filter */}
-            <div>
-              <select
-                value={selectedWarehouseFilter}
-                onChange={(e) => setSelectedWarehouseFilter(e.target.value)}
-                className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-indigo-500"
-              >
-                <option value="ALL">{isAr ? 'جميع مستودعات التام' : 'All FG Warehouses'}</option>
-                {finishedGoodsWhs.map((wh) => (
-                  <option key={wh.id} value={wh.id}>
-                    {isAr ? wh.nameAr : wh.nameEn || wh.nameAr}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <div className="flex items-center gap-2 ms-auto">
+                  {inwardFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSelectedWarehouseFilter('ALL');
+                        setSelectedProductFilter('ALL');
+                        setDateFromFilter('');
+                        setDateToFilter('');
+                      }}
+                      className="text-xs text-rose-600 hover:text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-xl font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                    </button>
+                  )}
+                  <FilterToggleButton
+                    size="sm"
+                    isOpen={isLedgerFiltersOpen}
+                    onClick={() => setIsLedgerFiltersOpen((v) => !v)}
+                    activeCount={inwardFilterCount}
+                    isAr={isAr}
+                  />
+                </div>
+              </div>
 
-            {/* Product Filter */}
-            <div>
-              <SearchableSelect
-                value={selectedProductFilter === 'ALL' ? '' : selectedProductFilter}
-                onChange={(val) => setSelectedProductFilter(val || 'ALL')}
-                options={finishedProducts.map((p) => ({
-                  value: p.code || p.id,
-                  label: isAr ? (p.nameAr || p.name) : (p.nameEn || p.nameAr || p.name),
-                  sublabel: p.code,
-                }))}
-                placeholder={isAr ? 'جميع الأصناف والمنتجات' : 'All Finished Products'}
-                isAr={isAr}
-              />
-            </div>
+              {/* Collapsible Filter Controls Bar */}
+              {isLedgerFiltersOpen && (
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3 animate-in fade-in duration-150">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="relative">
+                      <Search className="absolute right-3 top-2.5 h-4 w-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={isAr ? 'بحث برقم الباليتة، الصنف، أمر التشغيل...' : 'Search pallet ID, product, order...'}
+                        className="w-full pe-9 ps-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
 
-            {/* Date Range Inputs */}
-            <div className="flex items-center gap-1.5">
-              <input
-                type="date"
-                value={dateFromFilter}
-                onChange={(e) => setDateFromFilter(e.target.value)}
-                className="w-1/2 p-2 bg-white border border-slate-300 rounded-xl text-[11px] font-mono font-bold text-slate-900"
-                title={isAr ? 'من تاريخ' : 'From Date'}
-              />
-              <span className="text-slate-400 font-bold">-</span>
-              <input
-                type="date"
-                value={dateToFilter}
-                onChange={(e) => setDateToFilter(e.target.value)}
-                className="w-1/2 p-2 bg-white border border-slate-300 rounded-xl text-[11px] font-mono font-bold text-slate-900"
-                title={isAr ? 'إلى تاريخ' : 'To Date'}
-              />
-            </div>
-          </div>
+                    <div>
+                      <select
+                        value={selectedWarehouseFilter}
+                        onChange={(e) => setSelectedWarehouseFilter(e.target.value)}
+                        className="w-full p-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="ALL">{isAr ? 'جميع مستودعات التام' : 'All FG Warehouses'}</option>
+                        {finishedGoodsWhs.map((wh) => (
+                          <option key={wh.id} value={wh.id}>
+                            {isAr ? wh.nameAr : wh.nameEn || wh.nameAr}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-          {(searchQuery || selectedWarehouseFilter !== 'ALL' || selectedProductFilter !== 'ALL' || dateFromFilter || dateToFilter) && (
-            <div className="flex justify-end pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedWarehouseFilter('ALL');
-                  setSelectedProductFilter('ALL');
-                  setDateFromFilter('');
-                  setDateToFilter('');
-                }}
-                className="text-xs text-rose-600 hover:text-rose-800 font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span>{isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}</span>
-              </button>
-            </div>
-          )}
-        </div>
+                    <div>
+                      <SearchableSelect
+                        value={selectedProductFilter === 'ALL' ? '' : selectedProductFilter}
+                        onChange={(val) => setSelectedProductFilter(val || 'ALL')}
+                        options={finishedProducts.map((p) => ({
+                          value: p.code || p.id,
+                          label: isAr ? (p.nameAr || p.name) : (p.nameEn || p.nameAr || p.name),
+                          sublabel: p.code,
+                        }))}
+                        placeholder={isAr ? 'جميع الأصناف والمنتجات' : 'All Finished Products'}
+                        isAr={isAr}
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={dateFromFilter}
+                        onChange={(e) => setDateFromFilter(e.target.value)}
+                        className="w-1/2 p-2 bg-white border border-slate-300 rounded-xl text-[11px] font-mono font-bold text-slate-900"
+                        title={isAr ? 'من تاريخ' : 'From Date'}
+                      />
+                      <span className="text-slate-400 font-bold">-</span>
+                      <input
+                        type="date"
+                        value={dateToFilter}
+                        onChange={(e) => setDateToFilter(e.target.value)}
+                        className="w-1/2 p-2 bg-white border border-slate-300 rounded-xl text-[11px] font-mono font-bold text-slate-900"
+                        title={isAr ? 'إلى تاريخ' : 'To Date'}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })()}
 
         {/* 3-Level Grouped Tabular Ledger View */}
         {groupedAcceptedPallets.length === 0 ? (
@@ -1932,7 +2041,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                                           <span className="font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200/60" title={isAr ? 'تركيز الحموضة' : 'Acidity'}>
                                                             {tanksInfo.tanks.map((tk) => `${tk.qaAcidity || tk.concentration || 5.0}%`).join(', ')}
                                                           </span>
-                                                          <span className="px-1 py-0.2 bg-emerald-50 text-emerald-700 font-bold text-[9px] rounded border border-emerald-200/60 flex items-center gap-0.5">
+                                                          <span className="px-1 py-0.2 bg-emerald-50 text-emerald-700 font-bold text-[10px] rounded border border-emerald-200/60 flex items-center gap-0.5">
                                                             <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
                                                             <span>{isAr ? 'معتمد' : 'Passed'}</span>
                                                           </span>
@@ -1965,22 +2074,26 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                                                       tab="fg_inward"
                                                       module="production"
                                                     />
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => handleOpenThermalLabel(pallet)}
-                                                      className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                                                      title={isAr ? 'طباعة نسخة من ملصق الباليت الحراري' : 'Print Pallet Thermal Label Copy'}
-                                                    >
-                                                      <Printer className="h-4 w-4" />
-                                                    </button>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => setSelectedPalletPassport(pallet)}
-                                                      className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                                                      title={isAr ? 'عرض جواز سفر الباليتة' : 'View Pallet Passport'}
-                                                    >
-                                                      <Eye className="h-4 w-4" />
-                                                    </button>
+                                                    <RowActionMenu
+                                                      isAr={isAr}
+                                                      size="xs"
+                                                      items={[
+                                                        {
+                                                          key: 'print_label',
+                                                          label: isAr ? 'طباعة ملصق الباليت' : 'Print Thermal Label',
+                                                          icon: Printer,
+                                                          tone: 'success',
+                                                          onClick: () => handleOpenThermalLabel(pallet),
+                                                        },
+                                                        {
+                                                          key: 'passport',
+                                                          label: isAr ? 'جواز سفر الباليتة' : 'View Pallet Passport',
+                                                          icon: Eye,
+                                                          tone: 'primary',
+                                                          onClick: () => setSelectedPalletPassport(pallet),
+                                                        },
+                                                      ]}
+                                                    />
                                                   </div>
                                                 </td>
                                               </tr>
@@ -2017,7 +2130,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
         const matData = resolvePalletMaterialsAndCosts(palletDoc);
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto text-start">
               {/* Modal Header */}
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2373,7 +2486,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                               <b>{isAr ? 'فاحص الجودة:' : 'Analyst:'}</b> {tk.analyzedBy || 'Auto QA'}
                             </span>
                             {tk.analyzedAt && (
-                              <span className="text-slate-400 font-mono text-[9px]">
+                              <span className="text-slate-400 font-mono text-[10px]">
                                 {formatDisplayTime(tk.analyzedAt)}
                               </span>
                             )}
@@ -2543,7 +2656,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
         const matData = resolvePalletMaterialsAndCosts(selectedPalletPassport);
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-50 overflow-y-auto animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
               {/* Modal Header */}
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -2815,7 +2928,7 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                               <b>{isAr ? 'فاحص الجودة:' : 'Analyst:'}</b> {tk.analyzedBy || 'Auto QA'}
                             </span>
                             {tk.analyzedAt && (
-                              <span className="text-slate-400 font-mono text-[9px]">
+                              <span className="text-slate-400 font-mono text-[10px]">
                                 {formatDisplayTime(tk.analyzedAt)}
                               </span>
                             )}
@@ -2994,6 +3107,8 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
       {/* Image Lightbox */}
       {imagePreviewUrl && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in"
           onClick={() => setImagePreviewUrl(null)}
         >
@@ -3024,6 +3139,57 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
           finishedProducts={finishedProducts}
         />
       )}
+
+      <QrScannerModal
+        isOpen={isPalletScannerOpen}
+        onClose={() => setIsPalletScannerOpen(false)}
+        isAr={isAr}
+        titleAr="مسح باركود الباليتة"
+        titleEn="Scan Pallet Sticker QR"
+        subtitleAr="امسح ملصق الباليتة الحراري لفتح نافذة الفحص والاعتماد أو جواز الباليتة فوراً."
+        subtitleEn="Scan a printed pallet QR label to jump straight to inspection & acceptance or its passport."
+        onScanned={(_rawText, resolved) => {
+          const targetId = resolved?.palletId;
+          if (targetId) {
+            const pendingMatch = pendingInwardPallets.find((p) => (p.palletId || p.id) === targetId);
+            if (pendingMatch) {
+              setIsPalletScannerOpen(false);
+              if (pendingMatch.canRespondToPallet) {
+                handleOpenResponseModal(pendingMatch);
+              } else {
+                setSelectedPalletPassport(pendingMatch.stagedPallet || pendingMatch);
+              }
+              return;
+            }
+            let foundAccepted = stagedPallets.find((p) => (p.palletId || p.id) === targetId);
+            if (!foundAccepted) {
+              for (const t of transfers) {
+                if (Array.isArray(t.pallets)) {
+                  const tp = t.pallets.find((p) => (p.palletId || p.id) === targetId);
+                  if (tp) {
+                    foundAccepted = tp;
+                    break;
+                  }
+                }
+              }
+            }
+            if (foundAccepted) {
+              setIsPalletScannerOpen(false);
+              setSelectedPalletPassport(foundAccepted.stagedPallet || foundAccepted);
+              return;
+            }
+          }
+          if (resolved?.kind === 'internal_route' && resolved.canonicalHash) {
+            setIsPalletScannerOpen(false);
+            window.location.hash = resolved.canonicalHash;
+            return;
+          }
+          toast.warning(
+            isAr ? `لم يتم العثور على باليتة برقم ${targetId || 'غير معروف'}` : `Pallet ${targetId || ''} not found.`,
+            isAr ? 'غير موجودة' : 'Not Found'
+          );
+        }}
+      />
 
     </div>
   );

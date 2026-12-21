@@ -76,6 +76,15 @@ Every new module, tab, or feature must align with the global system architecture
     - Users who do not have access to the target tab or who are unselected from `targetAudienceIds` must **never** receive alerts/notifications and must **not** see those comments in the **"مركز المحادثات والمهام"** (`GlobalCommentsDrawer`) sidebar.
   - **Audit Immutability**: Individual comments are strictly immutable once posted (no edit/delete of individual messages). Entire thread deletion is restricted to the thread author or General Admin only.
   - **Bilingual Interface**: Full Arabic and English localization with automatic text direction (`dir="auto"`).
+- **Strict Sequential ID Generation & Create Collision Guards (`src/utils/sequentialId.js`)**:
+  - **Zero Random or Length-Based IDs**: Never generate Firestore document IDs or business codes using `Date.now()`, `Math.random()`, `slice(-4)`, or `array.length + 1`. Always derive sequential IDs from the highest existing numeric suffix (`getNextSequentialNumber` / `getNextSequentialId`).
+  - **Item Master Code Suffix Truth**: `ItemMaster.jsx` `getNextNumber(catId)` must inspect **both** `item.serialNum` and the numeric suffix of `item.code`/doc ID (bounded by category `base`), never falling back to a hardcoded constant such as `101`.
+  - **Mandatory Create Collision Guard**: Whenever creating a new record (or renaming on category change) with `setDoc(..., { merge: true })` or `batch.set(..., { merge: true })`, always call `assertDocDoesNotExist(db, collectionName, targetId)` first so silent overwrites of existing documents are impossible.
+- **Global Input & Media UX Standards**:
+  - **Arabic-Indic Numeral Normalization (`src/utils/numeralNormalizer.js`)**: Globally auto-converts Arabic-Indic (`٠-٩`) and Persian (`۰-۹`) numerals to Western digits (`0-9`), `٫` → `.`, and strips `٬` across text/number inputs.
+  - **Unified 3-Dots Row Action Menu (`RowActionMenu.jsx`)**: Table row actions collapse inside a viewport-aware portal `⋮` menu (`text-[13px] font-semibold`, tinted icons, neutral dark labels), with only active comment badges (`RowCommentButton`) rendered outside.
+  - **Split Upload + Mobile QR Pill (`SplitUploadQrButton.jsx` & `MobileUploadCaptureScreen.jsx`)**: Attachment upload buttons use the 2/3 direct upload (with `<PeacockLoader size="xxs" inline />`) | 1/3 QR deep-link popover (`#mobile_upload?sessionId=<id>` backed by `mobile_upload_sessions`).
+  - **Silent Image & PDF Compression (`fileToDataUrl` in `src/firebase.js`)**: All uploaded images and oversized PDFs (>800 KB) are silently compressed client-side with clear `try/catch` + `showAlert` error surfacing on callers.
 
 ---
 

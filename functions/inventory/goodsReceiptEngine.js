@@ -20,6 +20,10 @@ import {
   computeUpdatedItemStock,
   accumulateLineDeltas,
   computePoFulfillmentStatus,
+  applyGrnCurrencyAndLandedCost,
+  computeGrnStockLedgerDeltaRows,
+  round4,
+  round2,
 } from "./inventoryValidators.js";
 
 function validateApprovedReturnAvailableStock() {
@@ -99,19 +103,29 @@ export const inventoryPostGoodsReceiptOrReturn = onCall(
         );
       }
 
-      // 3. Active Work Orders read for complementary LOT auto-binding
+      // 3. Active Work Orders read for complementary LOT auto-binding + existing JE read on unapprove
       let activeWoSnap = null;
       if (isNowApproved && !isReturn) {
         activeWoSnap = await tx.get(
           db.collection("work_orders").where("status", "in", ["scheduled", "in_progress"])
         );
       }
+      const jeRef = db.collection("journal_entries").doc(`JE-${grnId}`);
+      const existingJeSnap = wasPreviouslyApproved && !isNowApproved ? await tx.get(jeRef) : null;
+
+      // Normalize lines with FX rate and landed cost allocation in EGP
+      const convertedLines = applyGrnCurrencyAndLandedCost({
+        lines: grnPayload.lines || [],
+        exchangeRate: grnPayload.exchangeRate ?? grnPayload.financials?.exchangeRate ?? 1,
+        landedCostTotal: grnPayload.landedCostTotal ?? grnPayload.financials?.landedCostTotal ?? 0,
+      });
 
       // --- WRITE PHASE (Strictly after all tx.get reads) ---
 
       // Write main goods_receipts document
       const cleanDoc = {
         ...grnPayload,
+        lines: convertedLines,
         id: grnId,
         updatedAt: FieldValue.serverTimestamp(),
         updatedAtIso: nowIso,
@@ -122,44 +136,64 @@ export const inventoryPostGoodsReceiptOrReturn = onCall(
       }
       tx.set(grnRef, cleanDoc, { merge: true });
 
-      // Update Item Master stocks & write Stock Ledger entries
+      // Update Item Master stocks & write delta-only Stock Ledger entries
       if (isNowApproved || wasPreviouslyApproved) {
-        if (isNowApproved) {
-          for (const l of grnPayload.lines || []) {
-            const parentId = getParentItemId(l);
-            const vCode = getVariantCode(l);
-            const rawQty = Number(l.receivedSmallUnits) || 0;
-            const signedQty = rawQty * newSign;
-            const ledgerRef = db.collection("stock_ledger").doc();
-            tx.set(ledgerRef, {
-              grnId,
-              lotNumber: l.lotNumber || "",
-              linkedGrnId: l.linkedGrnId || null,
-              action: isReturn ? "supplier_return" : isNew ? "initial_receipt" : "receipt_modified",
-              docType: grnPayload.docType || (isReturn ? "return" : "receipt"),
-              receivingType: grnPayload.receivingType || "direct",
-              poId: poId || null,
-              itemId: parentId,
-              variantCode: vCode,
-              materialNameAr: l.nameAr || "",
-              qty: signedQty,
-              unit: l.smallUnit || "",
-              warehouse: l.targetWarehouse || "",
-              supplierId: grnPayload.supplierId || "",
-              supplierName: grnPayload.supplierName || "",
-              receiptDate: grnPayload.receiptDate || nowIso.slice(0, 10),
-              batchNo: l.supplierBatchNo || "N/A",
-              productionDate: l.productionDate || null,
-              expiryDate: l.expiryDate || null,
-              unitPrice: Number(l.unitPrice) || 0,
-              currency: l.currency || "EGP",
-              packagingRatio: Number(l.packagingRatio) || 1,
-              specs: l.specs || "",
-              totalValue: (Number(l.unitPrice) || 0) * Math.abs(signedQty),
-              receivedBy: actor.effectiveUserName,
-              timestamp: FieldValue.serverTimestamp(),
-            });
-          }
+        const ledgerDeltaRows = computeGrnStockLedgerDeltaRows({
+          oldLines: existingGrn?.lines || [],
+          newLines: convertedLines,
+          wasPreviouslyApproved,
+          isNowApproved,
+          oldSign,
+          newSign,
+        });
+
+        for (const row of ledgerDeltaRows) {
+          const l = row.line || {};
+          const parentId = getParentItemId(l);
+          const vCode = getVariantCode(l);
+          const signedQty = row.signedQty;
+          const effUnitPriceEgp = Number(l.unitPriceEgp ?? l.unitPrice) || 0;
+          const ledgerRef = db.collection("stock_ledger").doc();
+          tx.set(ledgerRef, {
+            grnId,
+            lotNumber: l.lotNumber || "",
+            linkedGrnId: l.linkedGrnId || null,
+            action: row.isUnapproveReversal
+              ? "grn_unapprove_reversal"
+              : row.isEditDelta
+                ? "receipt_modified_delta"
+                : isReturn
+                  ? "supplier_return"
+                  : isNew
+                    ? "initial_receipt"
+                    : "receipt_modified",
+            docType: grnPayload.docType || (isReturn ? "return" : "receipt"),
+            receivingType: grnPayload.receivingType || "direct",
+            poId: poId || null,
+            itemId: parentId,
+            variantCode: vCode,
+            materialNameAr: l.nameAr || "",
+            qty: signedQty,
+            unit: l.smallUnit || "",
+            warehouse: l.targetWarehouse || "",
+            supplierId: grnPayload.supplierId || "",
+            supplierName: grnPayload.supplierName || "",
+            receiptDate: grnPayload.receiptDate || nowIso.slice(0, 10),
+            batchNo: l.supplierBatchNo || "N/A",
+            productionDate: l.productionDate || null,
+            expiryDate: l.expiryDate || null,
+            unitPrice: round4(effUnitPriceEgp),
+            currency: "EGP",
+            originalUnitPrice: Number(l.originalUnitPrice ?? l.unitPrice) || 0,
+            originalCurrency: l.originalCurrency || l.currency || "EGP",
+            exchangeRate: Number(l.exchangeRate) || 1,
+            landedCostAllocatedEgp: Number(l.landedCostAllocatedEgp) || 0,
+            packagingRatio: Number(l.packagingRatio) || 1,
+            specs: l.specs || "",
+            totalValue: round2(effUnitPriceEgp * Math.abs(signedQty)),
+            receivedBy: actor.effectiveUserName,
+            timestamp: FieldValue.serverTimestamp(),
+          });
         }
 
         for (const itemId of affectedItemIds) {
@@ -319,16 +353,34 @@ export const inventoryPostGoodsReceiptOrReturn = onCall(
           { merge: true }
         );
       } else if (wasPreviouslyApproved && !isNowApproved) {
+        const revReason = `GRN status changed from approved to ${statusToSet}`;
         tx.set(
-          db.collection("journal_entries").doc(`JE-${grnId}`),
+          jeRef,
           {
             status: "reversed",
             reversedAt: FieldValue.serverTimestamp(),
             reversedBy: actor.effectiveUserName,
-            reversalReason: `GRN status changed from approved to ${statusToSet}`,
+            reversalReason: revReason,
           },
           { merge: true }
         );
+        if (existingJeSnap?.exists && existingJeSnap.data()?.status !== "reversed") {
+          const revEntry = buildServerReversalJournalEntry(
+            { id: `JE-${grnId}`, sourceDocId: grnId, ...existingJeSnap.data() },
+            revReason,
+            actor.effectiveUserName
+          );
+          if (revEntry) {
+            tx.set(
+              db.collection("journal_entries").doc(revEntry.id),
+              {
+                ...revEntry,
+                createdAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true }
+            );
+          }
+        }
       }
 
       writeAuditLogInTx(tx, db, {

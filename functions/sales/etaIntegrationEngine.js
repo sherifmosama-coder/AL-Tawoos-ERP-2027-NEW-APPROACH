@@ -11,7 +11,6 @@
  */
 
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { onSchedule } from "firebase-functions/v2/scheduler";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { gzipSync } from "node:zlib";
 
@@ -1417,49 +1416,6 @@ export const salesSyncEtaDocuments = onCall(
       actor,
       maxPdfArchivesPerRun: 3,
     });
-  }
-);
-
-export const scheduledEtaSyncAndArchive = onSchedule(
-  {
-    schedule: "every 15 minutes",
-    timeZone: "Africa/Cairo",
-    region: "me-central1",
-    timeoutSeconds: 120,
-    maxInstances: 1,
-  },
-  async () => {
-    const db = getFirestore();
-    const [profileSnap, secretSnap] = await Promise.all([
-      db.collection("system_config").doc("company_profile").get(),
-      db.collection("system_secrets").doc("eta_credentials").get(),
-    ]);
-    const profileData = profileSnap.exists ? profileSnap.data() : {};
-    const activeEnv = profileData.etaEnvironment === "production" ? "production" : "preprod";
-    const secretData = secretSnap.exists ? secretSnap.data() : {};
-    const envCred = secretData?.[activeEnv] || {};
-    if (!envCred.clientId || !envCred.clientSecret) {
-      console.log(`[ETA Auto-Sync] Skipped: ${activeEnv} credentials not configured.`);
-      return;
-    }
-
-    try {
-      const result = await runEtaSyncAndArchiveCore({
-        db,
-        secretData,
-        profileData,
-        actor: { effectiveUserId: "system_scheduler", effectiveUserName: "ETA Auto-Sync (15m)" },
-        maxPdfArchivesPerRun: 4,
-      });
-      console.log("[ETA Auto-Sync] Completed", {
-        environment: result.environment,
-        syncedPortalCount: result.syncedPortalCount,
-        updatedErpCount: result.updatedErpCount,
-        archivedPdfCount: result.archivedPdfCount,
-      });
-    } catch (err) {
-      console.error("[ETA Auto-Sync] Failed", err?.message || err);
-    }
   }
 );
 

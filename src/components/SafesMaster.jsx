@@ -29,9 +29,10 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
+import FilterToggleButton from './FilterToggleButton.jsx';
 
 const SAFE_COLORS = [
-  { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-blue-600', borderClass: 'border-blue-500' },
+  { id: 'blue', nameAr: 'أزرق كلاسيكي', nameEn: 'Royal Blue', bgClass: 'bg-brand-600', borderClass: 'border-blue-500' },
   { id: 'emerald', nameAr: 'أخضر زمردي', nameEn: 'Emerald Green', bgClass: 'bg-emerald-600', borderClass: 'border-emerald-500' },
   { id: 'amber', nameAr: 'كهرماني ذهبي', nameEn: 'Golden Amber', bgClass: 'bg-amber-600', borderClass: 'border-amber-500' },
   { id: 'purple', nameAr: 'بنفسجي ملكي', nameEn: 'Imperial Purple', bgClass: 'bg-purple-600', borderClass: 'border-purple-500' },
@@ -49,6 +50,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
   const [usersList, setUsersList] = useState([]);
   const [treasuryConfig, setTreasuryConfig] = useState({ generalAuthorizerUserIds: [] });
   const [searchTerm, setSearchTerm] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -372,7 +374,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
                 <div className="shrink-0 flex items-center gap-1">
                   {isSelfAdmin && (
-                    <span className="text-[9px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded">
+                    <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded">
                       {isAr ? 'أدمن' : 'Admin'}
                     </span>
                   )}
@@ -390,35 +392,45 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
       {/* SECTION 2: Physical Safes Registry Grid */}
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[240px] max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث بكود أو اسم الخزينة...' : 'Search by code or vault name...'}
-              className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-            />
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={searchTerm.trim() ? 1 : 0}
+            isAr={isAr}
+            size="sm"
+          />
 
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-bold text-slate-500">
-              {filteredSafes.length} {isAr ? 'خزينة مسجلة' : 'vaults found'}
-            </span>
+          <span className="text-xs font-bold text-slate-500">
+            {filteredSafes.length} {isAr ? 'خزينة مسجلة' : 'vaults found'}
+          </span>
 
-            {isGeneralAdmin && (
-              <button
-                type="button"
-                onClick={handleOpenCreateSafe}
-                className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{isAr ? 'إنشاء خزينة جديدة +' : 'Create Vault +'}</span>
-              </button>
-            )}
-          </div>
+          {isGeneralAdmin && (
+            <button
+              type="button"
+              onClick={handleOpenCreateSafe}
+              className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'إنشاء خزينة جديدة +' : 'Create Vault +'}</span>
+            </button>
+          )}
         </div>
+
+        {isFiltersOpen && (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'بحث بكود أو اسم الخزينة...' : 'Search by code or vault name...'}
+                className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredSafes.map((safe) => {
@@ -516,7 +528,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
 
       {/* CREATE / EDIT SAFE MODAL */}
       {safeModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden my-auto max-h-[92vh] flex flex-col text-start">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
@@ -632,6 +644,7 @@ export default function SafesMaster({ currentUser = {}, permissions = {} }) {
                 </label>
                 <input
                   type="number"
+                  placeholder="0"
                   min="0"
                   step="any"
                   value={safeModal.maxSafetyLimit}

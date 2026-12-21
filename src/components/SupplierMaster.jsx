@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db, fileToDataUrl, openBase64Document } from '../firebase';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import { 
   collection, 
   onSnapshot, 
@@ -34,12 +36,16 @@ import {
   AlertTriangle,
   Zap,
   TrendingDown,
+  Lock,
   X
 } from 'lucide-react';
 import VatNumberInput from './VatNumberInput';
 import VatNumberDisplay from './VatNumberDisplay';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 export default function SupplierMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -109,6 +115,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
   }, []);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingSupplierId, setEditingSupplierId] = useState(null);
   const [compressionStats, setCompressionStats] = useState({}); // { [fieldKey]: statObj }
@@ -199,7 +206,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
   // Delete Supplier from Firestore
   const handleDeleteSupplier = async (id, name) => {
     if (!canDelete) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية حذف الموردين من المنظومة.' : 'You do not have permission to delete suppliers.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية حذف الموردين من المنظومة.' : 'You do not have permission to delete suppliers.', variant: 'error' });
       return;
     }
 
@@ -207,12 +214,12 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
       ? `هل أنت متأكد من حذف المورد (${name}) نهائياً من قاعدة البيانات السحابية؟`
       : `Are you sure you want to permanently delete supplier (${name}) from Cloud Database?`;
 
-    if (window.confirm(confirmMsg)) {
+    if (await showConfirm({ message: confirmMsg, variant: 'warning' })) {
       try {
         await deleteDoc(doc(db, 'suppliers', id));
       } catch (error) {
         console.error('Error deleting document:', error);
-        alert(isAr ? 'حدث خطأ أثناء حذف المورد من السحابة.' : 'Error deleting supplier from cloud.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف المورد من السحابة.' : 'Error deleting supplier from cloud.', variant: 'error' });
       }
     }
   };
@@ -385,11 +392,9 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
     try {
       if (mode === 'raw') {
         if (originalSize > MAX_SAFE_RAW_BYTES) {
-          const proceed = confirm(
-            isAr
+          const proceed = await showConfirm({ message: isAr
               ? `⚠️ تنبيه: حجم الملف الأصلي (${(originalSize / (1024 * 1024)).toFixed(2)} ميجابايت) يتجاوز الحد الآمن لقاعدة البيانات (700 كيلوبايت).\n\nهل ترغب في تحويله وضغطه ذكياً لتفادي فشل الحفظ؟\n(انقر OK للضغط والتحويل، أو Cancel للمحاولة كملف خام)`
-              : `⚠️ Warning: Original file (${(originalSize / (1024 * 1024)).toFixed(2)} MB) exceeds 700 KB database limit.\n\nWould you like to compress and convert it automatically?\n(Click OK to compress, Cancel to force raw upload)`
-          );
+              : `⚠️ Warning: Original file (${(originalSize / (1024 * 1024)).toFixed(2)} MB) exceeds 700 KB database limit.\n\nWould you like to compress and convert it automatically?\n(Click OK to compress, Cancel to force raw upload)`, variant: 'warning' });
           if (proceed) {
             return handleFileUpload(field, file, 'compress');
           }
@@ -449,7 +454,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
       }
     } catch (error) {
       console.error('Error handling file upload:', error);
-      alert(error.message || (isAr ? 'فشل معالجة الملف.' : 'Failed to process file.'));
+      showAlert({ message: error.message || (isAr ? 'فشل معالجة الملف.' : 'Failed to process file.'), variant: 'error' });
     }
   };
 
@@ -553,11 +558,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
     e.preventDefault();
 
     if (editingSupplierId && !canEdit) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية تعديل بيانات الموردين.' : 'You do not have permission to edit suppliers.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية تعديل بيانات الموردين.' : 'You do not have permission to edit suppliers.', variant: 'error' });
       return;
     }
     if (!editingSupplierId && !canCreate) {
-      alert(isAr ? 'عذراً، ليس لديك صلاحية تسجيل موردين جدد.' : 'You do not have permission to create suppliers.');
+      showAlert({ message: isAr ? 'عذراً، ليس لديك صلاحية تسجيل موردين جدد.' : 'You do not have permission to create suppliers.', variant: 'error' });
       return;
     }
 
@@ -566,22 +571,20 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
       0
     );
     if (Math.abs(totalTranchePercent - 100) > 0.01) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? `يجب أن يكون مجموع نسب دفعات السداد 100% بالضبط (المجموع الحالي: ${totalTranchePercent}%).`
-          : `Total payment tranche percentages must equal 100% (current total: ${totalTranchePercent}%).`
-      );
+          : `Total payment tranche percentages must equal 100% (current total: ${totalTranchePercent}%).`, variant: 'warning' });
       return;
     }
 
     // Enforce Advance WHT validation
     if (formData.whtCompliance === 'advance_payment') {
       if (!formData.whtAdvanceExpiryDate) {
-        alert(isAr ? 'يرجى تحديد تاريخ انتهاء سريان شهادة الدفعات المقدمة.' : 'Please specify the advance payment certificate expiry date.');
+        showAlert({ message: isAr ? 'يرجى تحديد تاريخ انتهاء سريان شهادة الدفعات المقدمة.' : 'Please specify the advance payment certificate expiry date.', variant: 'warning' });
         return;
       }
       if (!formData.whtAdvanceCertFile) {
-        alert(isAr ? 'يرجى إرفاق صورة/ملف شهادة سداد الدفعات المقدمة من مصلحة الضرائب.' : 'Please attach the official tax advance payment certificate.');
+        showAlert({ message: isAr ? 'يرجى إرفاق صورة/ملف شهادة سداد الدفعات المقدمة من مصلحة الضرائب.' : 'Please attach the official tax advance payment certificate.', variant: 'warning' });
         return;
       }
     }
@@ -593,17 +596,22 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
     );
 
     if (duplicate) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'اسم المورد مسجل بالفعل من قبل! يرجى اختيار اسم غير مكرر.'
-          : 'Supplier name already exists! Duplicate names are not allowed.'
-      );
+          : 'Supplier name already exists! Duplicate names are not allowed.', variant: 'warning' });
       return;
     }
 
     try {
-      const targetId = editingSupplierId || `SUP-${String(Date.now()).slice(-4)}`;
-      
+      const targetId = editingSupplierId || getNextSequentialId(suppliers, { prefix: 'SUP-', field: 'id', minNumber: 0 });
+      if (!editingSupplierId) {
+        await assertDocDoesNotExist(db, 'suppliers', targetId, {
+          isAr,
+          labelAr: 'مورد',
+          labelEn: 'supplier',
+        });
+      }
+
       // Save directly to Cloud Firestore collection 'suppliers'
       await setDoc(
         doc(db, 'suppliers', targetId),
@@ -618,7 +626,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
       setShowModal(false);
     } catch (error) {
       console.error('Error saving supplier to Firestore:', error);
-      alert(isAr ? 'حدث خطأ أثناء حفظ البيانات في السحابة.' : 'Error saving supplier to cloud database.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ البيانات في السحابة.' : 'Error saving supplier to cloud database.', variant: 'error' });
     }
   };
 
@@ -633,22 +641,14 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
   return (
     <div>
       {/* Header Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        {/* Search */}
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-          <input
-            type="text"
-            placeholder={
-              isAr
-                ? 'بحث باسم المورد، السجل التجاري، البطاقة الضريبية...'
-                : 'Search supplier, CR, Tax Card, District...'
-            }
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-          />
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2 mb-4">
+        <FilterToggleButton
+          isOpen={isFiltersOpen}
+          onClick={() => setIsFiltersOpen((prev) => !prev)}
+          activeCount={searchTerm.trim() ? 1 : 0}
+          isAr={isAr}
+          size="md"
+        />
 
         {/* Add Supplier Button Guarded by canCreate */}
         {canCreate ? (
@@ -666,6 +666,26 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
           </div>
         )}
       </div>
+
+      {isFiltersOpen && (
+        <div className="mb-6 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+          {/* Search */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+            <input
+              type="text"
+              placeholder={
+                isAr
+                  ? 'بحث باسم المورد، السجل التجاري، البطاقة الضريبية...'
+                  : 'Search supplier, CR, Tax Card, District...'
+              }
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+            />
+          </div>
+        </div>
+      )}
 
       {/* Supplier Grid / Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-xl shadow-xs bg-white">
@@ -872,24 +892,28 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                 {(canEdit || canDelete) && (
                   <td className="p-3 align-top text-center">
                     <div className="flex items-center justify-center gap-1">
-                      {canEdit && (
-                        <button
-                          onClick={() => handleOpenEdit(sup)}
-                          className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'تعديل البيانات' : 'Edit Supplier'}
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
-                      )}
-                      {canDelete && (
-                        <button
-                          onClick={() => handleDeleteSupplier(sup.id, sup.name)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'حذف المورد' : 'Delete Supplier'}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
+                      <RowActionMenu
+                        isAr={isAr}
+                        items={[
+                          {
+                            key: 'edit',
+                            label: isAr ? 'تعديل البيانات' : 'Edit Supplier',
+                            icon: Edit3,
+                            tone: 'success',
+                            hidden: !canEdit,
+                            onClick: () => handleOpenEdit(sup),
+                          },
+                          {
+                            key: 'delete',
+                            label: isAr ? 'حذف المورد' : 'Delete Supplier',
+                            icon: Trash2,
+                            tone: 'danger',
+                            dividerBefore: true,
+                            hidden: !canDelete,
+                            onClick: () => handleDeleteSupplier(sup.id, sup.name),
+                          },
+                        ]}
+                      />
                     </div>
                   </td>
                 )}
@@ -901,7 +925,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
 
       {/* Supplier Create / Edit Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             {/* Sticky Modal Header */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-white z-30 flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
@@ -1288,6 +1312,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                     </label>
                     <input
                       type="number"
+                      placeholder="0"
                       required
                       value={formData.openingBalance}
                       onChange={(e) => setFormData({ ...formData, openingBalance: Number(e.target.value) })}
@@ -1345,7 +1370,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                         type="file"
                         accept=".pdf,image/*,.xlsx,.xls"
                         className="hidden"
-                        onChange={(e) => handleFileUpload('openingBalanceFile', e)}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleFileUpload('openingBalanceFile', f);
+                          e.target.value = '';
+                        }}
                       />
                     </label>
                   )}
@@ -1381,14 +1410,24 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                           <div className="flex items-center justify-between p-2 bg-white border border-amber-300 rounded-lg">
                             <div className="flex items-center gap-2 truncate">
                               <FileCheck className="h-4 w-4 text-amber-600 shrink-0" />
-                              <span className="text-xs font-medium text-slate-800 truncate">
-                                {typeof formData.whtAdvanceCertFile === 'object' ? formData.whtAdvanceCertFile.name : formData.whtAdvanceCertFile}
-                              </span>
+                              {typeof formData.whtAdvanceCertFile === 'string' && formData.whtAdvanceCertFile.startsWith('data:') ? (
+                                <button
+                                  type="button"
+                                  onClick={() => openBase64Document(formData.whtAdvanceCertFile)}
+                                  className="text-xs font-semibold text-amber-800 hover:underline truncate cursor-pointer"
+                                >
+                                  {isAr ? 'شهادة الدفعات المقدمة مرفقة (معاينة)' : 'WHT Certificate attached (Preview)'}
+                                </button>
+                              ) : (
+                                <span className="text-xs font-medium text-slate-800 truncate">
+                                  {typeof formData.whtAdvanceCertFile === 'object' ? formData.whtAdvanceCertFile.name : formData.whtAdvanceCertFile}
+                                </span>
+                              )}
                             </div>
                             <button
                               type="button"
                               onClick={() => handleRemoveFile('whtAdvanceCertFile')}
-                              className="text-slate-400 hover:text-red-600 transition p-1"
+                              className="text-slate-400 hover:text-red-600 transition p-1 cursor-pointer"
                             >
                               <XCircle className="h-4 w-4" />
                             </button>
@@ -1403,7 +1442,11 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                               type="file"
                               accept=".pdf,image/*"
                               className="hidden"
-                              onChange={(e) => handleFileUpload('whtAdvanceCertFile', e)}
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) handleFileUpload('whtAdvanceCertFile', f);
+                                e.target.value = '';
+                              }}
                             />
                           </label>
                         )}
@@ -1456,6 +1499,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                         <span className="font-semibold text-slate-700">{isAr ? `الدفعة ${tIdx + 1}:` : `Tranche ${tIdx + 1}:`}</span>
                         <input
                           type="number"
+                          placeholder="0"
                           value={tranche.percent}
                           onChange={(e) => handleTrancheDetailChange(tIdx, 'percent', e.target.value)}
                           className="w-16 p-1 border border-slate-300 rounded bg-white font-mono text-center"
@@ -1467,6 +1511,7 @@ export default function SupplierMaster({ currentUser = {}, permissions = null })
                         <span>{isAr ? 'فترة الائتمان:' : 'Grace Period:'}</span>
                         <input
                           type="number"
+                          placeholder="0"
                           value={tranche.days}
                           onChange={(e) => handleTrancheDetailChange(tIdx, 'days', e.target.value)}
                           className="w-16 p-1 border border-slate-300 rounded bg-white font-mono text-center"

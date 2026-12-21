@@ -47,8 +47,11 @@ import {
   ArrowUp,
   ArrowDown,
   GripVertical,
-  RotateCcw
+  RotateCcw,
+  QrCode,
+  Wallet
 } from 'lucide-react';
+import { OPENING_BALANCE_TABS, toOpeningRouteTabId } from '../utils/openingBalancesSchema';
 import {
   getStoredTabConfigs,
   getStoredModuleOrder,
@@ -56,6 +59,7 @@ import {
   moveModuleInOrder,
   reorderModuleByDrag,
   resetModuleOrder,
+  flushModuleOrderToFirestore,
   getIconComponent,
   hexToRgb
 } from '../utils/tabAppearanceConfig';
@@ -70,7 +74,11 @@ export default function LandingPage({
   onSignOut = null,
   onToggleLanguage = () => {},
   onOpenAdminPanel = () => {},
-  onUpdateDefaultTab = () => {}
+  onUpdateDefaultTab = () => {},
+  onOpenQrScanner = null,
+  canSeeOpeningBalances = false,
+  assignedOpeningDomainIds = [],
+  openingBalancesConfig = null,
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -82,6 +90,7 @@ export default function LandingPage({
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [draggedModuleId, setDraggedModuleId] = useState(null);
   const [dragOverModuleId, setDragOverModuleId] = useState(null);
+  const [orderSyncFeedback, setOrderSyncFeedback] = useState(null); // { type: 'saving' | 'saved' | 'error', text }
 
   useEffect(() => {
     const handleTabConfigUpdated = () => {
@@ -208,7 +217,45 @@ export default function LandingPage({
       status: 'upcoming',
       permissionModuleKey: 'hr',
       tabs: []
-    }
+    },
+    ...(canSeeOpeningBalances
+      ? (() => {
+          const obIcons = {
+            safes: Coins,
+            banks: Landmark,
+            cheques: Receipt,
+            raw_materials: Boxes,
+            wip_liquids: FlaskConical,
+            finished_goods: PackageCheck,
+            clients: Users,
+            suppliers: Building2,
+            staff_custodies: Wallet,
+            balance_sheet: Scale,
+          };
+          const permittedObTabs = OPENING_BALANCE_TABS.filter((t) =>
+            assignedOpeningDomainIds.includes(t.id)
+          ).map((t) => ({
+            id: toOpeningRouteTabId(t.id),
+            moduleKey: 'opening_balances',
+            labelAr: t.shortLabelAr,
+            labelEn: t.shortLabelEn,
+            icon: obIcons[t.id] || Scale,
+          }));
+          return [
+            {
+              id: 'opening_balances',
+              defaultTab: permittedObTabs[0]?.id || 'ob_safes',
+              titleAr: 'الأرصدة الافتتاحية',
+              titleEn: 'Opening Balances',
+              icon: Scale,
+              color: 'blue',
+              status: 'active',
+              permissionModuleKey: 'opening_balances',
+              tabs: permittedObTabs,
+            },
+          ];
+        })()
+      : []),
   ];
 
   const getColorClasses = (color) => {
@@ -270,6 +317,7 @@ export default function LandingPage({
       })
       .filter((tab) => {
         if (isGeneralAdmin) return true;
+        if (card.id === 'opening_balances') return canSeeOpeningBalances;
         const key = tab.moduleKey || tab.id;
         return effectivePermissions?.modules?.[key] !== false;
       })
@@ -284,7 +332,7 @@ export default function LandingPage({
       <div className="bg-slate-50/80 border border-slate-200 rounded-2xl p-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         {/* Left: Hub Badge */}
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 font-bold">
+          <div className="w-8 h-8 rounded-xl bg-brand-50 border border-brand-200 flex items-center justify-center text-brand-600 font-bold">
             <Bookmark className="w-4 h-4" />
           </div>
           <div>
@@ -299,6 +347,18 @@ export default function LandingPage({
 
         {/* Right: Global Floating Controls */}
         <div className="flex items-center gap-2 flex-wrap">
+          {typeof onOpenQrScanner === 'function' && (
+            <button
+              type="button"
+              onClick={onOpenQrScanner}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white border border-blue-600 text-xs font-bold transition cursor-pointer shadow-xs"
+              title={isAr ? 'مسح كود QR بالكاميرا لفتح الشاشات الميدانية أو ملصق الباليتة' : 'Scan QR code with camera to open field workflows or pallet tags'}
+            >
+              <QrCode className="h-3.5 w-3.5 shrink-0" />
+              <span>{isAr ? 'مسح كود QR' : 'Scan QR'}</span>
+            </button>
+          )}
+
           {/* Admin Control Panel & Module Reorder Toggle (Only for General Admin) */}
           {isGeneralAdmin && (
             <>
@@ -312,12 +372,12 @@ export default function LandingPage({
                 aria-pressed={isReorderMode}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs border ${
                   isReorderMode
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                    ? 'bg-brand-600 hover:bg-brand-700 text-white border-brand-600'
                     : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
                 }`}
                 title={isAr ? 'إعادة ترتيب وحدات النظام للجميع' : 'Reorder ERP modules globally'}
               >
-                <ArrowUpDown className={`h-3.5 w-3.5 shrink-0 ${isReorderMode ? 'text-white' : 'text-emerald-600'}`} />
+                <ArrowUpDown className={`h-3.5 w-3.5 shrink-0 ${isReorderMode ? 'text-white' : 'text-brand-600'}`} />
                 <span>
                   {isReorderMode
                     ? (isAr ? 'إنهاء الترتيب' : 'Done Reordering')
@@ -331,7 +391,7 @@ export default function LandingPage({
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-xs font-bold transition cursor-pointer shadow-2xs"
                 title={isAr ? 'فتح لوحة التحكم المركزية' : 'Open General Admin Control Panel'}
               >
-                <ShieldAlert className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                <ShieldAlert className="h-3.5 w-3.5 text-brand-600 shrink-0" />
                 <span>{isAr ? 'لوحة التحكم' : 'Admin Panel'}</span>
               </button>
             </>
@@ -340,7 +400,7 @@ export default function LandingPage({
           {/* User Persona Switcher (Admin Only) or Authenticated Identity Pill */}
           {typeof onSelectUser === 'function' ? (
             <div className="flex items-center gap-1.5 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              <ShieldCheck className="h-3.5 w-3.5 text-brand-600 shrink-0" />
               <select
                 value={currentUser.id}
                 onChange={(e) => onSelectUser(e.target.value)}
@@ -364,7 +424,7 @@ export default function LandingPage({
             </div>
           ) : (
             <div className="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              <ShieldCheck className="h-3.5 w-3.5 text-brand-600 shrink-0" />
               <span>{isAr ? (currentUser.nameAr || currentUser.name) : (currentUser.name || currentUser.nameAr)}</span>
             </div>
           )}
@@ -388,17 +448,41 @@ export default function LandingPage({
             className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-bold transition cursor-pointer text-slate-700 shadow-2xs"
             title={isAr ? 'تبديل اللغة' : 'Toggle Language'}
           >
-            <Globe className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+            <Globe className="h-3.5 w-3.5 text-brand-600 shrink-0" />
             <span>{isAr ? 'English' : 'العربية'}</span>
           </button>
         </div>
       </div>
 
+      {/* Module Order Sync Feedback Pill (brief saved or error banner) */}
+      {isGeneralAdmin && orderSyncFeedback && (
+        <div
+          className={`rounded-2xl px-4 py-2.5 text-xs font-bold border flex items-center justify-between gap-2 animate-in fade-in duration-150 ${
+            orderSyncFeedback.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : orderSyncFeedback.type === 'saving'
+              ? 'bg-slate-100 border-slate-200 text-slate-700'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <span>{orderSyncFeedback.text}</span>
+          {orderSyncFeedback.type === 'error' && (
+            <button
+              type="button"
+              onClick={() => setOrderSyncFeedback(null)}
+              className="text-rose-600 hover:text-rose-800 cursor-pointer font-black"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
+
       {/* General Admin Module Reordering Hint Banner */}
       {isGeneralAdmin && isReorderMode && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-150">
-          <div className="flex items-center gap-2.5 text-xs text-emerald-950 font-semibold">
-            <ArrowUpDown className="h-4 w-4 text-emerald-700 shrink-0" />
+        <div className="bg-brand-50 border border-brand-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-150">
+          <div className="flex items-center gap-2.5 text-xs text-brand-950 font-semibold">
+            <ArrowUpDown className="h-4 w-4 text-brand-700 shrink-0" />
             <span>
               {isAr
                 ? 'وضع ترتيب الوحدات مفعل: اسحب البطاقات أو استخدم أزرار التقديم والتأخير لتغيير ترتيب الوحدات في الرئيسية والشريط العلوي ولوحة التحكم للجميع.'
@@ -412,15 +496,39 @@ export default function LandingPage({
                 const next = resetModuleOrder();
                 setModuleOrder(next);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-emerald-200 text-xs font-bold transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-brand-200 text-xs font-bold transition cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
               <span>{isAr ? 'الترتيب الافتراضي' : 'Reset Default'}</span>
             </button>
             <button
               type="button"
-              onClick={() => setIsReorderMode(false)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer"
+              disabled={orderSyncFeedback?.type === 'saving'}
+              onClick={async () => {
+                setOrderSyncFeedback({
+                  type: 'saving',
+                  text: isAr ? 'جاري حفظ ومزامنة ترتيب الوحدات لجميع الأجهزة...' : 'Syncing module order to all users & devices...',
+                });
+                const res = await flushModuleOrderToFirestore(moduleOrder);
+                if (res?.ok) {
+                  setIsReorderMode(false);
+                  setOrderSyncFeedback({
+                    type: 'saved',
+                    text: isAr
+                      ? 'تم حفظ ومزامنة ترتيب الوحدات سحابياً لجميع المستخدمين والأجهزة ✓'
+                      : 'Module order saved & synced across all users and devices ✓',
+                  });
+                  setTimeout(() => setOrderSyncFeedback(null), 3500);
+                } else {
+                  setOrderSyncFeedback({
+                    type: 'error',
+                    text: isAr
+                      ? `تعذر مزامنة الترتيب مع السحابة: ${res?.error || 'خطأ غير معروف'}`
+                      : `Failed syncing module order to cloud: ${res?.error || 'Unknown error'}`,
+                  });
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white text-xs font-bold transition cursor-pointer"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>{isAr ? 'حفظ وإنهاء' : 'Done'}</span>
@@ -434,8 +542,10 @@ export default function LandingPage({
         {orderedModuleCards.map((card, cardIndex) => {
           const Icon = card.icon;
           const styling = getColorClasses(card.color);
+          const isTempModule = card.id === 'opening_balances';
           const isPermittedForUser =
             isGeneralAdmin ||
+            (card.id === 'opening_balances' && canSeeOpeningBalances) ||
             (currentUser.allowedModules && currentUser.allowedModules.length > 0
               ? currentUser.allowedModules.includes(card.id)
               : true);
@@ -462,7 +572,7 @@ export default function LandingPage({
 
           let displayTabLabel = '';
           let DisplayTabIcon = Package;
-          let displayTabColor = '#059669';
+          let displayTabColor = '#014EA8';
 
           if (displayTab) {
             const displayConf = tabConfigs[displayTab.id];
@@ -472,7 +582,7 @@ export default function LandingPage({
             DisplayTabIcon = displayConf?.iconName
               ? getIconComponent(displayConf.iconName)
               : (displayTab.icon || Package);
-            displayTabColor = displayConf?.color || '#059669';
+            displayTabColor = displayConf?.color || '#014EA8';
           }
 
           return (
@@ -516,15 +626,21 @@ export default function LandingPage({
                   onSelectModule(card.id, effectiveDefaultTab);
                 }
               }}
-              className={`bg-white rounded-2xl border p-5 flex flex-col justify-between transition-all duration-200 shadow-2xs ${
+              className={`rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 shadow-2xs ${
+                isTempModule
+                  ? 'bg-amber-50/40 border-2 border-dashed border-amber-400/90 hover:border-amber-500 hover:bg-amber-50/70'
+                  : 'bg-white border'
+              } ${
                 isGeneralAdmin && isReorderMode
                   ? `cursor-grab active:cursor-grabbing ${
                       dragOverModuleId === card.id && draggedModuleId !== card.id
-                        ? 'border-emerald-500 ring-2 ring-emerald-400/40 scale-[1.01]'
+                        ? 'border-brand-500 ring-2 ring-brand-400/40 scale-[1.01]'
                         : draggedModuleId === card.id
-                        ? 'border-emerald-300 opacity-60'
-                        : 'border-emerald-200 shadow-sm'
+                        ? 'border-brand-300 opacity-60'
+                        : isTempModule ? '' : 'border-brand-200 shadow-sm'
                     }`
+                  : isTempModule
+                  ? `hover:shadow-md ${isAccessible ? 'cursor-pointer' : 'opacity-80'}`
                   : `border-slate-200 hover:shadow-md ${isAccessible ? `${styling.cardBorder} cursor-pointer` : 'opacity-80'}`
               } group`}
             >
@@ -532,12 +648,23 @@ export default function LandingPage({
                 {/* Top Row: Module Icon + Reorder Controls / Admin Permissions Shortcut */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <div className={`p-3 rounded-xl border ${styling.iconBg}`}>
+                    <div
+                      className={`p-3 rounded-xl border ${
+                        isTempModule
+                          ? 'bg-amber-100/80 text-amber-800 border-amber-300 border-dashed'
+                          : styling.iconBg
+                      }`}
+                    >
                       <Icon className="h-5 w-5" />
                     </div>
+                    {isTempModule && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-dashed border-amber-400 text-amber-900 text-[10px] font-black tracking-wide">
+                        {isAr ? 'مؤقت • تجهيز الإطلاق' : 'Temporary • Cutover'}
+                      </span>
+                    )}
                     {isGeneralAdmin && isReorderMode && (
-                      <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-black">
-                        <GripVertical className="h-3.5 w-3.5 text-emerald-600" />
+                      <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-brand-50 border border-brand-200 text-brand-800 text-xs font-black">
+                        <GripVertical className="h-3.5 w-3.5 text-brand-600" />
                         <span>#{cardIndex + 1}</span>
                       </div>
                     )}
@@ -554,7 +681,7 @@ export default function LandingPage({
                         onClick={() => setModuleOrder(moveModuleInOrder(card.id, 'prev'))}
                         title={isAr ? 'تقديم الوحدة للأمام' : 'Move module earlier'}
                         aria-label={isAr ? `تقديم ${card.titleAr}` : `Move ${card.titleEn} earlier`}
-                        className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                        className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-brand-50 hover:border-brand-300 hover:text-brand-700 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
                       >
                         <ArrowUp className="h-4 w-4" />
                       </button>
@@ -564,7 +691,7 @@ export default function LandingPage({
                         onClick={() => setModuleOrder(moveModuleInOrder(card.id, 'next'))}
                         title={isAr ? 'تأخير الوحدة للخلف' : 'Move module later'}
                         aria-label={isAr ? `تأخير ${card.titleAr}` : `Move ${card.titleEn} later`}
-                        className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                        className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-brand-50 hover:border-brand-300 hover:text-brand-700 text-slate-700 disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
                       >
                         <ArrowDown className="h-4 w-4" />
                       </button>
@@ -576,7 +703,7 @@ export default function LandingPage({
                         e.stopPropagation();
                         onOpenAdminPermissions('module', card.id || card.permissionModuleKey);
                       }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition border border-transparent hover:border-emerald-200 cursor-pointer"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-brand-700 hover:bg-brand-50 transition border border-transparent hover:border-brand-200 cursor-pointer"
                       title={isAr ? `صلاحيات ومصفوفة وحدة: ${card.titleAr}` : `Configure Permissions: ${card.titleEn}`}
                     >
                       <ShieldAlert className="h-4 w-4" />
@@ -585,7 +712,7 @@ export default function LandingPage({
                 </div>
 
                 {/* Module Title */}
-                <h3 className="text-base font-bold text-slate-900 group-hover:text-emerald-700 transition">
+                <h3 className="text-base font-bold text-slate-900 group-hover:text-brand-700 transition">
                   {isAr ? card.titleAr : card.titleEn}
                 </h3>
 

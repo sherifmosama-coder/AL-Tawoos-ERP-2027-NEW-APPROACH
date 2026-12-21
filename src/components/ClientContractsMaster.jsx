@@ -29,6 +29,10 @@ import {
   ChevronsUpDown,
   History
 } from 'lucide-react';
+import FolderTabs from './FolderTabs';
+import FilterToggleButton from './FilterToggleButton';
+import PeacockLoader from './PeacockLoader';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import ContractEditorModal from './contracts/ContractEditorModal';
 import InvoiceDiscountEditorModal from './contracts/InvoiceDiscountEditorModal';
 import ContractActionMenu from './contracts/ContractActionMenu';
@@ -54,8 +58,10 @@ import {
   sanitizeFirestorePayload,
   round2
 } from '../utils/clientContractsEngine';
+import { useNotification } from '../context/NotificationContext';
 
 export default function ClientContractsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -96,8 +102,19 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // Navigation & Filters
-  const [subTab, setSubTab] = useState('contracts');
+  // Navigation & Filters (URL-synced subTab)
+  const VALID_CONTRACT_SUBTABS = ['contracts', 'invoice_discounts', 'deductions'];
+  const [subTab, setSubTab] = useState(() => {
+    const s = getScopedHashParams(['client_contracts']).get('subTab');
+    return s && VALID_CONTRACT_SUBTABS.includes(s) ? s : 'contracts';
+  });
+
+  useEffect(() => {
+    syncTabHashParams(['client_contracts'], 'sales', (params) => {
+      params.set('subTab', subTab);
+    });
+  }, [subTab]);
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [clientFilter, setClientFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
@@ -361,7 +378,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       return true;
     } catch (err) {
       console.error('Error saving client_contracts record:', err);
-      alert((isAr ? 'حدث خطأ أثناء الحفظ: ' : 'Save failed: ') + (err.message || err));
+      showAlert({ message: (isAr ? 'حدث خطأ أثناء الحفظ: ' : 'Save failed: ') + (err.message || err), variant: 'error' });
       return false;
     } finally {
       setSaving(false);
@@ -462,7 +479,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       return true;
     } catch (err) {
       console.error('Error saving renewed contract batch:', err);
-      alert((isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err));
+      showAlert({ message: (isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err), variant: 'error' });
       return false;
     } finally {
       setSaving(false);
@@ -563,7 +580,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
       return true;
     } catch (err) {
       console.error('Error saving renewed invoice discount schedule:', err);
-      alert((isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err));
+      showAlert({ message: (isAr ? 'حدث خطأ أثناء حفظ التجديد: ' : 'Renewal save failed: ') + (err.message || err), variant: 'error' });
       return false;
     } finally {
       setSaving(false);
@@ -572,15 +589,13 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
 
   const handleDeleteRecord = async (docId, label) => {
     if (!canDelete) return;
-    const ok = window.confirm(
-      isAr ? `هل أنت متأكد من حذف "${label}"؟` : `Are you sure you want to delete "${label}"?`
-    );
+    const ok = await showConfirm({ message: isAr ? `هل أنت متأكد من حذف "${label}"؟` : `Are you sure you want to delete "${label}"?`, variant: 'danger' });
     if (!ok) return;
     try {
       await deleteDoc(doc(db, 'client_contracts', docId));
     } catch (err) {
       console.error('Delete failed:', err);
-      alert((isAr ? 'فشل الحذف: ' : 'Delete failed: ') + (err.message || err));
+      showAlert({ message: (isAr ? 'فشل الحذف: ' : 'Delete failed: ') + (err.message || err), variant: 'error' });
     }
   };
 
@@ -742,7 +757,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                   : 'bg-emerald-50 text-emerald-800 border-emerald-200'
               }`}
             >
-              <span className={`px-1 rounded text-[9px] font-black ${isOpt ? 'bg-violet-200/70' : 'bg-emerald-200/70'}`}>
+              <span className={`px-1 rounded text-[10px] font-black ${isOpt ? 'bg-violet-200/70' : 'bg-emerald-200/70'}`}>
                 {isOpt ? 'OPT' : 'STRICT'}
               </span>
               <span>{r.shortRef}</span>
@@ -1033,220 +1048,271 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
         </div>
       </div>
 
-      {/* Sub-Tabs Navigation + Primary CTA */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => { setSubTab('contracts'); setStatusFilter('all'); }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-              subTab === 'contracts' ? 'bg-amber-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Handshake className="w-4 h-4" />
-            <span>{isAr ? 'عقود العملاء' : 'Client Contracts'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${subTab === 'contracts' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
-              {contracts.length}
-            </span>
-          </button>
+      {/* Folder-Style Sub-Tabs + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'تبويبات عقود العملاء والخصومات' : 'Client Contracts & Deductions Subtabs'}
+          activeId={subTab}
+          onChange={(id) => {
+            setSubTab(id);
+            setStatusFilter('all');
+          }}
+          tabs={[
+            {
+              id: 'contracts',
+              icon: Handshake,
+              label: isAr ? 'عقود العملاء' : 'Client Contracts',
+              count: contracts.length,
+            },
+            {
+              id: 'invoice_discounts',
+              icon: Tag,
+              label: isAr ? 'خصومات الفواتير الثابتة' : 'Fixed Invoice Discounts',
+              count: invoiceDiscountSchedules.length,
+            },
+            {
+              id: 'deductions',
+              icon: Receipt,
+              label: isAr ? 'خصومات العقود والتسويات و ETA' : 'Deductions & ETA Ledger',
+              count: allVouchers.length,
+            },
+          ]}
+        />
 
-          <button
-            type="button"
-            onClick={() => { setSubTab('invoice_discounts'); setStatusFilter('all'); }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-              subTab === 'invoice_discounts' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Tag className="w-4 h-4" />
-            <span>{isAr ? 'خصومات الفواتير الثابتة' : 'Fixed Invoice Discounts'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${subTab === 'invoice_discounts' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
-              {invoiceDiscountSchedules.length}
+        <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-4 relative z-10">
+          {/* Separated Workspace Header + Primary CTA */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <span className="text-xs font-extrabold text-slate-600">
+              {subTab === 'contracts'
+                ? (isAr ? 'إدارة العقود السنوية ومعدلات الخصم' : 'Annual Client Contracts & Tier Rates')
+                : subTab === 'invoice_discounts'
+                  ? (isAr ? 'إدارة جداول خصومات الفواتير الثابتة' : 'Fixed On-Invoice Discount Schedules')
+                  : (isAr ? 'متابعة إشعارات الخصم ومطابقة فواتير ETA' : 'Contract Deduction Vouchers & ETA Matching')}
             </span>
-          </button>
 
-          <button
-            type="button"
-            onClick={() => { setSubTab('deductions'); setStatusFilter('all'); }}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer ${
-              subTab === 'deductions' ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Receipt className="w-4 h-4" />
-            <span>{isAr ? 'خصومات العقود والتسويات و ETA' : 'Deductions & ETA Ledger'}</span>
-            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${subTab === 'deductions' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
-              {allVouchers.length}
-            </span>
-          </button>
-        </div>
-
-        {canCreate && (
-          <div className="flex flex-wrap items-center gap-2">
-            {subTab === 'contracts' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRenewSourceContract(null);
-                  setEditingContract(null);
-                  setContractModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'إضافة عقد عميل' : 'New Contract'}</span>
-              </button>
-            )}
-            {subTab === 'invoice_discounts' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRenewSourceSchedule(null);
-                  setEditingSchedule(null);
-                  setDiscountModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'إضافة جدول خصم فاتورة' : 'New Invoice Discount'}</span>
-              </button>
-            )}
-            {subTab === 'deductions' && (
-              <button
-                type="button"
-                onClick={() => { setEditingManual(null); setManualModalOpen(true); }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{isAr ? 'إضافة خصم يدوي (X-)' : 'New Manual Deduction (X-)'}</span>
-              </button>
+            {canCreate && (
+              <div className="flex flex-wrap items-center gap-2">
+                {subTab === 'contracts' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenewSourceContract(null);
+                      setEditingContract(null);
+                      setContractModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'إضافة عقد عميل' : 'New Contract'}</span>
+                  </button>
+                )}
+                {subTab === 'invoice_discounts' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenewSourceSchedule(null);
+                      setEditingSchedule(null);
+                      setDiscountModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'إضافة جدول خصم فاتورة' : 'New Invoice Discount'}</span>
+                  </button>
+                )}
+                {subTab === 'deductions' && (
+                  <button
+                    type="button"
+                    onClick={() => { setEditingManual(null); setManualModalOpen(true); }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black shadow-xs transition cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>{isAr ? 'إضافة خصم يدوي (X-)' : 'New Manual Deduction (X-)'}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
 
-      {/* Filters Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs flex flex-wrap items-center gap-2.5">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={isAr ? 'بحث برقم العقد، الكود، اسم العميل، أو الملاحظات...' : 'Search by code, client, or notes...'}
-            className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-amber-500"
-          />
-        </div>
+      {/* Collapsible Filters Toolbar */}
+      {(() => {
+        const ccFilterCount = [
+          searchQuery.trim() !== '',
+          clientFilter !== 'all',
+          subTab !== 'invoice_discounts' && brandFilter !== 'all',
+          subTab === 'deductions' && sourceFilter !== 'all',
+          subTab === 'deductions' && etaFilter !== 'all',
+          statusFilter !== 'all',
+        ].filter(Boolean).length;
 
-        <select
-          value={clientFilter}
-          onChange={(e) => setClientFilter(e.target.value)}
-          className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-        >
-          <option value="all">{isAr ? 'جميع العملاء' : 'All Clients'}</option>
-          {clients.map((c) => (
-            <option key={c.id} value={c.id}>
-              {isAr ? (c.tradeNameAr || c.nameAr || c.id) : (c.tradeNameEn || c.tradeNameAr || c.id)}
-            </option>
-          ))}
-        </select>
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-slate-700">
+                {subTab === 'deductions'
+                  ? isAr ? 'سجل الإشعارات والخصومات' : 'Deduction Vouchers'
+                  : subTab === 'invoice_discounts'
+                    ? isAr ? 'خصومات الفواتير المباشرة' : 'Invoice Discounts'
+                    : isAr ? 'عقود العملاء والاتفاقيات' : 'Client Contracts'}
+              </span>
 
-        {subTab !== 'invoice_discounts' && (
-          <select
-            value={brandFilter}
-            onChange={(e) => setBrandFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-          >
-            <option value="all">{isAr ? 'كل البراندات' : 'All Brands'}</option>
-            {CONTRACT_BRAND_LINES.map((b) => (
-              <option key={b.id} value={b.id}>{isAr ? b.labelAr : b.labelEn}</option>
-            ))}
-          </select>
-        )}
+              <div className="flex items-center gap-2 ms-auto">
+                {subTab !== 'deductions' && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={expandAllClients}
+                      className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
+                      title={isAr ? 'توسيع الكل' : 'Expand All'}
+                    >
+                      <ChevronsUpDown className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={collapseAllClients}
+                      className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
+                      title={isAr ? 'طي الكل' : 'Collapse All'}
+                    >
+                      <ChevronsDownUp className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
 
-        {subTab === 'deductions' && (
-          <>
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(Number(e.target.value))}
-              className="px-3 py-2 text-xs font-mono font-black bg-violet-50 text-violet-800 border border-violet-200 rounded-xl focus:outline-none"
-            >
-              {yearsOptions.map((y) => (
-                <option key={y} value={y}>{y}</option>
-              ))}
-            </select>
+                {ccFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setClientFilter('all');
+                      setBrandFilter('all');
+                      setStatusFilter('all');
+                      setSourceFilter('all');
+                      setEtaFilter('all');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    {isAr ? 'ضبط' : 'Reset'}
+                  </button>
+                )}
 
-            <select
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-            >
-              <option value="all">{isAr ? 'كل المصادر (تلقائي + يدوي)' : 'All Sources'}</option>
-              <option value="auto">{isAr ? 'تلقائي من العقد' : 'Auto Contract'}</option>
-              <option value="manual">{isAr ? 'يدوي (X-)' : 'Manual (X-)'}</option>
-            </select>
+                <FilterToggleButton
+                  size="sm"
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={ccFilterCount}
+                  isAr={isAr}
+                />
+              </div>
+            </div>
 
-            <select
-              value={etaFilter}
-              onChange={(e) => setEtaFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-            >
-              <option value="all">{isAr ? 'كل حالات ETA' : 'All ETA Statuses'}</option>
-              {ETA_INVOICE_STATUSES.map((st) => (
-                <option key={st.id} value={st.id}>{isAr ? st.labelAr : st.labelEn}</option>
-              ))}
-            </select>
-          </>
-        )}
+            {isFiltersOpen && (
+              <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-2.5 animate-in fade-in duration-150">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={isAr ? 'بحث برقم العقد، الكود، اسم العميل، أو الملاحظات...' : 'Search by code, client, or notes...'}
+                    className="w-full ps-9 pe-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:border-blue-500"
+                  />
+                </div>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
-        >
-          <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
-          {subTab === 'deductions' ? (
-            <>
-              <option value="upcoming">{isAr ? 'قادم (Upcoming)' : 'Upcoming'}</option>
-              <option value="open">{isAr ? 'مفتوح (Open)' : 'Open'}</option>
-              <option value="partial">{isAr ? 'مسدد جزئياً' : 'Partial'}</option>
-              <option value="settled">{isAr ? 'مسوى بالكامل' : 'Settled'}</option>
-            </>
-          ) : (
-            <>
-              <option value="active">{isAr ? 'ساري (Active)' : 'Active'}</option>
-              <option value="scheduled">{isAr ? 'مجدول (Scheduled)' : 'Scheduled'}</option>
-              <option value="expired">{isAr ? 'منتهي (Expired)' : 'Expired'}</option>
-              <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
-              <option value="terminated">{isAr ? 'ملغي (Terminated)' : 'Terminated'}</option>
-            </>
-          )}
-        </select>
+                <select
+                  value={clientFilter}
+                  onChange={(e) => setClientFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                >
+                  <option value="all">{isAr ? 'جميع العملاء' : 'All Clients'}</option>
+                  {clients.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {isAr ? (c.tradeNameAr || c.nameAr || c.id) : (c.tradeNameEn || c.tradeNameAr || c.id)}
+                    </option>
+                  ))}
+                </select>
 
-        {subTab !== 'deductions' && (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={expandAllClients}
-              className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
-              title={isAr ? 'توسيع الكل' : 'Expand All'}
-            >
-              <ChevronsUpDown className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={collapseAllClients}
-              className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
-              title={isAr ? 'طي الكل' : 'Collapse All'}
-            >
-              <ChevronsDownUp className="w-4 h-4" />
-            </button>
+                {subTab !== 'invoice_discounts' && (
+                  <select
+                    value={brandFilter}
+                    onChange={(e) => setBrandFilter(e.target.value)}
+                    className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                  >
+                    <option value="all">{isAr ? 'كل البراندات' : 'All Brands'}</option>
+                    {CONTRACT_BRAND_LINES.map((b) => (
+                      <option key={b.id} value={b.id}>{isAr ? b.labelAr : b.labelEn}</option>
+                    ))}
+                  </select>
+                )}
+
+                {subTab === 'deductions' && (
+                  <>
+                    <select
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(Number(e.target.value))}
+                      className="px-3 py-2 text-xs font-mono font-black bg-violet-50 text-violet-800 border border-violet-200 rounded-xl focus:outline-none"
+                    >
+                      {yearsOptions.map((y) => (
+                        <option key={y} value={y}>{y}</option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={sourceFilter}
+                      onChange={(e) => setSourceFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                    >
+                      <option value="all">{isAr ? 'كل المصادر (تلقائي + يدوي)' : 'All Sources'}</option>
+                      <option value="auto">{isAr ? 'تلقائي من العقد' : 'Auto Contract'}</option>
+                      <option value="manual">{isAr ? 'يدوي (X-)' : 'Manual (X-)'}</option>
+                    </select>
+
+                    <select
+                      value={etaFilter}
+                      onChange={(e) => setEtaFilter(e.target.value)}
+                      className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                    >
+                      <option value="all">{isAr ? 'كل حالات ETA' : 'All ETA Statuses'}</option>
+                      {ETA_INVOICE_STATUSES.map((st) => (
+                        <option key={st.id} value={st.id}>{isAr ? st.labelAr : st.labelEn}</option>
+                      ))}
+                    </select>
+                  </>
+                )}
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none"
+                >
+                  <option value="all">{isAr ? 'كل الحالات' : 'All Statuses'}</option>
+                  {subTab === 'deductions' ? (
+                    <>
+                      <option value="upcoming">{isAr ? 'قادم (Upcoming)' : 'Upcoming'}</option>
+                      <option value="open">{isAr ? 'مفتوح (Open)' : 'Open'}</option>
+                      <option value="partial">{isAr ? 'مسدد جزئياً' : 'Partial'}</option>
+                      <option value="settled">{isAr ? 'مسوى بالكامل' : 'Settled'}</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="active">{isAr ? 'ساري (Active)' : 'Active'}</option>
+                      <option value="scheduled">{isAr ? 'مجدول (Scheduled)' : 'Scheduled'}</option>
+                      <option value="expired">{isAr ? 'منتهي (Expired)' : 'Expired'}</option>
+                      <option value="draft">{isAr ? 'مسودة (Draft)' : 'Draft'}</option>
+                      <option value="terminated">{isAr ? 'ملغي (Terminated)' : 'Terminated'}</option>
+                    </>
+                  )}
+                </select>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* Main Content Area */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-xs font-bold text-slate-400">
-          {isAr ? 'جاري تحميل العقود والخصومات...' : 'Loading contracts & deductions...'}
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+          <PeacockLoader size="md" text={isAr ? 'جاري تحميل العقود والخصومات...' : 'Loading contracts & deductions...'} />
         </div>
       ) : subTab === 'contracts' ? (
         /* SUB-TAB 1: GROUPED BY CLIENT -> BRAND -> ACTIVE ON TOP + DESCENDING HISTORY */
@@ -1456,7 +1522,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                       <tr key={v.voucherCode} className="hover:bg-slate-50/70 align-top">
                         <td className="py-3 px-3">
                           <div className="font-mono font-black text-slate-900">{v.voucherCode}</div>
-                          <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-black border ${
+                          <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-black border ${
                             v.sourceType === 'manual'
                               ? 'bg-violet-50 text-violet-700 border-violet-200'
                               : 'bg-amber-50 text-amber-700 border-amber-200'
@@ -1499,7 +1565,7 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
                         </td>
                         <td className="py-3 px-3 text-end font-mono">
                           <div className="font-black text-slate-900">{Number(v.remainingAmount || 0).toLocaleString()}</div>
-                          <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[9px] font-black border ${statusBadge}`}>
+                          <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${statusBadge}`}>
                             {v.status}
                           </span>
                         </td>
@@ -1571,6 +1637,8 @@ export default function ClientContractsMaster({ currentUser = {}, permissions = 
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       {/* Modals */}
       <ContractEditorModal

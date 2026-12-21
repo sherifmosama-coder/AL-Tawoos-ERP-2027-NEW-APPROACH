@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { 
   LayoutDashboard, 
@@ -45,11 +45,23 @@ import {
   Receipt,
   Truck,
   Handshake,
-  LogOut
+  LogOut,
+  Gauge,
+  Wallet
 } from 'lucide-react';
 import AuthLoginGate from './components/AuthLoginGate';
 import LandingPage from './components/LandingPage';
 import TopNavbar from './components/TopNavbar';
+import QrScannerModal from './components/QrScannerModal';
+import OpeningBalancesHub from './components/openingBalances/OpeningBalancesHub';
+import {
+  canAccessOpeningBalancesModule,
+  getAssignedOpeningTabs,
+  fromOpeningRouteTabId,
+  toOpeningRouteTabId,
+  isOpeningRouteTab,
+  OPENING_CONFIG_DOC_PATH,
+} from './utils/openingBalancesSchema';
 import TabPageHeaderBanner from './components/TabPageHeaderBanner';
 import {
   getStoredTabConfigs,
@@ -102,13 +114,18 @@ import DuesTrackingMaster from './components/DuesTrackingMaster';
 import FinanceUpcomingView from './components/FinanceUpcomingView';
 import AdminControlPanel from './components/AdminControlPanel';
 import ScopedPermissionMatrixModal from './components/ScopedPermissionMatrixModal';
+import MobileUploadCaptureScreen from './components/MobileUploadCaptureScreen';
+import FirebaseQuotaModal from './components/FirebaseQuotaModal';
+import { clearFirebaseQuotaCache, CLIENT_QUOTA_TTL_MS, fetchFirebaseQuotaSnapshot, getCachedFirebaseQuotaSnapshot } from './utils/firebaseQuotaClient';
+import { setActiveQuotaModuleContext } from './utils/firebaseQuotaTelemetry';
+import { clearFirestoreSubscriptionPool } from './utils/firestoreSubscriptionPool';
 import { useHeaderAlerts } from './hooks/useHeaderAlerts';
 import { useUserPresence } from './hooks/useUserPresence';
 import InAppAlertToast from './components/InAppAlertToast';
 import { highlightTargetRow, resolveModuleAndTab } from './utils/notificationEngine';
+import { parseHashLocation, buildCanonicalHash } from './utils/urlRouting';
 import { syncOneSignalUser } from './utils/oneSignalEngine';
-import { startAutoRestoreScheduler } from './utils/systemRestoreEngine';
-import PeacockLoader from './components/PeacockLoader';
+import PeacockLoader, { ErpWorkspaceContentSkeleton } from './components/PeacockLoader';
 import AuthActionPage from './components/AuthActionPage';
 import { DEFAULT_ROLE_PERMISSIONS, resolveEffectivePermissions } from './config/appArchitecture';
 import { getRecordDepartmentIds } from './utils/personnelDirectory';
@@ -186,24 +203,32 @@ const getInitialRoute = () => {
   const rawHash = window.location.hash || '';
   const rawSearch = window.location.search || '';
   const searchParams = new URLSearchParams(rawSearch);
-  let hashParams = new URLSearchParams();
-  let tabName = '';
+  const parsedHash = parseHashLocation(rawHash);
 
-  if (rawHash) {
-    const cleanHash = rawHash.replace(/^#/, '');
-    const [hName, hQuery] = cleanHash.split('?');
-    tabName = hName;
-    if (hQuery) hashParams = new URLSearchParams(hQuery);
+  const urlTab = parsedHash.tab || parsedHash.params.get('tab') || searchParams.get('tab') || '';
+  const urlModule = parsedHash.params.get('module') || searchParams.get('module') || '';
+
+  if (urlTab) {
+    if (urlTab === 'landing') {
+      return { module: 'landing', tab: 'landing' };
+    }
+    if (urlTab === 'admin_panel') {
+      return { module: urlModule && urlModule !== 'landing' ? urlModule : 'landing', tab: 'admin_panel' };
+    }
+    const resolved = resolveModuleAndTab(urlModule, urlTab);
+    if (resolved && resolved.module && resolved.tab) {
+      return { module: resolved.module, tab: resolved.tab };
+    }
   }
 
   const savedTab = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('tawoos_last_active_tab') : null;
   const savedModule = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('tawoos_last_active_module') : null;
 
-  const targetTab = tabName || searchParams.get('tab') || hashParams.get('tab') || savedTab || '';
-  const targetModule = searchParams.get('module') || hashParams.get('module') || savedModule || '';
-
-  if (targetTab && targetTab !== 'landing') {
-    const resolved = resolveModuleAndTab(targetModule, targetTab);
+  if (savedTab && savedTab !== 'landing') {
+    if (savedTab === 'admin_panel') {
+      return { module: savedModule && savedModule !== 'landing' ? savedModule : 'landing', tab: 'admin_panel' };
+    }
+    const resolved = resolveModuleAndTab(savedModule || '', savedTab);
     if (resolved && resolved.module && resolved.tab) {
       return { module: resolved.module, tab: resolved.tab };
     }
@@ -234,6 +259,11 @@ export default function App() {
   }, []);
   const [showCollapsedUserMenu, setShowCollapsedUserMenu] = useState(false);
   const [collapsedTooltip, setCollapsedTooltip] = useState(null); // { label, color, top, rectLeft, rectRight }
+  const [quotaSnapshot, setQuotaSnapshot] = useState(() => getCachedFirebaseQuotaSnapshot());
+  const [quotaLoading, setQuotaLoading] = useState(false);
+  const [quotaError, setQuotaError] = useState('');
+  const [showQuotaModal, setShowQuotaModal] = useState(false);
+  const [quotaHoverCard, setQuotaHoverCard] = useState(null); // { top, rectLeft, rectRight }
   const [usersList, setUsersList] = useState(INITIAL_SEED_USERS);
   const collapsedUserMenuRef = useRef(null);
 
@@ -383,6 +413,7 @@ export default function App() {
   const markOfflineRef = useRef(async () => {});
 
   const handleSignOut = async () => {
+    clearFirestoreSubscriptionPool();
     try {
       await markOfflineRef.current();
     } catch {
@@ -397,6 +428,7 @@ export default function App() {
   const [cloudPermissions, setCloudPermissions] = useState({});
   const [cloudDeptPermissions, setCloudDeptPermissions] = useState({});
   const [departmentsList, setDepartmentsList] = useState([]);
+  const [openingBalancesConfig, setOpeningBalancesConfig] = useState(null);
   const [isBooting, setIsBooting] = useState(true);
 
   // Tab Customization (Icons, Labels Ar/En, Watercolor Glows) State & Sync
@@ -409,9 +441,13 @@ export default function App() {
       setTabAppearanceMap(getStoredTabConfigs());
     };
     const handleAppNavigate = (e) => {
-      const { tab, module: modId } = e.detail || {};
-      if (modId) setActiveModule(modId);
-      if (tab) setActiveTab(tab);
+      const detail = e?.detail;
+      const rawTab = typeof detail === 'string' ? detail : detail?.tab;
+      const rawMod = typeof detail === 'string' ? '' : detail?.module;
+      if (!rawTab) return;
+      const resolved = resolveModuleAndTab(rawMod, rawTab);
+      if (resolved?.module) setActiveModule(resolved.module);
+      if (resolved?.tab) setActiveTab(resolved.tab);
     };
     const handleHashRouting = () => {
       if (typeof window === 'undefined') return;
@@ -419,31 +455,76 @@ export default function App() {
       const rawSearch = window.location.search || '';
 
       const searchParams = new URLSearchParams(rawSearch);
-      let hashParams = new URLSearchParams();
-      let tabName = '';
+      const parsedHash = parseHashLocation(rawHash);
+      const hashParams = parsedHash.params;
+      const hasHash = Boolean(rawHash && rawHash !== '#');
 
-      if (rawHash) {
-        const cleanHash = rawHash.replace(/^#/, '');
-        const [hName, hQuery] = cleanHash.split('?');
-        tabName = hName;
-        if (hQuery) {
-          hashParams = new URLSearchParams(hQuery);
-        }
+      // Prefer hash query params over window.location.search so old search params never override hash navigation
+      const getParam = (key) =>
+        (hasHash ? hashParams.get(key) || searchParams.get(key) : searchParams.get(key) || hashParams.get(key)) || '';
+
+      const targetTab = parsedHash.tab || hashParams.get('tab') || searchParams.get('tab') || '';
+      const targetModule = getParam('module');
+      const voucherId = getParam('voucherId');
+      const recordId = getParam('recordId') || getParam('id');
+      const safeId = getParam('safeId') || getParam('safe');
+      const subTab = getParam('subTab') || getParam('subtab');
+
+      if (targetTab === 'landing') {
+        setActiveModule('landing');
+        setActiveTab('landing');
+        return;
       }
 
-      const targetTab = tabName || searchParams.get('tab') || hashParams.get('tab') || '';
-      const targetModule = searchParams.get('module') || hashParams.get('module') || '';
-      const voucherId = searchParams.get('voucherId') || hashParams.get('voucherId') || '';
-      const recordId = searchParams.get('recordId') || hashParams.get('recordId') || searchParams.get('id') || hashParams.get('id') || '';
-      const safeId = searchParams.get('safeId') || hashParams.get('safeId') || searchParams.get('safe') || hashParams.get('safe') || '';
-      const subTab = searchParams.get('subTab') || hashParams.get('subTab') || searchParams.get('subtab') || hashParams.get('subtab') || '';
+      if (targetTab === 'admin_panel') {
+        if (subTab) setAdminPanelSubTab(subTab);
+        setActiveTab('admin_panel');
+        return;
+      }
 
       if (targetTab === 'fg_inward' || targetTab === 'fg_inwards' || targetTab === 'finished_goods_inward' || targetTab === 'finished_goods_inwards') {
         setActiveModule('production');
         setActiveTab('fg_inward');
+        const targetPalletId = getParam('palletId');
+        const mobileGate = getParam('mobileGate') || getParam('mobile');
+        if (targetPalletId || mobileGate) {
+          if (typeof window !== 'undefined') {
+            window.__appFocusFgInward = { palletId: targetPalletId, mobileGate };
+          }
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('app_focus_fg_inward', {
+                detail: { palletId: targetPalletId, mobileGate },
+              })
+            );
+          }, 300);
+        }
       } else if (targetTab === 'fg_balances' || targetTab === 'fg_stock' || targetTab === 'finished_goods_stock') {
         setActiveModule('production');
         setActiveTab('fg_balances');
+        const stocktakeDate = getParam('stocktakeDate') || getParam('date');
+        const mobileStocktake = getParam('mobileStocktake') || getParam('mobile');
+        const resolvedSubTab = subTab || (stocktakeDate || mobileStocktake ? 'stocktake' : '');
+        if (resolvedSubTab || stocktakeDate || mobileStocktake) {
+          if (typeof window !== 'undefined') {
+            window.__appFocusFgBalances = {
+              subTab: resolvedSubTab,
+              stocktakeDate,
+              mobileStocktake,
+            };
+          }
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('app_focus_fg_balances', {
+                detail: {
+                  subTab: resolvedSubTab,
+                  stocktakeDate,
+                  mobileStocktake,
+                },
+              })
+            );
+          }, 350);
+        }
       } else if (targetTab === 'work_orders') {
         setActiveModule('production');
         setActiveTab('work_orders');
@@ -459,15 +540,14 @@ export default function App() {
       } else if (targetTab === 'sales_orders') {
         setActiveModule('sales');
         setActiveTab('sales_orders');
-        const orderId = searchParams.get('orderId') || hashParams.get('orderId') || '';
-        const focusOrder = searchParams.get('focusOrder') || hashParams.get('focusOrder') || '';
-        const openAdjust = searchParams.get('openAdjust') || hashParams.get('openAdjust') || '';
-        const openRetailSettle = searchParams.get('openRetailSettle') || hashParams.get('openRetailSettle') || '';
-        const createForTrip = searchParams.get('createForTrip') || hashParams.get('createForTrip') || '';
-        const orderType = searchParams.get('orderType') || hashParams.get('orderType') || '';
-        const fromTripExtras = searchParams.get('fromTripExtras') || hashParams.get('fromTripExtras') || '';
-        const settlementTripId =
-          searchParams.get('settlementTripId') || hashParams.get('settlementTripId') || recordId || '';
+        const orderId = getParam('orderId');
+        const focusOrder = getParam('focusOrder');
+        const openAdjust = getParam('openAdjust');
+        const openRetailSettle = getParam('openRetailSettle');
+        const createForTrip = getParam('createForTrip');
+        const orderType = getParam('orderType');
+        const fromTripExtras = getParam('fromTripExtras');
+        const settlementTripId = getParam('settlementTripId') || recordId;
         if (orderId || focusOrder || openAdjust || openRetailSettle || createForTrip || settlementTripId) {
           setTimeout(() => {
             window.dispatchEvent(
@@ -489,11 +569,11 @@ export default function App() {
       } else if (targetTab === 'truck_dispatch') {
         setActiveModule('sales');
         setActiveTab('truck_dispatch');
-        const tripId = searchParams.get('tripId') || hashParams.get('tripId') || recordId;
-        const docVersion = searchParams.get('docVersion') || hashParams.get('docVersion') || '';
-        const docNumber = searchParams.get('docNumber') || hashParams.get('docNumber') || '';
-        const openLatestDoc = searchParams.get('openLatestDoc') || hashParams.get('openLatestDoc') || '';
-        const openReturn = searchParams.get('openReturn') || hashParams.get('openReturn') || '';
+        const tripId = getParam('tripId') || recordId;
+        const docVersion = getParam('docVersion');
+        const docNumber = getParam('docNumber');
+        const openLatestDoc = getParam('openLatestDoc');
+        const openReturn = getParam('openReturn');
         if (tripId || docNumber) {
           setTimeout(() => {
             window.dispatchEvent(
@@ -507,13 +587,102 @@ export default function App() {
       } else if (targetTab === 'sales_invoicing') {
         setActiveModule('sales');
         setActiveTab('sales_invoicing');
-      } else if (targetTab === 'cash_safes' || targetTab === 'cash_safes_hub' || targetTab === 'custodies_advances' || voucherId || recordId) {
+      } else if (targetTab === 'banks' && targetModule !== 'master_data') {
+        setActiveModule('finance');
+        setActiveTab('banks');
+        const subSubTab = getParam('subSubTab') || getParam('view');
+        const printVoucher = getParam('printVoucher');
+        const isPrintVoucher = printVoucher === '1' || printVoucher === 'true';
+        const mobileUpload = getParam('mobileUpload');
+        const isMobileUpload = mobileUpload === '1' || mobileUpload === 'true';
+        if (typeof window !== 'undefined' && (subTab || subSubTab || isMobileUpload)) {
+          window.__appFocusBanks = {
+            subTab: isMobileUpload ? 'cheques' : subTab,
+            subSubTab: isMobileUpload ? (subSubTab || 'register') : subSubTab,
+          };
+        }
+        if (recordId) {
+          if (isMobileUpload && typeof window !== 'undefined') {
+            window.__appMobileUploadChequeTxId = recordId;
+            setTimeout(() => {
+              window.dispatchEvent(
+                new CustomEvent('app_mobile_upload_cheque', {
+                  detail: { txId: recordId },
+                })
+              );
+            }, 350);
+          } else {
+            if (isPrintVoucher && typeof window !== 'undefined') {
+              window.__appPrintBankTxId = recordId;
+            }
+            setTimeout(() => {
+              window.dispatchEvent(
+                new CustomEvent('app_focus_bank_tx', {
+                  detail: { txId: recordId, subTab: subTab || 'journal', printVoucher: isPrintVoucher },
+                })
+              );
+            }, 350);
+          }
+        }
+      } else if (targetTab === 'dues_tracking' || targetTab === 'dues') {
+        setActiveModule('finance');
+        setActiveTab('dues_tracking');
+        const subSubTab = getParam('subSubTab') || getParam('view');
+        const clientId = getParam('clientId');
+        const printVoucher = getParam('printVoucher');
+        const printSrc = getParam('printSrc');
+        if (subTab || subSubTab || clientId || recordId || printVoucher) {
+          if (typeof window !== 'undefined') {
+            window.__appFocusDuesTracking = {
+              subTab: subTab || (printVoucher ? 'suppliers' : ''),
+              subSubTab,
+              clientId,
+              recordId,
+              printVoucher,
+              printSrc,
+            };
+          }
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('app_focus_dues_tracking', {
+                detail: {
+                  subTab: subTab || (printVoucher ? 'suppliers' : ''),
+                  subSubTab,
+                  clientId,
+                  recordId,
+                  printVoucher,
+                  printSrc,
+                },
+              })
+            );
+          }, 350);
+        }
+      } else if (
+        targetTab === 'cash_safes' ||
+        targetTab === 'cash_safes_hub' ||
+        targetTab === 'custodies_advances' ||
+        (!targetTab && (voucherId || recordId))
+      ) {
         setActiveModule('finance');
         setActiveTab('cash_safes');
+        const printVoucher = getParam('printVoucher');
+        const isPrintVoucher = printVoucher === '1' || printVoucher === 'true';
+        const effectiveSafeId = safeId || (!['safes', 'custodies', 'custodies_advances', 'safes_hub'].includes(subTab) ? subTab : '');
+        const effectiveVoucherId = isPrintVoucher && !voucherId && typeof printVoucher === 'string' && printVoucher !== '1' && printVoucher !== 'true'
+          ? printVoucher
+          : voucherId;
+        if (isPrintVoucher && effectiveVoucherId && typeof window !== 'undefined') {
+          window.__appPrintCashVoucherId = effectiveVoucherId;
+        }
         setTimeout(() => {
-          const effectiveSafeId = safeId || (!['safes', 'custodies', 'custodies_advances', 'safes_hub'].includes(subTab) ? subTab : '');
           window.dispatchEvent(new CustomEvent('app_focus_transaction', {
-            detail: { voucherId, recordId, safeId: effectiveSafeId, subTab: targetTab === 'custodies_advances' ? 'custodies' : subTab }
+            detail: {
+              voucherId: effectiveVoucherId,
+              recordId,
+              safeId: effectiveSafeId,
+              subTab: targetTab === 'custodies_advances' ? 'custodies' : subTab,
+              printVoucher: isPrintVoucher,
+            }
           }));
         }, 350);
       } else if (targetTab) {
@@ -530,60 +699,61 @@ export default function App() {
     window.addEventListener('popstate', handleHashRouting);
     window.addEventListener('app_tab_config_updated', handleTabConfigUpdated);
     window.addEventListener('app_navigate_tab', handleAppNavigate);
+    window.addEventListener('navigate_to_tab', handleAppNavigate);
     return () => {
       window.removeEventListener('hashchange', handleHashRouting);
       window.removeEventListener('popstate', handleHashRouting);
       window.removeEventListener('app_tab_config_updated', handleTabConfigUpdated);
       window.removeEventListener('app_navigate_tab', handleAppNavigate);
+      window.removeEventListener('navigate_to_tab', handleAppNavigate);
     };
   }, []);
 
-  // Synchronize browser URL hash with activeTab and activeModule to guarantee return to same screen
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (activeTab && activeTab !== 'landing' && activeTab !== 'admin_panel') {
-      const rawHash = window.location.hash || '';
-      const [currTab, currQuery] = rawHash.replace(/^#/, '').split('?');
-      const hashParams = new URLSearchParams(currQuery || '');
-      const hashModule = hashParams.get('module');
+  // Synchronize browser URL hash synchronously (useLayoutEffect) BEFORE child sub-tab effects run
+  useLayoutEffect(() => {
+    if (typeof window === 'undefined' || !activeTab) return;
+    const rawHash = window.location.hash || '';
+    const parsed = parseHashLocation(rawHash);
+    const currTab = parsed.tab;
+    const currParams = parsed.params;
 
-      if (currTab !== activeTab) {
-        // Main tab changed: Fresh parameter scoping — discard stale parameters unless targeted for new tab
-        const freshParams = new URLSearchParams();
-        if (activeModule) freshParams.set('module', activeModule);
-        const currSubTab = hashParams.get('subTab') || hashParams.get('subtab');
-        const currSafeId = hashParams.get('safeId') || hashParams.get('safe');
-        if (currSubTab) freshParams.set('subTab', currSubTab);
-        if (currSafeId) freshParams.set('safeId', currSafeId);
-        if (activeTab === 'sales_orders') {
-          ['orderId', 'focusOrder', 'openAdjust', 'openRetailSettle', 'createForTrip', 'orderType', 'fromTripExtras', 'settlementTripId'].forEach((k) => {
-            const v = hashParams.get(k);
-            if (v) freshParams.set(k, v);
-          });
-        }
-        const queryStr = freshParams.toString();
-        window.location.hash = queryStr ? `${activeTab}?${queryStr}` : activeTab;
+    let nextHash = '#landing';
+    if (activeTab === 'landing') {
+      nextHash = '#landing';
+    } else if (activeTab === 'admin_panel') {
+      nextHash = buildCanonicalHash('admin_panel', activeModule, currTab === 'admin_panel' ? currParams : null);
+    } else {
+      const currResolved = currTab ? resolveModuleAndTab(currParams.get('module') || '', currTab) : null;
+      const isSameLogicalTab =
+        currTab === activeTab ||
+        Boolean(currResolved && currResolved.tab === activeTab && currResolved.module === activeModule);
+      nextHash = buildCanonicalHash(activeTab, activeModule, isSameLogicalTab ? currParams : null);
+    }
 
-        if (typeof sessionStorage !== 'undefined') {
-          sessionStorage.setItem('tawoos_last_active_tab', activeTab);
-          if (activeModule) sessionStorage.setItem('tawoos_last_active_module', activeModule);
-        }
-      } else if (activeModule && hashModule !== activeModule) {
-        // Same tab, but module changed: update module while preserving current tab's own subTab
-        hashParams.set('module', activeModule);
-        const queryStr = hashParams.toString();
-        window.location.hash = queryStr ? `${activeTab}?${queryStr}` : activeTab;
+    if (window.location.hash !== nextHash) {
+      if (!rawHash || rawHash === '#') {
+        window.history.replaceState(null, '', nextHash);
+      } else {
+        window.location.hash = nextHash.slice(1);
+      }
+    }
 
-        if (typeof sessionStorage !== 'undefined') {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem('tawoos_last_active_tab', activeTab);
+        if (activeModule) {
           sessionStorage.setItem('tawoos_last_active_module', activeModule);
         }
       }
-    }
+    } catch (_) {}
   }, [activeTab, activeModule]);
 
   // 1. Subscribe to Live Cloud Users, Permissions & Departments ONLY after Firebase Auth + Claims verification
   useEffect(() => {
-    if (authState.status !== 'authenticated') return undefined;
+    if (authState.status !== 'authenticated') {
+      clearFirestoreSubscriptionPool();
+      return undefined;
+    }
 
     const unsubUsers = onSnapshot(
       collection(db, 'users'),
@@ -621,21 +791,38 @@ export default function App() {
     );
 
     // 2.5 Subscribe to Departments for 3-layer permission resolution
-    const unsubDepts = onSnapshot(collection(db, 'departments'), (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
-      setDepartmentsList(list);
-    });
+    const unsubDepts = onSnapshot(
+      collection(db, 'departments'),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
+        setDepartmentsList(list);
+      },
+      (err) => console.error('[Firestore listener error] departments:', err)
+    );
 
     // 3. Subscribe to Global Tab Appearance (Colors, Icons & Names) in Cloud Firestore
     const unsubTabAppearance = initTabAppearanceLiveSync((syncedConfigs) => {
       setTabAppearanceMap(syncedConfigs);
     });
 
+    // 4. Subscribe to Opening Balances Access & Delegation Config (fail-closed if unreadable)
+    const [obConfigCol, obConfigDoc] = OPENING_CONFIG_DOC_PATH;
+    const unsubOpeningConfig = onSnapshot(
+      doc(db, obConfigCol, obConfigDoc),
+      (snap) => {
+        setOpeningBalancesConfig(snap.exists() ? snap.data() : null);
+      },
+      () => {
+        setOpeningBalancesConfig(null);
+      }
+    );
+
     return () => {
       unsubUsers();
       unsubPerms();
       unsubDepts();
+      unsubOpeningConfig();
       if (typeof unsubTabAppearance === 'function') unsubTabAppearance();
     };
   }, [authState.status]);
@@ -673,16 +860,38 @@ export default function App() {
     }
   }, [authState.status, currentUser?.id]);
 
-  // Silent Hybrid In-App Automated System Restore Scheduler (General Admin sessions + 24/7 Cloud Function)
+  // Keep zero-cost session attribution tagged with active ERP tab
+  useEffect(() => {
+    setActiveQuotaModuleContext(activeTab);
+  }, [activeTab]);
+
+  const loadFirebaseQuota = async (forceRefresh = false) => {
+    setQuotaLoading(true);
+    setQuotaError('');
+    try {
+      const data = await fetchFirebaseQuotaSnapshot({ forceRefresh });
+      setQuotaSnapshot(data);
+    } catch (err) {
+      setQuotaError(err?.message || 'Failed to load Firebase quota telemetry');
+    } finally {
+      setQuotaLoading(false);
+    }
+  };
+
+  // Cached 30-minute background Firebase Quota sync (General Admin only)
   useEffect(() => {
     if (
       authState.status !== 'authenticated' ||
       !(authState.claims?.isGeneralAdmin || authenticatedErpUser?.isGeneralAdmin)
     ) {
+      clearFirebaseQuotaCache();
+      setQuotaSnapshot(null);
       return undefined;
     }
-    return startAutoRestoreScheduler({ currentUser: authenticatedErpUser });
-  }, [authState.status, authState.claims?.isGeneralAdmin, authenticatedErpUser]);
+    loadFirebaseQuota(false);
+    const timer = setInterval(() => loadFirebaseQuota(false), CLIENT_QUOTA_TTL_MS);
+    return () => clearInterval(timer);
+  }, [authState.status, authState.claims?.isGeneralAdmin, authenticatedErpUser?.isGeneralAdmin]);
 
   // Live Real-Time Actions Required & Notifications Hub (only subscribe once authenticated)
   const headerAlerts = useHeaderAlerts(
@@ -690,8 +899,8 @@ export default function App() {
     departmentsList
   );
 
-  // Live Real-Time Authenticated User Presence & Teammates Tracking
-  const { onlineTeammates, markOfflineNow } = useUserPresence({
+  // Manual Authenticated User Presence & Teammates Check (triggered via Presence Chip Chevron-down)
+  const { onlineTeammates, presenceLoading, refreshPresenceNow, markOfflineNow } = useUserPresence({
     isAuthenticated: authState.status === 'authenticated',
     firebaseUser: authState.firebaseUser,
     authenticatedErpUser,
@@ -716,9 +925,46 @@ export default function App() {
     });
   }, [currentUser, departmentsList, cloudDeptPermissions, cloudPermissions]);
 
+  const assignedOpeningDomainIds = useMemo(
+    () => getAssignedOpeningTabs(openingBalancesConfig, currentUser),
+    [openingBalancesConfig, currentUser]
+  );
+  const assignedOpeningRouteTabIds = useMemo(
+    () => assignedOpeningDomainIds.map(toOpeningRouteTabId).filter(Boolean),
+    [assignedOpeningDomainIds]
+  );
+  const canSeeOpeningBalances = useMemo(
+    () => canAccessOpeningBalancesModule(openingBalancesConfig, currentUser),
+    [openingBalancesConfig, currentUser]
+  );
+
   // Auto-redirect if active tab is restricted for the current user
   useEffect(() => {
     if (activeTab === 'landing') return;
+
+    if (isOpeningRouteTab(activeTab) || activeModule === 'opening_balances') {
+      if (!canSeeOpeningBalances || assignedOpeningRouteTabIds.length === 0) {
+        setActiveModule('landing');
+        setActiveTab('landing');
+        return;
+      }
+      if (activeTab === 'opening_balances') {
+        const parsed = parseHashLocation();
+        const subDomain = fromOpeningRouteTabId(parsed.params.get('subTab'));
+        const targetRouteTab =
+          subDomain && assignedOpeningDomainIds.includes(subDomain)
+            ? toOpeningRouteTabId(subDomain)
+            : assignedOpeningRouteTabIds[0];
+        setActiveModule('opening_balances');
+        setActiveTab(targetRouteTab);
+        return;
+      }
+      if (!assignedOpeningRouteTabIds.includes(activeTab)) {
+        setActiveModule('opening_balances');
+        setActiveTab(assignedOpeningRouteTabIds[0]);
+      }
+      return;
+    }
 
     if (activeTab === 'admin_panel') {
       if (!currentUser.isGeneralAdmin && currentUser.role !== 'general_admin') {
@@ -737,7 +983,7 @@ export default function App() {
     if (!isTabPermitted) {
       handleSelectModule(activeModule);
     }
-  }, [currentUser, effectivePermissions, activeTab, activeModule]);
+  }, [currentUser, effectivePermissions, activeTab, activeModule, canSeeOpeningBalances]);
 
   const isAr = i18n.language === 'ar';
 
@@ -802,7 +1048,19 @@ export default function App() {
     ],
     hr: [
       { id: 'employees', labelAr: 'سجل العاملين', labelEn: 'Employees Directory', icon: Users, moduleKey: 'employees' },
-    ]
+    ],
+    opening_balances: [
+      { id: 'ob_safes', labelAr: 'الخزائن', labelEn: 'Safes', icon: Coins, moduleKey: 'ob_safes' },
+      { id: 'ob_banks', labelAr: 'البنوك والقروض', labelEn: 'Banks & Loans', icon: Landmark, moduleKey: 'ob_banks' },
+      { id: 'ob_cheques', labelAr: 'الشيكات', labelEn: 'Cheques', icon: Receipt, moduleKey: 'ob_cheques' },
+      { id: 'ob_raw_materials', labelAr: 'الخامات', labelEn: 'Raw Materials', icon: Boxes, moduleKey: 'ob_raw_materials' },
+      { id: 'ob_wip_liquids', labelAr: 'السوائل (WIP)', labelEn: 'WIP & Liquids', icon: FlaskConical, moduleKey: 'ob_wip_liquids' },
+      { id: 'ob_finished_goods', labelAr: 'المنتج التام', labelEn: 'Finished Goods', icon: PackageCheck, moduleKey: 'ob_finished_goods' },
+      { id: 'ob_clients', labelAr: 'العملاء', labelEn: 'Clients', icon: Users, moduleKey: 'ob_clients' },
+      { id: 'ob_suppliers', labelAr: 'الموردون', labelEn: 'Suppliers', icon: Building2, moduleKey: 'ob_suppliers' },
+      { id: 'ob_staff_custodies', labelAr: 'العهد والسلف', labelEn: 'Custodies', icon: Wallet, moduleKey: 'ob_staff_custodies' },
+      { id: 'ob_balance_sheet', labelAr: 'الميزانية والإقفال', labelEn: 'BS & Closing', icon: Scale, moduleKey: 'ob_balance_sheet' },
+    ],
   };
 
   // Derive nav items dynamically for the active module with dynamic tab appearance & custom order sequence
@@ -826,6 +1084,9 @@ export default function App() {
 
   const navItems = currentModuleNavItems
     .filter((item) => {
+      if (isOpeningRouteTab(item.id)) {
+        return canSeeOpeningBalances && assignedOpeningRouteTabIds.includes(item.id);
+      }
       if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
       return effectivePermissions.modules[item.moduleKey] !== false;
     })
@@ -842,6 +1103,12 @@ export default function App() {
     setActiveModule(resolvedModule);
     if (resolvedModule === 'landing') {
       setActiveTab('landing');
+      try {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem('tawoos_last_active_tab', 'landing');
+          sessionStorage.setItem('tawoos_last_active_module', 'landing');
+        }
+      } catch (_) {}
       return;
     }
 
@@ -855,6 +1122,9 @@ export default function App() {
         };
       })
       .filter((item) => {
+        if (isOpeningRouteTab(item.id)) {
+          return canSeeOpeningBalances && assignedOpeningRouteTabIds.includes(item.id);
+        }
         if (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') return true;
         return effectivePermissions.modules[item.moduleKey] !== false;
       })
@@ -872,6 +1142,8 @@ export default function App() {
         ? 'orders'
         : resolvedModule === 'finance'
         ? 'cash_safes'
+        : resolvedModule === 'opening_balances'
+        ? (assignedOpeningRouteTabIds[0] || 'ob_safes')
         : 'dashboard';
     const isFallbackPermitted = permittedNav.some((t) => t.id === defaultFallback);
 
@@ -911,11 +1183,34 @@ export default function App() {
   };
 
   // Scoped Permissions Matrix Modal State
+  const [mobileUploadSessionId, setMobileUploadSessionId] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const parsed = parseHashLocation(window.location.hash || '');
+    if (parsed.tab === 'mobile_upload') {
+      return parsed.params.get('sessionId') || '';
+    }
+    return '';
+  });
+
+  useEffect(() => {
+    const syncMobUpload = () => {
+      const parsed = parseHashLocation(window.location.hash || '');
+      if (parsed.tab === 'mobile_upload') {
+        setMobileUploadSessionId(parsed.params.get('sessionId') || '');
+      } else {
+        setMobileUploadSessionId('');
+      }
+    };
+    window.addEventListener('hashchange', syncMobUpload);
+    return () => window.removeEventListener('hashchange', syncMobUpload);
+  }, []);
+
   const [scopedMatrixModal, setScopedMatrixModal] = useState({
     isOpen: false,
     scopeType: 'module',
     targetKey: ''
   });
+  const [isQrScannerOpen, setIsQrScannerOpen] = useState(false);
 
   const handleOpenScopedMatrix = (scopeType, targetKey) => {
     setScopedMatrixModal({
@@ -942,6 +1237,9 @@ export default function App() {
     return (
       <PeacockLoader
         fullScreen
+        bootSkeleton
+        isAr={isAr}
+        variant="royal"
         size="xl"
         text={isAr ? 'جاري التحقق من جلسة الدخول...' : 'Checking authentication session...'}
       />
@@ -983,12 +1281,15 @@ export default function App() {
         currentUser={currentUser}
         testUsers={usersList}
         onlineTeammates={onlineTeammates}
+        presenceLoading={presenceLoading}
+        onRefreshPresence={refreshPresenceNow}
         onSelectUser={canUsePersonaSwitcher ? handleSwitchUser : null}
         onSignOut={handleSignOut}
         effectivePermissions={effectivePermissions}
-        isSidebarVisible={isSidebarVisible}
-        onToggleSidebarVisibility={() => setIsSidebarVisible(!isSidebarVisible)}
+        onToggleLanguage={toggleLanguage}
         headerAlerts={headerAlerts}
+        canSeeOpeningBalances={canSeeOpeningBalances}
+        assignedOpeningDomainIds={assignedOpeningDomainIds}
       />
 
       {canUsePersonaSwitcher && currentUser.id !== authenticatedErpUser.id && (
@@ -1028,6 +1329,8 @@ export default function App() {
         {/* Mobile Backdrop for Off-Canvas Sidebar */}
         {isSidebarVisible && activeTab !== 'landing' && activeTab !== 'admin_panel' && (
           <div
+            role="dialog"
+            aria-modal="true"
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-40 md:hidden animate-in fade-in duration-200"
             onClick={() => setIsSidebarVisible(false)}
           />
@@ -1047,7 +1350,7 @@ export default function App() {
             {/* Top Internal Collapse/Expand Button & Mobile Close */}
             <div className="flex items-center justify-between md:justify-end mb-1.5 px-1 shrink-0">
               <div className="md:hidden font-bold text-xs text-slate-800 flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                <Sparkles className="h-3.5 w-3.5 text-brand-600" />
                 <span>{isAr ? 'قائمة التنقل' : 'Navigation Menu'}</span>
               </div>
               <div className="flex items-center gap-1">
@@ -1082,7 +1385,7 @@ export default function App() {
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
-                const tabColor = item.color || '#059669';
+                const tabColor = item.color || '#014EA8';
                 const { r, g, b } = hexToRgb(tabColor);
                 const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
 
@@ -1162,7 +1465,7 @@ export default function App() {
                             e.stopPropagation();
                             handleOpenScopedMatrix('tab', item.moduleKey || item.id);
                           }}
-                          className="p-1 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition cursor-pointer"
+                          className="p-1 text-slate-400 hover:text-brand-700 hover:bg-brand-50 rounded-md transition cursor-pointer"
                           title={isAr ? `ضبط صلاحيات تبويب: ${item.label}` : `Configure permissions for ${item.label}`}
                         >
                           <ShieldAlert className="h-3.5 w-3.5" />
@@ -1187,7 +1490,7 @@ export default function App() {
               >
                 <span
                   className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: collapsedTooltip.color || '#10b981' }}
+                  style={{ backgroundColor: collapsedTooltip.color || '#014EA8' }}
                 />
                 <span>{collapsedTooltip.label}</span>
               </div>
@@ -1200,27 +1503,72 @@ export default function App() {
               <div className="md:hidden space-y-2 p-1">
                 {/* 1. Admin Panel Link */}
                 {(currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(activeTab === 'admin_panel' ? 'landing' : 'admin_panel');
-                      setIsSidebarVisible(false);
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border min-h-[42px] ${
-                      activeTab === 'admin_panel'
-                        ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                        : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
-                    }`}
-                  >
-                    <ShieldAlert className={`h-4 w-4 shrink-0 ${activeTab === 'admin_panel' ? 'text-white' : 'text-emerald-600'}`} />
-                    <span>{isAr ? 'لوحة التحكم العامة' : 'Admin Panel'}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(activeTab === 'admin_panel' ? 'landing' : 'admin_panel');
+                        setIsSidebarVisible(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border min-h-[42px] ${
+                        activeTab === 'admin_panel'
+                          ? 'bg-brand-600 text-white border-brand-500 shadow-xs'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
+                      }`}
+                    >
+                      <ShieldAlert className={`h-4 w-4 shrink-0 ${activeTab === 'admin_panel' ? 'text-white' : 'text-brand-600'}`} />
+                      <span>{isAr ? 'لوحة التحكم العامة' : 'Admin Panel'}</span>
+                    </button>
+
+                    {/* Mobile Firebase Quota & Usage Trigger */}
+                    {(() => {
+                      const peakPct = Number(quotaSnapshot?.summary?.peakUtilizationPct || 0);
+                      const hasOk = Boolean(quotaSnapshot?.ok);
+                      const statusLevel = quotaSnapshot?.summary?.statusLevel || 'healthy';
+                      const dotClass = !hasOk
+                        ? 'bg-slate-400'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-500'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500';
+                      const pillClass = !hasOk
+                        ? 'bg-slate-200 text-slate-700'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-100 text-rose-800'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-100 text-emerald-800';
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowQuotaModal(true);
+                            setIsSidebarVisible(false);
+                            if (!quotaSnapshot) loadFirebaseQuota(false);
+                          }}
+                          className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200 min-h-[42px]"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="relative inline-flex shrink-0">
+                              <Gauge className="h-4 w-4 text-slate-700" />
+                              <span className={`absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full ring-2 ring-slate-100 ${dotClass}`} />
+                            </span>
+                            <span className="truncate">{isAr ? 'حصة واستهلاك Firebase' : 'Firebase Quota'}</span>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${pillClass}`}>
+                            {hasOk ? `${peakPct.toFixed(0)}%` : quotaLoading ? '...' : 'IAM'}
+                          </span>
+                        </button>
+                      );
+                    })()}
+                  </>
                 )}
 
                 {/* 2. User Persona Selector (Admin Only) or Authenticated Identity */}
                 {canUsePersonaSwitcher ? (
                   <div className="flex items-center gap-2.5 bg-slate-100 px-3 py-2 rounded-xl border border-slate-200 min-h-[44px]">
-                    <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <ShieldCheck className="h-4 w-4 text-brand-600 shrink-0" />
                     <div className="flex-1 min-w-0">
                       <span className="text-[10px] text-slate-400 block font-medium leading-none mb-1">
                         {isAr ? 'المستخدم النشط (تبديل المطور):' : 'Active Persona (Dev Preview):'}
@@ -1250,7 +1598,7 @@ export default function App() {
                 ) : (
                   <div className="flex items-center justify-between gap-2 bg-slate-100 px-3 py-2 rounded-xl border border-slate-200 min-h-[44px]">
                     <div className="flex items-center gap-2 min-w-0">
-                      <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <ShieldCheck className="h-4 w-4 text-brand-600 shrink-0" />
                       <span className="text-xs font-extrabold text-slate-900 truncate">
                         {isAr ? (currentUser.nameAr || currentUser.name) : (currentUser.name || currentUser.nameAr)}
                       </span>
@@ -1266,53 +1614,175 @@ export default function App() {
                   </div>
                 )}
 
-                {/* 3. Language Toggle */}
-                <button
-                  type="button"
-                  onClick={toggleLanguage}
-                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200 min-h-[44px]"
-                >
-                  <div className="flex items-center gap-2">
-                    <Globe className="h-4 w-4 text-emerald-600 shrink-0" />
-                    <span>{isAr ? 'لغة الواجهة:' : 'Language:'}</span>
-                  </div>
-                  <span className="text-emerald-700 font-extrabold bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 text-xs">
-                    {isAr ? 'English' : 'العربية'}
-                  </span>
-                </button>
               </div>
 
               {/* --- DESKTOP SIDEBAR CONTROLS (hidden on mobile drawer) --- */}
               <div className="hidden md:block space-y-1.5">
-                {/* 1. General Admin Control Panel Button */}
+                {/* 1. General Admin Control Panel Button + Firebase Quota Monitor */}
                 {(currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
-                  <div className="relative group">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(activeTab === 'admin_panel' ? 'landing' : 'admin_panel');
-                        setShowCollapsedUserMenu(false);
-                      }}
-                      className={`w-full flex items-center rounded-xl text-xs font-bold transition cursor-pointer border ${
-                        isSidebarExpanded ? 'gap-2.5 px-3 py-2 justify-start' : 'justify-center p-2.5'
-                      } ${
-                        activeTab === 'admin_panel'
-                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
-                      }`}
-                      title={isSidebarExpanded ? undefined : (isAr ? 'لوحة التحكم العامة' : 'Admin Control Panel')}
-                    >
-                      <ShieldAlert className={`h-4 w-4 shrink-0 ${activeTab === 'admin_panel' ? 'text-white' : 'text-emerald-600'}`} />
-                      {isSidebarExpanded && (
-                        <span className="truncate">{isAr ? 'لوحة التحكم العامة' : 'Admin Panel'}</span>
+                  <>
+                    <div className="relative group">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(activeTab === 'admin_panel' ? 'landing' : 'admin_panel');
+                          setShowCollapsedUserMenu(false);
+                        }}
+                        className={`w-full flex items-center rounded-xl text-xs font-bold transition cursor-pointer border ${
+                          isSidebarExpanded ? 'gap-2.5 px-3 py-2 justify-start' : 'justify-center p-2.5'
+                        } ${
+                          activeTab === 'admin_panel'
+                            ? 'bg-brand-600 text-white border-brand-500 shadow-xs'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
+                        }`}
+                        title={isSidebarExpanded ? undefined : (isAr ? 'لوحة التحكم العامة' : 'Admin Control Panel')}
+                      >
+                        <ShieldAlert className={`h-4 w-4 shrink-0 ${activeTab === 'admin_panel' ? 'text-white' : 'text-brand-600'}`} />
+                        {isSidebarExpanded && (
+                          <span className="truncate">{isAr ? 'لوحة التحكم العامة' : 'Admin Panel'}</span>
+                        )}
+                      </button>
+                      {!isSidebarExpanded && (
+                        <div className="absolute start-full top-1/2 -translate-y-1/2 ms-2.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xl whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 z-50">
+                          {isAr ? 'لوحة التحكم العامة' : 'Admin Control Panel'}
+                        </div>
                       )}
-                    </button>
-                    {!isSidebarExpanded && (
-                      <div className="absolute start-full top-1/2 -translate-y-1/2 ms-2.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xl whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 z-50">
-                        {isAr ? 'لوحة التحكم العامة' : 'Admin Control Panel'}
-                      </div>
-                    )}
-                  </div>
+                    </div>
+
+                    {/* Desktop Firebase Quota & Usage Trigger + Hover Progress Bar Card */}
+                    {(() => {
+                      const peakPct = Number(quotaSnapshot?.summary?.peakUtilizationPct || 0);
+                      const hasOk = Boolean(quotaSnapshot?.ok);
+                      const statusLevel = quotaSnapshot?.summary?.statusLevel || 'healthy';
+                      const dotClass = !hasOk
+                        ? 'bg-slate-400'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-500'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500';
+                      const pillClass = !hasOk
+                        ? 'bg-slate-200 text-slate-700'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-100 text-rose-800'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-100 text-emerald-800';
+                      const barClass = !hasOk
+                        ? 'bg-slate-400'
+                        : statusLevel === 'critical'
+                          ? 'bg-rose-500'
+                          : statusLevel === 'warning'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500';
+                      const updateAnchor = (e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        setQuotaHoverCard({
+                          bottom: window.innerHeight - rect.bottom,
+                          rectLeft: rect.left,
+                          rectRight: rect.right,
+                        });
+                      };
+                      return (
+                        <div
+                          className="relative"
+                          onMouseEnter={updateAnchor}
+                          onMouseLeave={() => setQuotaHoverCard(null)}
+                        >
+                          <button
+                            type="button"
+                            onFocus={updateAnchor}
+                            onBlur={() => setQuotaHoverCard(null)}
+                            onClick={() => {
+                              setQuotaHoverCard(null);
+                              setShowCollapsedUserMenu(false);
+                              setShowQuotaModal(true);
+                              if (!quotaSnapshot) loadFirebaseQuota(false);
+                            }}
+                            aria-label={isAr ? 'مراقب حصة واستهلاك Firebase' : 'Firebase Quota & Usage'}
+                            className={`w-full flex items-center rounded-xl text-xs font-bold transition cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200 ${
+                              isSidebarExpanded ? 'justify-between gap-2 px-3 py-2' : 'justify-center p-2.5'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="relative inline-flex shrink-0">
+                                <Gauge className="h-4 w-4 text-slate-700" />
+                                <span className={`absolute -top-0.5 -end-0.5 w-2 h-2 rounded-full ring-2 ring-slate-100 ${dotClass}`} />
+                              </span>
+                              {isSidebarExpanded && (
+                                <span className="truncate">{isAr ? 'حصة Firebase' : 'Firebase Quota'}</span>
+                              )}
+                            </div>
+                            {isSidebarExpanded && (
+                              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums shrink-0 ${pillClass}`}>
+                                {hasOk ? `${peakPct.toFixed(0)}%` : quotaLoading ? '...' : 'IAM'}
+                              </span>
+                            )}
+                          </button>
+
+                          {quotaHoverCard && !showQuotaModal && (
+                            <div
+                              style={{
+                                bottom: `${Math.max(12, quotaHoverCard.bottom)}px`,
+                                ...(isAr
+                                  ? { right: `${window.innerWidth - quotaHoverCard.rectLeft + 10}px` }
+                                  : { left: `${quotaHoverCard.rectRight + 10}px` }),
+                              }}
+                              className="hidden md:block fixed z-[130] w-64 pointer-events-none rounded-2xl bg-slate-900/95 text-white p-3.5 shadow-2xl border border-slate-700/80 backdrop-blur-xs space-y-2 text-start"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-extrabold text-white">
+                                  {isAr ? 'ذروة استهلاك Firebase' : 'Firebase Peak Quota'}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums ${pillClass}`}>
+                                  {hasOk ? `${peakPct.toFixed(1)}%` : quotaLoading ? '...' : (isAr ? 'إعداد مطلوب' : 'Setup')}
+                                </span>
+                              </div>
+                              <div className="h-2 w-full rounded-full bg-slate-700 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${barClass}`}
+                                  style={{ width: `${Math.min(100, Math.max(0, hasOk ? peakPct : 0))}%` }}
+                                />
+                              </div>
+                              {hasOk ? (
+                                <div className="space-y-0.5 text-[11px] text-slate-300">
+                                  <div className="truncate">
+                                    {isAr ? 'الأعلى:' : 'Top driver:'}{' '}
+                                    <span className="text-white font-bold">
+                                      {isAr
+                                        ? quotaSnapshot.summary.bottleneckLabelAr
+                                        : quotaSnapshot.summary.bottleneckLabelEn}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-400">
+                                    {isAr ? 'تجاوز الشهر المقدر:' : 'Est. MTD overage:'}{' '}
+                                    <span className="text-emerald-300 font-bold">
+                                      ${Number(quotaSnapshot.summary.mtdEstimatedOverageUsd || 0).toFixed(2)}
+                                    </span>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="text-[11px] text-amber-300 leading-snug">
+                                  {quotaLoading
+                                    ? isAr
+                                      ? 'جاري مزامنة بيانات Google Cloud Monitoring...'
+                                      : 'Syncing Google Cloud Monitoring...'
+                                    : isAr
+                                      ? 'اضغط لعرض حالة الربط والتفاصيل'
+                                      : 'Click to inspect status & details'}
+                                </div>
+                              )}
+                              <div className="pt-1 border-t border-slate-700/80 text-[10px] text-slate-400">
+                                {isAr
+                                  ? 'اضغط لفتح التفاصيل وتحليل استهلاك المهام'
+                                  : 'Click for full details & ERP task insights'}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </>
                 )}
 
                 {/* 2. User Persona Switcher (Admin Only) */}
@@ -1320,7 +1790,7 @@ export default function App() {
                 <div className="relative" ref={collapsedUserMenuRef}>
                   {isSidebarExpanded ? (
                     <div className="flex items-center gap-2 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200">
-                      <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <ShieldCheck className="h-4 w-4 text-brand-600 shrink-0" />
                       <select
                         value={currentUser.id}
                         onChange={(e) => handleSwitchUser(e.target.value)}
@@ -1349,12 +1819,12 @@ export default function App() {
                         onClick={() => setShowCollapsedUserMenu(!showCollapsedUserMenu)}
                         className={`w-full flex items-center justify-center p-2.5 rounded-xl border cursor-pointer transition ${
                           showCollapsedUserMenu
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300 shadow-xs'
+                            ? 'bg-brand-50 text-brand-700 border-brand-300 shadow-xs'
                             : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200'
                         }`}
                         title={isAr ? `المستخدم الحالي: ${currentUser.nameAr || currentUser.name}` : `Current User: ${currentUser.name}`}
                       >
-                        <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                        <ShieldCheck className="h-4 w-4 text-brand-600" />
                       </button>
 
                       {/* Collapsed Persona Flyout Popover Menu */}
@@ -1362,7 +1832,7 @@ export default function App() {
                         <div className="absolute start-full bottom-0 ms-2.5 z-60 w-60 bg-white border border-slate-200 rounded-2xl shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-150 text-start space-y-1">
                           <div className="px-2.5 py-1 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider border-b border-slate-100 mb-1 flex items-center justify-between">
                             <span>{isAr ? 'تبديل المستخدم' : 'Switch User Persona'}</span>
-                            <span className="text-[9px] font-mono text-emerald-600 font-bold">{usersList.length}</span>
+                            <span className="text-[10px] font-mono text-brand-600 font-bold">{usersList.length}</span>
                           </div>
                           <div className="space-y-0.5 max-h-56 overflow-y-auto">
                             {usersList.map((u) => {
@@ -1377,7 +1847,7 @@ export default function App() {
                                   }}
                                   className={`w-full flex items-center justify-between p-2 rounded-xl text-xs font-bold transition cursor-pointer text-start ${
                                     isSelected
-                                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-xs'
+                                      ? 'bg-brand-50 text-brand-800 border border-brand-200 shadow-xs'
                                       : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
                                   }`}
                                 >
@@ -1385,7 +1855,7 @@ export default function App() {
                                     <div className="truncate text-slate-900 font-bold">{isAr ? (u.nameAr || u.name) : (u.name || u.nameAr)}</div>
                                     <div className="text-[10px] text-slate-400 font-normal truncate">{u.role}</div>
                                   </div>
-                                  {isSelected && <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />}
+                                  {isSelected && <ShieldCheck className="h-3.5 w-3.5 text-brand-600 shrink-0" />}
                                 </button>
                               );
                             })}
@@ -1396,39 +1866,29 @@ export default function App() {
                   )}
                 </div>
                 )}
-
-                {/* 3. Language Toggle Button */}
-                <div className="relative group">
-                  <button
-                    type="button"
-                    onClick={toggleLanguage}
-                    className={`w-full flex items-center rounded-xl text-xs font-bold transition cursor-pointer border bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200 ${
-                      isSidebarExpanded ? 'gap-2.5 px-3 py-2 justify-start' : 'justify-center p-2.5'
-                    }`}
-                    title={isSidebarExpanded ? undefined : (isAr ? 'تبديل اللغة' : 'Toggle Language')}
-                  >
-                    <Globe className="h-4 w-4 text-emerald-600 shrink-0" />
-                    {isSidebarExpanded && (
-                      <span className="truncate">{isAr ? 'English' : 'العربية'}</span>
-                    )}
-                  </button>
-                  {!isSidebarExpanded && (
-                    <div className="absolute start-full top-1/2 -translate-y-1/2 ms-2.5 px-3 py-1.5 bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xl whitespace-nowrap opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 z-50">
-                      {isAr ? 'English' : 'العربية'}
-                    </div>
-                  )}
-                </div>
               </div>
             </div>
           </aside>
         )}
 
         {/* Viewport */}
-        <main className="flex-1 p-2.5 sm:p-4 md:p-8 pb-22 md:pb-8 overflow-x-clip min-w-0">
-          <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-3 sm:p-5 md:p-6 min-h-[500px] flex flex-col justify-start">
+        <main className="flex-1 p-2.5 sm:p-4 md:p-8 overflow-x-clip min-w-0">
+          <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-3 sm:p-5 md:p-6 min-h-[500px] flex flex-col justify-start relative overflow-hidden">
             {isBooting ? (
-              <div className="flex-1 min-h-[400px] flex items-center justify-center">
-                <PeacockLoader size="xl" text={isAr ? 'جاري تحميل بيئة العمل السحابية...' : 'Connecting to Cloud ERP...'} />
+              <div className="relative flex-1 min-h-[460px] flex flex-col">
+                <ErpWorkspaceContentSkeleton />
+                <div className="absolute inset-0 bg-white/55 backdrop-blur-[2px] flex items-center justify-center p-4 z-10 rounded-xl">
+                  <div className="bg-white/92 backdrop-blur-xl border border-brand-200/75 px-9 py-7 sm:px-12 sm:py-8 rounded-3xl shadow-[0_24px_64px_-16px_rgba(1,78,168,0.16)] flex flex-col items-center gap-3 max-w-sm w-full">
+                    <PeacockLoader
+                      variant="royal"
+                      size="xl"
+                      text={isAr ? 'جاري تحميل بيئة العمل السحابية...' : 'Connecting to Cloud ERP...'}
+                    />
+                    <div className="w-32 h-1 rounded-full bg-brand-100 overflow-hidden" aria-hidden="true">
+                      <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-[#014EA8] via-[#38BDF8] to-[#014EA8] tawoos-boot-slide" />
+                    </div>
+                  </div>
+                </div>
               </div>
             ) : (
               <>
@@ -1447,7 +1907,8 @@ export default function App() {
                         ...(MODULE_NAV_DEFINITIONS.purchases || []),
                         ...(MODULE_NAV_DEFINITIONS.production || []),
                         ...(MODULE_NAV_DEFINITIONS.finance || []),
-                        ...(MODULE_NAV_DEFINITIONS.sales || [])
+                        ...(MODULE_NAV_DEFINITIONS.sales || []),
+                        ...(MODULE_NAV_DEFINITIONS.opening_balances || []),
                       ];
                       const item = allNavItems.find((n) => n.id === tabId);
                       handleOpenScopedMatrix('tab', item?.moduleKey || tabId);
@@ -1471,6 +1932,10 @@ export default function App() {
                       setActiveTab('admin_panel');
                     }}
                     onUpdateDefaultTab={handleUpdateUserDefaultTab}
+                    onOpenQrScanner={() => setIsQrScannerOpen(true)}
+                    canSeeOpeningBalances={canSeeOpeningBalances}
+                    assignedOpeningDomainIds={assignedOpeningDomainIds}
+                    openingBalancesConfig={openingBalancesConfig}
                   />
                 )}
 
@@ -1792,6 +2257,15 @@ export default function App() {
               />
             )}
 
+            {/* Go-Live Opening Balances Hub (#ob_* sidebar tabs — Admin / Delegated Only) */}
+            {canSeeOpeningBalances && isOpeningRouteTab(activeTab) && fromOpeningRouteTabId(activeTab) && (
+              <OpeningBalancesHub
+                activeDomainId={fromOpeningRouteTabId(activeTab)}
+                currentUser={currentUser}
+                openingConfig={openingBalancesConfig}
+              />
+            )}
+
             {/* Admin Panel (General Admin Only) */}
             {activeTab === 'admin_panel' && (currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
               <AdminControlPanel 
@@ -1813,93 +2287,19 @@ export default function App() {
         </main>
       </div>
 
-      {/* Adaptive Mobile Bottom Navigation Dock (md:hidden) */}
-      <nav 
-        aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 z-40 px-2 py-1.5 flex items-center justify-around shadow-lg"
-      >
-        {/* 1. Home Gateway */}
-        <button
-          type="button"
-          onClick={() => {
-            handleSelectModule('landing', 'landing');
-            setIsSidebarVisible(false);
+      {/* Universal Mobile Camera Relay Overlay (#mobile_upload?sessionId=...) */}
+      {mobileUploadSessionId && (
+        <MobileUploadCaptureScreen
+          sessionId={mobileUploadSessionId}
+          isAr={isAr}
+          onClose={() => {
+            setMobileUploadSessionId('');
+            if (typeof window !== 'undefined' && window.location.hash.includes('mobile_upload')) {
+              window.location.hash = '#landing';
+            }
           }}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            activeTab === 'landing'
-              ? 'text-emerald-700 font-bold bg-emerald-50/80'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Home className={`h-4.5 w-4.5 ${activeTab === 'landing' ? 'text-emerald-600' : 'text-slate-400'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'الرئيسية' : 'Home'}</span>
-        </button>
-
-        {/* 2. Materials & Purchases Hub */}
-        <button
-          type="button"
-          onClick={() => {
-            handleSelectModule('purchases', 'orders');
-            setIsSidebarVisible(false);
-          }}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            activeModule === 'purchases' && activeTab !== 'stock'
-              ? 'text-emerald-700 font-bold bg-emerald-50/80'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <ShoppingCart className={`h-4.5 w-4.5 ${activeModule === 'purchases' && activeTab !== 'stock' ? 'text-emerald-600' : 'text-slate-400'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'الخامات' : 'Materials'}</span>
-        </button>
-
-        {/* 3. Production & Floor Hub */}
-        <button
-          type="button"
-          onClick={() => {
-            handleSelectModule('production', 'work_orders');
-            setIsSidebarVisible(false);
-          }}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            activeModule === 'production'
-              ? 'text-emerald-700 font-bold bg-emerald-50/80'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Factory className={`h-4.5 w-4.5 ${activeModule === 'production' ? 'text-emerald-600' : 'text-slate-400'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'الإنتاج' : 'Production'}</span>
-        </button>
-
-        {/* 4. Stock Balances SSOT */}
-        <button
-          type="button"
-          onClick={() => {
-            handleSelectModule('purchases', 'stock');
-            setIsSidebarVisible(false);
-          }}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            activeTab === 'stock'
-              ? 'text-emerald-700 font-bold bg-emerald-50/80'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Boxes className={`h-4.5 w-4.5 ${activeTab === 'stock' ? 'text-emerald-600' : 'text-slate-400'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'المخازن' : 'Stock'}</span>
-        </button>
-
-        {/* 5. Menu Drawer Trigger */}
-        <button
-          type="button"
-          onClick={() => setIsSidebarVisible(!isSidebarVisible)}
-          className={`flex-1 min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-            isSidebarVisible
-              ? 'text-emerald-700 font-bold bg-emerald-100/70'
-              : 'text-slate-500 hover:text-slate-900'
-          }`}
-        >
-          <Menu className={`h-4.5 w-4.5 ${isSidebarVisible ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span className="text-[10px] leading-none">{isAr ? 'القائمة' : 'Menu'}</span>
-        </button>
-      </nav>
+        />
+      )}
 
       {/* Global Scoped Permissions Matrix Modal */}
       <ScopedPermissionMatrixModal
@@ -1912,10 +2312,28 @@ export default function App() {
         departmentsList={departmentsList}
       />
 
+      {/* General Admin Only: Firebase Quota & Consumption Details Modal */}
+      {(currentUser.isGeneralAdmin || currentUser.role === 'general_admin') && (
+        <FirebaseQuotaModal
+          isOpen={showQuotaModal}
+          onClose={() => setShowQuotaModal(false)}
+          snapshot={quotaSnapshot}
+          loading={quotaLoading}
+          errorText={quotaError}
+          onRefresh={(force) => loadFirebaseQuota(Boolean(force))}
+          isAr={isAr}
+        />
+      )}
+
       {/* Global Real-Time Collaborative Comment Overlays (Google Sheets Engine) */}
       <CommentContextMenu />
       <CommentThreadPopover />
       <GlobalCommentsDrawer />
+      <QrScannerModal
+        isOpen={isQrScannerOpen}
+        onClose={() => setIsQrScannerOpen(false)}
+        isAr={isAr}
+      />
     </div>
   </CommentProvider>
   );

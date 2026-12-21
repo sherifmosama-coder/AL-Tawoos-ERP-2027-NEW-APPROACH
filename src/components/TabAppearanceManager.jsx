@@ -36,12 +36,15 @@ import {
   getAtmosphericWatercolorBannerStyle,
   hexToRgb
 } from '../utils/tabAppearanceConfig';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 export default function TabAppearanceManager({
   currentUser = {},
   initialTabFocus = null,
   onClose = null
 }) {
+  const { showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -49,6 +52,7 @@ export default function TabAppearanceManager({
   const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedModuleFilter, setSelectedModuleFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [iconPickerTargetTab, setIconPickerTargetTab] = useState(null);
   const [iconPickerSearch, setIconPickerSearch] = useState('');
   const [saveToast, setSaveToast] = useState(null);
@@ -152,11 +156,11 @@ export default function TabAppearanceManager({
     }
   };
 
-  const handleResetAll = () => {
+  const handleResetAll = async () => {
     const confirmMsg = isAr
       ? 'هل أنت متأكد من رغبتك في استعادة الإعدادات الأصلية لجميع التبويبات والمسميات والألوان والترتيب سحابياً؟'
       : 'Are you sure you want to reset all tab names, icons, order, and colors to factory defaults in Cloud Firestore?';
-    if (window.confirm(confirmMsg)) {
+    if (await showConfirm({ message: confirmMsg, variant: 'warning' })) {
       const res = resetAllTabConfigs();
       setTabConfigs(res);
       showSaveToast(isAr ? 'تمت استعادة إعدادات المصنع لجميع التبويبات سحابياً' : 'All tabs reset to factory defaults globally');
@@ -218,6 +222,13 @@ export default function TabAppearanceManager({
           </div>
 
           <div className="flex items-center gap-2">
+            <FilterToggleButton
+              isOpen={isFiltersOpen}
+              onClick={() => setIsFiltersOpen((prev) => !prev)}
+              activeCount={(searchQuery.trim() ? 1 : 0) + (selectedModuleFilter !== 'all' ? 1 : 0)}
+              isAr={isAr}
+              size="sm"
+            />
             <button
               type="button"
               onClick={handleResetAll}
@@ -231,53 +242,54 @@ export default function TabAppearanceManager({
         </div>
 
         {/* Filter and Search Bar */}
-        <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-slate-500 flex items-center gap-1">
-              <Filter className="h-3.5 w-3.5" />
-              <span>{isAr ? 'الوحدة:' : 'Module:'}</span>
-            </span>
-            {[
-              { id: 'all', labelAr: 'الكل', labelEn: 'All' },
-              ...sortModulesByOrder(
-                [
-                  { id: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
-                  { id: 'purchases', labelAr: 'الخامات والمخازن', labelEn: 'Materials & Stock' },
-                  { id: 'production', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production' },
-                  { id: 'finance', labelAr: 'المالية والسيولة', labelEn: 'Finance & Treasury' },
-                  { id: 'sales', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales & Distribution' },
-                  { id: 'settings', labelAr: 'الإدارة', labelEn: 'Admin' },
-                ],
-                (m) => m.id,
-                moduleOrder
-              ),
-            ].map((mod) => (
-              <button
-                key={mod.id}
-                type="button"
-                onClick={() => setSelectedModuleFilter(mod.id)}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                  selectedModuleFilter === mod.id
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {isAr ? mod.labelAr : mod.labelEn}
-              </button>
-            ))}
-          </div>
+        {isFiltersOpen && (
+          <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-500 flex items-center gap-1">
+                <span>{isAr ? 'الوحدة:' : 'Module:'}</span>
+              </span>
+              {[
+                { id: 'all', labelAr: 'الكل', labelEn: 'All' },
+                ...sortModulesByOrder(
+                  [
+                    { id: 'master_data', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
+                    { id: 'purchases', labelAr: 'الخامات والمخازن', labelEn: 'Materials & Stock' },
+                    { id: 'production', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production' },
+                    { id: 'finance', labelAr: 'المالية والسيولة', labelEn: 'Finance & Treasury' },
+                    { id: 'sales', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales & Distribution' },
+                    { id: 'settings', labelAr: 'الإدارة', labelEn: 'Admin' },
+                  ],
+                  (m) => m.id,
+                  moduleOrder
+                ),
+              ].map((mod) => (
+                <button
+                  key={mod.id}
+                  type="button"
+                  onClick={() => setSelectedModuleFilter(mod.id)}
+                  className={`px-3 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                    selectedModuleFilter === mod.id
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {isAr ? mod.labelAr : mod.labelEn}
+                </button>
+              ))}
+            </div>
 
-          <div className="relative min-w-[240px]">
-            <Search className="h-4 w-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث في التبويبات والمسميات...' : 'Search tabs & labels...'}
-              className="w-full ps-9 pe-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
-            />
+            <div className="relative min-w-[240px]">
+              <Search className="h-4 w-4 absolute start-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? 'بحث في التبويبات والمسميات...' : 'Search tabs & labels...'}
+                className="w-full ps-9 pe-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white transition"
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Tabs Configuration Grid */}
@@ -320,7 +332,7 @@ export default function TabAppearanceManager({
                       title={isAr ? 'انقر لتغيير أيقونة التبويب' : 'Click to change tab icon'}
                     >
                       <Icon className="h-5 w-5 drop-shadow-xs" />
-                      <div className="absolute inset-0 rounded-xl bg-black/40 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition text-[9px] font-bold">
+                      <div className="absolute inset-0 rounded-xl bg-black/40 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition text-[10px] font-bold">
                         {isAr ? 'تغيير' : 'Edit'}
                       </div>
                     </button>
@@ -505,7 +517,7 @@ export default function TabAppearanceManager({
                           {isAr ? tab.labelAr : tab.labelEn}
                         </span>
                         <span
-                          className="ms-auto text-[9px] font-bold px-1.5 py-0.5 rounded border"
+                          className="ms-auto text-[10px] font-bold px-1.5 py-0.5 rounded border"
                           style={{
                             backgroundColor: `rgba(${r}, ${g}, ${b}, 0.08)`,
                             borderColor: `rgba(${r}, ${g}, ${b}, 0.2)`,
@@ -529,13 +541,13 @@ export default function TabAppearanceManager({
                       >
                         <Icon className="h-3.5 w-3.5 shrink-0" style={{ color }} />
                         <span className="truncate">{isAr ? tab.labelAr : tab.labelEn}</span>
-                        <span className="text-[9px] ms-auto opacity-75 font-mono">{isAr ? 'نشط' : 'Active'}</span>
+                        <span className="text-[10px] ms-auto opacity-75 font-mono">{isAr ? 'نشط' : 'Active'}</span>
                       </div>
 
                       <div className="flex-1 flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-slate-600 bg-slate-50 border border-slate-200">
                         <Icon className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                         <span className="truncate">{isAr ? tab.labelAr : tab.labelEn}</span>
-                        <span className="text-[9px] ms-auto text-slate-400 font-mono">{isAr ? 'عادي' : 'Idle'}</span>
+                        <span className="text-[10px] ms-auto text-slate-400 font-mono">{isAr ? 'عادي' : 'Idle'}</span>
                       </div>
                     </div>
                   </div>
@@ -548,7 +560,7 @@ export default function TabAppearanceManager({
 
       {/* Modern Icon Picker Modal */}
       {iconPickerTargetTab && (
-        <div className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-100 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] shadow-2xl flex flex-col border border-slate-200 overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
@@ -623,7 +635,7 @@ export default function TabAppearanceManager({
                           title={iconName}
                         >
                           <IconComp className="h-5 w-5 group-hover:scale-110 transition-transform" />
-                          <span className="text-[9px] font-mono text-slate-500 truncate w-full text-center group-hover:text-indigo-600">
+                          <span className="text-[10px] font-mono text-slate-500 truncate w-full text-center group-hover:text-indigo-600">
                             {iconName}
                           </span>
                         </button>

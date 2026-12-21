@@ -96,6 +96,30 @@ export const OPERATIONAL_TAGS = [
   { id: 'admin', labelAr: 'إداري', labelEn: 'Admin / Office', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
 ];
 
+const OPERATIONAL_TAG_BY_ID = Object.fromEntries(OPERATIONAL_TAGS.map((t) => [t.id, t]));
+
+/**
+ * Formats a concise role/tag subtitle for a unified personnel record using its
+ * attached `operationalTags`, falling back to `jobTitle` / `departmentNameAr`.
+ */
+export function formatOperationalTagsSubtitle(person = {}, isAr = true) {
+  const tags = Array.isArray(person?.operationalTags) ? person.operationalTags : [];
+  const tagLabels = tags
+    .map((tid) => OPERATIONAL_TAG_BY_ID[tid])
+    .filter(Boolean)
+    .map((t) => (isAr ? t.labelAr : t.labelEn));
+
+  if (tagLabels.length > 0) {
+    return tagLabels.join(' / ');
+  }
+
+  return (
+    String(person?.jobTitle || '').trim() ||
+    String(person?.departmentNameAr || '').trim() ||
+    (isAr ? 'موظف' : 'Staff')
+  );
+}
+
 export const DEPARTMENT_COLOR_MAP = {
   slate: { badge: 'bg-slate-100 text-slate-800 border-slate-300', bar: 'bg-slate-700' },
   indigo: { badge: 'bg-indigo-50 text-indigo-800 border-indigo-200', bar: 'bg-indigo-600' },

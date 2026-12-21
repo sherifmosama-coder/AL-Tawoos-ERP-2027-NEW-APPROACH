@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { getNextSequentialId } from '../utils/sequentialId';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import {
   X,
   Plus,
@@ -17,9 +19,11 @@ import {
   Sparkles
 } from 'lucide-react';
 import { db, functions, fileToDataUrl } from '../firebase.js';
-import { doc, onSnapshot, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import SearchableSelect from './SearchableSelect.jsx';
+import { sortBankAccountsGlobal } from '../utils/bankEngine.js';
+import { useNotification } from '../context/NotificationContext';
 
 export const MANUAL_ENTRY_CATEGORIES = [
   { id: 'adjustment', labelAr: 'تسوية حسابات عامة', labelEn: 'General Adjustment' },
@@ -52,6 +56,7 @@ export default function ManualJournalEntryModal({
   currentUser = null,
   isAr = true
 }) {
+  const { showAlert } = useNotification();
   const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [category, setCategory] = useState('adjustment');
   const [referenceNumber, setReferenceNumber] = useState('');
@@ -142,7 +147,7 @@ export default function ManualJournalEntryModal({
     const trimmed = String(newInput || '').trim();
     if (!trimmed) return;
 
-    const generatedId = `CC-${Date.now().toString().slice(-4)}`;
+    const generatedId = getNextSequentialId(costCenters, { prefix: 'CC-', field: ['code', 'id'], pad: 2 });
     const newCenter = {
       id: generatedId,
       code: generatedId,
@@ -220,7 +225,7 @@ export default function ManualJournalEntryModal({
   // Remove a row (prevent reducing below 2 rows)
   const handleRemoveLine = (idx) => {
     if (lines.length <= 2) {
-      alert(isAr ? 'يجب أن يحتوي القيد على طرفين على الأقل (مدين ودائن)' : 'A journal entry must contain at least 2 legs');
+      showAlert({ message: isAr ? 'يجب أن يحتوي القيد على طرفين على الأقل (مدين ودائن)' : 'A journal entry must contain at least 2 legs', variant: 'warning' });
       return;
     }
     setLines((prev) => prev.filter((_, i) => i !== idx));
@@ -465,13 +470,13 @@ export default function ManualJournalEntryModal({
       return safesList.map((s) => ({ value: s.id, label: s.nameAr || s.name, sublabel: s.id }));
     }
     if (subType === 'bank') {
-      return banksList.map((b) => ({ value: b.id, label: b.nameAr || b.name, sublabel: b.id }));
+      return sortBankAccountsGlobal(banksList).map((b) => ({ value: b.id, label: b.nameAr || b.name, sublabel: b.id }));
     }
     return [];
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in overflow-y-auto">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in overflow-y-auto">
       <div className="bg-white border border-slate-200 rounded-3xl shadow-2xl w-full max-w-5xl overflow-hidden text-slate-900 flex flex-col max-h-[94vh] my-auto">
         {/* Modal Header */}
         <div className="p-4 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between shrink-0">
@@ -840,18 +845,17 @@ export default function ManualJournalEntryModal({
             </div>
 
             <div className="flex items-center gap-3">
-              <label className="flex items-center gap-1.5 px-3 py-2 border-2 border-dashed border-slate-300 rounded-xl hover:bg-slate-100 transition cursor-pointer text-slate-700 font-bold text-xs bg-white">
-                <Upload className="h-4 w-4 text-slate-400" />
-                <span>{isUploading ? (isAr ? 'جاري التحميل...' : 'Uploading...') : (isAr ? 'إرفاق ملفات' : 'Attach Files')}</span>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,application/pdf"
-                  onChange={handleFileUpload}
-                  className="hidden"
-                  disabled={isUploading}
-                />
-              </label>
+              <SplitUploadQrButton
+                isAr={isAr}
+                multiple
+                accept="image/*,application/pdf"
+                isUploading={isUploading}
+                label={isAr ? 'إرفاق ملفات' : 'Attach Files'}
+                sessionLabel={isAr ? 'مرفقات القيد اليدوي' : 'Manual JE Attachments'}
+                currentUser={currentUser}
+                onFilesSelect={(files) => handleFileUpload({ target: { files, value: '' } })}
+                className="min-w-[175px]"
+              />
               <span className="text-[10px] text-slate-400">
                 {isAr ? 'يدعم صور المستندات وملفات PDF' : 'Supports image slips and PDF files'}
               </span>

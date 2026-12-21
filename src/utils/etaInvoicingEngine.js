@@ -21,9 +21,9 @@ import {
   buildEtaDateTimeIssued,
   getCairoTodayDateKey,
 } from './cairoTime.js';
+import { round2 } from './numberUtils.js';
 
 const round5 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100000) / 100000;
-const round2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 
 export const ETA_ENVIRONMENTS = {
   PREPROD: 'preprod',

@@ -5,6 +5,7 @@ import { Printer, X, CheckCircle2, ShieldCheck, QrCode, FileText } from 'lucide-
 import { useCompanyProfile } from '../hooks/useCompanyProfile.js';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator.js';
 import VatNumberDisplay from './VatNumberDisplay.jsx';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos.js';
 
 /**
  * GoodsReceiptPrintSlip
@@ -125,7 +126,7 @@ export default function GoodsReceiptPrintSlip({
       `}} />
 
       {/* Screen Overlay Modal Wrapper */}
-      <div className="grn-print-modal-overlay fixed inset-0 bg-slate-900/80 backdrop-blur-xs z-[99999] flex flex-col items-center justify-start overflow-y-auto p-4 md:p-6 print:p-0">
+      <div role="dialog" aria-modal="true" className="grn-print-modal-overlay fixed inset-0 bg-slate-900/80 backdrop-blur-xs z-[99999] flex flex-col items-center justify-start overflow-y-auto p-4 md:p-6 print:p-0">
         
         {/* Screen Toolbar */}
         <div className="screen-only-toolbar w-full max-w-4xl bg-slate-800 text-white rounded-2xl p-4 mb-4 flex items-center justify-between shadow-2xl border border-slate-700">
@@ -150,7 +151,7 @@ export default function GoodsReceiptPrintSlip({
             <button
               type="button"
               onClick={handlePrint}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg hover:shadow-blue-500/25 transition cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-extrabold text-xs flex items-center gap-2 shadow-lg hover:shadow-blue-500/25 transition cursor-pointer"
             >
               <Printer className="h-4 w-4" />
               <span>{isAr ? 'طباعة الإذن المعتمد (A4)' : 'Print Voucher (A4)'}</span>
@@ -176,8 +177,9 @@ export default function GoodsReceiptPrintSlip({
           <div className="flex justify-between items-start border-b-2 border-slate-900 pb-3.5 mb-3.5">
             <div className="flex items-center gap-3.5">
               <img
-                src="/logo.svg"
+                src={getCompanyLogoSrc(isAr)}
                 alt="Al Tawoos Logo"
+                onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(isAr); }}
                 className="h-14 w-auto max-w-[170px] object-contain"
               />
               <div>
@@ -314,7 +316,7 @@ export default function GoodsReceiptPrintSlip({
                     <td className="p-2 font-mono font-bold text-slate-800 border-e border-slate-100">
                       <div>{line.code || line.itemId}</div>
                       {line.lotNumber && (
-                        <div className="text-[9px] text-indigo-700 font-mono font-extrabold">
+                        <div className="text-[10px] text-indigo-700 font-mono font-extrabold">
                           Lot: {line.lotNumber}
                         </div>
                       )}
@@ -337,7 +339,7 @@ export default function GoodsReceiptPrintSlip({
                     <td className="p-2 text-center font-mono font-bold text-slate-900 border-e border-slate-100 whitespace-nowrap">
                       {isPrintReturn ? '-' : ''}{Number(line.receivedSmallUnits || 0).toLocaleString()} {line.smallUnit}
                       {line.receivedLargeUnits > 0 && (
-                        <span className="block text-[9px] text-slate-400 font-normal">
+                        <span className="block text-[10px] text-slate-400 font-normal">
                           ({line.receivedLargeUnits} {line.largeUnitName})
                         </span>
                       )}
@@ -365,8 +367,8 @@ export default function GoodsReceiptPrintSlip({
                   <QrCode className="h-8 w-8 text-slate-400" />
                 </div>
               )}
-              <span className="text-[8.5px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
-              <span className="text-[8px] font-mono text-slate-400">{grn.id}</span>
+              <span className="text-[10px] font-black text-slate-900">{isAr ? 'للنظام' : 'ERP'}</span>
+              <span className="text-[10px] font-mono text-slate-400">{grn.id}</span>
             </div>
 
             {/* Financial Box */}

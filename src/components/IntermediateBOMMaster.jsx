@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
 import {
@@ -44,7 +45,10 @@ import SearchableSelect from './SearchableSelect';
 import PeacockLoader from './PeacockLoader';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 export default function IntermediateBOMMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -78,6 +82,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
   const [searchTerm, setSearchTerm] = useState('');
   const [targetItemFilter, setTargetItemFilter] = useState('all');
   const [validityFilter, setValidityFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Expandable Rows & Breakdown Editor State
   const [expandedRecipes, setExpandedRecipes] = useState({});
@@ -344,16 +349,16 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
   // Delete Recipe
   const handleDeleteRecipe = async (code, name) => {
     if (!canDelete) {
-      alert(isAr ? 'ليس لديك صلاحية حذف التركيبات الوسيطة.' : 'Permission denied to delete intermediate recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حذف التركيبات الوسيطة.' : 'Permission denied to delete intermediate recipes.', variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف تركيبة التصنيع (${name}) نهائياً؟` : `Delete intermediate formula (${name})?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف تركيبة التصنيع (${name}) نهائياً؟` : `Delete intermediate formula (${name})?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'intermediate_recipes', code));
       } catch (err) {
         console.error('Error deleting intermediate recipe:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التركيبة.' : 'Error deleting formula.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التركيبة.' : 'Error deleting formula.', variant: 'error' });
       }
     }
   };
@@ -456,18 +461,18 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
     e.preventDefault();
 
     if (!canCreate && !editingRecipeCode) {
-      alert(isAr ? 'ليس لديك صلاحية إنشاء تركيبات.' : 'Permission denied to create recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية إنشاء تركيبات.' : 'Permission denied to create recipes.', variant: 'error' });
       return;
     }
 
     if (!formData.targetItemId) {
-      alert(isAr ? 'يرجى اختيار الخامة الوسيطة المصنعة (Flag M).' : 'Please select target M item.');
+      showAlert({ message: isAr ? 'يرجى اختيار الخامة الوسيطة المصنعة (Flag M).' : 'Please select target M item.', variant: 'warning' });
       return;
     }
 
     const cleanPrepCode = (formData.prepCode || '').trim();
     if (!cleanPrepCode) {
-      alert(isAr ? 'يرجى إدخال كود طريقة التحضير (حقل إلزامي).' : 'Preparation code is mandatory.');
+      showAlert({ message: isAr ? 'يرجى إدخال كود طريقة التحضير (حقل إلزامي).' : 'Preparation code is mandatory.', variant: 'warning' });
       return;
     }
 
@@ -479,37 +484,35 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
     );
 
     if (isDuplicatePrep) {
-      alert(
-        isAr 
+      showAlert({ message: isAr 
           ? `كود التحضير (${cleanPrepCode}) مسجل مسبقاً لنفس الخامة الوسيطة. يرجى استخدام كود تحضير فريد.` 
-          : `Preparation code (${cleanPrepCode}) already exists for this material.`
-      );
+          : `Preparation code (${cleanPrepCode}) already exists for this material.`, variant: 'warning' });
       return;
     }
 
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم التركيبة بالعربية.' : 'Please enter recipe name.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم التركيبة بالعربية.' : 'Please enter recipe name.', variant: 'warning' });
       return;
     }
 
     if (Number(formData.batchYieldQty) <= 0) {
-      alert(isAr ? 'حجم التشغيلة يجب أن يكون أكبر من الصفر.' : 'Batch yield must be greater than zero.');
+      showAlert({ message: isAr ? 'حجم التشغيلة يجب أن يكون أكبر من الصفر.' : 'Batch yield must be greater than zero.', variant: 'warning' });
       return;
     }
 
     if (formData.validityType === 'custom_range' && !formData.endDate) {
-      alert(isAr ? 'تاريخ انتهاء السريان إلزامي للفترات المحددة.' : 'End date is required for custom range.');
+      showAlert({ message: isAr ? 'تاريخ انتهاء السريان إلزامي للفترات المحددة.' : 'End date is required for custom range.', variant: 'warning' });
       return;
     }
 
     for (let i = 0; i < formData.components.length; i++) {
       const c = formData.components[i];
       if (!c.itemId) {
-        alert(isAr ? `يرجى اختيار الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى اختيار الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`, variant: 'warning' });
         return;
       }
       if (Number(c.standardQty) <= 0 || isNaN(Number(c.standardQty))) {
-        alert(isAr ? `الكمية للسطر (${i + 1}) يجب أن تكون أكبر من الصفر.` : `Quantity in line (${i + 1}) must be > 0.`);
+        showAlert({ message: isAr ? `الكمية للسطر (${i + 1}) يجب أن تكون أكبر من الصفر.` : `Quantity in line (${i + 1}) must be > 0.`, variant: 'warning' });
         return;
       }
     }
@@ -613,7 +616,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
       setShowModal(false);
     } catch (err) {
       console.error('Error saving intermediate recipe:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التركيبة الوسيطة.' : 'Error saving intermediate formula.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التركيبة الوسيطة.' : 'Error saving intermediate formula.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -730,18 +733,18 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
     if (!editData) return;
 
     if (!canEdit) {
-      alert(isAr ? 'ليس لديك صلاحية تعديل التركيبات.' : 'Permission denied to edit recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تعديل التركيبات.' : 'Permission denied to edit recipes.', variant: 'error' });
       return;
     }
 
     for (let i = 0; i < editData.components.length; i++) {
       const c = editData.components[i];
       if (!c.itemId) {
-        alert(isAr ? `يرجى تحديد الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى تحديد الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`, variant: 'warning' });
         return;
       }
       if (Number(c.standardQty) <= 0 || isNaN(Number(c.standardQty))) {
-        alert(isAr ? `الكمية في السطر (${i + 1}) يجب أن تكون أكبر من صفر.` : `Quantity in line (${i + 1}) must be > 0.`);
+        showAlert({ message: isAr ? `الكمية في السطر (${i + 1}) يجب أن تكون أكبر من صفر.` : `Quantity in line (${i + 1}) must be > 0.`, variant: 'warning' });
         return;
       }
     }
@@ -826,7 +829,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
       }));
     } catch (err) {
       console.error('Error updating intermediate breakdown:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التعديلات.' : 'Error saving changes.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التعديلات.' : 'Error saving changes.', variant: 'error' });
       setBreakdownEdits((prev) => ({
         ...prev,
         [recipe.code]: { ...prev[recipe.code], isSaving: false }
@@ -912,24 +915,39 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
           </div>
         </div>
 
-        {canCreate ? (
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'تعريف تركيبة خامة وسيطة جديدة' : 'New Intermediate Recipe'}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
-            <Lock className="h-3.5 w-3.5" />
-            <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={
+              (searchTerm.trim() ? 1 : 0) +
+              (targetItemFilter !== 'all' ? 1 : 0) +
+              (validityFilter !== 'all' ? 1 : 0)
+            }
+            isAr={isAr}
+            size="sm"
+          />
+
+          {canCreate ? (
+            <button
+              type="button"
+              onClick={handleOpenCreate}
+              className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'تعريف تركيبة خامة وسيطة جديدة' : 'New Intermediate Recipe'}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+              <Lock className="h-3.5 w-3.5" />
+              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Multi-Criteria Filter Bar */}
+      {isFiltersOpen && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs items-center">
         <div className="relative lg:col-span-4">
           <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
@@ -967,6 +985,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
           </select>
         </div>
       </div>
+      )}
 
       {/* Main Intermediate Recipes Listing Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[360px]">
@@ -1113,36 +1132,36 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                       {/* Actions */}
                       <td className="p-3 align-top text-center">
                         <div className="flex items-center justify-center gap-1">
-                          {canEdit && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(recipe)}
-                              className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'تعديل التركيبة' : 'Edit Recipe'}
-                            >
-                              <Edit3 className="h-4 w-4" />
-                            </button>
-                          )}
-                          {canCreate && (
-                            <button
-                              type="button"
-                              onClick={() => handleCloneRecipe(recipe)}
-                              className="p-1.5 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'استنساخ وإنشاء إصدار جديد للتركيبة' : 'Clone Recipe'}
-                            >
-                              <Copy className="h-4 w-4" />
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteRecipe(recipe.code, recipe.nameAr)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                              title={isAr ? 'حذف التركيبة' : 'Delete Recipe'}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل التركيبة' : 'Edit Recipe',
+                                icon: Edit3,
+                                tone: 'warning',
+                                hidden: !canEdit,
+                                onClick: () => handleOpenEdit(recipe),
+                              },
+                              {
+                                key: 'clone',
+                                label: isAr ? 'استنساخ التركيبة' : 'Clone Recipe',
+                                icon: Copy,
+                                tone: 'info',
+                                hidden: !canCreate,
+                                onClick: () => handleCloneRecipe(recipe),
+                              },
+                              {
+                                key: 'delete',
+                                label: isAr ? 'حذف التركيبة' : 'Delete Recipe',
+                                icon: Trash2,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                hidden: !canDelete,
+                                onClick: () => handleDeleteRecipe(recipe.code, recipe.nameAr),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -1323,6 +1342,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                                                 <div className="flex items-center justify-center gap-1">
                                                   <input
                                                     type="number"
+                                                    placeholder="0"
                                                     step="0.001"
                                                     min="0.001"
                                                     disabled={!canEdit}
@@ -1436,7 +1456,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
 
       {/* CREATE & EDIT INTERMEDIATE FORMULA MODAL */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4 my-6">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -1540,6 +1560,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                     <label className="block font-bold text-slate-700 mb-1">{isAr ? 'حجم التشغيلة *' : 'Batch Yield *'}</label>
                     <input
                       type="number"
+                      placeholder="0"
                       step="0.001"
                       min="0.001"
                       required
@@ -1577,7 +1598,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                         <span className="text-[10px] text-slate-400 font-normal">{isAr ? 'يلزم اعتماد المعمل قبل تشغيل طلمبة الرفع' : 'Gate lifting until QA passed'}</span>
                       </div>
                     </div>
-                    <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700 font-bold">
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700 font-bold">
                       {formData.needsQA ? 'QA Active' : 'QA Bypassed'}
                     </span>
                   </label>
@@ -1597,7 +1618,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                         <span className="text-[10px] text-slate-400 font-normal">{isAr ? 'تتبع برقم تانك تسلسلي وصورة للتانك' : 'Serial & photo tracking'}</span>
                       </div>
                     </div>
-                    <span className="font-mono text-[9px] px-1.5 py-0.5 rounded bg-white border border-blue-200 text-blue-700 font-bold">
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white border border-blue-200 text-blue-700 font-bold">
                       {formData.needsTankSerial ? 'Serialized' : 'Batch / Count'}
                     </span>
                   </label>
@@ -1792,6 +1813,7 @@ export default function IntermediateBOMMaster({ currentUser = {}, permissions = 
                             </label>
                             <input
                               type="number"
+                              placeholder="0"
                               step="0.001"
                               min="0.001"
                               required

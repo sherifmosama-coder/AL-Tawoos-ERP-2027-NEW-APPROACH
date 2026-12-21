@@ -1,6 +1,12 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import RowActionMenu from './RowActionMenu';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { getNextSequentialNumber } from '../utils/sequentialId';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import PeacockLoader from './PeacockLoader';
+import FolderTabs from './FolderTabs';
+import FilterToggleButton from './FilterToggleButton';
 import {
   BadgeDollarSign,
   BookOpen,
@@ -17,6 +23,10 @@ import {
   Info,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   FileText,
   Layers,
   ArrowRight,
@@ -76,7 +86,7 @@ import {
   subscribeToLedgerModeChange,
   isTransactionTaxOfficial
 } from '../utils/dualLedgerEngine.js';
-import { collection, doc, setDoc, onSnapshot, query, orderBy, getDocs } from 'firebase/firestore';
+import { collection, doc, setDoc, onSnapshot, query, orderBy, getDocs, writeBatch } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase.js';
 import {
@@ -95,49 +105,86 @@ import {
   DEFAULT_ACCOUNTING_LINKS,
   saveAccountingLinks,
   normalizeAccountAttributes,
+  buildAccountHierarchyMap,
+  inferParentCodeFromHierarchy,
+  detectMisplacedHierarchyAccounts,
   reverseCashVoucher,
   buildGrnReversalJournalEntry,
   checkParentChildConflict,
-  resolveAccountMasterRole
+  resolveAccountMasterRole,
+  resolveCashTransactionPostingLegs
 } from '../utils/cashLedgerEngine.js';
+import {
+  computeAutoCollapsedCodesForLevel,
+  buildHierarchicalTrialBalanceRows,
+  recordAccountSubledgerLeg,
+  attachSubledgersToTrialBalanceMap
+} from '../utils/coaHierarchyHelpers.js';
 import { UPLOADED_CHART_OF_ACCOUNTS_ROWS } from '../utils/preconfiguredChartOfAccounts.js';
+import { sortBankAccountsGlobal } from '../utils/bankEngine.js';
+import { useNotification } from '../context/NotificationContext';
 
 export default function ChartOfAccountsMaster({
   currentUser,
   onNavigateToStatements = () => {},
   onNavigateToCash = () => {}
 }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
+  const VALID_TB_VIEWS = new Set(['hierarchy', 'flat']);
+
   const [activeSubTab, setActiveSubTab] = useState(() => {
     if (typeof window !== 'undefined') {
-      const raw = window.location.hash || '';
-      if (raw.includes('?')) {
-        const params = new URLSearchParams(raw.split('?')[1]);
-        const s = params.get('subTab');
-        if (s && ['journal', 'trial_balance', 'directory', 'master_links'].includes(s)) {
-          return s;
-        }
+      const s = getScopedHashParams(['accounts', 'general_ledger']).get('subTab');
+      if (s && ['journal', 'trial_balance', 'directory', 'master_links'].includes(s)) {
+        return s;
       }
     }
     return 'journal';
   });
 
-  // Sync activeSubTab into URL hash query param so database refresh returns to same subtab
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '#accounts';
-    const [base, query] = raw.split('?');
-    const params = new URLSearchParams(query || '');
-    if (params.get('subTab') !== activeSubTab || !params.has('module')) {
-      params.set('subTab', activeSubTab);
-      if (!params.has('module')) params.set('module', 'finance');
-      const targetHash = `${base || '#accounts'}?${params.toString()}`;
-      window.history.replaceState(null, '', targetHash);
+  const [tbViewMode, setTbViewMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const hp = getScopedHashParams(['accounts', 'general_ledger']);
+      const v = hp.get('subSubTab') || hp.get('view') || '';
+      if (VALID_TB_VIEWS.has(v)) return v;
     }
-  }, [activeSubTab]);
+    return 'hierarchy';
+  }); // 'hierarchy' | 'flat'
+
+  // Sync activeSubTab & Trial Balance view mode into URL hash query param so refresh/deep links restore exact state
+  useEffect(() => {
+    syncTabHashParams(['accounts', 'general_ledger'], 'finance', (params) => {
+      params.set('subTab', activeSubTab);
+      if (activeSubTab === 'trial_balance') {
+        params.set('subSubTab', tbViewMode);
+      } else {
+        params.delete('subSubTab');
+      }
+      params.delete('view');
+    });
+  }, [activeSubTab, tbViewMode]);
+
+  useEffect(() => {
+    const syncFromHash = () => {
+      const hp = getScopedHashParams(['accounts', 'general_ledger']);
+      const s = hp.get('subTab');
+      const v = hp.get('subSubTab') || hp.get('view') || '';
+      if (s && ['journal', 'trial_balance', 'directory', 'master_links'].includes(s)) {
+        setActiveSubTab(s);
+      }
+      if (VALID_TB_VIEWS.has(v)) {
+        setTbViewMode(v);
+      }
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
+  const [rawAccountsList, setRawAccountsList] = useState([]);
   const [accountsList, setAccountsList] = useState([]);
+  const [isFixingHierarchy, setIsFixingHierarchy] = useState(false);
   const [transactionsList, setTransactionsList] = useState([]);
   const [journalEntries, setJournalEntries] = useState([]);
   const [accountingLinks, setAccountingLinks] = useState(DEFAULT_ACCOUNTING_LINKS);
@@ -184,15 +231,46 @@ export default function ChartOfAccountsMaster({
   const [expandedJournalEntries, setExpandedJournalEntries] = useState({});
   const [isBackfillingSalesGl, setIsBackfillingSalesGl] = useState(false);
   const [isSyncingOpeningFgGl, setIsSyncingOpeningFgGl] = useState(false);
+  const [isSyncingOpeningTreasuryGl, setIsSyncingOpeningTreasuryGl] = useState(false);
   const [salesGlBackfillNotice, setSalesGlBackfillNotice] = useState('');
+
+  const handleSyncOpeningTreasuryGl = async () => {
+    if (!isGeneralAdmin || isSyncingOpeningTreasuryGl) return;
+    const safeGlCode = accountingLinks?.cashSafesAccount?.primaryCode || accountingLinks?.cashSafesAccount?.code || '1020101';
+    const bankGlCode = accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020103';
+    const confirmed = await showConfirm({ message: isAr
+        ? `هل تريد مزامنة القيد الافتتاحي للخزائن (${safeGlCode}) والبنوك والتمويل (${bankGlCode}) في دليل الأستاذ العام؟`
+        : `Sync the Opening Treasury GL entry (Cash Safes ${safeGlCode} & Banks/Facilities ${bankGlCode})?`, variant: 'warning' });
+    if (!confirmed) return;
+    setIsSyncingOpeningTreasuryGl(true);
+    setSalesGlBackfillNotice('');
+    try {
+      const fn = httpsCallable(functions, 'financeSyncOpeningTreasuryGl');
+      const res = await fn({ currentUser });
+      const stats = res.data || {};
+      setSalesGlBackfillNotice(
+        stats.jeId
+          ? isAr
+            ? `تمت مزامنة الأرصدة الافتتاحية للخزائن والبنوك (${stats.jeId}) بإجمالي ${(stats.netTreasury || 0).toLocaleString()} ج.م (خزائن: ${(stats.safesTotal || 0).toLocaleString()} + بنوك: ${(stats.banksNetTotal || 0).toLocaleString()}).`
+            : `Synced Opening Treasury GL (${stats.jeId}): Net ${(stats.netTreasury || 0).toLocaleString()} EGP.`
+          : isAr
+          ? 'لا توجد أرصدة افتتاحية غير صفرية بالخزائن أو البنوك.'
+          : 'No non-zero opening safe or bank balances found.'
+      );
+    } catch (err) {
+      setSalesGlBackfillNotice(
+        err?.message || (isAr ? 'تعذر مزامنة الأرصدة الافتتاحية للخزائن والبنوك' : 'Failed to sync opening treasury GL')
+      );
+    } finally {
+      setIsSyncingOpeningTreasuryGl(false);
+    }
+  };
 
   const handleSyncOpeningFgGl = async () => {
     if (!isGeneralAdmin || isSyncingOpeningFgGl) return;
-    const confirmed = window.confirm(
-      isAr
+    const confirmed = await showConfirm({ message: isAr
         ? 'هل تريد مزامنة القيد الافتتاحي لمخزون الإنتاج التام (1020203) بناءً على تكلفة الأرصدة الافتتاحية والباليتات التاريخية المعتمدة؟'
-        : 'Sync the Opening Finished Goods Inventory GL entry (1020203) from priced opening stock & pre-cutoff accepted pallets?'
-    );
+        : 'Sync the Opening Finished Goods Inventory GL entry (1020203) from priced opening stock & pre-cutoff accepted pallets?', variant: 'warning' });
     if (!confirmed) return;
     setIsSyncingOpeningFgGl(true);
     setSalesGlBackfillNotice('');
@@ -220,11 +298,9 @@ export default function ChartOfAccountsMaster({
 
   const handleBackfillDeliveredSalesGl = async () => {
     if (!isGeneralAdmin || isBackfillingSalesGl) return;
-    const confirmed = window.confirm(
-      isAr
+    const confirmed = await showConfirm({ message: isAr
         ? 'هل تريد ترحيل قيود المبيعات والمستحقات التاريخية لجميع الأوامر المُسلّمة التي لم تُرحّل بعد إلى الأستاذ العام؟'
-        : 'Post GL revenue & receivable entries for all historical delivered orders that have not been posted yet?'
-    );
+        : 'Post GL revenue & receivable entries for all historical delivered orders that have not been posted yet?', variant: 'warning' });
     if (!confirmed) return;
     setIsBackfillingSalesGl(true);
     setSalesGlBackfillNotice('');
@@ -255,7 +331,9 @@ export default function ChartOfAccountsMaster({
   const [tbStartDate, setTbStartDate] = useState('');
   const [tbEndDate, setTbEndDate] = useState('');
   const [tbCostCenterFilter, setTbCostCenterFilter] = useState('all');
-  const [tbViewMode, setTbViewMode] = useState('hierarchy'); // 'hierarchy' | 'flat'
+  const [collapsedTbNodes, setCollapsedTbNodes] = useState(() => new Set());
+  const [tbSubledgerPopover, setTbSubledgerPopover] = useState(null); // { accountCode, rect, search }
+  const tbPopoverRef = useRef(null);
   const [costCentersList, setCostCentersList] = useState([]);
 
   useEffect(() => {
@@ -375,6 +453,11 @@ export default function ChartOfAccountsMaster({
   };
 
   // Search & Filtering
+  const [isTreeFiltersOpen, setIsTreeFiltersOpen] = useState(false);
+  const [isJournalFiltersOpen, setIsJournalFiltersOpen] = useState(false);
+  const [isCoaToolsMenuOpen, setIsCoaToolsMenuOpen] = useState(false);
+  const [isGlMaintMenuOpen, setIsGlMaintMenuOpen] = useState(false);
+  const [isTbFiltersOpen, setIsTbFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('all'); // 'all' | 'main' | 'sub'
   const [filterStatement, setFilterStatement] = useState('all'); // 'all' | 'balance_sheet' | 'income_statement'
@@ -412,15 +495,61 @@ export default function ChartOfAccountsMaster({
 
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
 
-  // 1. Real-time listener for chart_of_accounts
+  // 1. Real-time listener for chart_of_accounts (auto-builds live hierarchy tree)
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'chart_of_accounts'), (snap) => {
-      const list = snap.docs.map((d) => normalizeAccountAttributes({ id: d.id, ...d.data() }));
-      setAccountsList(list);
+      const rawDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setRawAccountsList(rawDocs);
+      const hierarchyMap = buildAccountHierarchyMap(rawDocs);
+      setAccountsList(Array.from(hierarchyMap.values()));
       setLoading(false);
     });
     return () => unsub();
   }, []);
+
+  const misplacedAccounts = useMemo(
+    () => detectMisplacedHierarchyAccounts(rawAccountsList),
+    [rawAccountsList]
+  );
+
+  const handleFixMisplacedHierarchy = async () => {
+    if (!isGeneralAdmin || isFixingHierarchy || misplacedAccounts.length === 0) return;
+    const summaryList = misplacedAccounts
+      .slice(0, 8)
+      .map((m) => `${m.code} (${m.nameAr}): L${m.storedLevel ?? '?'} → L${m.expectedLevel} (${m.expectedParentCode})`)
+      .join('\n');
+    const confirmed = await showConfirm({ message: isAr
+        ? `سيتم تصحيح الربط الشجري لعدد (${misplacedAccounts.length}) حساب دون أي تعديل على أسماء الحسابات أو أرصدتها:\n\n${summaryList}${misplacedAccounts.length > 8 ? '\n...' : ''}\n\nهل تريد المتابعة؟`
+        : `Fix hierarchy placement for ${misplacedAccounts.length} account(s) without modifying account names or balances?\n\n${summaryList}${misplacedAccounts.length > 8 ? '\n...' : ''}`, variant: 'warning' });
+    if (!confirmed) return;
+
+    setIsFixingHierarchy(true);
+    setErrorMsg('');
+    try {
+      const nowIso = new Date().toISOString();
+      const batch = writeBatch(db);
+      misplacedAccounts.slice(0, 450).forEach((m) => {
+        batch.update(doc(db, 'chart_of_accounts', m.code), {
+          parentCode: m.expectedParentCode,
+          parentAccountId: m.expectedParentCode,
+          level: m.expectedLevel,
+          type: m.expectedType,
+          updatedAt: nowIso
+        });
+      });
+      await batch.commit();
+      setSuccessMsg(
+        isAr
+          ? `تم تصحيح الترابط الشجري والمستوى المحاسبي لـ ${misplacedAccounts.length} حساب بنجاح ✓`
+          : `Fixed hierarchy placement for ${misplacedAccounts.length} account(s) ✓`
+      );
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err) {
+      setErrorMsg(err?.message || 'Failed to fix COA hierarchy');
+    } finally {
+      setIsFixingHierarchy(false);
+    }
+  };
 
   // 2. Real-time listener for cash_transactions for Journal and Trial Balance
   useEffect(() => {
@@ -493,7 +622,7 @@ export default function ChartOfAccountsMaster({
       setSafesList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
     const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
-      setBanksList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setBanksList(sortBankAccountsGlobal(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
     });
     const unsubWh = onSnapshot(collection(db, 'warehouses'), (snap) => {
       setWarehousesList(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
@@ -576,6 +705,67 @@ export default function ChartOfAccountsMaster({
     reader.readAsText(file);
   };
 
+  const [isSyncingMissingCoa, setIsSyncingMissingCoa] = useState(false);
+
+  const handleSyncMissingSystemAccounts = async () => {
+    if (!isGeneralAdmin || isSyncingMissingCoa) return;
+    const existingCodes = new Set(accountsList.map((a) => String(a.code || a.id || '').trim()).filter(Boolean));
+    const missingRows = UPLOADED_CHART_OF_ACCOUNTS_ROWS.filter((r) => !existingCodes.has(String(r[0] || '').trim()));
+    if (missingRows.length === 0) {
+      setSuccessMsg(isAr ? 'جميع الحسابات القياسية موجودة بالفعل في دليل الحسابات ✓' : 'All standard system accounts already exist in COA ✓');
+      setTimeout(() => setSuccessMsg(''), 4000);
+      return;
+    }
+    const previewCodes = missingRows.map((r) => `${r[0]} (${isAr ? r[1] : r[2]})`).join('، ');
+    const confirmed = await showConfirm({ message: isAr
+        ? `تم اكتشاف ${missingRows.length} حساباً ناقصاً فقط (دون المساس بالحسابات الحالية):\n${previewCodes}\nهل تريد إضافتها الآن؟`
+        : `Found ${missingRows.length} missing standard account(s) (existing accounts stay untouched):\n${previewCodes}\nAdd them now?`, variant: 'warning' });
+    if (!confirmed) return;
+
+    setIsSyncingMissingCoa(true);
+    setErrorMsg('');
+    try {
+      const batch = writeBatch(db);
+      const nowIso = new Date().toISOString();
+      missingRows.forEach((r, idx) => {
+        const code = String(r[0]).trim();
+        batch.set(doc(db, 'chart_of_accounts', code), {
+          id: code,
+          code,
+          nameAr: r[1] || code,
+          nameEn: r[2] || code,
+          level: Number(r[3]) || 4,
+          type: r[4] || 'sub',
+          parentCode: r[5] || '',
+          parentAccountId: r[5] || '',
+          statement: r[6] || 'balance_sheet',
+          reportCategory: r[7] || 'current_asset',
+          statementEffect: r[8] || 'add',
+          nature: r[9] || 'debit',
+          cashFlowCategory: r[10] || 'operating',
+          subType: r[11] || 'cost_center',
+          requiresCostCenter: String(r[12]).toUpperCase() === 'TRUE',
+          displayOrder: Number(r[13]) || 900 + idx,
+          descriptionAr: r[14] || '',
+          descriptionEn: r[15] || '',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      });
+      await batch.commit();
+      setSuccessMsg(
+        isAr
+          ? `تمت إضافة ${missingRows.length} حساباً ناقصاً بنجاح دون تعديل الحسابات القائمة ✓`
+          : `Added ${missingRows.length} missing account(s) without modifying existing accounts ✓`
+      );
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to sync missing COA accounts');
+    } finally {
+      setIsSyncingMissingCoa(false);
+    }
+  };
+
   // Confirm CSV import
   const handleConfirmImport = async () => {
     if (!importPreview || importPreview.accounts.length === 0) return;
@@ -602,8 +792,15 @@ export default function ChartOfAccountsMaster({
     let nextCode = '';
     if (parentCode) {
       const parent = accountsList.find((a) => (a.code || a.id) === parentCode);
-      const subCount = accountsList.filter((a) => (a.parentCode || a.parentAccountId) === parentCode).length + 1;
-      nextCode = `${parentCode}${String(subCount).padStart(2, '0')}`;
+      const children = accountsList.filter((a) => (a.parentCode || a.parentAccountId) === parentCode);
+      const childSuffixes = children
+        .map((a) => {
+          const code = String(a.code || a.id || '');
+          return code.startsWith(parentCode) ? parseInt(code.slice(parentCode.length), 10) : NaN;
+        })
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const nextSub = childSuffixes.length > 0 ? Math.max(...childSuffixes) + 1 : 1;
+      nextCode = `${parentCode}${String(nextSub).padStart(2, '0')}`;
       const parentLevel = Number(parent?.level) || 1;
       const inheritedCat = parent?.reportCategory === 'section_header'
         ? (parent?.statement === 'balance_sheet' ? 'current_asset' : 'operating_revenue')
@@ -627,10 +824,11 @@ export default function ChartOfAccountsMaster({
         requiresCostCenter: Boolean(parent?.requiresCostCenter),
         displayOrder: (accountsList.length + 1) * 10,
         descriptionAr: '',
-        descriptionEn: ''
+        descriptionEn: '',
+        parentManuallySelected: true
       });
     } else {
-      nextCode = String(accountsList.length + 5100);
+      nextCode = String(getNextSequentialNumber(accountsList, { field: ['code', 'id'], regex: /^(\d{4})$/, fallbackBase: 5100 }));
       setAccountModal({
         isOpen: true,
         isEdit: false,
@@ -650,7 +848,8 @@ export default function ChartOfAccountsMaster({
         requiresCostCenter: false,
         displayOrder: (accountsList.length + 1) * 10,
         descriptionAr: '',
-        descriptionEn: ''
+        descriptionEn: '',
+        parentManuallySelected: false
       });
     }
   };
@@ -677,7 +876,8 @@ export default function ChartOfAccountsMaster({
       requiresCostCenter: Boolean(normalized.requiresCostCenter),
       displayOrder: normalized.displayOrder || 0,
       descriptionAr: normalized.descriptionAr || '',
-      descriptionEn: normalized.descriptionEn || ''
+      descriptionEn: normalized.descriptionEn || '',
+      parentManuallySelected: Boolean(normalized.parentCode)
     });
   };
 
@@ -685,7 +885,9 @@ export default function ChartOfAccountsMaster({
   const handleSaveAccount = async (e) => {
     e.preventDefault();
     const cleanCode = accountModal.code.trim();
-    const cleanParentCode = (accountModal.parentCode || '').trim();
+    let cleanParentCode = (accountModal.parentCode || '').trim();
+    let resolvedLevel = Number(accountModal.level) || 1;
+    let resolvedType = accountModal.type;
     if (!cleanCode || !accountModal.nameAr.trim()) {
       setErrorMsg(isAr ? 'يرجى إدخال كود واسم الحساب بالعربية' : 'Please provide account code and name in Arabic');
       return;
@@ -693,6 +895,28 @@ export default function ChartOfAccountsMaster({
     if (cleanParentCode === cleanCode) {
       setErrorMsg(isAr ? 'لا يمكن ربط الحساب بنفسه كحساب أب' : 'An account cannot be its own parent');
       return;
+    }
+
+    if (!cleanParentCode && cleanCode.length > 1) {
+      const codeLookup = new Set(accountsList.map((a) => String(a.code || a.id || '').trim()));
+      const suggestedParent = inferParentCodeFromHierarchy(cleanCode, (c) => c !== cleanCode && codeLookup.has(c));
+      if (suggestedParent) {
+        const parentObj = accountsList.find((a) => String(a.code || a.id || '').trim() === suggestedParent);
+        const targetLvl = (Number(parentObj?.level) || 1) + 1;
+        const acceptAuto = await showConfirm({ message: isAr
+            ? `كود الحساب (${cleanCode}) يندرج تحت الحساب الأب (${suggestedParent} — ${parentObj?.nameAr || suggestedParent}).\nهل تريد وضعه تلقائياً ضمن تدرجه الصحيح (المستوى ${targetLvl}) بدلاً من إضافته كمستوى أول (L1)؟`
+            : `Account code (${cleanCode}) belongs under parent (${suggestedParent} — ${parentObj?.nameEn || parentObj?.nameAr || suggestedParent}).\nPlace it automatically at Level ${targetLvl} instead of Level 1?`, variant: 'warning' });
+        if (acceptAuto) {
+          cleanParentCode = suggestedParent;
+          resolvedLevel = targetLvl;
+          resolvedType = resolvedType === 'main' ? 'sub' : resolvedType;
+        }
+      }
+    }
+
+    if (cleanParentCode && resolvedLevel <= 1) {
+      const parentObj = accountsList.find((a) => String(a.code || a.id || '').trim() === cleanParentCode);
+      resolvedLevel = (Number(parentObj?.level) || 1) + 1;
     }
 
     // Validation: Prevent parent-child conflict for master registry subType assignments
@@ -718,8 +942,8 @@ export default function ChartOfAccountsMaster({
         code: cleanCode,
         nameAr: accountModal.nameAr.trim(),
         nameEn: accountModal.nameEn.trim() || accountModal.nameAr.trim(),
-        level: Number(accountModal.level) || 1,
-        type: accountModal.type,
+        level: resolvedLevel,
+        type: resolvedType,
         statement: accountModal.statement,
         reportCategory: accountModal.reportCategory,
         statementEffect: accountModal.statementEffect || 'add',
@@ -749,7 +973,7 @@ export default function ChartOfAccountsMaster({
 
   // Delete account
   const handleDelete = async (account) => {
-    if (!window.confirm(isAr ? `هل تريد حذف الحساب "${account.nameAr}" (${account.code})؟` : `Delete account "${account.nameAr}" (${account.code})?`)) {
+    if (!(await showConfirm({ message: isAr ? `هل تريد حذف الحساب "${account.nameAr}" (${account.code})؟` : `Delete account "${account.nameAr}" (${account.code})?`, variant: 'danger' }))) {
       return;
     }
     try {
@@ -790,7 +1014,7 @@ export default function ChartOfAccountsMaster({
   // Handle Save Master Links Configuration (General Admin)
   const handleSaveAccountingLinks = async () => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'عفواً، ضبط ربط الحسابات بالقوائم متاح للمسؤول العام فقط.' : 'Only General Admin can modify accounting links.');
+      showAlert({ message: isAr ? 'عفواً، ضبط ربط الحسابات بالقوائم متاح للمسؤول العام فقط.' : 'Only General Admin can modify accounting links.', variant: 'warning' });
       return;
     }
 
@@ -853,9 +1077,9 @@ export default function ChartOfAccountsMaster({
   };
 
   // Handle Reset to Standard Defaults
-  const handleResetAccountingLinks = () => {
+  const handleResetAccountingLinks = async () => {
     if (!isGeneralAdmin) return;
-    if (window.confirm(isAr ? 'هل تريد استعادة تعيينات الربط الافتراضية وفق الدليل المصري الموحد؟' : 'Reset accounting links to default standard?')) {
+    if (await showConfirm({ message: isAr ? 'هل تريد استعادة تعيينات الربط الافتراضية وفق الدليل المصري الموحد؟' : 'Reset accounting links to default standard?', variant: 'danger' })) {
       setLocalLinks(DEFAULT_ACCOUNTING_LINKS);
     }
   };
@@ -868,12 +1092,33 @@ export default function ChartOfAccountsMaster({
       if (code) accountsMap.set(code, a);
     });
 
-    const cashStream = transactionsList.map((tx) => {
+    const cashStream = transactionsList
+      .filter(
+        (tx) =>
+          tx &&
+          tx.direction !== 'zero_sum' &&
+          tx.type !== 'change_exchange' &&
+          tx.status !== 'draft' &&
+          tx.status !== 'cancelled' &&
+          tx.status !== 'rejected' &&
+          tx.status !== 'pending_approval'
+      )
+      .map((tx) => {
       const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
-      const isOut = tx.direction === 'out';
-      const isSurplus = tx.type === 'balance_adjustment' && tx.direction === 'in';
-      const safeAccountCode = accountingLinks.cashSafesAccount?.primaryCode || accountingLinks.cashSafesAccount?.code || '1020101';
-      const safeAccountName = accountingLinks.cashSafesAccount?.nameAr || 'الخزينة';
+      const isOut = tx.direction
+        ? tx.direction === 'out'
+        : !(tx.type === 'cash_in' || tx.type === 'collection' || tx.type === 'transfer_in' || tx.type === 'advance_settle' || tx.type === 'custody_settle');
+      const legs = resolveCashTransactionPostingLegs(
+        {
+          ...tx,
+          mainAccount: tx.mainAccount || tx.generalLedgerId || '',
+          subAccountId: tx.subAccountId || tx.subAccountCode || tx.childAccountCode || ''
+        },
+        accountingLinks,
+        accountsMap
+      );
+      const safeAccountCode = legs.counterAccountCode || accountingLinks.cashSafesAccount?.primaryCode || accountingLinks.cashSafesAccount?.code || '1020101';
+      const safeAccountName = legs.counterAccountNameAr || accountingLinks.cashSafesAccount?.nameAr || 'الخزينة';
 
       // Dynamic GL and Sub-Account Resolution (Exposing both GL and Sub-Account clearly)
       const subCode = String(tx.subAccountId || tx.subAccountCode || tx.childAccountCode || '').trim();
@@ -898,27 +1143,9 @@ export default function ChartOfAccountsMaster({
       let glAccountObj = accountsMap.get(glCode);
       let glName = glAccountObj?.nameAr || tx.mainAccountAr || tx.mainAccount || glCode;
 
-      if (!glCode || glCode === 'discrepancy') {
-        glCode = accountingLinks.cashDiscrepancyAccount?.primaryCode || (isSurplus ? '4010204' : '3020209');
-        glName = isSurplus ? 'أرباح وفروق تسوية جرد الخزينة (زيادة نقدية)' : 'عجز وفروق تسوية جرد الخزينة (عجز نقدي)';
-      } else if (glCode === 'custody' || glCode === 'advances') {
-        glCode = accountingLinks.workersCustodyAccount?.primaryCode || '1020401';
-        glName = glCode === 'custody' ? 'عهد العاملين' : 'سلف العاملين';
-      } else if (glCode === 'internal_transfer') {
-        glCode = accountingLinks.internalTransfersAccount?.primaryCode || safeAccountCode;
-        glName = 'تحويلات نقدية داخلية بين الخزائن';
-      } else if (glCode === 'suppliers') {
-        glCode = accountingLinks.suppliersAccount?.primaryCode || '2020101';
-        glName = 'موردين خامات';
-      } else if (glCode === 'clients') {
-        glCode = accountingLinks.clientsAccount?.primaryCode || '1020301';
-        glName = 'العملاء';
-      } else if (glCode === 'salaries') {
-        glCode = '3010201';
-        glName = 'مصروف أجور ورواتب';
-      } else if (glCode === 'opex' || glCode === 'general_admin_exp') {
-        glCode = '3010207';
-        glName = 'مصروفات تشغيلية ومستلزمات';
+      if (!glCode || ['discrepancy', 'custody', 'advances', 'internal_transfer', 'suppliers', 'clients', 'salaries', 'opex', 'general_admin_exp'].includes(glCode)) {
+        glCode = legs.mainAccountCode || glCode;
+        glName = accountsMap.get(glCode)?.nameAr || legs.mainAccountNameAr || glName;
       }
 
       if (accountsMap.get(glCode)?.nameAr) {
@@ -1248,11 +1475,11 @@ export default function ChartOfAccountsMaster({
   // Open Reversal Modal
   const handleOpenReversalModal = (entry) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'عفواً، عكس وإلغاء القيود متاح للمسؤولين فقط.' : 'Admin permission required to reverse journal entries.');
+      showAlert({ message: isAr ? 'عفواً، عكس وإلغاء القيود متاح للمسؤولين فقط.' : 'Admin permission required to reverse journal entries.', variant: 'warning' });
       return;
     }
     if (entry.status === 'reversed') {
-      alert(isAr ? 'هذا القيد تم عكسه وإلغاؤه بالفعل.' : 'This entry is already reversed.');
+      showAlert({ message: isAr ? 'هذا القيد تم عكسه وإلغاؤه بالفعل.' : 'This entry is already reversed.', variant: 'warning' });
       return;
     }
     setReversalModal({
@@ -1316,8 +1543,8 @@ export default function ChartOfAccountsMaster({
     }
   };
 
-  // Trial Balance Live Computation (Cash Vouchers + Procurement Accruals with Strict Child Adherence & Hierarchical Rollup)
-  const trialBalanceData = useMemo(() => {
+  // Trial Balance Core Aggregation (vouchers + journal entries + hierarchy rollup + per-GL subledgers)
+  const trialBalanceCore = useMemo(() => {
     const map = {};
     accountsList.forEach((acc) => {
       let level = Number(acc.level);
@@ -1338,15 +1565,12 @@ export default function ChartOfAccountsMaster({
         level,
         parentCode: String(acc.parentCode || acc.parentAccountId || '').trim(),
         type: acc.type,
-        // Opening balance (prior to tbStartDate)
         openingDebit: 0,
         openingCredit: 0,
         openingNet: 0,
-        // Period movements (between tbStartDate and tbEndDate)
         periodDebit: 0,
         periodCredit: 0,
         periodNet: 0,
-        // Ending balances (cumulative <= tbEndDate)
         debit: 0,
         credit: 0,
         netBalance: 0,
@@ -1354,6 +1578,20 @@ export default function ChartOfAccountsMaster({
       };
     });
 
+    const subNameLookup = new Map();
+    banksList.forEach((b) =>
+      subNameLookup.set(b.id, isAr ? (b.bankNameAr || b.accountLabel || b.bankNameEn || b.id) : (b.bankNameEn || b.accountLabel || b.bankNameAr || b.id))
+    );
+    safesList.forEach((s) =>
+      subNameLookup.set(s.id, isAr ? (s.nameAr || s.nameEn || s.id) : (s.nameEn || s.nameAr || s.id))
+    );
+    clientsList.forEach((c) => subNameLookup.set(c.id, c.name || c.tradeName || c.id));
+    suppliersList.forEach((s) => subNameLookup.set(s.id, s.name || s.taxpayerLegalName || s.id));
+    workersList.forEach((w) =>
+      subNameLookup.set(w.id, isAr ? (w.nameAr || w.name || w.id) : (w.name || w.nameAr || w.id))
+    );
+
+    const subledgerMapsByCode = new Map();
     const safeCode = accountingLinks.cashSafesAccount?.code || '1020101';
     const isDateFiltered = Boolean(tbStartDate || tbEndDate);
 
@@ -1368,63 +1606,98 @@ export default function ChartOfAccountsMaster({
       return '';
     };
 
-    // 1. Process cash transactions with Strict Child Adherence
+    // 1. Process cash transactions with Strict Child Adherence (unified Safe/Bank GL resolution)
     transactionsList.forEach((v) => {
-      if (v.status !== 'posted') return;
+      if (v.status !== 'posted' && v.status !== 'draft_pending_banknotes') return;
+      if (v.direction === 'zero_sum' || v.type === 'change_exchange') return;
       if (activeLedgerMode === LEDGER_MODES.OFFICIAL && !isTransactionTaxOfficial(v)) return;
       if (tbCostCenterFilter !== 'all' && v.costCenterId && v.costCenterId !== tbCostCenterFilter) return;
 
       const amt = Number(v.amountInEGP) || Number(v.amount) || 0;
       if (amt <= 0) return;
 
-      const isSurplus = v.type === 'balance_adjustment' && v.direction === 'in';
-      let accCode = String(v.mainAccount || '').trim();
-      const subCode = String(v.subAccountId || v.subAccountCode || v.childAccountCode || '').trim();
-
-      // Strict child account adherence: prioritize child account code over father account
-      if (subCode && map[subCode]) {
-        accCode = subCode;
-      } else if (!accCode || accCode === 'discrepancy') {
-        accCode = accountingLinks.cashDiscrepancyAccount?.primaryCode || (isSurplus ? '4010204' : '3020209');
-      } else if (accCode === 'custody' || accCode === 'advances') {
-        accCode = accountingLinks.workersCustodyAccount?.primaryCode || '1020401';
-      } else if (accCode === 'internal_transfer') {
-        accCode = accountingLinks.internalTransfersAccount?.primaryCode || safeCode;
-      } else if (accCode === 'suppliers') {
-        accCode = accountingLinks.suppliersAccount?.primaryCode || '2020101';
-      } else if (accCode === 'clients') {
-        accCode = accountingLinks.clientsAccount?.primaryCode || '1020301';
-      } else if (accCode === 'salaries') {
-        accCode = '3010201';
-      } else if (accCode === 'opex' || accCode === 'general_admin_exp') {
-        accCode = '3010207';
-      }
+      const legs = resolveCashTransactionPostingLegs(
+        {
+          ...v,
+          mainAccount: v.mainAccount || v.generalLedgerId || '',
+          subAccountId: v.subAccountId || v.subAccountCode || v.childAccountCode || ''
+        },
+        accountingLinks,
+        map
+      );
+      const accCode = legs.mainAccountCode;
+      const counterCashOrBankCode = legs.counterAccountCode || safeCode;
 
       const txDate = resolveDocDate(v);
       if (tbEndDate && txDate && txDate > tbEndDate) return;
       const isPriorToPeriod = Boolean(tbStartDate && txDate && txDate < tbStartDate);
 
-      if (v.direction === 'out') {
+      const isOut = v.direction
+        ? v.direction === 'out'
+        : !(v.type === 'cash_in' || v.type === 'collection' || v.type === 'transfer_in' || v.type === 'advance_settle' || v.type === 'custody_settle');
+
+      const mainSubId = String(v.subAccountId || v.subAccountCode || v.childAccountCode || v.workerId || v.supplierId || v.clientId || '').trim();
+      const mainSubName = String(v.subAccountName || v.beneficiaryName || (mainSubId ? subNameLookup.get(mainSubId) : '') || '').trim();
+      const safeOrBankId = String(v.safeId || v.bankAccountId || '').trim();
+      const safeOrBankName = String((safeOrBankId ? subNameLookup.get(safeOrBankId) : '') || v.safeNameAr || v.safeName || v.bankAccountNameAr || '').trim();
+
+      if (isOut) {
         if (map[accCode]) {
           map[accCode].txCount += 1;
           if (isPriorToPeriod) map[accCode].openingDebit += amt;
           else map[accCode].periodDebit += amt;
+          if ((mainSubId && mainSubId !== accCode) || mainSubName) {
+            recordAccountSubledgerLeg(subledgerMapsByCode, accCode, {
+              id: mainSubId || mainSubName,
+              name: mainSubName || mainSubId,
+              type: v.subledgerType || 'subledger',
+              debit: amt,
+              credit: 0
+            });
+          }
         }
-        if (map[safeCode]) {
-          map[safeCode].txCount += 1;
-          if (isPriorToPeriod) map[safeCode].openingCredit += amt;
-          else map[safeCode].periodCredit += amt;
+        if (map[counterCashOrBankCode]) {
+          map[counterCashOrBankCode].txCount += 1;
+          if (isPriorToPeriod) map[counterCashOrBankCode].openingCredit += amt;
+          else map[counterCashOrBankCode].periodCredit += amt;
+          if (safeOrBankId || safeOrBankName) {
+            recordAccountSubledgerLeg(subledgerMapsByCode, counterCashOrBankCode, {
+              id: safeOrBankId || safeOrBankName,
+              name: safeOrBankName || safeOrBankId,
+              type: v.isBank ? 'bank' : 'safe',
+              debit: 0,
+              credit: amt
+            });
+          }
         }
-      } else if (v.direction === 'in') {
-        if (map[safeCode]) {
-          map[safeCode].txCount += 1;
-          if (isPriorToPeriod) map[safeCode].openingDebit += amt;
-          else map[safeCode].periodDebit += amt;
+      } else {
+        if (map[counterCashOrBankCode]) {
+          map[counterCashOrBankCode].txCount += 1;
+          if (isPriorToPeriod) map[counterCashOrBankCode].openingDebit += amt;
+          else map[counterCashOrBankCode].periodDebit += amt;
+          if (safeOrBankId || safeOrBankName) {
+            recordAccountSubledgerLeg(subledgerMapsByCode, counterCashOrBankCode, {
+              id: safeOrBankId || safeOrBankName,
+              name: safeOrBankName || safeOrBankId,
+              type: v.isBank ? 'bank' : 'safe',
+              debit: amt,
+              credit: 0
+            });
+          }
         }
         if (map[accCode]) {
           map[accCode].txCount += 1;
           if (isPriorToPeriod) map[accCode].openingCredit += amt;
           else map[accCode].periodCredit += amt;
+          if ((mainSubId && mainSubId !== accCode) || mainSubName) {
+            recordAccountSubledgerLeg(subledgerMapsByCode, accCode, {
+              id: mainSubId || mainSubName,
+              name: mainSubName || mainSubId,
+              type: v.subledgerType || 'subledger',
+              debit: 0,
+              credit: amt
+            });
+          }
         }
       }
     });
@@ -1448,6 +1721,7 @@ export default function ChartOfAccountsMaster({
         if (debitAmt === 0 && creditAmt === 0) return;
 
         if (!map[code]) {
+          const inferredParent = inferParentCodeFromHierarchy(code, (c) => c !== code && Boolean(map[c]));
           map[code] = {
             code,
             nameAr: line.accountNameAr || code,
@@ -1455,8 +1729,8 @@ export default function ChartOfAccountsMaster({
             statement: ['1', '2'].includes(code.charAt(0)) ? 'balance_sheet' : 'income_statement',
             nature: ['1', '5', '3'].includes(code.charAt(0)) ? 'debit' : 'credit',
             reportCategory: 'other',
-            level: 4,
-            parentCode: '',
+            level: inferredParent ? (Number(map[inferredParent]?.level) || 1) + 1 : 4,
+            parentCode: inferredParent,
             type: 'sub',
             openingDebit: 0,
             openingCredit: 0,
@@ -1478,6 +1752,20 @@ export default function ChartOfAccountsMaster({
         } else {
           map[code].periodDebit += debitAmt;
           map[code].periodCredit += creditAmt;
+        }
+
+        const lineSubId = String(line.subledgerId || line.subAccountCode || '').trim();
+        const lineSubType = String(line.subledgerType || '').trim();
+        const rawLineSubName = String(line.subledgerName || line.subAccountName || '').trim();
+        const resolvedLineSubName = (lineSubId && subNameLookup.get(lineSubId)) || rawLineSubName || lineSubId;
+        if (lineSubId || resolvedLineSubName) {
+          recordAccountSubledgerLeg(subledgerMapsByCode, code, {
+            id: lineSubId || resolvedLineSubName,
+            name: resolvedLineSubName,
+            type: lineSubType || 'subledger',
+            debit: debitAmt,
+            credit: creditAmt
+          });
         }
       });
     });
@@ -1504,18 +1792,38 @@ export default function ChartOfAccountsMaster({
       r.childrenCount = 0;
     });
 
-    // 4. Hierarchical Bottom-Up Rollup
+    // 4. Hierarchical Bottom-Up Rollup (auto-repair any orphan child nodes against live map)
     const childrenByParent = new Map();
     Object.values(map).forEach((acc) => {
       let p = acc.parentCode;
-      if (!p && acc.level > 1) {
-        if (acc.code.length > 5) p = acc.code.slice(0, 5);
-        else if (acc.code.length > 3) p = acc.code.slice(0, 3);
-        else if (acc.code.length > 1) p = acc.code.slice(0, 1);
+      if (!p || !map[p] || p === acc.code) {
+        const inferred = inferParentCodeFromHierarchy(acc.code, (c) => c !== acc.code && Boolean(map[c]));
+        if (inferred) p = inferred;
+        else if (acc.level > 1) {
+          if (acc.code.length > 5) p = acc.code.slice(0, 5);
+          else if (acc.code.length > 3) p = acc.code.slice(0, 3);
+          else if (acc.code.length > 1) p = acc.code.slice(0, 1);
+        }
       }
-      if (p) {
+      if (p && p !== acc.code) {
+        acc.parentCode = p;
         if (!childrenByParent.has(p)) childrenByParent.set(p, []);
         childrenByParent.get(p).push(acc.code);
+      }
+    });
+
+    // Ensure every node's displayed level matches its live ancestor depth when ancestors exist
+    Object.values(map).forEach((acc) => {
+      const visited = new Set([acc.code]);
+      let depth = 0;
+      let curr = acc.parentCode;
+      while (curr && map[curr] && !visited.has(curr)) {
+        visited.add(curr);
+        depth += 1;
+        curr = map[curr].parentCode;
+      }
+      if (depth > 0) {
+        acc.level = depth + 1;
       }
     });
 
@@ -1572,7 +1880,9 @@ export default function ChartOfAccountsMaster({
       }
     });
 
-    // 5. Compute Grand Totals across Leaf / Posting accounts (Zero Double Counting)
+    // 5. Compute Grand Totals across Leaf / Posting accounts & attach subledger counts
+    attachSubledgersToTrialBalanceMap(subledgerMapsByCode, map);
+
     let totalDebits = 0;
     let totalCredits = 0;
     let totalPeriodDebits = 0;
@@ -1581,7 +1891,6 @@ export default function ChartOfAccountsMaster({
     let totalOpeningCredits = 0;
 
     Object.values(map).forEach((r) => {
-      // Sum only posting/leaf accounts (or accounts with direct raw postings that have no active children)
       if (!r.hasChildren) {
         totalDebits += r.debit;
         totalCredits += r.credit;
@@ -1592,57 +1901,15 @@ export default function ChartOfAccountsMaster({
       }
     });
 
-    // 6. Apply Active View & Dimension Filters
-    const searchClean = (tbSearchTerm || '').trim().toLowerCase();
-    const rows = Object.values(map)
-      .filter((r) => {
-        // Search Filter
-        if (searchClean) {
-          const codeMatch = String(r.code).toLowerCase().includes(searchClean);
-          const nameArMatch = String(r.nameAr || '').toLowerCase().includes(searchClean);
-          const nameEnMatch = String(r.nameEn || '').toLowerCase().includes(searchClean);
-          if (!codeMatch && !nameArMatch && !nameEnMatch) return false;
-        }
-
-        // Level Filter
-        if (tbLevelFilter !== 'all' && String(r.level) !== String(tbLevelFilter)) {
-          return false;
-        }
-
-        // Statement Filter
-        if (tbStatementFilter !== 'all' && r.statement !== tbStatementFilter) {
-          return false;
-        }
-
-        // Balance & Movement Filter: Parent accounts evaluate against rollup balance!
-        const evalDebit = r.hasChildren ? r.rollupDebit : r.debit;
-        const evalCredit = r.hasChildren ? r.rollupCredit : r.credit;
-        const evalNet = r.hasChildren ? r.rollupNetBalance : r.netBalance;
-
-        if (tbBalanceFilter === 'with_movement') {
-          if (evalDebit === 0 && evalCredit === 0) return false;
-        } else if (tbBalanceFilter === 'non_zero') {
-          if (Math.abs(evalNet) < 0.001) return false;
-        } else if (tbBalanceFilter === 'zero_only') {
-          if (evalDebit > 0 || evalCredit > 0 || Math.abs(evalNet) >= 0.001) return false;
-        } else if (tbBalanceFilter === 'debit_only') {
-          const isDebitBal = r.nature === 'debit' ? evalNet > 0 : evalNet < 0;
-          if (!isDebitBal) return false;
-        } else if (tbBalanceFilter === 'credit_only') {
-          const isCreditBal = r.nature === 'credit' ? evalNet > 0 : evalNet < 0;
-          if (!isCreditBal) return false;
-        }
-
-        return true;
-      });
-
-    // 7. Sort Rows
-    rows.sort((a, b) => String(a.code).localeCompare(String(b.code)));
+    const parentCodes = Object.values(map).filter((n) => n.hasChildren).map((n) => n.code);
+    const hierarchySignature = parentCodes.map((c) => `${c}:${map[c].level}`).sort().join(',');
 
     return {
-      rows,
+      map,
+      childrenByParent,
+      parentCodes,
+      hierarchySignature,
       allAccountsCount: Object.keys(map).length,
-      filteredCount: rows.length,
       totalDebits,
       totalCredits,
       totalPeriodDebits,
@@ -1656,24 +1923,140 @@ export default function ChartOfAccountsMaster({
     accountsList,
     transactionsList,
     journalEntries,
+    banksList,
+    safesList,
+    clientsList,
+    suppliersList,
+    workersList,
     accountingLinks,
     activeLedgerMode,
+    tbStartDate,
+    tbEndDate,
+    tbCostCenterFilter,
+    isAr
+  ]);
+
+  // Dynamic expand/collapse state synchronized with selected Account Level when switching level or entering Tree Rollup
+  useEffect(() => {
+    if (tbViewMode !== 'hierarchy') return;
+    setCollapsedTbNodes(computeAutoCollapsedCodesForLevel(trialBalanceCore.map, tbLevelFilter));
+  }, [tbViewMode, tbLevelFilter, trialBalanceCore.hierarchySignature]);
+
+  const handleToggleTbNode = (code) => {
+    setCollapsedTbNodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code);
+      else next.add(code);
+      return next;
+    });
+  };
+
+  const handleExpandAllTb = () => setCollapsedTbNodes(new Set());
+  const handleCollapseAllTb = () => setCollapsedTbNodes(new Set(trialBalanceCore.parentCodes));
+
+  // Trial Balance Visible Rows (filters + dynamic Tree Rollup expand/collapse)
+  const trialBalanceData = useMemo(() => {
+    const searchClean = (tbSearchTerm || '').trim().toLowerCase();
+    const matchedWithoutLevel = new Set();
+    const matchedWithLevel = new Set();
+
+    Object.values(trialBalanceCore.map).forEach((r) => {
+      if (searchClean) {
+        const codeMatch = String(r.code).toLowerCase().includes(searchClean);
+        const nameArMatch = String(r.nameAr || '').toLowerCase().includes(searchClean);
+        const nameEnMatch = String(r.nameEn || '').toLowerCase().includes(searchClean);
+        if (!codeMatch && !nameArMatch && !nameEnMatch) return;
+      }
+
+      if (tbStatementFilter !== 'all' && r.statement !== tbStatementFilter) {
+        return;
+      }
+
+      const evalDebit = r.hasChildren ? r.rollupDebit : r.debit;
+      const evalCredit = r.hasChildren ? r.rollupCredit : r.credit;
+      const evalNet = r.hasChildren ? r.rollupNetBalance : r.netBalance;
+
+      if (tbBalanceFilter === 'with_movement') {
+        if (evalDebit === 0 && evalCredit === 0) return;
+      } else if (tbBalanceFilter === 'non_zero') {
+        if (Math.abs(evalNet) < 0.001) return;
+      } else if (tbBalanceFilter === 'zero_only') {
+        if (evalDebit > 0 || evalCredit > 0 || Math.abs(evalNet) >= 0.001) return;
+      } else if (tbBalanceFilter === 'debit_only') {
+        const isDebitBal = r.nature === 'debit' ? evalNet > 0 : evalNet < 0;
+        if (!isDebitBal) return;
+      } else if (tbBalanceFilter === 'credit_only') {
+        const isCreditBal = r.nature === 'credit' ? evalNet > 0 : evalNet < 0;
+        if (!isCreditBal) return;
+      }
+
+      matchedWithoutLevel.add(r.code);
+      if (tbLevelFilter === 'all' || String(r.level) === String(tbLevelFilter)) {
+        matchedWithLevel.add(r.code);
+      }
+    });
+
+    const rows = buildHierarchicalTrialBalanceRows(trialBalanceCore.map, {
+      matchedCodesSet: tbViewMode === 'hierarchy' ? matchedWithoutLevel : matchedWithLevel,
+      childrenByParent: trialBalanceCore.childrenByParent,
+      collapsedCodes: collapsedTbNodes,
+      viewMode: tbViewMode,
+      autoExpandMatched: Boolean(searchClean)
+    });
+
+    return {
+      ...trialBalanceCore,
+      rows,
+      filteredCount: rows.length
+    };
+  }, [
+    trialBalanceCore,
     tbSearchTerm,
     tbLevelFilter,
     tbStatementFilter,
     tbBalanceFilter,
-    tbPeriodPreset,
-    tbStartDate,
-    tbEndDate,
-    tbCostCenterFilter,
-    tbViewMode
+    tbViewMode,
+    collapsedTbNodes
   ]);
+
+  // Close Trial Balance Sub-Ledger Popover on outside click or Escape
+  useEffect(() => {
+    if (!tbSubledgerPopover) return undefined;
+    const onMouseDown = (e) => {
+      if (tbPopoverRef.current && !tbPopoverRef.current.contains(e.target)) {
+        setTbSubledgerPopover(null);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setTbSubledgerPopover(null);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [tbSubledgerPopover]);
 
   // Dynamic Sub-Ledger Entities Breakdown Calculation
   const subLedgerEntities = useMemo(() => {
-    if (!subLedgerModal.isOpen || !subLedgerModal.targetRole) return [];
-    const role = subLedgerModal.targetRole;
+    if (!subLedgerModal.isOpen) return [];
     const q = (subLedgerModal.searchTerm || '').toLowerCase().trim();
+
+    if (Array.isArray(subLedgerModal.scopedEntitiesList)) {
+      return subLedgerModal.scopedEntitiesList
+        .filter((ent) => {
+          if (!q) return true;
+          return `${ent.id || ''} ${ent.name || ''} ${ent.subledgerType || ''}`.toLowerCase().includes(q);
+        })
+        .map((ent) => ({
+          ...ent,
+          identifier: ent.identifier || `${ent.subledgerType || 'subledger'} • ${ent.txCount || 0} ${isAr ? 'حركة' : 'txns'}`
+        }));
+    }
+
+    if (!subLedgerModal.targetRole) return [];
+    const role = subLedgerModal.targetRole;
 
     if (role === 'supplier') {
       return suppliersList
@@ -1701,7 +2084,7 @@ export default function ChartOfAccountsMaster({
           let totalPaid = 0;
           let paymentsCount = 0;
           transactionsList.forEach((tx) => {
-            if (tx.status !== 'posted') return;
+            if (tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return;
             if (tx.subAccountId === s.id || tx.subAccountName === s.name || tx.beneficiaryName === s.name) {
               const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
               if (tx.direction === 'out') {
@@ -1740,7 +2123,7 @@ export default function ChartOfAccountsMaster({
           let custodiesIssued = 0;
           let custodiesSettled = 0;
           transactionsList.forEach((tx) => {
-            if (tx.status !== 'posted') return;
+            if (tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return;
             if (tx.subAccountId === w.id || tx.subAccountName === (w.nameAr || w.name) || tx.workerId === w.id) {
               const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
               if (tx.direction === 'out') {
@@ -1775,7 +2158,7 @@ export default function ChartOfAccountsMaster({
           let totalInvoiced = Number(c.totalInvoiced) || 0;
           let totalCollected = 0;
           transactionsList.forEach((tx) => {
-            if (tx.status !== 'posted') return;
+            if (tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return;
             if (tx.subAccountId === c.id || tx.subAccountName === c.name) {
               const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
               if (tx.direction === 'in') totalCollected += amt;
@@ -1848,23 +2231,66 @@ export default function ChartOfAccountsMaster({
     return [];
   }, [subLedgerModal, suppliersList, clientsList, workersList, safesList, banksList, warehousesList, journalEntries, transactionsList, isAr]);
 
-  // Detailed Statement for the selected subledger entity
+  // Detailed Statement for the selected subledger entity (supports account-scoped drilldown & running balance)
   const selectedEntityTransactions = useMemo(() => {
     if (!subLedgerModal.isOpen || !subLedgerModal.selectedEntity) return [];
     const ent = subLedgerModal.selectedEntity;
     const role = subLedgerModal.targetRole;
-    const entId = ent.id;
-    const entName = ent.name;
+    const entId = String(ent.id || '').trim();
+    const entName = String(ent.name || '').trim();
+    const scopedCode = String(subLedgerModal.scopedAccountCode || '').trim();
+    const accNature = subLedgerModal.account?.nature === 'credit' ? 'credit' : 'debit';
+    const endCap = String(subLedgerModal.dateEnd || '').trim();
 
     const list = [];
 
     unifiedJournalList.forEach((j) => {
+      if (j.status !== 'posted') return;
+      if (activeLedgerMode === LEDGER_MODES.OFFICIAL && !isTransactionTaxOfficial(j)) return;
+      const docDate = j.entryDate || (typeof j.createdAt === 'string' ? j.createdAt.slice(0, 10) : '');
+      if (endCap && docDate && docDate > endCap) return;
+
+      if (scopedCode) {
+        let debit = 0;
+        let credit = 0;
+        let matched = false;
+        (j.lines || []).forEach((l) => {
+          if (String(l.accountCode || '').trim() !== scopedCode) return;
+          const lId = String(l.subledgerId || l.subAccountCode || '').trim();
+          const lName = String(l.subledgerName || l.subAccountName || '').trim();
+          const isMatch =
+            (entId && lId === entId) ||
+            (entName && lName === entName) ||
+            (!lId && entId && (j.bankAccountId === entId || j.safeId === entId));
+          if (isMatch) {
+            matched = true;
+            debit += Number(l.debit) || 0;
+            credit += Number(l.credit) || 0;
+          }
+        });
+        if (!matched || (debit === 0 && credit === 0)) return;
+        list.push({
+          id: j.id,
+          date: docDate,
+          docLabel: j.docLabelAr || j.sourceDocType,
+          streamType: j.streamType,
+          reference: j.referenceNumber || j.id,
+          description: j.descriptionAr || j.description,
+          debit: Math.round(debit * 100) / 100,
+          credit: Math.round(credit * 100) / 100,
+          status: j.status,
+          rawEntry: j
+        });
+        return;
+      }
+
       const matchesSupplier = role === 'supplier' && (j.supplierId === entId || j.supplierName === entName || j.subAccountName === entName || (j.lines || []).some((l) => l.subledgerId === entId || l.subledgerName === entName));
       const matchesWorker = role === 'worker' && (j.subAccountName === entName || (j.lines || []).some((l) => l.subledgerId === entId || l.subledgerName === entName));
       const matchesClient = role === 'client' && (j.subAccountName === entName || (j.lines || []).some((l) => l.subledgerId === entId));
       const matchesSafe = role === 'safe' && (j.safeId === entId || (j.lines || []).some((l) => l.subledgerId === entId));
+      const matchesBank = role === 'bank' && (j.bankAccountId === entId || (j.lines || []).some((l) => l.subledgerId === entId || l.subledgerName === entName));
 
-      if (matchesSupplier || matchesWorker || matchesClient || matchesSafe) {
+      if (matchesSupplier || matchesWorker || matchesClient || matchesSafe || matchesBank) {
         let debit = 0;
         let credit = 0;
         (j.lines || []).forEach((l) => {
@@ -1881,21 +2307,29 @@ export default function ChartOfAccountsMaster({
 
         list.push({
           id: j.id,
-          date: j.entryDate || j.createdAt?.slice(0, 10),
+          date: docDate,
           docLabel: j.docLabelAr || j.sourceDocType,
           streamType: j.streamType,
           reference: j.referenceNumber || j.id,
           description: j.descriptionAr || j.description,
           debit,
           credit,
-          status: j.status
+          status: j.status,
+          rawEntry: j
         });
       }
     });
 
-    list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    // Compute chronological running balance, then sort newest first for display
+    list.sort((a, b) => (a.date || '').localeCompare(b.date || '') || String(a.id).localeCompare(String(b.id)));
+    let running = 0;
+    list.forEach((row) => {
+      running = Math.round((running + (accNature === 'debit' ? row.debit - row.credit : row.credit - row.debit)) * 100) / 100;
+      row.runningBalance = running;
+    });
+    list.reverse();
     return list;
-  }, [subLedgerModal, unifiedJournalList]);
+  }, [subLedgerModal, unifiedJournalList, activeLedgerMode]);
 
   return (
     <div className={`space-y-4 ${isAr ? 'text-right' : 'text-left'}`}>
@@ -1927,74 +2361,40 @@ export default function ChartOfAccountsMaster({
         />
       </div>
 
-      {/* Sub-tab Navigation Dock (Segmented Control Hierarchy) */}
-      <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200 flex items-center gap-1.5 overflow-x-auto">
-        {/* 1. Journal Ledger (Default Subtab 1) */}
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('journal')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeSubTab === 'journal'
-              ? 'bg-white text-indigo-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <FileText className={`h-4 w-4 ${activeSubTab === 'journal' ? 'text-indigo-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '١. قيود وسجل اليومية' : '1. Journal Ledger'}</span>
-          <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded-md ${
-            activeSubTab === 'journal' ? 'bg-indigo-50 text-indigo-700 font-bold' : 'bg-slate-200 text-slate-600'
-          }`}>
-            {unifiedJournalList.length}
-          </span>
-        </button>
+      {/* Folder-Style Subtab Navigation + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'أقسام الحسابات العامة وميزان المراجعة' : 'Accounting & General Ledger Subtabs'}
+          activeId={activeSubTab}
+          onChange={setActiveSubTab}
+          tabs={[
+            {
+              id: 'journal',
+              icon: FileText,
+              label: isAr ? '١. قيود وسجل اليومية' : '1. Journal Ledger',
+              count: unifiedJournalList.length,
+            },
+            {
+              id: 'trial_balance',
+              icon: Scale,
+              label: isAr ? '٢. ميزان المراجعة' : '2. Trial Balance',
+              dotClass: trialBalanceData.isBalanced ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-amber-500 ring-2 ring-amber-200',
+            },
+            {
+              id: 'directory',
+              icon: FolderTree,
+              label: isAr ? '٣. دليل وشجرة الحسابات' : '3. COA Directory & Tree',
+            },
+            {
+              id: 'master_links',
+              icon: Link2,
+              label: isAr ? '٤. ربط الحسابات العامة بالقوائم' : '4. GL & Master Mapping',
+            },
+          ]}
+        />
 
-        {/* 2. Trial Balance (Subtab 2) */}
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('trial_balance')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeSubTab === 'trial_balance'
-              ? 'bg-white text-indigo-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <Scale className={`h-4 w-4 ${activeSubTab === 'trial_balance' ? 'text-indigo-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٢. ميزان المراجعة' : '2. Trial Balance'}</span>
-          {trialBalanceData.isBalanced ? (
-            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200" title={isAr ? 'متزن' : 'Balanced'} />
-          ) : (
-            <span className="w-2 h-2 rounded-full bg-amber-500 ring-2 ring-amber-200" title={isAr ? 'غير متزن' : 'Unbalanced'} />
-          )}
-        </button>
-
-        {/* 3. Chart of Accounts Directory (Subtab 3) */}
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('directory')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeSubTab === 'directory'
-              ? 'bg-white text-indigo-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <FolderTree className={`h-4 w-4 ${activeSubTab === 'directory' ? 'text-indigo-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٣. دليل وشجرة الحسابات' : '3. COA Directory & Tree'}</span>
-        </button>
-
-        {/* 4. Master Links & Mapping (Subtab 4) */}
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('master_links')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeSubTab === 'master_links'
-              ? 'bg-white text-indigo-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <Link2 className={`h-4 w-4 ${activeSubTab === 'master_links' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٤. ربط الحسابات العامة بالقوائم' : '4. GL & Master Mapping'}</span>
-        </button>
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4 relative z-10">
 
       {/* Notifications / Alerts */}
       {successMsg && (
@@ -2007,6 +2407,37 @@ export default function ChartOfAccountsMaster({
         <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-900 text-xs font-bold flex items-center gap-2 animate-in fade-in">
           <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+      {isGeneralAdmin && misplacedAccounts.length > 0 && (
+        <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="font-black">
+                {isAr
+                  ? `تنبيه هيكلة الشجرة: تم رصد ${misplacedAccounts.length} حساب مسجل في قاعدة البيانات بمستوى غير مطابق (مثل المستوى الأول L1) بدلاً من تدرجه الأبوي الصحيح:`
+                  : `COA Hierarchy Alert: ${misplacedAccounts.length} account(s) in database have missing parent or L1 level instead of their hierarchy parent:`}
+              </div>
+              <div className="text-[11px] font-bold text-amber-800">
+                {misplacedAccounts
+                  .slice(0, 5)
+                  .map((m) => `${m.code} (${m.nameAr}) ← ${m.expectedParentCode} [L${m.expectedLevel}]`)
+                  .join(' • ')}
+                {misplacedAccounts.length > 5 ? ` • +${misplacedAccounts.length - 5}` : ''}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={isFixingHierarchy}
+            onClick={handleFixMisplacedHierarchy}
+            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shadow-2xs transition cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            {isFixingHierarchy
+              ? (isAr ? 'جاري التصحيح...' : 'Fixing...')
+              : (isAr ? 'إصلاح الترابط الشجري (حفظ الأسماء)' : 'Fix Hierarchy Placement')}
+          </button>
         </div>
       )}
 
@@ -2097,143 +2528,238 @@ export default function ChartOfAccountsMaster({
             )}
           </div>
 
-          {/* Action Toolbar & Filters */}
-          <div className="space-y-2.5 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-1 min-w-[240px]">
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={isAr ? 'بحث برقم أو اسم الحساب أو الوصف...' : 'Search by code, account name, or notes...'}
-                    className="w-full px-3 py-2 ps-8 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 font-bold"
-                  />
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute start-2.5 top-3" />
+          {/* Action Toolbar & Collapsible Filters */}
+          {(() => {
+            const treeFilterCount = [
+              searchQuery.trim() !== '',
+              filterType !== 'all',
+              filterStatement !== 'all',
+            ].filter(Boolean).length;
+
+            return (
+              <div className="space-y-2.5 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <FilterToggleButton
+                      isOpen={isTreeFiltersOpen}
+                      onClick={() => setIsTreeFiltersOpen((v) => !v)}
+                      activeCount={treeFilterCount}
+                      isAr={isAr}
+                    />
+                    {treeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setFilterType('all');
+                          setFilterStatement('all');
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                      >
+                        {isAr ? 'ضبط' : 'Reset'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setIsCoaToolsMenuOpen((v) => !v)}
+                        aria-expanded={isCoaToolsMenuOpen}
+                        aria-haspopup="menu"
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer shadow-2xs"
+                      >
+                        <Sliders className="h-3.5 w-3.5 text-brand-600" />
+                        <span>{isAr ? 'أدوات واستيراد / تصدير' : 'Tools & Import/Export'}</span>
+                        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                      </button>
+
+                      {isCoaToolsMenuOpen && (
+                        <>
+                          <div
+                            className="fixed inset-0 z-30"
+                            onClick={() => setIsCoaToolsMenuOpen(false)}
+                          />
+                          <div
+                            role="menu"
+                            className="absolute end-0 top-full mt-1.5 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 z-40 space-y-0.5 text-xs"
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setIsCoaToolsMenuOpen(false);
+                                handleExportCurrentCOA();
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-bold cursor-pointer text-start"
+                            >
+                              <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                              <span>{isAr ? 'تصدير الشجرة الحالية' : 'Export Live COA'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setIsCoaToolsMenuOpen(false);
+                                handleDownloadTemplate();
+                              }}
+                              title={isAr ? 'تحميل نموذج شجرة الحسابات القياسي (CSV)' : 'Download Standard COA Template (CSV)'}
+                              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-bold cursor-pointer text-start"
+                            >
+                              <Download className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                              <span>{isAr ? 'تحميل نموذج الدليل (CSV)' : 'Download Standard Template'}</span>
+                            </button>
+
+                            <label
+                              role="menuitem"
+                              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-bold cursor-pointer text-start"
+                            >
+                              <Upload className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                              <span>{isAr ? 'استيراد CSV' : 'Import CSV'}</span>
+                              <input
+                                type="file"
+                                accept=".csv,text/csv"
+                                onChange={(e) => {
+                                  setIsCoaToolsMenuOpen(false);
+                                  handleFileChange(e);
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+
+                            {isGeneralAdmin && (
+                              <>
+                                <div className="my-1 border-t border-slate-100" />
+                                <div className="px-3 py-1 text-[10px] font-extrabold text-slate-400">
+                                  {isAr ? 'أدوات صيانة الإدارة العامة' : 'Admin Maintenance'}
+                                </div>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  disabled={isSyncingMissingCoa}
+                                  onClick={() => {
+                                    setIsCoaToolsMenuOpen(false);
+                                    handleSyncMissingSystemAccounts();
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-brand-50 text-brand-800 font-bold cursor-pointer text-start disabled:opacity-50"
+                                >
+                                  {isSyncingMissingCoa ? (
+                                    <PeacockLoader size="xxs" inline variant="royal" />
+                                  ) : (
+                                    <RefreshCw className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                                  )}
+                                  <span>{isAr ? 'مزامنة الحسابات الناقصة' : 'Sync Missing Accounts'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => {
+                                    setIsCoaToolsMenuOpen(false);
+                                    handlePreviewPreconfigured127();
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold cursor-pointer text-start"
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                                  <span>{isAr ? 'مزامنة الدليل القياسي' : 'Sync Standard Chart'}</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {isGeneralAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCreate()}
+                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs transition cursor-pointer shadow-xs"
+                      >
+                        <PlusCircle className="h-3.5 w-3.5" />
+                        <span>{isAr ? '+ حساب جديد' : '+ New Account'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* Type Filter */}
-                <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5 text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setFilterType('all')}
-                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
-                  >
-                    {isAr ? 'الكل' : 'All'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilterType('main')}
-                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'main' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
-                  >
-                    {isAr ? 'الأستاذ العام' : 'Main GL'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilterType('sub')}
-                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'sub' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
-                  >
-                    {isAr ? 'المساعد' : 'Sub-Ledger'}
-                  </button>
-                </div>
-              </div>
+                {isTreeFiltersOpen && (
+                  <div className="pt-2.5 border-t border-slate-200 space-y-2.5 animate-in fade-in duration-150">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative flex-1 min-w-[220px]">
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder={isAr ? 'بحث برقم أو اسم الحساب أو الوصف...' : 'Search by code, account name, or notes...'}
+                          className="w-full px-3 py-2 ps-8 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-slate-900 font-bold"
+                        />
+                        <Search className="h-3.5 w-3.5 text-slate-400 absolute start-2.5 top-3" />
+                      </div>
 
-              <div className="flex items-center gap-2 flex-wrap">
-                {/* Instant Download of Pre-filled 127-Account Sheet in New 16-Column Structure */}
-                <button
-                  type="button"
-                  onClick={handleDownloadTemplate}
-                  title={isAr ? 'تحميل شجرة الحسابات المرفوعة مسبقاً (١٢٧ حساب) مملوءة بالكامل وفق الهيكل الجديد (١٦ عمود)' : 'Download 127-Account Sheet in New 16-Column Structure'}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-bold text-xs transition cursor-pointer shadow-2xs"
-                >
-                  <Download className="h-3.5 w-3.5 text-indigo-700" />
-                  <span>{isAr ? 'تحميل الشيت المحدث (١٢٧ حساب - CSV)' : 'Download Updated 127-Account CSV'}</span>
-                </button>
+                      <div className="flex items-center bg-white border border-slate-200 rounded-xl p-0.5 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setFilterType('all')}
+                          className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'all' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                        >
+                          {isAr ? 'الكل' : 'All'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterType('main')}
+                          className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'main' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                        >
+                          {isAr ? 'الأستاذ العام' : 'Main GL'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterType('sub')}
+                          className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${filterType === 'sub' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                        >
+                          {isAr ? 'المساعد' : 'Sub-Ledger'}
+                        </button>
+                      </div>
+                    </div>
 
-                {/* Export Live COA */}
-                <button
-                  type="button"
-                  onClick={handleExportCurrentCOA}
-                  title={isAr ? 'تصدير شجرة الحسابات الحالية المسجلة بالنظام بالهيكل الجديد (١٦ عمود)' : 'Export Current Live COA'}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer shadow-2xs"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5 text-slate-600" />
-                  <span>{isAr ? 'تصدير الشجرة الحالية' : 'Export Live COA'}</span>
-                </button>
-
-                {/* 1-Click Sync of Updated 127-Account Structure */}
-                {isGeneralAdmin && (
-                  <button
-                    type="button"
-                    onClick={handlePreviewPreconfigured127}
-                    title={isAr ? 'معاينة وتطبيق الهيكلة المحدثة للـ ١٢٧ حساب مباشرة على قاعدة البيانات' : 'Preview & Sync Updated 127 Accounts'}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs transition cursor-pointer shadow-2xs"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 text-amber-700" />
-                    <span>{isAr ? 'تطبيق الهيكلة المحدثة (١٢٧ حساب)' : 'Sync 127 Standard Accounts'}</span>
-                  </button>
-                )}
-
-                {/* Import CSV */}
-                <label className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs transition cursor-pointer shadow-2xs">
-                  <Upload className="h-3.5 w-3.5 text-emerald-700" />
-                  <span>{isAr ? 'استيراد CSV' : 'Import CSV'}</span>
-                  <input
-                    type="file"
-                    accept=".csv,text/csv"
-                    onChange={handleFileChange}
-                    className="hidden"
-                  />
-                </label>
-
-                {/* Add Account */}
-                {isGeneralAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => handleOpenCreate()}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer shadow-xs"
-                  >
-                    <PlusCircle className="h-3.5 w-3.5" />
-                    <span>{isAr ? '+ حساب جديد' : '+ New Account'}</span>
-                  </button>
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-200/70 text-xs">
+                      <span className="text-slate-400 font-bold text-[11px]">{isAr ? 'القائمة المالية:' : 'Statement:'}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setFilterStatement('all')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                            filterStatement === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isAr ? 'جميع القوائم' : 'All Statements'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterStatement('balance_sheet')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                            filterStatement === 'balance_sheet' ? 'bg-blue-700 text-white' : 'bg-white border border-blue-200 text-blue-800 hover:bg-blue-50'
+                          }`}
+                        >
+                          {isAr ? 'قائمة المركز المالي (الميزانية العمومية)' : 'Balance Sheet'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFilterStatement('income_statement')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
+                            filterStatement === 'income_statement' ? 'bg-brand-600 text-white' : 'bg-white border border-brand-200 text-brand-800 hover:bg-brand-50'
+                          }`}
+                        >
+                          {isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
-            </div>
-
-            {/* Statement Filter Buttons */}
-            <div className="flex items-center gap-2 pt-2 border-t border-slate-200 text-xs">
-              <span className="text-slate-400 font-bold text-[11px]">{isAr ? 'القائمة المالية:' : 'Statement:'}</span>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setFilterStatement('all')}
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
-                    filterStatement === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  {isAr ? 'جميع القوائم' : 'All Statements'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterStatement('balance_sheet')}
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
-                    filterStatement === 'balance_sheet' ? 'bg-blue-700 text-white' : 'bg-white border border-blue-200 text-blue-800 hover:bg-blue-50'
-                  }`}
-                >
-                  {isAr ? 'قائمة المركز المالي (الميزانية العمومية)' : 'Balance Sheet'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterStatement('income_statement')}
-                  className={`px-3 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
-                    filterStatement === 'income_statement' ? 'bg-emerald-700 text-white' : 'bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-50'
-                  }`}
-                >
-                  {isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)'}
-                </button>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Table */}
           <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
@@ -2279,7 +2805,7 @@ export default function ChartOfAccountsMaster({
                           <td className="py-3 px-3 font-mono font-bold text-slate-900">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span>{acc.code || acc.id}</span>
-                              <span className={`px-1.5 py-0.2 rounded text-[9px] font-black border ${
+                              <span className={`px-1.5 py-0.2 rounded text-[10px] font-black border ${
                                 accLevel === 1 ? 'bg-slate-900 text-white border-slate-900'
                                 : accLevel === 2 ? 'bg-blue-100 text-blue-900 border-blue-200'
                                 : accLevel === 3 ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
@@ -2320,11 +2846,11 @@ export default function ChartOfAccountsMaster({
                                   {isBalanceSheet ? (isAr ? 'المركز المالي' : 'Balance Sheet') : (isAr ? 'قائمة الدخل' : 'Income Statement')}
                                 </span>
                                 {isSectionHeader ? (
-                                  <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                                  <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
                                     {isAr ? 'عنوان تجميعي' : 'Section Header'}
                                   </span>
                                 ) : (
-                                  <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-black border ${
+                                  <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-black border ${
                                     isContra
                                       ? 'bg-rose-50 text-rose-700 border-rose-200'
                                       : 'bg-emerald-50/70 text-emerald-800 border-emerald-200'
@@ -2361,7 +2887,7 @@ export default function ChartOfAccountsMaster({
                                 {isAr ? subTypeConfig?.labelAr : (subTypeConfig?.labelEn || acc.subType)}
                               </div>
                               {acc.requiresCostCenter && (
-                                <span className="inline-block text-[9px] bg-purple-50 text-purple-700 px-1 rounded font-bold border border-purple-200">
+                                <span className="inline-block text-[10px] bg-purple-50 text-purple-700 px-1 rounded font-bold border border-purple-200">
                                   {isAr ? 'مركز تكلفة' : 'Cost Center'}
                                 </span>
                               )}
@@ -2398,38 +2924,37 @@ export default function ChartOfAccountsMaster({
                           </td>
                           <td className="py-3 px-3 text-center">
                             <div className="flex items-center justify-center gap-1">
-                              {isGeneralAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenCreate(acc.code || acc.id)}
-                                  className="p-1.5 text-slate-400 hover:text-emerald-600 transition rounded-lg hover:bg-emerald-50 cursor-pointer"
-                                  title={isAr ? 'إضافة حساب فرعي تابع لهذا الحساب' : 'Add child account'}
-                                >
-                                  <PlusCircle className="h-4 w-4" />
-                                </button>
-                              )}
-
-                              {isGeneralAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(acc)}
-                                  className="p-1.5 text-slate-400 hover:text-blue-600 transition rounded-lg hover:bg-blue-50 cursor-pointer"
-                                  title={isAr ? 'تعديل بيانات وإعدادات الحساب' : 'Edit account'}
-                                >
-                                  <Edit2 className="h-4 w-4" />
-                                </button>
-                              )}
-
-                              {isGeneralAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDelete(acc)}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 transition rounded-lg hover:bg-rose-50 cursor-pointer"
-                                  title={isAr ? 'حذف الحساب' : 'Delete account'}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              )}
+                              <RowActionMenu
+                                isAr={isAr}
+                                size="xs"
+                                items={[
+                                  {
+                                    key: 'add_child',
+                                    label: isAr ? 'إضافة حساب فرعي' : 'Add Child Account',
+                                    icon: PlusCircle,
+                                    tone: 'success',
+                                    hidden: !isGeneralAdmin,
+                                    onClick: () => handleOpenCreate(acc.code || acc.id),
+                                  },
+                                  {
+                                    key: 'edit',
+                                    label: isAr ? 'تعديل الحساب' : 'Edit Account',
+                                    icon: Edit2,
+                                    tone: 'info',
+                                    hidden: !isGeneralAdmin,
+                                    onClick: () => handleOpenEdit(acc),
+                                  },
+                                  {
+                                    key: 'delete',
+                                    label: isAr ? 'حذف الحساب' : 'Delete Account',
+                                    icon: Trash2,
+                                    tone: 'danger',
+                                    dividerBefore: true,
+                                    hidden: !isGeneralAdmin,
+                                    onClick: () => handleDelete(acc),
+                                  },
+                                ]}
+                              />
                             </div>
                           </td>
                         </tr>
@@ -2440,6 +2965,176 @@ export default function ChartOfAccountsMaster({
               </table>
             </div>
           </div>
+
+          {/* Light-Themed Sub-Ledger Net Balance Popover Tooltip */}
+          {tbSubledgerPopover && (() => {
+            const popRow = trialBalanceData.map?.[tbSubledgerPopover.accountCode];
+            if (!popRow || !Array.isArray(popRow.subledgers) || popRow.subledgers.length === 0) return null;
+
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+            const width = Math.min(410, vw - 24);
+            const rect = tbSubledgerPopover.rect;
+            const placeAbove = rect.bottom + 340 > vh && rect.top > 280;
+            const top = placeAbove ? Math.max(12, rect.top - 8) : Math.min(vh - 340, rect.bottom + 6);
+            const left = Math.max(12, Math.min(vw - width - 12, isAr ? rect.right - width : rect.left));
+            const popQ = (tbSubledgerPopover.search || '').trim().toLowerCase();
+            const filteredSubs = popQ
+              ? popRow.subledgers.filter((s) => `${s.name} ${s.id} ${s.subledgerType}`.toLowerCase().includes(popQ))
+              : popRow.subledgers;
+            const roleForModal =
+              resolveAccountMasterRole(popRow, accountingLinks) || popRow.subledgers[0]?.subledgerType || 'subledger';
+
+            const openSubledgerEntityModal = (entity = null) => {
+              setTbSubledgerPopover(null);
+              setSubLedgerModal({
+                isOpen: true,
+                account: popRow,
+                targetRole: roleForModal,
+                scopedAccountCode: popRow.code,
+                scopedEntitiesList: popRow.subledgers,
+                dateEnd: tbEndDate || '',
+                searchTerm: '',
+                selectedEntity: entity
+              });
+            };
+
+            return createPortal(
+              <div
+                ref={tbPopoverRef}
+                dir={isAr ? 'rtl' : 'ltr'}
+                style={{
+                  position: 'fixed',
+                  top: `${top}px`,
+                  left: `${left}px`,
+                  width: `${width}px`,
+                  transform: placeAbove ? 'translateY(-100%)' : 'none',
+                  zIndex: 90
+                }}
+                className="bg-white rounded-2xl border border-slate-200 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)] ring-1 ring-slate-900/5 overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-100"
+              >
+                {/* Light Header */}
+                <div className="px-3.5 py-2.5 bg-gradient-to-r from-slate-50 via-white to-sky-50/80 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="p-1.5 rounded-xl bg-sky-100 text-sky-700 border border-sky-200/80 shrink-0">
+                      <Users className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded bg-white border border-slate-200 text-slate-700 font-mono text-[10px] font-bold">
+                          {popRow.code}
+                        </span>
+                        <span className="text-xs font-black text-slate-900 truncate">
+                          {isAr ? popRow.nameAr : (popRow.nameEn || popRow.nameAr)}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-slate-500 font-medium block">
+                        {isAr
+                          ? `${popRow.subledgerCount} حساب فرعي مساعد • اضغط لعرض الحركات التفصيلية`
+                          : `${popRow.subledgerCount} sub-ledger(s) • Click any row for detailed transactions`}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTbSubledgerPopover(null)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Quick search when > 5 subledgers */}
+                {popRow.subledgers.length > 5 && (
+                  <div className="px-3 py-2 bg-slate-50/60 border-b border-slate-100">
+                    <div className="relative">
+                      <Search className="h-3 w-3 text-slate-400 absolute start-2.5 top-2" />
+                      <input
+                        type="text"
+                        value={tbSubledgerPopover.search || ''}
+                        onChange={(e) =>
+                          setTbSubledgerPopover((prev) => (prev ? { ...prev, search: e.target.value } : null))
+                        }
+                        placeholder={isAr ? 'بحث في الحسابات الفرعية...' : 'Filter sub-ledgers...'}
+                        className="w-full ps-7 pe-2.5 py-1 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Subledgers List */}
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 bg-white">
+                  {filteredSubs.length === 0 ? (
+                    <div className="py-6 text-center text-[11px] font-bold text-slate-400">
+                      {isAr ? 'لا توجد نتائج مطابقة' : 'No matching sub-ledgers'}
+                    </div>
+                  ) : (
+                    filteredSubs.map((sub) => (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => openSubledgerEntityModal(sub)}
+                        className="w-full px-3.5 py-2.5 text-start bg-white hover:bg-sky-50/75 transition flex items-center justify-between gap-3 group cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-extrabold text-slate-800 group-hover:text-sky-900 truncate">
+                              {sub.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 font-mono">
+                            {sub.id && sub.id !== sub.name && (
+                              <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-bold">
+                                {sub.id}
+                              </span>
+                            )}
+                            <span className="font-sans">
+                              {sub.txCount} {isAr ? 'حركة' : 'txns'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-end">
+                            <span
+                              className={`font-mono text-xs font-black block ${
+                                sub.netBalance >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                              }`}
+                            >
+                              {sub.netBalance.toLocaleString()} ج.م
+                            </span>
+                            <span className="text-[10px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
+                              <span>{isAr ? 'تفاصيل الحركات' : 'Transactions'}</span>
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                {/* Light Footer */}
+                <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-slate-500">
+                    {isAr ? 'صافي أرصدة الفرعية:' : 'Sub-ledgers Net:'}{' '}
+                    <strong className="font-mono font-black text-slate-900">
+                      {popRow.subledgers.reduce((s, item) => s + (item.netBalance || 0), 0).toLocaleString()} ج.م
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openSubledgerEntityModal(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-sky-700 font-extrabold text-[10px] transition cursor-pointer"
+                  >
+                    <span>{isAr ? 'فتح القائمة الكاملة' : 'Full List'}</span>
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              </div>,
+              document.body
+            );
+          })()}
         </div>
       )}
 
@@ -2498,53 +3193,111 @@ export default function ChartOfAccountsMaster({
                 </div>
 
                 {isGeneralAdmin && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
                     <button
                       type="button"
-                      onClick={handleSyncOpeningFgGl}
-                      disabled={isSyncingOpeningFgGl}
-                      title={
-                        isAr
-                          ? 'مزامنة قيد الرصيد الافتتاحي والباليتات التاريخية لمخزون الإنتاج التام 1020203 (إدارة عامة فقط)'
-                          : 'Sync Opening FG Inventory GL 1020203 (General Admin only)'
-                      }
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
+                      onClick={() => setIsGlMaintMenuOpen((v) => !v)}
+                      aria-expanded={isGlMaintMenuOpen}
+                      aria-haspopup="menu"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
                     >
-                      <Database className={`h-3.5 w-3.5 text-emerald-600 ${isSyncingOpeningFgGl ? 'animate-spin' : ''}`} />
-                      <span>
-                        {isSyncingOpeningFgGl
-                          ? (isAr ? 'جاري المزامنة...' : 'Syncing Opening FG...')
-                          : (isAr ? 'مزامنة رصيد مخزون التام الافتتاحي' : 'Sync Opening FG GL')}
-                      </span>
+                      {isSyncingOpeningTreasuryGl || isSyncingOpeningFgGl || isBackfillingSalesGl ? (
+                        <PeacockLoader size="xxs" inline variant="royal" />
+                      ) : (
+                        <Database className="h-3.5 w-3.5 text-brand-600" />
+                      )}
+                      <span>{isAr ? 'صيانة الأستاذ العام' : 'GL Maintenance'}</span>
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={handleBackfillDeliveredSalesGl}
-                      disabled={isBackfillingSalesGl}
-                      title={
-                        isAr
-                          ? 'ترحيل القيود التاريخية للفواتير المُسلّمة إلى الأستاذ العام (إدارة عامة فقط)'
-                          : 'Backfill historical delivered sales invoices to GL (General Admin only)'
-                      }
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-black text-xs transition cursor-pointer disabled:opacity-50"
-                    >
-                      <Database className={`h-3.5 w-3.5 text-indigo-600 ${isBackfillingSalesGl ? 'animate-spin' : ''}`} />
-                      <span>
-                        {isBackfillingSalesGl
-                          ? (isAr ? 'جاري الترحيل...' : 'Backfilling GL...')
-                          : (isAr ? 'ترحيل قيود المبيعات المُسلّمة' : 'Backfill Delivered GL')}
-                      </span>
-                    </button>
+                    {isGlMaintMenuOpen && (
+                      <>
+                        <div
+                          className="fixed inset-0 z-30"
+                          onClick={() => setIsGlMaintMenuOpen(false)}
+                        />
+                        <div
+                          role="menu"
+                          className="absolute end-0 top-full mt-1.5 w-64 bg-white border border-slate-200 rounded-2xl shadow-xl p-1.5 z-40 space-y-0.5 text-xs"
+                        >
+                          <div className="px-3 py-1 text-[10px] font-extrabold text-amber-700 bg-amber-50 rounded-lg mb-1">
+                            {isAr ? 'أدوات ترحيل ومزامنة للإدارة العامة فقط' : 'Admin-only ledger sync tools'}
+                          </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={isSyncingOpeningTreasuryGl}
+                            onClick={() => {
+                              setIsGlMaintMenuOpen(false);
+                              handleSyncOpeningTreasuryGl();
+                            }}
+                            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold cursor-pointer text-start disabled:opacity-50"
+                          >
+                            {isSyncingOpeningTreasuryGl ? (
+                              <PeacockLoader size="xxs" inline variant="royal" />
+                            ) : (
+                              <Database className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                            )}
+                            <span>{isAr ? 'مزامنة الخزائن والبنوك الافتتاحية' : 'Sync Opening Treasury GL'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={isSyncingOpeningFgGl}
+                            onClick={() => {
+                              setIsGlMaintMenuOpen(false);
+                              handleSyncOpeningFgGl();
+                            }}
+                            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold cursor-pointer text-start disabled:opacity-50"
+                          >
+                            {isSyncingOpeningFgGl ? (
+                              <PeacockLoader size="xxs" inline variant="royal" />
+                            ) : (
+                              <Database className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                            )}
+                            <span>{isAr ? 'مزامنة رصيد مخزون التام الافتتاحي' : 'Sync Opening FG GL'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={isBackfillingSalesGl}
+                            onClick={() => {
+                              setIsGlMaintMenuOpen(false);
+                              handleBackfillDeliveredSalesGl();
+                            }}
+                            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold cursor-pointer text-start disabled:opacity-50"
+                          >
+                            {isBackfillingSalesGl ? (
+                              <PeacockLoader size="xxs" inline variant="royal" />
+                            ) : (
+                              <Database className="h-3.5 w-3.5 text-brand-600 shrink-0" />
+                            )}
+                            <span>{isAr ? 'ترحيل قيود المبيعات المُسلّمة' : 'Backfill Delivered GL'}</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
+
+                <FilterToggleButton
+                  isOpen={isJournalFiltersOpen}
+                  onClick={() => setIsJournalFiltersOpen((v) => !v)}
+                  activeCount={[
+                    journalSearchTerm.trim() !== '',
+                    journalStatusFilter !== 'all',
+                    Boolean(journalStartDate),
+                    Boolean(journalEndDate),
+                  ].filter(Boolean).length}
+                  isAr={isAr}
+                />
 
                 <button
                   type="button"
                   onClick={() => setIsManualEntryModalOpen(true)}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition cursor-pointer shadow-xs active:scale-95"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs transition cursor-pointer shadow-xs"
                 >
-                  <PlusCircle className="h-4 w-4 text-emerald-400" />
+                  <PlusCircle className="h-4 w-4" />
                   <span>{isAr ? '+ قيد تسوية وتصحيح يدوي' : '+ Manual Adjustment'}</span>
                 </button>
               </div>
@@ -2563,8 +3316,9 @@ export default function ChartOfAccountsMaster({
               </div>
             )}
 
-            {/* Advanced Audit Filter Strip */}
-            <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between flex-wrap gap-2.5">
+            {/* Collapsible Audit Filter Strip */}
+            {isJournalFiltersOpen && (
+              <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between flex-wrap gap-2.5 animate-in fade-in duration-150">
               <div className="flex items-center gap-2 flex-wrap flex-1">
                 {/* Search Input */}
                 <div className="relative flex-1 min-w-[220px] max-w-sm">
@@ -2636,6 +3390,7 @@ export default function ChartOfAccountsMaster({
                 )}
               </div>
             </div>
+            )}
 
             {/* Live Financial Summary Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-200/80">
@@ -2712,13 +3467,13 @@ export default function ChartOfAccountsMaster({
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span>{entry.entryNumber || entry.id}</span>
                                 {isReversed && (
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] bg-rose-100 text-rose-800 font-bold">
+                                  <span className="px-1.5 py-0.2 rounded text-[10px] bg-rose-100 text-rose-800 font-bold">
                                     {isAr ? 'ملغي' : 'Reversed'}
                                   </span>
                                 )}
                                 {activeLedgerMode === LEDGER_MODES.MASTER && !isTransactionTaxOfficial(entry) && (
                                   <span
-                                    className="px-1.5 py-0.2 rounded text-[9px] bg-slate-100 text-slate-600 border border-slate-300 font-bold"
+                                    className="px-1.5 py-0.2 rounded text-[10px] bg-slate-100 text-slate-600 border border-slate-300 font-bold"
                                     title={isAr ? 'قيد تشغيلي' : 'Operational entry'}
                                   >
                                     {isAr ? 'تشغيلي' : 'Ops'}
@@ -2947,6 +3702,176 @@ export default function ChartOfAccountsMaster({
               </table>
             </div>
           </div>
+
+          {/* Light-Themed Sub-Ledger Net Balance Popover Tooltip */}
+          {tbSubledgerPopover && (() => {
+            const popRow = trialBalanceData.map?.[tbSubledgerPopover.accountCode];
+            if (!popRow || !Array.isArray(popRow.subledgers) || popRow.subledgers.length === 0) return null;
+
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+            const width = Math.min(410, vw - 24);
+            const rect = tbSubledgerPopover.rect;
+            const placeAbove = rect.bottom + 340 > vh && rect.top > 280;
+            const top = placeAbove ? Math.max(12, rect.top - 8) : Math.min(vh - 340, rect.bottom + 6);
+            const left = Math.max(12, Math.min(vw - width - 12, isAr ? rect.right - width : rect.left));
+            const popQ = (tbSubledgerPopover.search || '').trim().toLowerCase();
+            const filteredSubs = popQ
+              ? popRow.subledgers.filter((s) => `${s.name} ${s.id} ${s.subledgerType}`.toLowerCase().includes(popQ))
+              : popRow.subledgers;
+            const roleForModal =
+              resolveAccountMasterRole(popRow, accountingLinks) || popRow.subledgers[0]?.subledgerType || 'subledger';
+
+            const openSubledgerEntityModal = (entity = null) => {
+              setTbSubledgerPopover(null);
+              setSubLedgerModal({
+                isOpen: true,
+                account: popRow,
+                targetRole: roleForModal,
+                scopedAccountCode: popRow.code,
+                scopedEntitiesList: popRow.subledgers,
+                dateEnd: tbEndDate || '',
+                searchTerm: '',
+                selectedEntity: entity
+              });
+            };
+
+            return createPortal(
+              <div
+                ref={tbPopoverRef}
+                dir={isAr ? 'rtl' : 'ltr'}
+                style={{
+                  position: 'fixed',
+                  top: `${top}px`,
+                  left: `${left}px`,
+                  width: `${width}px`,
+                  transform: placeAbove ? 'translateY(-100%)' : 'none',
+                  zIndex: 90
+                }}
+                className="bg-white rounded-2xl border border-slate-200 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)] ring-1 ring-slate-900/5 overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-100"
+              >
+                {/* Light Header */}
+                <div className="px-3.5 py-2.5 bg-gradient-to-r from-slate-50 via-white to-sky-50/80 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="p-1.5 rounded-xl bg-sky-100 text-sky-700 border border-sky-200/80 shrink-0">
+                      <Users className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded bg-white border border-slate-200 text-slate-700 font-mono text-[10px] font-bold">
+                          {popRow.code}
+                        </span>
+                        <span className="text-xs font-black text-slate-900 truncate">
+                          {isAr ? popRow.nameAr : (popRow.nameEn || popRow.nameAr)}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-slate-500 font-medium block">
+                        {isAr
+                          ? `${popRow.subledgerCount} حساب فرعي مساعد • اضغط لعرض الحركات التفصيلية`
+                          : `${popRow.subledgerCount} sub-ledger(s) • Click any row for detailed transactions`}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTbSubledgerPopover(null)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Quick search when > 5 subledgers */}
+                {popRow.subledgers.length > 5 && (
+                  <div className="px-3 py-2 bg-slate-50/60 border-b border-slate-100">
+                    <div className="relative">
+                      <Search className="h-3 w-3 text-slate-400 absolute start-2.5 top-2" />
+                      <input
+                        type="text"
+                        value={tbSubledgerPopover.search || ''}
+                        onChange={(e) =>
+                          setTbSubledgerPopover((prev) => (prev ? { ...prev, search: e.target.value } : null))
+                        }
+                        placeholder={isAr ? 'بحث في الحسابات الفرعية...' : 'Filter sub-ledgers...'}
+                        className="w-full ps-7 pe-2.5 py-1 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Subledgers List */}
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 bg-white">
+                  {filteredSubs.length === 0 ? (
+                    <div className="py-6 text-center text-[11px] font-bold text-slate-400">
+                      {isAr ? 'لا توجد نتائج مطابقة' : 'No matching sub-ledgers'}
+                    </div>
+                  ) : (
+                    filteredSubs.map((sub) => (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => openSubledgerEntityModal(sub)}
+                        className="w-full px-3.5 py-2.5 text-start bg-white hover:bg-sky-50/75 transition flex items-center justify-between gap-3 group cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-extrabold text-slate-800 group-hover:text-sky-900 truncate">
+                              {sub.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 font-mono">
+                            {sub.id && sub.id !== sub.name && (
+                              <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-bold">
+                                {sub.id}
+                              </span>
+                            )}
+                            <span className="font-sans">
+                              {sub.txCount} {isAr ? 'حركة' : 'txns'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-end">
+                            <span
+                              className={`font-mono text-xs font-black block ${
+                                sub.netBalance >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                              }`}
+                            >
+                              {sub.netBalance.toLocaleString()} ج.م
+                            </span>
+                            <span className="text-[10px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
+                              <span>{isAr ? 'تفاصيل الحركات' : 'Transactions'}</span>
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                {/* Light Footer */}
+                <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-slate-500">
+                    {isAr ? 'صافي أرصدة الفرعية:' : 'Sub-ledgers Net:'}{' '}
+                    <strong className="font-mono font-black text-slate-900">
+                      {popRow.subledgers.reduce((s, item) => s + (item.netBalance || 0), 0).toLocaleString()} ج.م
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openSubledgerEntityModal(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-sky-700 font-extrabold text-[10px] transition cursor-pointer"
+                  >
+                    <span>{isAr ? 'فتح القائمة الكاملة' : 'Full List'}</span>
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              </div>,
+              document.body
+            );
+          })()}
         </div>
       )}
 
@@ -3021,55 +3946,92 @@ export default function ChartOfAccountsMaster({
             </div>
           </div>
 
-          {/* Comprehensive Filter Toolbar */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3">
-            <div className="flex items-center justify-between flex-wrap gap-2 pb-2 border-b border-slate-100 text-xs">
-              <div className="flex items-center gap-2 text-slate-700 font-extrabold">
-                <Filter className="h-4 w-4 text-indigo-600" />
-                <span>{isAr ? 'فلترة وتخصيص ميزان المراجعة (Comprehensive Filters)' : 'Trial Balance Filter Toolbar'}</span>
-                {hasActiveTbFilters && (
-                  <span className="px-2 py-0.2 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
-                    {isAr ? 'فلاتر مخصصة مفعلة' : 'Filters Active'}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                {/* View Mode Toggle: Flat vs Hierarchy */}
-                <div className="inline-flex items-center rounded-xl border border-slate-200 p-0.5 bg-slate-50 text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setTbViewMode('flat')}
-                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 ${
-                      tbViewMode === 'flat' ? 'bg-white text-slate-900 shadow-2xs font-extrabold' : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    <span>{isAr ? 'عرض تحليلي (Flat)' : 'Flat'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTbViewMode('hierarchy')}
-                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 ${
-                      tbViewMode === 'hierarchy' ? 'bg-indigo-600 text-white shadow-2xs font-extrabold' : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    <FolderTree className="h-3 w-3" />
-                    <span>{isAr ? 'عرض شجري تجميعي (Rollup)' : 'Tree Rollup'}</span>
-                  </button>
-                </div>
+          {/* Level-2 Folder-Style View Mode Switcher & Filter Toolbar */}
+          <div>
+            <FolderTabs
+              size="sm"
+              ariaLabel={isAr ? 'طريقة عرض ميزان المراجعة' : 'Trial Balance View Mode'}
+              activeId={tbViewMode}
+              onChange={setTbViewMode}
+              tabs={[
+                {
+                  id: 'hierarchy',
+                  icon: FolderTree,
+                  label: isAr ? 'عرض شجري تجميعي (Rollup)' : 'Tree Rollup',
+                },
+                {
+                  id: 'flat',
+                  icon: FileSpreadsheet,
+                  label: isAr ? 'عرض تحليلي (Flat)' : 'Flat',
+                },
+              ]}
+            />
 
-                {hasActiveTbFilters && (
-                  <button
-                    type="button"
-                    onClick={handleResetTbFilters}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
-                    title={isAr ? 'إعادة ضبط كافة الفلاتر' : 'Reset all filters'}
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
-                  </button>
-                )}
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-3 relative z-10">
+              <div className="flex items-center justify-between flex-wrap gap-2 text-xs">
+                <div className="flex items-center gap-2 text-slate-700 font-extrabold">
+                  <span>{isAr ? 'ميزان المراجعة التفصيلي' : 'Trial Balance'}</span>
+                  {hasActiveTbFilters && (
+                    <span className="px-2 py-0.2 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
+                      {isAr ? 'فلاتر مخصصة مفعلة' : 'Filters Active'}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {tbViewMode === 'hierarchy' && (
+                    <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={handleExpandAllTb}
+                        title={isAr ? 'توسيع جميع المستويات' : 'Expand All Levels'}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 transition cursor-pointer"
+                      >
+                        <ChevronsUpDown className="h-3 w-3" />
+                        <span>{isAr ? 'توسيع الكل' : 'Expand All'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCollapseAllTb}
+                        title={isAr ? 'طي جميع المستويات' : 'Collapse All Levels'}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+                      >
+                        <ChevronsDownUp className="h-3 w-3" />
+                        <span>{isAr ? 'طي الكل' : 'Collapse All'}</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {hasActiveTbFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetTbFilters}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 text-xs font-bold transition cursor-pointer"
+                      title={isAr ? 'إعادة ضبط كافة الفلاتر' : 'Reset all filters'}
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                    </button>
+                  )}
+
+                  <FilterToggleButton
+                    size="sm"
+                    isOpen={isTbFiltersOpen}
+                    onClick={() => setIsTbFiltersOpen((v) => !v)}
+                    activeCount={[
+                      tbSearchTerm.trim() !== '',
+                      tbLevelFilter !== 'all',
+                      tbStatementFilter !== 'all',
+                      tbBalanceFilter !== 'all',
+                      tbCostCenterFilter !== 'all',
+                      tbPeriodPreset !== 'all_time',
+                    ].filter(Boolean).length}
+                    isAr={isAr}
+                  />
+                </div>
               </div>
-            </div>
+
+              {isTbFiltersOpen && (
+                <div className="pt-3 border-t border-slate-100 space-y-3 animate-in fade-in duration-150">
 
             {/* Filter Inputs Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
@@ -3233,6 +4195,9 @@ export default function ChartOfAccountsMaster({
               )}
             </div>
           </div>
+          )}
+          </div>
+          </div>
 
           {/* Trial Balance Structured Table */}
           <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
@@ -3281,6 +4246,7 @@ export default function ChartOfAccountsMaster({
                     trialBalanceData.rows.map((row) => {
                       const isHierarchy = tbViewMode === 'hierarchy';
                       const isParentWithChildren = Boolean(row.hasChildren);
+                      const isCollapsedNode = isHierarchy && isParentWithChildren && collapsedTbNodes.has(row.code);
                       const levelNum = Number(row.level) || (isParentWithChildren ? 1 : 4);
                       const isL1 = levelNum === 1;
                       const isL2 = levelNum === 2;
@@ -3324,29 +4290,55 @@ export default function ChartOfAccountsMaster({
                               className="flex items-center gap-1.5"
                               style={{ [isAr ? 'paddingRight' : 'paddingLeft']: `${indentPx}px` }}
                             >
-                              {isHierarchy && (
-                                isL1 ? (
-                                  <FolderOpen className="h-4 w-4 text-slate-700 shrink-0" />
-                                ) : isL2 ? (
-                                  <>
+                              {isHierarchy && isParentWithChildren ? (
+                                <>
+                                  {!isL1 && (
                                     <span className="text-slate-300 font-mono text-xs select-none">├──</span>
-                                    <Folder className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                                  </>
-                                ) : isL3 ? (
-                                  <>
-                                    <span className="text-slate-300 font-mono text-xs select-none">├──</span>
-                                    <Folder className="h-3 w-3 text-slate-400 shrink-0" />
-                                  </>
-                                ) : (
-                                  <>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleTbNode(row.code)}
+                                    title={
+                                      isCollapsedNode
+                                        ? (isAr ? 'توسيع الحسابات الفرعية' : 'Expand child accounts')
+                                        : (isAr ? 'طي الحسابات الفرعية' : 'Collapse child accounts')
+                                    }
+                                    className="inline-flex items-center gap-1 p-0.5 rounded-md hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 transition cursor-pointer shrink-0"
+                                  >
+                                    {isCollapsedNode ? (
+                                      isAr ? (
+                                        <ChevronLeft className="h-3.5 w-3.5 text-slate-500" />
+                                      ) : (
+                                        <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
+                                      )
+                                    ) : (
+                                      <ChevronDown className="h-3.5 w-3.5 text-indigo-600" />
+                                    )}
+                                    {isCollapsedNode ? (
+                                      <Folder className={isL1 ? 'h-4 w-4 text-slate-600' : 'h-3.5 w-3.5 text-slate-500'} />
+                                    ) : (
+                                      <FolderOpen className={isL1 ? 'h-4 w-4 text-indigo-700' : 'h-3.5 w-3.5 text-indigo-600'} />
+                                    )}
+                                  </button>
+                                </>
+                              ) : isHierarchy ? (
+                                <>
+                                  {!isL1 && (
                                     <span className="text-slate-300 font-mono text-xs select-none">└──</span>
-                                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0 mx-1" />
-                                  </>
-                                )
-                              )}
-                              <span className={fontClass}>{row.code}</span>
+                                  )}
+                                  <span className="h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0 mx-1" />
+                                </>
+                              ) : null}
                               <span
-                                className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                                onClick={() => {
+                                  if (isHierarchy && isParentWithChildren) handleToggleTbNode(row.code);
+                                }}
+                                className={`${fontClass} ${isHierarchy && isParentWithChildren ? 'cursor-pointer hover:text-indigo-700' : ''}`}
+                              >
+                                {row.code}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
                                   isL1
                                     ? 'bg-slate-100 text-slate-800 border border-slate-300'
                                     : isL2
@@ -3362,12 +4354,53 @@ export default function ChartOfAccountsMaster({
                             </div>
                           </td>
                           <td className="py-2 px-3 font-sans">
-                            <div className="flex items-center gap-2">
-                              <span className={fontClass}>{row.nameAr}</span>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span
+                                onClick={() => {
+                                  if (isHierarchy && isParentWithChildren) handleToggleTbNode(row.code);
+                                }}
+                                className={`${fontClass} ${isHierarchy && isParentWithChildren ? 'cursor-pointer hover:text-indigo-700' : ''}`}
+                              >
+                                {row.nameAr}
+                              </span>
                               {isParentWithChildren && (
                                 <span className="text-[10px] text-slate-400 font-sans font-medium">
                                   ({isAr ? `تجميعي: ${row.childrenCount} فرعي` : `Rollup: ${row.childrenCount}`})
                                 </span>
+                              )}
+                              {!isParentWithChildren && row.subledgerCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    const rect = e.currentTarget.getBoundingClientRect();
+                                    setTbSubledgerPopover((prev) =>
+                                      prev?.accountCode === row.code
+                                        ? null
+                                        : { accountCode: row.code, rect, search: '' }
+                                    );
+                                  }}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                                    tbSubledgerPopover?.accountCode === row.code
+                                      ? 'bg-sky-100 text-sky-900 border-sky-300 shadow-2xs ring-2 ring-sky-200/70'
+                                      : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100 hover:border-sky-300'
+                                  }`}
+                                  title={
+                                    isAr
+                                      ? 'عرض أرصدة الحسابات الفرعية المساعدة والتنقل لكشف حركاتها'
+                                      : 'Inspect subledger net balances & open detailed transactions'
+                                  }
+                                >
+                                  <Users className="h-3 w-3 text-sky-600 shrink-0" />
+                                  <span className="font-mono font-black">{row.subledgerCount}</span>
+                                  <span>
+                                    {isAr
+                                      ? 'أستاذ مساعد'
+                                      : row.subledgerCount === 1
+                                      ? 'Sub-ledger'
+                                      : 'Sub-ledgers'}
+                                  </span>
+                                </button>
                               )}
                             </div>
                           </td>
@@ -3460,6 +4493,176 @@ export default function ChartOfAccountsMaster({
               </table>
             </div>
           </div>
+
+          {/* Light-Themed Sub-Ledger Net Balance Popover Tooltip */}
+          {tbSubledgerPopover && (() => {
+            const popRow = trialBalanceData.map?.[tbSubledgerPopover.accountCode];
+            if (!popRow || !Array.isArray(popRow.subledgers) || popRow.subledgers.length === 0) return null;
+
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+            const width = Math.min(410, vw - 24);
+            const rect = tbSubledgerPopover.rect;
+            const placeAbove = rect.bottom + 340 > vh && rect.top > 280;
+            const top = placeAbove ? Math.max(12, rect.top - 8) : Math.min(vh - 340, rect.bottom + 6);
+            const left = Math.max(12, Math.min(vw - width - 12, isAr ? rect.right - width : rect.left));
+            const popQ = (tbSubledgerPopover.search || '').trim().toLowerCase();
+            const filteredSubs = popQ
+              ? popRow.subledgers.filter((s) => `${s.name} ${s.id} ${s.subledgerType}`.toLowerCase().includes(popQ))
+              : popRow.subledgers;
+            const roleForModal =
+              resolveAccountMasterRole(popRow, accountingLinks) || popRow.subledgers[0]?.subledgerType || 'subledger';
+
+            const openSubledgerEntityModal = (entity = null) => {
+              setTbSubledgerPopover(null);
+              setSubLedgerModal({
+                isOpen: true,
+                account: popRow,
+                targetRole: roleForModal,
+                scopedAccountCode: popRow.code,
+                scopedEntitiesList: popRow.subledgers,
+                dateEnd: tbEndDate || '',
+                searchTerm: '',
+                selectedEntity: entity
+              });
+            };
+
+            return createPortal(
+              <div
+                ref={tbPopoverRef}
+                dir={isAr ? 'rtl' : 'ltr'}
+                style={{
+                  position: 'fixed',
+                  top: `${top}px`,
+                  left: `${left}px`,
+                  width: `${width}px`,
+                  transform: placeAbove ? 'translateY(-100%)' : 'none',
+                  zIndex: 90
+                }}
+                className="bg-white rounded-2xl border border-slate-200 shadow-[0_20px_50px_-12px_rgba(15,23,42,0.22)] ring-1 ring-slate-900/5 overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-100"
+              >
+                {/* Light Header */}
+                <div className="px-3.5 py-2.5 bg-gradient-to-r from-slate-50 via-white to-sky-50/80 border-b border-slate-200 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="p-1.5 rounded-xl bg-sky-100 text-sky-700 border border-sky-200/80 shrink-0">
+                      <Users className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded bg-white border border-slate-200 text-slate-700 font-mono text-[10px] font-bold">
+                          {popRow.code}
+                        </span>
+                        <span className="text-xs font-black text-slate-900 truncate">
+                          {isAr ? popRow.nameAr : (popRow.nameEn || popRow.nameAr)}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-slate-500 font-medium block">
+                        {isAr
+                          ? `${popRow.subledgerCount} حساب فرعي مساعد • اضغط لعرض الحركات التفصيلية`
+                          : `${popRow.subledgerCount} sub-ledger(s) • Click any row for detailed transactions`}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTbSubledgerPopover(null)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer shrink-0"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Quick search when > 5 subledgers */}
+                {popRow.subledgers.length > 5 && (
+                  <div className="px-3 py-2 bg-slate-50/60 border-b border-slate-100">
+                    <div className="relative">
+                      <Search className="h-3 w-3 text-slate-400 absolute start-2.5 top-2" />
+                      <input
+                        type="text"
+                        value={tbSubledgerPopover.search || ''}
+                        onChange={(e) =>
+                          setTbSubledgerPopover((prev) => (prev ? { ...prev, search: e.target.value } : null))
+                        }
+                        placeholder={isAr ? 'بحث في الحسابات الفرعية...' : 'Filter sub-ledgers...'}
+                        className="w-full ps-7 pe-2.5 py-1 rounded-xl border border-slate-200 bg-white text-[11px] font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Subledgers List */}
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 bg-white">
+                  {filteredSubs.length === 0 ? (
+                    <div className="py-6 text-center text-[11px] font-bold text-slate-400">
+                      {isAr ? 'لا توجد نتائج مطابقة' : 'No matching sub-ledgers'}
+                    </div>
+                  ) : (
+                    filteredSubs.map((sub) => (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => openSubledgerEntityModal(sub)}
+                        className="w-full px-3.5 py-2.5 text-start bg-white hover:bg-sky-50/75 transition flex items-center justify-between gap-3 group cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-extrabold text-slate-800 group-hover:text-sky-900 truncate">
+                              {sub.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-slate-500 font-mono">
+                            {sub.id && sub.id !== sub.name && (
+                              <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-bold">
+                                {sub.id}
+                              </span>
+                            )}
+                            <span className="font-sans">
+                              {sub.txCount} {isAr ? 'حركة' : 'txns'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="text-end">
+                            <span
+                              className={`font-mono text-xs font-black block ${
+                                sub.netBalance >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                              }`}
+                            >
+                              {sub.netBalance.toLocaleString()} ج.م
+                            </span>
+                            <span className="text-[10px] font-bold text-sky-600 group-hover:text-sky-700 inline-flex items-center gap-0.5">
+                              <span>{isAr ? 'تفاصيل الحركات' : 'Transactions'}</span>
+                              <ExternalLink className="h-2.5 w-2.5" />
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+
+                {/* Light Footer */}
+                <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-slate-500">
+                    {isAr ? 'صافي أرصدة الفرعية:' : 'Sub-ledgers Net:'}{' '}
+                    <strong className="font-mono font-black text-slate-900">
+                      {popRow.subledgers.reduce((s, item) => s + (item.netBalance || 0), 0).toLocaleString()} ج.م
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openSubledgerEntityModal(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-sky-50 border border-slate-200 hover:border-sky-300 text-sky-700 font-extrabold text-[10px] transition cursor-pointer"
+                  >
+                    <span>{isAr ? 'فتح القائمة الكاملة' : 'Full List'}</span>
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              </div>,
+              document.body
+            );
+          })()}
         </div>
       )}
 
@@ -3499,7 +4702,7 @@ export default function ChartOfAccountsMaster({
                   type="button"
                   disabled={isSavingLinks}
                   onClick={handleSaveAccountingLinks}
-                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md transition cursor-pointer disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-md transition cursor-pointer disabled:opacity-50"
                 >
                   <Save className="h-4 w-4" />
                   <span>{isSavingLinks ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ وتفعيل التعيينات ✓' : 'Save Mappings ✓')}</span>
@@ -3579,7 +4782,7 @@ export default function ChartOfAccountsMaster({
                     </div>
 
                     {/* Tag Badges for Linked Accounts */}
-                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pe-1">
                       {linkedCodes.length === 0 && (
                         <div className="p-3 rounded-xl border border-dashed border-amber-300 bg-amber-50/50 text-center">
                           <p className="text-[11px] text-amber-900 font-bold">
@@ -3625,7 +4828,7 @@ export default function ChartOfAccountsMaster({
                               <span className="font-mono text-[11px] font-black text-slate-900">{code}</span>
                               <span className="truncate text-[11px] text-slate-700 font-sans">{acc?.nameAr || code}</span>
                               {isPrimary && (
-                                <span className="text-[9px] bg-amber-200/70 text-amber-900 px-1 py-0.2 rounded font-black shrink-0">
+                                <span className="text-[10px] bg-amber-200/70 text-amber-900 px-1 py-0.2 rounded font-black shrink-0">
                                   {isAr ? 'الافتراضي' : 'Default'}
                                 </span>
                               )}
@@ -3693,7 +4896,7 @@ export default function ChartOfAccountsMaster({
                             if (!newCode) return;
                             const conflict = checkParentChildConflict(newCode, linkedCodes, accountsList);
                             if (conflict.hasConflict) {
-                              alert(isAr ? conflict.messageAr : conflict.messageEn);
+                              showAlert({ message: isAr ? conflict.messageAr : conflict.messageEn, variant: 'warning' });
                               setErrorMsg(isAr ? conflict.messageAr : conflict.messageEn);
                               return;
                             }
@@ -3744,7 +4947,7 @@ export default function ChartOfAccountsMaster({
                 type="button"
                 disabled={isSavingLinks}
                 onClick={handleSaveAccountingLinks}
-                className="flex items-center gap-1.5 px-6 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-black text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-1.5 px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-black text-xs shadow-xs transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
                 <span>{isSavingLinks ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ وتفعيل التعيينات' : 'Save Mappings')}</span>
@@ -3753,12 +4956,14 @@ export default function ChartOfAccountsMaster({
           )}
         </div>
       )}
+        </div>
+      </div>
 
       {/* ========================================================================= */}
       {/* DYNAMIC AUXILIARY SUB-LEDGER DRILL-DOWN MODAL                             */}
       {/* ========================================================================= */}
       {subLedgerModal.isOpen && (
-        <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl overflow-hidden max-h-[92vh] flex flex-col my-auto animate-in fade-in">
             {/* Modal Header */}
             <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-6 py-4 text-white flex items-center justify-between shrink-0 shadow-md">
@@ -3782,8 +4987,11 @@ export default function ChartOfAccountsMaster({
                         : subLedgerModal.targetRole === 'client' ? (isAr ? 'سجل العملاء والموزعين' : 'Clients Master')
                         : subLedgerModal.targetRole === 'worker' ? (isAr ? 'سجل عمالة الإنتاج والموظفين (العهد والسلف)' : 'Workers Master')
                         : subLedgerModal.targetRole === 'safe' ? (isAr ? 'خزائن النقدية الفعلية' : 'Cash Safes')
-                        : subLedgerModal.targetRole === 'bank' ? (isAr ? 'الحسابات البنكية المعتمدة' : 'Corporate Banks')
-                        : (isAr ? 'المخازن والمستودعات' : 'Warehouses Master')}
+                        : subLedgerModal.targetRole === 'bank' ? (isAr ? 'الحسابات البنكية والتسهيلات' : 'Corporate Banks & Facilities')
+                        : subLedgerModal.targetRole === 'notes_payable' ? (isAr ? 'أوراق الدفع والشيكات الصادرة' : 'Notes Payable / Cheques')
+                        : subLedgerModal.targetRole === 'notes_receivable' ? (isAr ? 'أوراق القبض والشيكات الواردة' : 'Notes Receivable / Cheques')
+                        : subLedgerModal.targetRole === 'inventory' ? (isAr ? 'المخازن والمستودعات' : 'Warehouses Master')
+                        : (isAr ? 'الحسابات الفرعية المساعدة' : 'Auxiliary Sub-Ledgers')}
                     </strong>
                   </p>
                 </div>
@@ -3854,12 +5062,13 @@ export default function ChartOfAccountsMaster({
                             <th className="py-2 px-3 text-start">{isAr ? 'المرجع والبيان' : 'Ref & Description'}</th>
                             <th className="py-2 px-3 text-end text-emerald-700">{isAr ? 'مدين (ج.م)' : 'Debit'}</th>
                             <th className="py-2 px-3 text-end text-indigo-700">{isAr ? 'دائن (ج.م)' : 'Credit'}</th>
+                            <th className="py-2 px-3 text-end text-slate-700">{isAr ? 'الرصيد التراكمي' : 'Running Bal.'}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {selectedEntityTransactions.length === 0 ? (
                             <tr>
-                              <td colSpan="6" className="py-8 text-center text-slate-400 font-bold">
+                              <td colSpan="7" className="py-8 text-center text-slate-400 font-bold">
                                 {isAr ? 'لا توجد حركات مسجلة لهذا الحساب حالياً' : 'No movements found for this entity'}
                               </td>
                             </tr>
@@ -3881,6 +5090,9 @@ export default function ChartOfAccountsMaster({
                                 </td>
                                 <td className="py-2 px-3 text-end text-indigo-700 font-bold">
                                   {tx.credit > 0 ? tx.credit.toLocaleString() : '-'}
+                                </td>
+                                <td className={`py-2 px-3 text-end font-black ${(tx.runningBalance || 0) >= 0 ? 'text-slate-900' : 'text-rose-700'}`}>
+                                  {tx.runningBalance !== undefined ? `${tx.runningBalance.toLocaleString()} ج.م` : '-'}
                                 </td>
                               </tr>
                             ))
@@ -3995,7 +5207,7 @@ export default function ChartOfAccountsMaster({
       {/* CSV IMPORT PREVIEW MODAL                                                  */}
       {/* ========================================================================= */}
       {importPreview && (
-        <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden my-auto">
             <div className="bg-slate-900 px-5 py-3.5 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
@@ -4081,7 +5293,7 @@ export default function ChartOfAccountsMaster({
                 type="button"
                 disabled={isImporting || importPreview.accounts.length === 0}
                 onClick={handleConfirmImport}
-                className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-xs cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-xs cursor-pointer disabled:opacity-50"
               >
                 {isImporting ? (isAr ? 'جاري الاستيراد...' : 'Importing...') : (isAr ? `تأكيد استيراد وتحديث (${importPreview.accounts.length}) حساب ✓` : `Confirm Import (${importPreview.accounts.length}) Accounts ✓`)}
               </button>
@@ -4101,7 +5313,7 @@ export default function ChartOfAccountsMaster({
         const isContraEffect = accountModal.statementEffect === 'deduct';
 
         return (
-          <div className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-60 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
             <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
               <div className="bg-slate-900 px-5 py-4 text-white flex items-center justify-between shrink-0 shadow-md">
                 <div className="flex items-center gap-2.5">
@@ -4132,7 +5344,48 @@ export default function ChartOfAccountsMaster({
                         type="text"
                         required
                         value={accountModal.code}
-                        onChange={(e) => setAccountModal((prev) => ({ ...prev, code: e.target.value }))}
+                        onChange={(e) => {
+                          const nextCode = e.target.value;
+                          const clean = nextCode.trim();
+                          setAccountModal((prev) => {
+                            if (prev.isEdit || prev.parentManuallySelected) {
+                              return { ...prev, code: nextCode };
+                            }
+                            const inferredParent = inferParentCodeFromHierarchy(
+                              clean,
+                              (c) => c !== clean && accountsList.some((a) => String(a.code || a.id) === c)
+                            );
+                            const parentObj = inferredParent
+                              ? accountsList.find((a) => String(a.code || a.id) === inferredParent)
+                              : null;
+                            if (!parentObj) {
+                              return {
+                                ...prev,
+                                code: nextCode,
+                                parentCode: '',
+                                level: 1,
+                                type: clean.length <= 5 ? 'main' : prev.type
+                              };
+                            }
+                            const inheritedCat =
+                              parentObj.reportCategory === 'section_header'
+                                ? (parentObj.statement === 'balance_sheet' ? 'current_asset' : 'operating_revenue')
+                                : (parentObj.reportCategory || prev.reportCategory);
+                            return {
+                              ...prev,
+                              code: nextCode,
+                              parentCode: inferredParent,
+                              level: (Number(parentObj.level) || 1) + 1,
+                              type: 'sub',
+                              statement: parentObj.statement || prev.statement,
+                              reportCategory: inheritedCat,
+                              statementEffect: parentObj.statementEffect || 'add',
+                              cashFlowCategory: parentObj.cashFlowCategory || prev.cashFlowCategory,
+                              nature: parentObj.nature || prev.nature,
+                              subType: parentObj.subType || prev.subType
+                            };
+                          });
+                        }}
                         placeholder="e.g. 1020101"
                         className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold focus:ring-2 focus:ring-slate-900 focus:outline-none"
                       />
@@ -4166,10 +5419,10 @@ export default function ChartOfAccountsMaster({
                       <label className="block font-bold text-slate-700 mb-1">{isAr ? 'ترتيب العرض:' : 'Display Order:'}</label>
                       <input
                         type="number"
-                        value={accountModal.displayOrder || 0}
-                        onChange={(e) => setAccountModal((prev) => ({ ...prev, displayOrder: Number(e.target.value) || 0 }))}
-                        placeholder="10"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold focus:ring-2 focus:ring-slate-900 focus:outline-none"
+                        value={accountModal.displayOrder ? accountModal.displayOrder : ''}
+                        onChange={(e) => setAccountModal((prev) => ({ ...prev, displayOrder: e.target.value === '' ? '' : Number(e.target.value) }))}
+                        placeholder="0"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold focus:ring-2 focus:ring-brand-500 focus:outline-none"
                       />
                     </div>
                   </div>
@@ -4187,7 +5440,9 @@ export default function ChartOfAccountsMaster({
                         setAccountModal((prev) => ({
                           ...prev,
                           parentCode: newParentCode,
-                          level: parentObj ? (Number(parentObj.level || 1) + 1) : 1
+                          parentManuallySelected: true,
+                          level: parentObj ? (Number(parentObj.level || 1) + 1) : 1,
+                          type: parentObj ? 'sub' : 'main'
                         }));
                       }}
                       className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white focus:outline-none cursor-pointer"
@@ -4404,7 +5659,7 @@ export default function ChartOfAccountsMaster({
                         />
                         <div>
                           <span className="font-bold text-slate-800 block text-[11px]">{isAr ? 'يتطلب مركز تكلفة' : 'Requires Cost Center'}</span>
-                          <span className="text-[9px] text-slate-500 block">{isAr ? 'لمصروفات المصنع والتشغيل' : 'For factory & OPEX'}</span>
+                          <span className="text-[10px] text-slate-500 block">{isAr ? 'لمصروفات المصنع والتشغيل' : 'For factory & OPEX'}</span>
                         </div>
                       </label>
                     </div>
@@ -4437,7 +5692,7 @@ export default function ChartOfAccountsMaster({
                   <button type="button" onClick={() => setAccountModal((prev) => ({ ...prev, isOpen: false }))} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-bold cursor-pointer">
                     {isAr ? 'إلغاء' : 'Cancel'}
                   </button>
-                  <button type="submit" className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl shadow-md cursor-pointer">
+                  <button type="submit" className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl shadow-md cursor-pointer">
                     {accountModal.isEdit ? (isAr ? 'حفظ تعديلات الحساب ✓' : 'Update Account ✓') : (isAr ? 'إنشاء وتفعيل الحساب ✓' : 'Create Account ✓')}
                   </button>
                 </div>
@@ -4463,6 +5718,8 @@ export default function ChartOfAccountsMaster({
 
         return (
           <div
+            role="dialog"
+            aria-modal="true"
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-2xs p-2 sm:p-4 overflow-y-auto animate-in fade-in duration-150"
             onClick={() => setActiveAttachmentPopover(null)}
           >
@@ -4523,7 +5780,7 @@ export default function ChartOfAccountsMaster({
                       >
                         <div className="space-y-1">
                           <div className="flex items-center justify-between">
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-white text-slate-700 border border-slate-200">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-white text-slate-700 border border-slate-200">
                               {docItem.badgeAr}
                             </span>
                             {docItem.icon === 'book' && <BookOpen className="h-4 w-4 text-purple-600" />}
@@ -4666,7 +5923,7 @@ export default function ChartOfAccountsMaster({
 
       {/* Journal Reversal Confirmation Modal */}
       {reversalModal.isOpen && reversalModal.entry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl border border-rose-200 w-full max-w-lg overflow-hidden flex flex-col my-auto max-h-[92vh]">
             {/* Header */}
             <div className="p-4 bg-linear-to-r from-rose-600 to-rose-700 text-white flex items-center justify-between shrink-0">

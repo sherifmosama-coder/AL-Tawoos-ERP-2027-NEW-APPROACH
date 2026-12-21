@@ -56,10 +56,13 @@ import {
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
 import PeacockLoader from './PeacockLoader';
+import FilterToggleButton from './FilterToggleButton';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
 import { resolveDisplayPackingOptionLabel, isBannedDefaultPackingLabel } from '../utils/packingOptionUtils';
+import { useNotification } from '../context/NotificationContext';
 export default function BOMRecipesMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -98,6 +101,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
   const [productFilter, setProductFilter] = useState('all');
   const [validityFilter, setValidityFilter] = useState('all');
   const [scopeFilter, setScopeFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   // Expandable Rows & Breakdown In-Place Editor State
   const [expandedRecipes, setExpandedRecipes] = useState({});
@@ -333,18 +337,18 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
     if (!editData) return;
 
     if (!canEdit) {
-      alert(isAr ? 'ليس لديك صلاحية تعديل التركيبات.' : 'Permission denied to edit recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تعديل التركيبات.' : 'Permission denied to edit recipes.', variant: 'error' });
       return;
     }
 
     for (let i = 0; i < editData.components.length; i++) {
       const c = editData.components[i];
       if (!c.itemId) {
-        alert(isAr ? `يرجى تحديد الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى تحديد الخامة للسطر رقم (${i + 1}).` : `Select material for line (${i + 1}).`, variant: 'warning' });
         return;
       }
       if (Number(c.standardQty) <= 0 || isNaN(Number(c.standardQty))) {
-        alert(isAr ? `الكمية في السطر (${i + 1}) يجب أن تكون أكبر من صفر.` : `Quantity in line (${i + 1}) must be > 0.`);
+        showAlert({ message: isAr ? `الكمية في السطر (${i + 1}) يجب أن تكون أكبر من صفر.` : `Quantity in line (${i + 1}) must be > 0.`, variant: 'warning' });
         return;
       }
     }
@@ -431,7 +435,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
       }));
     } catch (err) {
       console.error('Error saving component breakdown:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ التعديلات.' : 'Error saving changes.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ التعديلات.' : 'Error saving changes.', variant: 'error' });
       setBreakdownEdits((prev) => ({
         ...prev,
         [recipe.code]: { ...prev[recipe.code], isSaving: false },
@@ -715,7 +719,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
     const row = matrixGridState[rowKey];
     if (!row) return;
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف التركيبة (${row.nameAr})؟` : `Delete recipe (${row.nameAr})?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف التركيبة (${row.nameAr})؟` : `Delete recipe (${row.nameAr})?`, variant: 'danger' })) {
       if (row.isExisting) {
         try {
           await deleteDoc(doc(db, 'bom_recipes', row.recipeCode));
@@ -751,7 +755,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
   const handlePasteSubRow = (targetRowKey, targetSubRowType) => {
     if (!copiedRowBuffer || copiedRowBuffer.type !== targetSubRowType) {
-      alert(isAr ? 'نوع السطر المنسوخ لا يتطابق مع هذا السطر.' : 'Copied row type does not match.');
+      showAlert({ message: isAr ? 'نوع السطر المنسوخ لا يتطابق مع هذا السطر.' : 'Copied row type does not match.', variant: 'warning' });
       return;
     }
 
@@ -838,7 +842,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
   const handleSaveMatrixToCloud = async () => {
     if (!canCreate && !canEdit) {
-      alert(isAr ? 'ليس لديك صلاحية حفظ أو تعديل التركيبات.' : 'Permission denied to save recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حفظ أو تعديل التركيبات.' : 'Permission denied to save recipes.', variant: 'error' });
       return;
     }
 
@@ -954,7 +958,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
       setShowMatrixModal(false);
     } catch (err) {
       console.error('Error saving matrix BOM recipes:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ مصفوفة التركيبات.' : 'Error saving BOM matrix.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ مصفوفة التركيبات.' : 'Error saving BOM matrix.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -962,16 +966,16 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
   const handleDeleteRecipe = async (code, name) => {
     if (!canDelete) {
-      alert(isAr ? 'ليس لديك صلاحية حذف التركيبات.' : 'Permission denied to delete recipes.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية حذف التركيبات.' : 'Permission denied to delete recipes.', variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف التركيبة (${name}) نهائياً؟` : `Delete recipe (${name}) permanently?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف التركيبة (${name}) نهائياً؟` : `Delete recipe (${name}) permanently?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'bom_recipes', code));
       } catch (err) {
         console.error('Error deleting BOM recipe:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف التركيبة.' : 'Error deleting BOM recipe.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف التركيبة.' : 'Error deleting BOM recipe.', variant: 'error' });
       }
     }
   };
@@ -1106,24 +1110,41 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
           </div>
         </div>
 
-        {canCreate || canEdit ? (
-          <button
-            type="button"
-            onClick={handleOpenMatrixModal}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Grid className="h-4 w-4" />
-            <span>{isAr ? 'مصفوفة تركيبات الإنتاج (Matrix Editor)' : 'BOM Formulation Matrix'}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
-            <Lock className="h-3.5 w-3.5" />
-            <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={
+              (searchTerm.trim() ? 1 : 0) +
+              (categoryFilter !== 'all' ? 1 : 0) +
+              (productFilter !== 'all' ? 1 : 0) +
+              (validityFilter !== 'all' ? 1 : 0) +
+              (scopeFilter !== 'all' ? 1 : 0)
+            }
+            isAr={isAr}
+            size="sm"
+          />
+
+          {canCreate || canEdit ? (
+            <button
+              type="button"
+              onClick={handleOpenMatrixModal}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Grid className="h-4 w-4" />
+              <span>{isAr ? 'مصفوفة تركيبات الإنتاج (Matrix Editor)' : 'BOM Formulation Matrix'}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+              <Lock className="h-3.5 w-3.5" />
+              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Multi-Criteria Filter Bar (Enhanced with Category & SearchableSelect) */}
+      {isFiltersOpen && (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs items-center">
         {/* 1. Global Search Box */}
         <div className="relative lg:col-span-3">
@@ -1194,6 +1215,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
           </select>
         </div>
       </div>
+      )}
 
       {/* Main BOM Recipes Listing Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[360px]">
@@ -1530,6 +1552,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                                 <div className="flex items-center justify-center gap-1">
                                                   <input
                                                     type="number"
+                                                    placeholder="0"
                                                     step="0.001"
                                                     min="0.001"
                                                     disabled={!canEdit}
@@ -1546,6 +1569,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                                                 <div className="flex items-center justify-center gap-1">
                                                   <input
                                                     type="number"
+                                                    placeholder="0"
                                                     step="0.1"
                                                     min="0"
                                                     disabled={!canEdit}
@@ -1647,7 +1671,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
       {/* 2D MATRIX FORMULATION WORKSPACE MODAL (ENHANCED WITH PROGRESS & STATUS BADGES) */}
       {showMatrixModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 z-50 overflow-hidden animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 z-50 overflow-hidden animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl w-full h-[96vh] p-5 shadow-2xl border border-slate-200 flex flex-col justify-between overflow-hidden space-y-3">
             {/* Modal Header & Horizontal Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
@@ -1891,7 +1915,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
                             </div>
 
                             <div>
-                              <label className="block text-[9px] text-slate-400">{isAr ? 'البداية:' : 'Start:'}</label>
+                              <label className="block text-[10px] text-slate-400">{isAr ? 'البداية:' : 'Start:'}</label>
                               <input
                                 type="date"
                                 value={row.startDate}
@@ -1902,7 +1926,7 @@ export default function BOMRecipesMaster({ currentUser = {}, permissions = null 
 
                             {row.validityType === 'custom_range' && (
                               <div>
-                                <label className="block text-[9px] text-rose-600 font-bold">{isAr ? 'النهاية:' : 'End:'}</label>
+                                <label className="block text-[10px] text-rose-600 font-bold">{isAr ? 'النهاية:' : 'End:'}</label>
                                 <input
                                   type="date"
                                   value={row.endDate}

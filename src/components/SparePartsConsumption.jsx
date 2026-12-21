@@ -7,6 +7,7 @@ import {
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import PeacockLoader from './PeacockLoader';
+import FilterToggleButton from './FilterToggleButton';
 import VariantComboBox from './VariantComboBox';
 import SearchableSelect from './SearchableSelect';
 import VariantIdentifierChip from './VariantIdentifierChip';
@@ -35,8 +36,10 @@ import {
   Check,
   Package
 } from 'lucide-react';
+import { useNotification } from '../context/NotificationContext';
 
 export default function SparePartsConsumption({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -64,6 +67,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
   const [isSaving, setIsSaving] = useState(false);
 
   // Filter State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedIssues, setExpandedIssues] = useState({});
 
@@ -292,7 +296,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
     e.preventDefault();
 
     if (!canCreate) {
-      alert(isAr ? 'ليس لديك صلاحية تسجيل إذن صرف.' : 'Permission denied.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية تسجيل إذن صرف.' : 'Permission denied.', variant: 'error' });
       return;
     }
 
@@ -300,23 +304,23 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
     for (let i = 0; i < formLines.length; i++) {
       const line = formLines[i];
       if (!line.itemId) {
-        alert(isAr ? `يرجى اختيار اسم قطعة الغيار للوعاء رقم (${i + 1}).` : `Select item for container (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى اختيار اسم قطعة الغيار للوعاء رقم (${i + 1}).` : `Select item for container (${i + 1}).`, variant: 'warning' });
         return;
       }
 
       if (!line.variantCode) {
-        alert(isAr ? `يرجى اختيار تنوع الصنف للوعاء رقم (${i + 1}).` : `Select variance for container (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى اختيار تنوع الصنف للوعاء رقم (${i + 1}).` : `Select variance for container (${i + 1}).`, variant: 'warning' });
         return;
       }
 
       const qtyNum = Number(line.qty);
       if (line.qty === '' || isNaN(qtyNum) || qtyNum <= 0) {
-        alert(isAr ? `يرجى إدخال الكمية المطلوبة بشكل صحيح للوعاء رقم (${i + 1}).` : `Enter valid quantity for container (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى إدخال الكمية المطلوبة بشكل صحيح للوعاء رقم (${i + 1}).` : `Enter valid quantity for container (${i + 1}).`, variant: 'warning' });
         return;
       }
 
       if (!line.notes.trim()) {
-        alert(isAr ? `يرجى إدخال البيان والملاحظات (من المستلم، الماكينة، ولأي غرض) للوعاء رقم (${i + 1}).` : `Enter notes / purpose for container (${i + 1}).`);
+        showAlert({ message: isAr ? `يرجى إدخال البيان والملاحظات (من المستلم، الماكينة، ولأي غرض) للوعاء رقم (${i + 1}).` : `Enter notes / purpose for container (${i + 1}).`, variant: 'warning' });
         return;
       }
 
@@ -324,11 +328,9 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
       const stockInfo = getStockSummary(line.itemId, line.variantCode, line.targetWarehouse);
 
       if (!itemObj?.isStocklessUtility && qtyNum > stockInfo.selectedStock) {
-        alert(
-          isAr
+        showAlert({ message: isAr
             ? `الكمية المطلوبة للوعاء (${i + 1}) هي (${qtyNum}) بينما الرصيد المتاح في المستودع المختار هو (${stockInfo.selectedStock}). لا يمكن الصرف بالسالب.`
-            : `Requested quantity (${qtyNum}) exceeds selected warehouse stock (${stockInfo.selectedStock}).`
-        );
+            : `Requested quantity (${qtyNum}) exceeds selected warehouse stock (${stockInfo.selectedStock}).`, variant: 'error' });
         return;
       }
     }
@@ -340,15 +342,30 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
         const vObj = (itemObj?.variations || []).find((v) => v.variantCode === line.variantCode || v.suffix === line.variantCode);
         const whObj = warehousesList.find((w) => matchWh(line.targetWarehouse, w));
         const whCode = whObj?.code || line.targetWarehouse;
+        const targetVarCode = line.variantCode || line.itemId;
+        let resolvedUnitCost = Number(vObj?.openingUnitCost || itemObj?.openingUnitCost || 0);
+        for (let g = goodsReceiptsList.length - 1; g >= 0; g -= 1) {
+          const grn = goodsReceiptsList[g];
+          if (!grn || ['cancelled', 'rejected', 'reversed'].includes(String(grn.status || '').toLowerCase()) || grn.docType === 'return') continue;
+          const mLine = (grn.lines || []).find((gl) => {
+            const glVar = gl?.variantCode || gl?.code || gl?.itemId;
+            return (glVar === targetVarCode || gl?.itemId === line.itemId) && Number(gl?.unitPrice || 0) > 0;
+          });
+          if (mLine) {
+            resolvedUnitCost = Number(mLine.unitPrice);
+            break;
+          }
+        }
         return {
           itemId: line.itemId,
-          variantCode: line.variantCode || line.itemId,
+          variantCode: targetVarCode,
           variantColorCode: vObj?.colorCode || '',
           identifierBadgeText: vObj?.identifierBadgeText || '',
           materialNameAr: itemObj?.nameAr || line.itemId,
           materialNameEn: itemObj?.nameEn || '',
           targetWarehouse: whCode,
           qty: Number(line.qty),
+          unitCost: resolvedUnitCost,
           unit: itemObj?.smallUnit || 'قطعة',
           notes: line.notes.trim(),
           issueDate: line.issueDate,
@@ -363,7 +380,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
       setShowModal(false);
     } catch (err) {
       console.error('Error recording consumption:', err);
-      alert(err.message || (isAr ? 'حدث خطأ أثناء حفظ إذن الصرف وتحديث الأرصدة.' : 'Error saving consumption voucher.'));
+      showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء حفظ إذن الصرف وتحديث الأرصدة.' : 'Error saving consumption voucher.'), variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -372,11 +389,11 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
   // Cancel Voucher Handler
   const handleCancelVoucher = async (voucher) => {
     if (!canCancel) {
-      alert(isAr ? 'ليس لديك صلاحية إلغاء أذون الصرف.' : 'Permission denied to cancel voucher.');
+      showAlert({ message: isAr ? 'ليس لديك صلاحية إلغاء أذون الصرف.' : 'Permission denied to cancel voucher.', variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من إلغاء إذن الصرف (${voucher.id}) ورد الكميات للمخزن؟` : `Cancel voucher (${voucher.id}) and revert stock?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من إلغاء إذن الصرف (${voucher.id}) ورد الكميات للمخزن؟` : `Cancel voucher (${voucher.id}) and revert stock?`, variant: 'danger' })) {
       setIsSaving(true);
       try {
         const cancelSpareFn = httpsCallable(functions, 'inventoryCancelSparePartsConsumption');
@@ -386,7 +403,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
         });
       } catch (err) {
         console.error('Error cancelling voucher:', err);
-        alert(err.message || (isAr ? 'حدث خطأ أثناء إلغاء الإذن.' : 'Error cancelling voucher.'));
+        showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء إلغاء الإذن.' : 'Error cancelling voucher.'), variant: 'error' });
       } finally {
         setIsSaving(false);
       }
@@ -416,37 +433,47 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
         />
       )}
 
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {canCreate ? (
-          <button
-            type="button"
-            onClick={handleOpenCreateModal}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'تسجيل إذن صرف واستهلاك جديد' : 'New Consumption Voucher'}</span>
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
-            <Lock className="h-3.5 w-3.5" />
-            <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+      {/* Top Action Bar & Collapsible Search Filter */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            size="sm"
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((v) => !v)}
+            activeCount={searchTerm.trim() !== '' ? 1 : 0}
+            isAr={isAr}
+          />
+          {canCreate ? (
+            <button
+              type="button"
+              onClick={handleOpenCreateModal}
+              className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'تسجيل إذن صرف واستهلاك جديد' : 'New Consumption Voucher'}</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-500 font-medium">
+              <Lock className="h-3.5 w-3.5" />
+              <span>{isAr ? 'وضع القراءة فقط' : 'Read-Only Mode'}</span>
+            </div>
+          )}
+        </div>
+
+        {isFiltersOpen && (
+          <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs animate-in fade-in duration-150">
+            <div className="relative max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder={isAr ? 'بحث برقم الإذن، اسم قطعة الغيار، البيان...' : 'Search voucher #, part name, notes...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
           </div>
         )}
-      </div>
-
-      {/* Search Filter */}
-      <div className="bg-slate-50 p-3 rounded-2xl border border-slate-200 text-xs">
-        <div className="relative max-w-md">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-          <input
-            type="text"
-            placeholder={isAr ? 'بحث برقم الإذن، اسم قطعة الغيار، البيان...' : 'Search voucher #, part name, notes...'}
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-          />
-        </div>
       </div>
 
       {/* Vouchers Main Table */}
@@ -619,7 +646,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
       {/* 🛠️ REBUILT FORM MODAL (ROW 1 TO ROW 4 PER ITEM CONTAINER)                 */}
       {/* ========================================================================= */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92vh] overflow-y-auto space-y-4 my-6">
             {/* Modal Header */}
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
@@ -666,7 +693,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                       {/* Container Header Badge & Remove Button */}
                       <div className="flex justify-between items-center border-b border-slate-200/80 pb-2">
                         <div className="flex items-center gap-2">
-                          <span className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center text-[10px] font-mono font-extrabold">
+                          <span className="w-5 h-5 rounded-full bg-brand-600 text-white flex items-center justify-center text-[10px] font-mono font-extrabold">
                             {idx + 1}
                           </span>
                           <span className="font-bold text-slate-900 text-xs">
@@ -842,7 +869,7 @@ export default function SparePartsConsumption({ currentUser = {}, permissions = 
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   <span>{isAr ? 'تأكيد الصرف وخصم الرصيد' : 'Confirm Consumption & Deduct Stock'}</span>

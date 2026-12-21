@@ -282,7 +282,8 @@ export function buildLiveStockMatrix({
         qty = Number(line.receivedSmallUnits || 0);
       }
 
-      const unitCost = line.unitPrice !== '' && line.unitPrice !== undefined ? Number(line.unitPrice) : 0;
+      const effPrice = line.unitPriceEgp !== undefined && line.unitPriceEgp !== '' ? Number(line.unitPriceEgp) : Number(line.unitPrice);
+      const unitCost = !Number.isNaN(effPrice) && effPrice > 0 ? effPrice : (line.unitPrice !== '' && line.unitPrice !== undefined ? Number(line.unitPrice) : 0);
       const lotKey = `${lotNo}_${whId}`;
 
       if (!lotMap[lotKey]) {
@@ -964,10 +965,10 @@ export function resolveItemOrLotCost({
     for (const grn of goodsReceipts) {
       if (grn.status === 'cancelled' || grn.status === 'rejected' || grn.status === 'reversed' || grn.isReversed) continue;
       const matchedLine = (grn.lines || []).find(
-        (line) => (line.lotNumber === cleanLot || line.supplierBatchNo === cleanLot) && Number(line.unitPrice) > 0
+        (line) => (line.lotNumber === cleanLot || line.supplierBatchNo === cleanLot) && Number(line.unitPriceEgp || line.unitPrice) > 0
       );
       if (matchedLine) {
-        return Number(matchedLine.unitPrice);
+        return Number(matchedLine.unitPriceEgp || matchedLine.unitPrice);
       }
     }
   }
@@ -1025,10 +1026,10 @@ export function resolveItemOrLotCost({
       const matchedLine = (grn.lines || []).find((line) => {
         const lineItem = line.itemId || (line.code ? line.code.split('-')[0] : '');
         const lineVar = line.variantCode || line.code || lineItem;
-        return (lineVar === cleanVar || lineItem === cleanItem) && Number(line.unitPrice) > 0;
+        return (lineVar === cleanVar || lineItem === cleanItem) && Number(line.unitPriceEgp || line.unitPrice) > 0;
       });
       if (matchedLine) {
-        return Number(matchedLine.unitPrice);
+        return Number(matchedLine.unitPriceEgp || matchedLine.unitPrice);
       }
     }
   }

@@ -51,6 +51,7 @@ import {
   previewRestoreOperation,
   executeRestoreOperation,
 } from '../utils/systemRestoreEngine';
+import { useNotification } from '../context/NotificationContext';
 
 function formatBytes(bytes = 0) {
   const num = Number(bytes || 0);
@@ -96,6 +97,7 @@ function formatDeltaDuration(deltaMs, isAr) {
 }
 
 export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
+  const { showConfirm } = useNotification();
   const isGeneralAdmin = Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin');
 
   const [config, setConfig] = useState(DEFAULT_RESTORE_CONFIG);
@@ -708,8 +710,8 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                 <Cloud className="h-3.5 w-3.5 text-sky-600" />
                 <span>
                   {isAr
-                    ? 'الوضع الهجين: لقطات تلقائية مجانية داخل التطبيق (Spark) + دالة سحابية جاهزة لباقة Blaze (scheduledSystemRestoreSnapshot)'
-                    : 'Hybrid Mode: Free Spark in-app scheduler active + Cloud Function (scheduledSystemRestoreSnapshot) ready for Blaze'}
+                    ? 'جدولة السيرفر السحابية: لقطتان يومياً الساعة 12:00 ظهراً و12:00 منتصف الليل بتوقيت القاهرة (scheduledSystemRestoreSnapshot)'
+                    : 'Cloud Scheduler Active: Twice daily at 12:00 PM & 12:00 AM Cairo time (scheduledSystemRestoreSnapshot)'}
                 </span>
               </span>
             </div>
@@ -776,6 +778,7 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                 </label>
                 <input
                   type="number"
+                  placeholder="0"
                   min={2000}
                   step={1000}
                   value={configDraft.maxDailyReadBudget}
@@ -981,13 +984,13 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {renderKindBadge(pt)}
                           {pt.pinned && (
-                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-900 inline-flex items-center gap-0.5">
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-900 inline-flex items-center gap-0.5">
                               <Pin className="h-2.5 w-2.5" />
                               <span>{isAr ? 'مثبت' : 'Pinned'}</span>
                             </span>
                           )}
                           {pt.source === 'cloud_function' && (
-                            <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-slate-100 text-slate-700">
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-slate-100 text-slate-700">
                               Cloud 24/7
                             </span>
                           )}
@@ -1021,7 +1024,7 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                           type="button"
                           title={isAr ? 'حذف هذه النقطة' : 'Delete Point'}
                           onClick={async () => {
-                            if (!window.confirm(isAr ? 'حذف نقطة الاستعادة هذه؟' : 'Delete this checkpoint?')) return;
+                            if (!(await showConfirm({ message: isAr ? 'حذف نقطة الاستعادة هذه؟' : 'Delete this checkpoint?', variant: 'danger' }))) return;
                             await deleteRestorePoint(pt.id);
                           }}
                           className="p-1.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 text-rose-600 cursor-pointer"
@@ -1221,7 +1224,7 @@ export default function SystemRestoreHub({ currentUser = {}, isAr = true }) {
                         <td className="p-2 font-bold text-slate-800">
                           {row.collection}
                           {row.skippedNotInSnapshot && (
-                            <span className="ms-1 text-[9px] text-amber-700">
+                            <span className="ms-1 text-[10px] text-amber-700">
                               ({isAr ? 'غير موجود باللقطة — تم تخطيه' : 'Skipped'})
                             </span>
                           )}

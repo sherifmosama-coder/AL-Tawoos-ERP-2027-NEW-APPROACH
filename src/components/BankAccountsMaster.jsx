@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
   Landmark,
@@ -32,10 +33,16 @@ import {
   BANK_INSTITUTION_OPTIONS,
   inferBankGroup,
   resolveBankGroupBrand,
+  getAccountDisplayName,
   getAccountBookBalance,
-  getAccountFacilityMetrics
+  getAccountFacilityMetrics,
+  sortBankAccountsGlobal
 } from '../utils/bankEngine.js';
 import BankGroupAvatar from './banks/BankGroupAvatar.jsx';
+import SearchableSelect from './SearchableSelect.jsx';
+import AdaptiveSelect from './banks/AdaptiveSelect.jsx';
+import FilterToggleButton from './FilterToggleButton.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 const CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED', 'GBP'];
 
@@ -74,11 +81,13 @@ const buildEmptyBankForm = (code = '') => ({
   maturityDate: '',
   openingBalance: '0',
   openingBalanceDate: '2025-01-01',
+  glAccountCode: '',
   signatories: [],
   isActive: true
 });
 
 export default function BankAccountsMaster({ currentUser = {}, permissions = {} }) {
+  const { showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
@@ -89,11 +98,13 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
   const [banksList, setBanksList] = useState([]);
   const [bankConfig, setBankConfig] = useState({});
+  const [accountsList, setAccountsList] = useState([]);
   const [isCustomBankGroup, setIsCustomBankGroup] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCurrencyFilter, setSelectedCurrencyFilter] = useState('all');
   const [selectedNatureFilter, setSelectedNatureFilter] = useState('all');
   const [selectedGroupFilter, setSelectedGroupFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedId, setCopiedId] = useState(null);
@@ -108,8 +119,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       const list = snap.docs
         .map((d) => ({ id: d.id, ...d.data() }))
         .filter((d) => !d.isDeleted);
-      list.sort((a, b) => (a.code || a.id).localeCompare(b.code || b.id));
-      setBanksList(list);
+      setBanksList(sortBankAccountsGlobal(list));
     });
 
     const unsubConfig = onSnapshot(doc(db, 'system_config', 'bank_configuration'), (snap) => {
@@ -118,9 +128,16 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       }
     });
 
+    const unsubCoa = onSnapshot(collection(db, 'chart_of_accounts'), (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.isDeleted);
+      list.sort((a, b) => String(a.code || a.id).localeCompare(String(b.code || b.id)));
+      setAccountsList(list);
+    });
+
     return () => {
       unsubBanks();
       unsubConfig();
+      unsubCoa();
     };
   }, []);
 
@@ -199,6 +216,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       maturityDate: bank.maturityDate || '',
       openingBalance: String(bank.openingBalance ?? 0),
       openingBalanceDate: bank.openingBalanceDate || '2025-01-01',
+      glAccountCode: bank.glAccountCode || '',
       signatories: Array.isArray(bank.signatories) ? bank.signatories : [],
       isActive: bank.isActive !== false
     });
@@ -249,6 +267,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
           : false,
         openingBalance: openingNum,
         openingBalanceDate: bankModal.openingBalanceDate || '2025-01-01',
+        glAccountCode: String(bankModal.glAccountCode || '').trim(),
         isActive: bankModal.isActive,
         updatedAt: nowIso
       };
@@ -302,7 +321,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
   // Delete Bank Account
   const handleDeleteBank = async (bankId) => {
     if (!canDelete) return;
-    if (!window.confirm(isAr ? `هل تريد بالتأكيد حذف الحساب البنكي (${bankId})؟` : `Delete bank account (${bankId})?`)) {
+    if (!(await showConfirm({ message: isAr ? `هل تريد بالتأكيد حذف الحساب البنكي (${bankId})؟` : `Delete bank account (${bankId})?`, variant: 'danger' }))) {
       return;
     }
     try {
@@ -386,54 +405,21 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
       </div>
 
       {/* Search & Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
-          <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث باسم البنك، رقم الحساب، أو الآيبان...' : 'Search bank, account #, or IBAN...'}
-              className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
-            />
-          </div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={
+              (searchTerm.trim() ? 1 : 0) +
+              (selectedGroupFilter !== 'all' ? 1 : 0) +
+              (selectedNatureFilter !== 'all' ? 1 : 0) +
+              (selectedCurrencyFilter !== 'all' ? 1 : 0)
+            }
+            isAr={isAr}
+            size="sm"
+          />
 
-          <select
-            value={selectedGroupFilter}
-            onChange={(e) => setSelectedGroupFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كل البنوك' : 'All Banks'}</option>
-            {bankGroupsAvailable.map((grp) => (
-              <option key={grp} value={grp}>{grp}</option>
-            ))}
-          </select>
-
-          <select
-            value={selectedNatureFilter}
-            onChange={(e) => setSelectedNatureFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كل أنواع الحسابات' : 'All Natures'}</option>
-            {BANK_ACCOUNT_NATURES.map((nat) => (
-              <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
-            ))}
-          </select>
-
-          <select
-            value={selectedCurrencyFilter}
-            onChange={(e) => setSelectedCurrencyFilter(e.target.value)}
-            className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كافة العملات' : 'All Currencies'}</option>
-            {CURRENCIES.map((curr) => (
-              <option key={curr} value={curr}>{curr}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-3">
           <span className="text-xs font-bold text-slate-500">
             {filteredBanks.length} {isAr ? 'حساب بنكي' : 'accounts'}
           </span>
@@ -442,13 +428,67 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
             <button
               type="button"
               onClick={handleOpenCreate}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-blue-500 text-white font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>{isAr ? 'إضافة حساب بنكي جديد +' : 'Add Bank Account +'}</span>
             </button>
           )}
         </div>
+
+        {isFiltersOpen && (
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder={isAr ? 'بحث باسم البنك، رقم الحساب، أو الآيبان...' : 'Search bank, account #, or IBAN...'}
+                className="w-full ps-9 pe-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="min-w-[130px]">
+              <AdaptiveSelect
+                options={[
+                  { value: 'all', label: isAr ? 'كل البنوك' : 'All Banks' },
+                  ...bankGroupsAvailable.map((grp) => {
+                    const b = resolveBankGroupBrand(grp, bankConfig);
+                    return { value: grp, label: isAr ? b.nameAr : b.nameEn };
+                  }),
+                ]}
+                value={selectedGroupFilter}
+                onChange={(val) => setSelectedGroupFilter(val || 'all')}
+                placeholder={isAr ? 'كل البنوك' : 'All Banks'}
+                isAr={isAr}
+                className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+              />
+            </div>
+
+            <select
+              value={selectedNatureFilter}
+              onChange={(e) => setSelectedNatureFilter(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كل أنواع الحسابات' : 'All Natures'}</option>
+              {BANK_ACCOUNT_NATURES.map((nat) => (
+                <option key={nat.id} value={nat.id}>{isAr ? nat.labelAr : nat.labelEn}</option>
+              ))}
+            </select>
+
+            <select
+              value={selectedCurrencyFilter}
+              onChange={(e) => setSelectedCurrencyFilter(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كافة العملات' : 'All Currencies'}</option>
+              {CURRENCIES.map((curr) => (
+                <option key={curr} value={curr}>{curr}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Bank Cards Grid */}
@@ -470,9 +510,13 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
             return (
               <div
                 key={bank.id}
-                style={{ borderTopColor: brand.primaryColor }}
-                className="bg-white rounded-3xl border border-slate-200 border-t-4 shadow-2xs hover:shadow-md transition p-5 flex flex-col justify-between space-y-4"
+                className="relative overflow-hidden bg-white rounded-3xl border border-slate-200 shadow-2xs hover:shadow-md transition p-5 pt-6 flex flex-col justify-between space-y-4"
               >
+                <div
+                  className="absolute inset-x-0 top-0 h-1"
+                  style={{ backgroundColor: brand.primaryColor }}
+                  aria-hidden="true"
+                />
                 <div className="space-y-3">
                   {/* Card Header: Icon, Bank Name, Nature, Currency */}
                   <div className="flex items-start justify-between gap-2">
@@ -480,18 +524,19 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       <BankGroupAvatar bankGroup={bankGroup} brandOverride={brand} size="md" />
                       <div className="min-w-0">
                         <h4 className="font-extrabold text-sm text-slate-900 leading-tight truncate">
-                          {isAr ? bank.bankNameAr : (bank.accountLabel || bank.bankNameEn || bank.bankNameAr)}
+                          {getAccountDisplayName(bank, isAr)}
                         </h4>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
                           <span
+                            title={isAr ? brand.nameAr : brand.nameEn}
                             style={{
                               backgroundColor: brand.secondaryColor,
                               borderColor: brand.primaryColor,
                               color: brand.textColor,
                             }}
-                            className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded border"
+                            className="text-[10px] font-black px-1.5 py-0.5 rounded border max-w-[155px] truncate"
                           >
-                            {bankGroup}
+                            {isAr ? brand.nameAr : brand.nameEn}
                           </span>
                           <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${natureMeta.badgeClass}`}>
                             {isAr ? natureMeta.labelAr : natureMeta.labelEn}
@@ -511,7 +556,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         {bank.currency || 'EGP'}
                       </span>
                       <span
-                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
                           bank.isActive !== false
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : 'bg-slate-100 text-slate-500'
@@ -609,27 +654,29 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
                 {/* Card Actions */}
                 {(canEdit || canDelete) && (
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                    {canDelete ? (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteBank(bank.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
-                        title={isAr ? 'حذف الحساب' : 'Delete Account'}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    ) : <span />}
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(bank)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'تعديل البيانات' : 'Edit Details'}</span>
-                      </button>
-                    )}
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+                    <RowActionMenu
+                      isAr={isAr}
+                      items={[
+                        {
+                          key: 'edit',
+                          label: isAr ? 'تعديل البيانات' : 'Edit Details',
+                          icon: Edit2,
+                          tone: 'info',
+                          hidden: !canEdit,
+                          onClick: () => handleOpenEdit(bank),
+                        },
+                        {
+                          key: 'delete',
+                          label: isAr ? 'حذف الحساب' : 'Delete Account',
+                          icon: Trash2,
+                          tone: 'danger',
+                          dividerBefore: true,
+                          hidden: !canDelete,
+                          onClick: () => handleDeleteBank(bank.id),
+                        },
+                      ]}
+                    />
                   </div>
                 )}
               </div>
@@ -640,11 +687,11 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
 
       {/* CREATE / EDIT BANK MODAL */}
       {bankModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/60 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden my-auto max-h-[92vh] flex flex-col text-start">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 rounded-xl bg-blue-600 text-white shadow-xs">
+                <div className="p-2 rounded-xl bg-brand-600 text-white shadow-xs">
                   <Landmark className="h-5 w-5" />
                 </div>
                 <div>
@@ -689,12 +736,21 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       const opts = [];
                       BANK_INSTITUTION_OPTIONS.forEach((inst) => {
                         seen.add(inst.code);
-                        opts.push({ code: inst.code, label: `${inst.code} — ${isAr ? inst.labelAr : inst.labelEn}` });
+                        const instBrand = resolveBankGroupBrand(inst.code, bankConfig);
+                        opts.push({ code: inst.code, label: `${instBrand.shortMark || inst.code} — ${isAr ? instBrand.nameAr : instBrand.nameEn}` });
+                      });
+                      Object.keys(bankConfig?.bankBrands || {}).forEach((code) => {
+                        if (!seen.has(code)) {
+                          seen.add(code);
+                          const customBrand = resolveBankGroupBrand(code, bankConfig);
+                          opts.push({ code, label: `${customBrand.shortMark || code} — ${isAr ? customBrand.nameAr : customBrand.nameEn}` });
+                        }
                       });
                       bankGroupsAvailable.forEach((code) => {
                         if (!seen.has(code)) {
                           seen.add(code);
-                          opts.push({ code, label: code });
+                          const extraBrand = resolveBankGroupBrand(code, bankConfig);
+                          opts.push({ code, label: `${extraBrand.shortMark || code} — ${isAr ? extraBrand.nameAr : extraBrand.nameEn}` });
                         }
                       });
                       return opts.map((o) => (
@@ -773,6 +829,32 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                 </div>
               </div>
 
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  {isAr ? 'حساب الأستاذ العام المرتبط (اختياري):' : 'Linked GL Account (Optional Override):'}
+                </label>
+                <SearchableSelect
+                  options={[
+                    {
+                      value: '',
+                      label: isAr
+                        ? 'افتراضي حسب الطبيعة (1020103 بنوك / 1020104 صناديق / 2020401 جاري مدين / 2020402–20301 قروض)'
+                        : 'Auto by Nature (1020103 Banks / 1020104 Funds / 2020401 OD / 2020402–20301 Loans)',
+                      sublabel: 'AUTO',
+                    },
+                    ...accountsList.map((a) => ({
+                      value: String(a.code || a.id),
+                      label: `${a.code || a.id} — ${isAr ? (a.nameAr || a.nameEn) : (a.nameEn || a.nameAr)}`,
+                      sublabel: a.type || '',
+                    })),
+                  ]}
+                  value={bankModal.glAccountCode || ''}
+                  onChange={(val) => setBankModal((prev) => ({ ...prev, glAccountCode: val || '' }))}
+                  placeholder={isAr ? 'اختر حساب الأستاذ العام...' : 'Select GL account...'}
+                  isAr={isAr}
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
@@ -794,6 +876,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                   <div className="grid grid-cols-2 gap-1.5">
                     <input
                       type="number"
+                      placeholder="0"
                       step="0.01"
                       value={bankModal.openingBalance}
                       onChange={(e) => setBankModal((prev) => ({ ...prev, openingBalance: e.target.value }))}
@@ -854,6 +937,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.annualInterestRate}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, annualInterestRate: e.target.value }))}
@@ -885,6 +969,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.creditLimit}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, creditLimit: e.target.value }))}
@@ -897,6 +982,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.interestRate}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, interestRate: e.target.value }))}
@@ -937,6 +1023,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.heldUnits}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, heldUnits: e.target.value }))}
@@ -949,6 +1036,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                       </label>
                       <input
                         type="number"
+                        placeholder="0"
                         step="0.01"
                         value={bankModal.currentUnitPrice}
                         onChange={(e) => setBankModal((prev) => ({ ...prev, currentUnitPrice: e.target.value }))}
@@ -967,6 +1055,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         </label>
                         <input
                           type="number"
+                          placeholder="0"
                           step="0.01"
                           value={bankModal.loanPrincipal}
                           onChange={(e) => setBankModal((prev) => ({ ...prev, loanPrincipal: e.target.value }))}
@@ -979,6 +1068,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         </label>
                         <input
                           type="number"
+                          placeholder="0"
                           step="0.01"
                           value={bankModal.installmentAmount}
                           onChange={(e) => setBankModal((prev) => ({ ...prev, installmentAmount: e.target.value }))}
@@ -991,6 +1081,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         </label>
                         <input
                           type="number"
+                          placeholder="0"
                           value={bankModal.totalInstallments}
                           onChange={(e) => setBankModal((prev) => ({ ...prev, totalInstallments: e.target.value }))}
                           className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-mono"
@@ -1002,6 +1093,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
                         </label>
                         <input
                           type="number"
+                          placeholder="0"
                           step="0.01"
                           value={bankModal.interestRate}
                           onChange={(e) => setBankModal((prev) => ({ ...prev, interestRate: e.target.value }))}
@@ -1122,7 +1214,7 @@ export default function BankAccountsMaster({ currentUser = {}, permissions = {} 
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-1.5 px-6 py-2.5 bg-brand-600 hover:bg-blue-500 text-white rounded-xl font-black text-xs shadow-md transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
                 <span>{isSubmitting ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ الحساب البنكي' : 'Save Account')}</span>

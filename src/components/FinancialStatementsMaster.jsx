@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   TrendingUp,
   Scale,
@@ -22,9 +23,9 @@ import {
   Truck,
   Wrench,
   Briefcase,
-  FileText,
-  SlidersHorizontal
+  FileText
 } from 'lucide-react';
+import FilterToggleButton from './FilterToggleButton.jsx';
 import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import {
@@ -36,9 +37,11 @@ import {
   computeRollupSectionItems,
   resolveEquityRolloverAccountCodes
 } from '../utils/cashLedgerEngine.js';
+import { computeUnifiedCashFlow } from '../utils/cashFlowHelpers.js';
 import SecretDoorModal from './SecretDoorModal.jsx';
 import SecretLockButton from './SecretLockButton.jsx';
 import FinancialStatementPrintSlip from './FinancialStatementPrintSlip.jsx';
+import FolderTabs from './FolderTabs.jsx';
 import { useCompanyProfile } from '../hooks/useCompanyProfile.js';
 import {
   LEDGER_MODES,
@@ -63,13 +66,9 @@ export default function FinancialStatementsMaster({
   // 'income_statement' | 'balance_sheet' | 'cash_flow' | 'cost_centers'
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window !== 'undefined') {
-      const raw = window.location.hash || '';
-      if (raw.includes('?')) {
-        const p = new URLSearchParams(raw.split('?')[1]);
-        const s = p.get('subTab');
-        if (s && ['income_statement', 'balance_sheet', 'cash_flow', 'cost_centers'].includes(s)) {
-          return s;
-        }
+      const s = getScopedHashParams(['financial_statements']).get('subTab');
+      if (s && ['income_statement', 'balance_sheet', 'cash_flow', 'cost_centers'].includes(s)) {
+        return s;
       }
     }
     return 'income_statement';
@@ -77,20 +76,25 @@ export default function FinancialStatementsMaster({
 
   // Sync activeTab into URL hash subTab so refresh returns to same view
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const raw = window.location.hash || '#financial_statements';
-    const [base, queryStr] = raw.split('?');
-    const params = new URLSearchParams(queryStr || '');
-    if (params.get('subTab') !== activeTab || !params.has('module')) {
+    syncTabHashParams(['financial_statements'], 'finance', (params) => {
       params.set('subTab', activeTab);
-      if (!params.has('module')) params.set('module', 'finance');
-      const newHash = `${base || '#financial_statements'}?${params.toString()}`;
-      window.history.replaceState(null, '', newHash);
-    }
+    });
   }, [activeTab]);
+
+  useEffect(() => {
+    const syncFromHash = () => {
+      const s = getScopedHashParams(['financial_statements']).get('subTab');
+      if (s && ['income_statement', 'balance_sheet', 'cash_flow', 'cost_centers'].includes(s)) {
+        setActiveTab(s);
+      }
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, []);
 
   // Filters & Hierarchy Display Controls State
   const currentYear = new Date().getFullYear();
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [selectedYear, setSelectedYear] = useState(String(currentYear));
   const [periodPreset, setPeriodPreset] = useState('all'); // 'all', 'ytd', 'q1', 'q2', 'q3', 'q4', 'this_month', 'last_month', 'custom'
   const [startDate, setStartDate] = useState(`${currentYear}-01-01`);
@@ -130,6 +134,7 @@ export default function FinancialStatementsMaster({
   const [journalEntriesList, setJournalEntriesList] = useState([]);
   const [receiptsList, setReceiptsList] = useState([]);
   const [safesList, setSafesList] = useState([]);
+  const [banksList, setBanksList] = useState([]);
   const [accountingLinks, setAccountingLinks] = useState(DEFAULT_ACCOUNTING_LINKS);
   const [customCostCenters, setCustomCostCenters] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -260,6 +265,13 @@ export default function FinancialStatementsMaster({
       },
       (err) => console.error('Error listening to cash_safes:', err)
     );
+    const unsubBanks = onSnapshot(
+      collection(db, 'corporate_banks'),
+      (snapshot) => {
+        setBanksList(snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })));
+      },
+      (err) => console.error('Error listening to corporate_banks:', err)
+    );
     const unsubCC = onSnapshot(
       doc(db, 'system_config', 'cost_centers'),
       (snap) => {
@@ -271,6 +283,7 @@ export default function FinancialStatementsMaster({
     );
     return () => {
       unsubSafes();
+      unsubBanks();
       unsubCC();
     };
   }, []);
@@ -338,8 +351,8 @@ export default function FinancialStatementsMaster({
   // Scope-Filtered & Posted-Only Cash Transactions and Journal Entries (Before Date Split)
   const scopedPostedData = useMemo(() => {
     const validCashTxs = transactionsList.filter((tx) => {
-      if (tx.status === 'reversed' || tx.status === 'pending_approval' || tx.status === 'rejected') return false;
-      if (tx.status && tx.status !== 'posted') return false;
+      if (tx.status === 'reversed' || tx.status === 'pending_approval' || tx.status === 'rejected' || tx.status === 'draft' || tx.status === 'cancelled') return false;
+      if (tx.status && tx.status !== 'posted' && tx.status !== 'draft_pending_banknotes') return false;
       if (activeLedgerMode === LEDGER_MODES.OFFICIAL && !isTransactionTaxOfficial(tx)) return false;
       if (selectedCostCenter !== 'all' && tx.costCenterId !== selectedCostCenter) return false;
       if (selectedSafe !== 'all' && tx.safeId !== selectedSafe) return false;
@@ -377,7 +390,8 @@ export default function FinancialStatementsMaster({
     cumulativeBalancesMap,
     periodCashTxs,
     priorCashTxs,
-    periodJournalEntries
+    periodJournalEntries,
+    priorJournalEntries
   } = useMemo(() => {
     const priorMap = {};
     const periodMap = {};
@@ -386,6 +400,7 @@ export default function FinancialStatementsMaster({
     const pCashTxs = [];
     const prCashTxs = [];
     const pJournalEntries = [];
+    const prJournalEntries = [];
 
     const ensureSlot = (targetMap, code) => {
       if (!targetMap[code]) {
@@ -447,6 +462,7 @@ export default function FinancialStatementsMaster({
 
       const amt = Number(tx.amountInEGP) || Number(tx.amount) || 0;
       if (amt <= 0) return;
+      if (tx.direction === 'zero_sum' || tx.type === 'change_exchange') return;
 
       const isOut = tx.direction
         ? tx.direction === 'out'
@@ -512,6 +528,7 @@ export default function FinancialStatementsMaster({
 
       if (startDate && jeDate < startDate) {
         postJournalEntryLines(priorMap, je, jeDate);
+        prJournalEntries.push(je);
       } else {
         postJournalEntryLines(periodMap, je, jeDate);
         pJournalEntries.push(je);
@@ -524,7 +541,8 @@ export default function FinancialStatementsMaster({
       cumulativeBalancesMap: cumulativeMap,
       periodCashTxs: pCashTxs,
       priorCashTxs: prCashTxs,
-      periodJournalEntries: pJournalEntries
+      periodJournalEntries: pJournalEntries,
+      priorJournalEntries: prJournalEntries
     };
   }, [scopedPostedData, startDate, endDate, accountingLinks, hierarchyMap, selectedCostCenter, isAr]);
 
@@ -907,92 +925,72 @@ export default function FinancialStatementsMaster({
   // --------------------------------------------------------------------------
   // FINANCIAL STATEMENT 3: STATEMENT OF CASH FLOWS (قائمة التدفقات النقدية — Setup & Scope Driven)
   // --------------------------------------------------------------------------
-  const cashFlowData = useMemo(() => {
-    let operatingInflows = 0;
-    let operatingOutflows = 0;
-    const operatingItems = [];
+  const { bankGlCodes, cashSafeGlCodes, investmentGlCodes, internalTransferGlCode } = useMemo(() => {
+    const corpBankCode = accountingLinks?.corporateBanksAccount?.primaryCode || accountingLinks?.corporateBanksAccount?.code || '1020103';
+    const safeCode = accountingLinks?.cashSafesAccount?.primaryCode || accountingLinks?.cashSafesAccount?.code || '1020101';
+    const investFundCode = accountingLinks?.investmentFundsAccount?.primaryCode || accountingLinks?.investmentFundsAccount?.code || '1020104';
+    const odCode = accountingLinks?.bankOverdraftsAccount?.primaryCode || accountingLinks?.bankOverdraftsAccount?.code || '2020401';
+    const shortLoanCode = accountingLinks?.shortTermLoansAccount?.primaryCode || accountingLinks?.shortTermLoansAccount?.code || '2020402';
+    const longLoanCode = accountingLinks?.longTermLoansAccount?.primaryCode || accountingLinks?.longTermLoansAccount?.code || '20301';
 
-    let investingInflows = 0;
-    let investingOutflows = 0;
-    const investingItems = [];
+    const bankSet = new Set([corpBankCode]);
+    const safeSet = new Set([safeCode]);
+    const investSet = new Set([investFundCode]);
+    const excludedNonCashBankCodes = new Set([investFundCode, odCode, shortLoanCode, longLoanCode]);
 
-    let financingInflows = 0;
-    let financingOutflows = 0;
-    const financingItems = [];
-
-    // Beginning Cash from prior scoped transactions (< startDate)
-    let beginningCash = 0;
-    priorCashTxs.forEach((tx) => {
-      if (tx.resolvedLegs?.isTransfer) return;
-      if (tx.resolvedIsOut) beginningCash -= tx.resolvedAmount;
-      else beginningCash += tx.resolvedAmount;
-    });
-
-    // Period Cash Flows (startDate <= date <= endDate) classified by account setup
-    periodCashTxs.forEach((tx) => {
-      if (tx.resolvedLegs?.isTransfer) return;
-      const amount = tx.resolvedAmount;
-      const isCashIn = !tx.resolvedIsOut;
-      const matchedAcc = hierarchyMap.get(tx.resolvedLegs?.mainAccountCode);
-      const cat = matchedAcc?.cashFlowCategory || tx.cashFlowCategory || 'operating';
-
-      const drillTx = {
-        id: tx.id,
-        voucherNumber: tx.voucherNumber || tx.id,
-        date: tx.resolvedDate,
-        safeName: tx.safeName || tx.bankAccountNameAr || tx.safeId || '-',
-        type: tx.typeAr || tx.type || (isCashIn ? 'collection' : 'disbursement'),
-        direction: isCashIn ? 'in' : 'out',
-        description: tx.description || matchedAcc?.nameAr || '-',
-        amount,
-        flowType: isCashIn ? 'inflow' : 'outflow'
-      };
-
-      if (cat === 'investing') {
-        if (isCashIn) investingInflows += amount;
-        else investingOutflows += amount;
-        investingItems.push(drillTx);
-      } else if (cat === 'financing') {
-        if (isCashIn) financingInflows += amount;
-        else financingOutflows += amount;
-        financingItems.push(drillTx);
-      } else {
-        if (isCashIn) operatingInflows += amount;
-        else operatingOutflows += amount;
-        operatingItems.push(drillTx);
+    accountsList.forEach((acc) => {
+      const code = String(acc.code || acc.id || '').trim();
+      if (!code || excludedNonCashBankCodes.has(code)) return;
+      if (acc.subType === 'bank' && !code.startsWith('20204') && !code.startsWith('203')) {
+        if (acc.cashFlowCategory === 'investing') investSet.add(code);
+        else bankSet.add(code);
+      } else if (acc.subType === 'safe') {
+        safeSet.add(code);
       }
     });
 
-    const netOperatingCash = operatingInflows - operatingOutflows;
-    const netInvestingCash = investingInflows - investingOutflows;
-    const netFinancingCash = financingInflows - financingOutflows;
-    const netChangeInCash = netOperatingCash + netInvestingCash + netFinancingCash;
-    const endingCash = beginningCash + netChangeInCash;
+    banksList.forEach((b) => {
+      const gl = String(b.glAccountCode || '').trim();
+      const cat = String(b.accountCategory || b.accountType || '').toLowerCase();
+      if (cat === 'fund' || cat === 'investment_fund' || b.isInvestmentFund) {
+        if (gl) investSet.add(gl);
+        return;
+      }
+      if (!gl || cat === 'loan' || cat === 'overdraft' || excludedNonCashBankCodes.has(gl) || gl.startsWith('20204') || gl.startsWith('203')) {
+        return;
+      }
+      bankSet.add(gl);
+    });
 
     return {
-      operatingInflows,
-      operatingOutflows,
-      netOperatingCash,
-      operatingItems,
-      investingInflows,
-      investingOutflows,
-      netInvestingCash,
-      investingItems,
-      financingInflows,
-      financingOutflows,
-      netFinancingCash,
-      financingItems,
-      netChangeInCash,
-      beginningCash,
-      endingCash,
-      // Aliases for Print Slip compatibility
-      operatingCashFlow: netOperatingCash,
-      investingCashFlow: netInvestingCash,
-      financingCashFlow: netFinancingCash,
-      openingCashBalance: beginningCash,
-      closingCashBalance: endingCash
+      bankGlCodes: Array.from(bankSet),
+      cashSafeGlCodes: Array.from(safeSet),
+      investmentGlCodes: Array.from(investSet),
+      internalTransferGlCode: accountingLinks?.internalTransfersAccount?.primaryCode || accountingLinks?.internalTransfersAccount?.code || ''
     };
-  }, [periodCashTxs, priorCashTxs, hierarchyMap]);
+  }, [accountsList, banksList, accountingLinks]);
+
+  const cashFlowData = useMemo(() => computeUnifiedCashFlow({
+    priorCashTxs,
+    periodCashTxs,
+    priorJournalEntries,
+    periodJournalEntries,
+    hierarchyMap,
+    bankGlCodes,
+    cashSafeGlCodes,
+    investmentGlCodes,
+    internalTransferGlCode
+  }), [
+    priorCashTxs,
+    periodCashTxs,
+    priorJournalEntries,
+    periodJournalEntries,
+    hierarchyMap,
+    bankGlCodes,
+    cashSafeGlCodes,
+    investmentGlCodes,
+    internalTransferGlCode
+  ]);
 
   // --------------------------------------------------------------------------
   // FINANCIAL STATEMENT 4: COST CENTER PERFORMANCE (تحليل مراكز التكلفة — Setup-Driven)
@@ -1280,7 +1278,7 @@ export default function FinancialStatementsMaster({
                 <span className="font-mono text-[11px] text-slate-600 bg-slate-200/80 px-1.5 py-0.5 rounded font-black">
                   {item.code}
                 </span>
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-indigo-100 text-indigo-800">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-indigo-100 text-indigo-800">
                   L{item.level || 1}
                 </span>
                 <span>{isAr ? item.nameAr : (item.nameEn || item.nameAr)}</span>
@@ -1319,27 +1317,27 @@ export default function FinancialStatementsMaster({
               <span className="font-mono text-xs text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded font-bold">
                 {item.code}
               </span>
-              <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-slate-100 text-slate-600 border border-slate-200">
+              <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-slate-100 text-slate-600 border border-slate-200">
                 L{item.level || 1}
               </span>
               <span className="font-bold text-slate-800">{isAr ? item.nameAr : (item.nameEn || item.nameAr)}</span>
               {isContra && (
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200">
                   {isAr ? '(-) حساب عكسي يخصم' : '(-) Contra / Deduct'}
                 </span>
               )}
               {item.aggregatedChildrenCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
                   {isAr ? `شامل ${item.aggregatedChildrenCount} حساب فرعي` : `Includes ${item.aggregatedChildrenCount} sub-accounts`}
                 </span>
               )}
               {item.txs?.some((t) => t.isIncomeStatementRolled) && (
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                   {isAr ? 'مرحل من قائمة الدخل' : 'Rolled from Income Statement'}
                 </span>
               )}
               {item.txs?.some((t) => t.isPriorRetainedRolled) && (
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
                   {isAr ? 'أرباح مرحلة سابقة' : 'Prior Retained'}
                 </span>
               )}
@@ -1421,231 +1419,247 @@ export default function FinancialStatementsMaster({
         </div>
       </div>
 
-      {/* 2. Compact Advanced Filters & Hierarchy Level Control Bar */}
-      <div className="bg-white rounded-2xl shadow-2xs border border-slate-200 p-3 sm:p-3.5 space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-          {/* Year Selector */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'السنة المالية' : 'Fiscal Year'}
-            </label>
-            <select
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
-              className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            >
-              <option value="2027">2027</option>
-              <option value="2026">2026</option>
-              <option value="2025">2025</option>
-              <option value="2024">2024</option>
-            </select>
-          </div>
+      {/* 2. Collapsible Filters & Hierarchy Level Control Bar */}
+      {(() => {
+        const fsFilterCount = [
+          searchQuery.trim() !== '',
+          selectedYear !== String(currentYear),
+          periodPreset !== 'all',
+          selectedCostCenter !== 'all',
+          selectedSafe !== 'all',
+          displayLevel !== '3',
+          showZeroBalances,
+        ].filter(Boolean).length;
 
-          {/* Period Presets */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'الفترة المحاسبية' : 'Accounting Period'}
-            </label>
-            <select
-              value={periodPreset}
-              onChange={(e) => setPeriodPreset(e.target.value)}
-              className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            >
-              <option value="all">{isAr ? 'كامل السنة المالية' : 'Full Fiscal Year'}</option>
-              <option value="ytd">{isAr ? 'من بداية العام حتى اليوم (YTD)' : 'Year to Date (YTD)'}</option>
-              <option value="q1">{isAr ? 'الربع الأول (Jan - Mar)' : 'Q1 (Jan - Mar)'}</option>
-              <option value="q2">{isAr ? 'الربع الثاني (Apr - Jun)' : 'Q2 (Apr - Jun)'}</option>
-              <option value="q3">{isAr ? 'الربع الثالث (Jul - Sep)' : 'Q3 (Jul - Sep)'}</option>
-              <option value="q4">{isAr ? 'الربع الرابع (Oct - Dec)' : 'Q4 (Oct - Dec)'}</option>
-              <option value="this_month">{isAr ? 'الشهر الحالي' : 'This Month'}</option>
-              <option value="last_month">{isAr ? 'الشهر السابق' : 'Last Month'}</option>
-              <option value="custom">{isAr ? 'تخصيص يدوي للتواريخ' : 'Custom Range'}</option>
-            </select>
-          </div>
+        return (
+          <div className="bg-white rounded-2xl shadow-2xs border border-slate-200 p-3 sm:p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2 font-bold text-slate-600">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-mono">
+                  {selectedYear} · {startDate} → {endDate}
+                </span>
+                {fsFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedYear(String(currentYear));
+                      setPeriodPreset('all');
+                      setSelectedCostCenter('all');
+                      setSelectedSafe('all');
+                      setSearchQuery('');
+                      setDisplayLevel('3');
+                      setShowZeroBalances(false);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold cursor-pointer"
+                  >
+                    {isAr ? 'ضبط' : 'Reset'}
+                  </button>
+                )}
+              </div>
 
-          {/* Start Date */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'من تاريخ' : 'From Date'}
-            </label>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setPeriodPreset('custom');
-              }}
-              className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
-          </div>
-
-          {/* End Date */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'إلى تاريخ' : 'To Date'}
-            </label>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setPeriodPreset('custom');
-              }}
-              className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-mono font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
-          </div>
-
-          {/* COA Hierarchy Display Level Selector */}
-          <div>
-            <label className="block text-[11px] font-extrabold text-indigo-900 mb-1 flex items-center gap-1">
-              <Layers className="w-3 h-3 text-indigo-600" />
-              <span>{isAr ? 'مستوى عرض شجرة الحسابات' : 'COA Display Level'}</span>
-            </label>
-            <select
-              value={displayLevel}
-              onChange={(e) => setDisplayLevel(e.target.value)}
-              className="w-full text-xs bg-indigo-50/70 border border-indigo-200 rounded-xl px-2.5 py-1.5 text-indigo-950 font-black focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
-            >
-              <option value="summary">{isAr ? 'ملخص الأقسام الرئيسية فقط' : 'Section Totals Only'}</option>
-              <option value="2">{isAr ? 'المستوى ٢ — المجموعات العامة (L2)' : 'Level 2 — General Groups'}</option>
-              <option value="3">{isAr ? 'المستوى ٣ — الحسابات المجمعة (L3 افتراضي)' : 'Level 3 — Consolidated Lines'}</option>
-              <option value="4">{isAr ? 'المستوى ٤ — الحسابات التحليلية (L4)' : 'Level 4 — Analytical Sub-Accounts'}</option>
-              <option value="all">{isAr ? 'كافة المستويات التفصيلية (شامل الفروع)' : 'All Levels (Full Tree)'}</option>
-            </select>
-          </div>
-
-          {/* Cost Center Filter */}
-          <div>
-            <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              {isAr ? 'مركز التكلفة' : 'Cost Center'}
-            </label>
-            <select
-              value={selectedCostCenter}
-              onChange={(e) => setSelectedCostCenter(e.target.value)}
-              className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            >
-              <option value="all">{isAr ? 'كافة المراكز' : 'All Cost Centers'}</option>
-              <option value="CC-PROD-01">{isAr ? 'خط الإنتاج 1' : 'Production Line 1'}</option>
-              <option value="CC-PROD-02">{isAr ? 'خط الإنتاج 2' : 'Production Line 2'}</option>
-              <option value="CC-FLEET">{isAr ? 'أسطول النقل' : 'Transport Fleet'}</option>
-              <option value="CC-MAINT">{isAr ? 'ورشة الصيانة' : 'Maintenance Workshop'}</option>
-              <option value="CC-ADMIN">{isAr ? 'إدارة المصنع' : 'Factory Admin'}</option>
-              {customCostCenters.map((cc) => (
-                <option key={cc.id} value={cc.id}>{isAr ? (cc.nameAr || cc.name) : (cc.nameEn || cc.name)}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Secondary Control Row: Search, Safe Filter, Show Zero-Balance Accounts Toggle */}
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
-          <div className="flex items-center gap-2 flex-1 min-w-[220px] max-w-md relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث بكود أو اسم الحساب داخل القائمة...' : 'Search by account code or name...'}
-              className="w-full ps-8 pe-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
-          </div>
-
-          <div className="flex items-center gap-3 flex-wrap">
-            {/* Safe Filter */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-500">{isAr ? 'الخزينة/البنك:' : 'Safe/Bank:'}</span>
-              <select
-                value={selectedSafe}
-                onChange={(e) => setSelectedSafe(e.target.value)}
-                className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-bold focus:outline-none"
-              >
-                <option value="all">{isAr ? 'الكل' : 'All'}</option>
-                {safesList.map((safe) => (
-                  <option key={safe.id} value={safe.id}>
-                    {safe.nameAr || safe.name || safe.id}
-                  </option>
-                ))}
-              </select>
+              <FilterToggleButton
+                isOpen={isFiltersOpen}
+                onClick={() => setIsFiltersOpen((v) => !v)}
+                activeCount={fsFilterCount}
+                isAr={isAr}
+              />
             </div>
 
-            {/* Show Zero-Balance Accounts Toggle */}
-            <label className={`inline-flex items-center gap-2 px-3 py-1 rounded-xl border text-xs font-bold cursor-pointer transition select-none ${
-              showZeroBalances
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-            }`}>
-              <input
-                type="checkbox"
-                checked={showZeroBalances}
-                onChange={(e) => setShowZeroBalances(e.target.checked)}
-                className="hidden"
-              />
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{isAr ? 'إظهار الحسابات الصفرية (فحص هيكل الدليل)' : 'Show Zero-Balance Accounts'}</span>
-            </label>
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-3 animate-in fade-in duration-150">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'السنة المالية' : 'Fiscal Year'}
+                    </label>
+                    <select
+                      value={selectedYear}
+                      onChange={(e) => setSelectedYear(e.target.value)}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-bold focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    >
+                      <option value="2027">2027</option>
+                      <option value="2026">2026</option>
+                      <option value="2025">2025</option>
+                      <option value="2024">2024</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'الفترة المحاسبية' : 'Accounting Period'}
+                    </label>
+                    <select
+                      value={periodPreset}
+                      onChange={(e) => setPeriodPreset(e.target.value)}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-bold focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    >
+                      <option value="all">{isAr ? 'كامل السنة المالية' : 'Full Fiscal Year'}</option>
+                      <option value="ytd">{isAr ? 'من بداية العام حتى اليوم (YTD)' : 'Year to Date (YTD)'}</option>
+                      <option value="q1">{isAr ? 'الربع الأول (Jan - Mar)' : 'Q1 (Jan - Mar)'}</option>
+                      <option value="q2">{isAr ? 'الربع الثاني (Apr - Jun)' : 'Q2 (Apr - Jun)'}</option>
+                      <option value="q3">{isAr ? 'الربع الثالث (Jul - Sep)' : 'Q3 (Jul - Sep)'}</option>
+                      <option value="q4">{isAr ? 'الربع الرابع (Oct - Dec)' : 'Q4 (Oct - Dec)'}</option>
+                      <option value="this_month">{isAr ? 'الشهر الحالي' : 'This Month'}</option>
+                      <option value="last_month">{isAr ? 'الشهر السابق' : 'Last Month'}</option>
+                      <option value="custom">{isAr ? 'تخصيص يدوي للتواريخ' : 'Custom Range'}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'من تاريخ' : 'From Date'}
+                    </label>
+                    <input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => {
+                        setStartDate(e.target.value);
+                        setPeriodPreset('custom');
+                      }}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-mono font-bold focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'إلى تاريخ' : 'To Date'}
+                    </label>
+                    <input
+                      type="date"
+                      value={endDate}
+                      onChange={(e) => {
+                        setEndDate(e.target.value);
+                        setPeriodPreset('custom');
+                      }}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-mono font-bold focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-extrabold text-indigo-900 mb-1 flex items-center gap-1">
+                      <Layers className="w-3 h-3 text-indigo-600" />
+                      <span>{isAr ? 'مستوى عرض شجرة الحسابات' : 'COA Display Level'}</span>
+                    </label>
+                    <select
+                      value={displayLevel}
+                      onChange={(e) => setDisplayLevel(e.target.value)}
+                      className="w-full text-xs bg-indigo-50/70 border border-indigo-200 rounded-xl px-2.5 py-1.5 text-indigo-950 font-black focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                    >
+                      <option value="summary">{isAr ? 'ملخص الأقسام الرئيسية فقط' : 'Section Totals Only'}</option>
+                      <option value="2">{isAr ? 'المستوى ٢ — المجموعات العامة (L2)' : 'Level 2 — General Groups'}</option>
+                      <option value="3">{isAr ? 'المستوى ٣ — الحسابات المجمعة (L3 افتراضي)' : 'Level 3 — Consolidated Lines'}</option>
+                      <option value="4">{isAr ? 'المستوى ٤ — الحسابات التحليلية (L4)' : 'Level 4 — Analytical Sub-Accounts'}</option>
+                      <option value="all">{isAr ? 'كافة المستويات التفصيلية (شامل الفروع)' : 'All Levels (Full Tree)'}</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      {isAr ? 'مركز التكلفة' : 'Cost Center'}
+                    </label>
+                    <select
+                      value={selectedCostCenter}
+                      onChange={(e) => setSelectedCostCenter(e.target.value)}
+                      className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-slate-700 font-semibold focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    >
+                      <option value="all">{isAr ? 'كافة المراكز' : 'All Cost Centers'}</option>
+                      <option value="CC-PROD-01">{isAr ? 'خط الإنتاج 1' : 'Production Line 1'}</option>
+                      <option value="CC-PROD-02">{isAr ? 'خط الإنتاج 2' : 'Production Line 2'}</option>
+                      <option value="CC-FLEET">{isAr ? 'أسطول النقل' : 'Transport Fleet'}</option>
+                      <option value="CC-MAINT">{isAr ? 'ورشة الصيانة' : 'Maintenance Workshop'}</option>
+                      <option value="CC-ADMIN">{isAr ? 'إدارة المصنع' : 'Factory Admin'}</option>
+                      {customCostCenters.map((cc) => (
+                        <option key={cc.id} value={cc.id}>{isAr ? (cc.nameAr || cc.name) : (cc.nameEn || cc.name)}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Secondary Control Row: Search, Safe Filter, Show Zero-Balance Accounts Toggle */}
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                  <div className="flex items-center gap-2 flex-1 min-w-[220px] max-w-md relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={isAr ? 'بحث بكود أو اسم الحساب داخل القائمة...' : 'Search by account code or name...'}
+                      className="w-full ps-8 pe-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-slate-500">{isAr ? 'الخزينة/البنك:' : 'Safe/Bank:'}</span>
+                      <select
+                        value={selectedSafe}
+                        onChange={(e) => setSelectedSafe(e.target.value)}
+                        className="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-slate-700 font-bold focus:outline-none"
+                      >
+                        <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                        {safesList.map((safe) => (
+                          <option key={safe.id} value={safe.id}>
+                            {safe.nameAr || safe.name || safe.id}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <label className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition select-none ${
+                      showZeroBalances
+                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={showZeroBalances}
+                        onChange={(e) => setShowZeroBalances(e.target.checked)}
+                        className="hidden"
+                      />
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'إظهار الحسابات الصفرية (فحص هيكل الدليل)' : 'Show Zero-Balance Accounts'}</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      </div>
+        );
+      })()}
 
-      {/* 3. Sub-tab Navigation Dock */}
-      <div className="bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200 flex items-center gap-1.5 overflow-x-auto">
-        <button
-          type="button"
-          onClick={() => setActiveTab('income_statement')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeTab === 'income_statement'
-              ? 'bg-white text-emerald-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <TrendingUp className={`w-4 h-4 ${activeTab === 'income_statement' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '١. قائمة الدخل (الأرباح والخسائر)' : '1. Income Statement (P&L)'}</span>
-        </button>
+      {/* 3. Browser/Folder-Style Subtab Strip + Merged Workspace Canvas */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'القوائم المالية' : 'Financial Statements Subtabs'}
+          activeId={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            {
+              id: 'income_statement',
+              icon: TrendingUp,
+              label: isAr ? 'قائمة الدخل (الأرباح والخسائر)' : 'Income Statement (P&L)',
+            },
+            {
+              id: 'balance_sheet',
+              icon: Scale,
+              label: isAr ? 'الميزانية العمومية الرأسية (المركز المالي)' : 'Vertical Balance Sheet',
+              dotClass: balanceSheetData.isBalanced ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-amber-500 ring-2 ring-amber-200',
+            },
+            {
+              id: 'cash_flow',
+              icon: ArrowDownUp,
+              label: isAr ? 'قائمة التدفقات النقدية' : 'Statement of Cash Flows',
+            },
+            {
+              id: 'cost_centers',
+              icon: PieChart,
+              label: isAr ? 'أداء مراكز التكلفة' : 'Cost Centers & Segments',
+            },
+          ]}
+        />
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('balance_sheet')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeTab === 'balance_sheet'
-              ? 'bg-white text-emerald-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <Scale className={`w-4 h-4 ${activeTab === 'balance_sheet' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٢. الميزانية العمومية الرأسية (المركز المالي)' : '2. Vertical Balance Sheet'}</span>
-          {balanceSheetData.isBalanced ? (
-            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200" title={isAr ? 'الميزانية متزنة' : 'Balanced'} />
-          ) : (
-            <span className="w-2 h-2 rounded-full bg-amber-500 ring-2 ring-amber-200" title={isAr ? 'ملاحظة اتزان' : 'Equation note'} />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('cash_flow')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeTab === 'cash_flow'
-              ? 'bg-white text-emerald-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <ArrowDownUp className={`w-4 h-4 ${activeTab === 'cash_flow' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٣. قائمة التدفقات النقدية' : '3. Statement of Cash Flows'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('cost_centers')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 ${
-            activeTab === 'cost_centers'
-              ? 'bg-white text-emerald-900 shadow-xs border border-slate-200/80'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
-        >
-          <PieChart className={`w-4 h-4 ${activeTab === 'cost_centers' ? 'text-emerald-600' : 'text-slate-500'}`} />
-          <span>{isAr ? '٤. أداء مراكز التكلفة' : '4. Cost Centers & Segments'}</span>
-        </button>
-      </div>
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4 relative z-10">
 
       {/* ========================================================================= */}
       {/* 4. CONTENT OF SUBTAB 1: INCOME STATEMENT (قائمة الدخل)                     */}
@@ -1662,7 +1676,7 @@ export default function FinancialStatementsMaster({
                 <span className="text-xl sm:text-2xl font-black font-mono text-slate-900">
                   {formatCurrency(incomeStatementData.totalRevenue)}
                 </span>
-                <span className="text-xs text-slate-400 font-bold">EGP</span>
+                <span className="text-xs text-slate-400 font-bold">{isAr ? 'ج.م' : 'EGP'}</span>
               </div>
 
             </div>
@@ -1678,7 +1692,7 @@ export default function FinancialStatementsMaster({
                 <span className="text-xl sm:text-2xl font-black font-mono text-amber-600">
                   {formatCurrency(incomeStatementData.totalCogs)}
                 </span>
-                <span className="text-xs text-slate-400 font-bold">EGP</span>
+                <span className="text-xs text-slate-400 font-bold">{isAr ? 'ج.م' : 'EGP'}</span>
               </div>
 
             </div>
@@ -2539,12 +2553,14 @@ export default function FinancialStatementsMaster({
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       {/* ========================================================================= */}
       {/* 8. DRILLDOWN MODAL (Underlying Posted Vouchers)                            */}
       {/* ========================================================================= */}
       {drilldownModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-4xl w-full my-auto max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between shrink-0">
               <div>

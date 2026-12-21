@@ -72,6 +72,8 @@ export default function DispatchDocumentsHistoryModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={onClose}
     >
@@ -242,7 +244,7 @@ export default function DispatchDocumentsHistoryModal({
                         )}
 
                         {!entry.isLinkedToLiveTrip && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[10.5px] font-black">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-black">
                             <Link2Off className="w-3 h-3" />
                             {isAr ? 'غير مرتبط برحلة حالية' : 'Unlinked Trip'}
                           </span>
@@ -257,17 +259,17 @@ export default function DispatchDocumentsHistoryModal({
 
                       {/* Valid Shipped w/ Undelivered Info Note */}
                       {isValid && entry.reasonCode === 'valid_shipped_with_undelivered' && (
-                        <div className="px-3 py-1.5 rounded-xl bg-emerald-50/90 border border-emerald-200 text-[11.5px] font-bold text-emerald-900">
+                        <div className="px-3 py-1.5 rounded-xl bg-emerald-50/90 border border-emerald-200 text-xs font-bold text-emerald-900">
                           {isAr ? entry.reasonAr : entry.reasonEn}
                         </div>
                       )}
 
                       {/* Legacy Reason Banner (when Legacy) */}
                       {!isValid && (entry.reasonAr || entry.reasonEn) && (
-                        <div className="px-3 py-1.5 rounded-xl bg-rose-50/90 border border-rose-200 text-[11.5px] font-bold text-rose-900 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <div className="px-3 py-1.5 rounded-xl bg-rose-50/90 border border-rose-200 text-xs font-bold text-rose-900 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span>{isAr ? entry.reasonAr : entry.reasonEn}</span>
                           {entry.latestValidDocNumber && (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-mono text-[10.5px] font-black">
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-mono text-[11px] font-black">
                               {isAr ? `البديل الساري: ${entry.latestValidDocNumber}` : `Current Valid: ${entry.latestValidDocNumber}`}
                             </span>
                           )}
@@ -306,7 +308,7 @@ export default function DispatchDocumentsHistoryModal({
                           <strong className="font-mono text-slate-900">{fmtNum(entry.totalLoaded)}</strong>
                           <span>{isAr ? 'كرتونة' : 'ctn'}</span>
                           {entry.totalExtras > 0 && (
-                            <span className="text-[10.5px] font-mono text-teal-700 font-black">
+                            <span className="text-[11px] font-mono text-teal-700 font-black">
                               (+{fmtNum(entry.totalExtras)} {isAr ? 'زيادات' : 'ext'})
                             </span>
                           )}

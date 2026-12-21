@@ -34,8 +34,10 @@ import {
   serializeForBackup,
   hydrateFromBackup,
 } from '../../utils/adminCatalogs';
+import { useNotification } from '../../context/NotificationContext';
 
 export default function DatabaseInspectorHub({ isAr = true }) {
+  const { showAlert, showConfirm } = useNotification();
   const [discoveredCollections, setDiscoveredCollections] = useState([]);
   const [selectedCollection, setSelectedCollection] = useState('');
   const [customCollectionInput, setCustomCollectionInput] = useState('');
@@ -105,7 +107,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
       setTimeout(() => setDbInspectorMsg(''), 4000);
     } catch (err) {
       console.error('Error scanning collections:', err);
-      alert(isAr ? 'حدث خطأ أثناء فحص الجداول.' : 'Error scanning database.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء فحص الجداول.' : 'Error scanning database.', variant: 'error' });
     } finally {
       setIsScanningCollections(false);
     }
@@ -124,7 +126,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
       setCollectionDocs(list);
     } catch (err) {
       console.error('Error fetching collection documents:', err);
-      alert(isAr ? `فشل تحميل مستندات الجدول (${collName})` : `Failed to load docs for ${collName}`);
+      showAlert({ message: isAr ? `فشل تحميل مستندات الجدول (${collName})` : `Failed to load docs for ${collName}`, variant: 'error' });
     } finally {
       setIsLoadingDocs(false);
     }
@@ -160,7 +162,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
 
   const handleOpenCreateDocument = () => {
     if (!selectedCollection) {
-      alert(isAr ? 'يرجى اختيار الجدول أولاً.' : 'Please select a collection first.');
+      showAlert({ message: isAr ? 'يرجى اختيار الجدول أولاً.' : 'Please select a collection first.', variant: 'warning' });
       return;
     }
 
@@ -186,7 +188,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
         try {
           payload = JSON.parse(docJsonString);
         } catch (jsonErr) {
-          alert(isAr ? 'صيغة JSON غير صحيحة.' : 'Invalid JSON format.');
+          showAlert({ message: isAr ? 'صيغة JSON غير صحيحة.' : 'Invalid JSON format.', variant: 'error' });
           setIsSavingDoc(false);
           return;
         }
@@ -215,24 +217,24 @@ export default function DatabaseInspectorHub({ isAr = true }) {
 
       setSelectedDocForEdit(null);
       handleSelectCollection(selectedCollection);
-      alert(isAr ? 'تم حفظ وتحديث المستند في السحابة بنجاح!' : 'Document saved successfully!');
+      showAlert({ message: isAr ? 'تم حفظ وتحديث المستند في السحابة بنجاح!' : 'Document saved successfully!', variant: 'success' });
     } catch (err) {
       console.error('Error saving document:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المستند.' : 'Error saving document.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المستند.' : 'Error saving document.', variant: 'error' });
     } finally {
       setIsSavingDoc(false);
     }
   };
 
   const handleDeleteDocument = async (docId) => {
-    if (!window.confirm(isAr ? `هل أنت متأكد من حذف المستند (${docId}) نهائياً؟` : `Delete document (${docId}) permanently?`)) return;
+    if (!(await showConfirm({ message: isAr ? `هل أنت متأكد من حذف المستند (${docId}) نهائياً؟` : `Delete document (${docId}) permanently?`, variant: 'danger' }))) return;
 
     try {
       await deleteDoc(doc(db, selectedCollection, docId));
       handleSelectCollection(selectedCollection);
     } catch (err) {
       console.error('Error deleting document:', err);
-      alert(isAr ? 'حدث خطأ أثناء حذف المستند.' : 'Error deleting document.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حذف المستند.' : 'Error deleting document.', variant: 'error' });
     }
   };
 
@@ -484,7 +486,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
                                   <GitBranch className="h-3.5 w-3.5 text-indigo-400" />
                                   <span>{rel.collection}</span>
                                 </span>
-                                <span className="text-[9px] font-mono font-extrabold text-indigo-300 bg-indigo-950/90 px-1.5 py-0.2 rounded border border-indigo-500/40">
+                                <span className="text-[10px] font-mono font-extrabold text-indigo-300 bg-indigo-950/90 px-1.5 py-0.2 rounded border border-indigo-500/40">
                                   {rel.type}
                                 </span>
                               </div>
@@ -566,7 +568,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
                                     <GitBranch className="h-3.5 w-3.5 text-emerald-400" />
                                     <span>{rel.collection}</span>
                                   </span>
-                                  <span className="text-[9px] font-mono font-extrabold text-emerald-300 bg-emerald-950/90 px-1.5 py-0.2 rounded border border-emerald-500/40">
+                                  <span className="text-[10px] font-mono font-extrabold text-emerald-300 bg-emerald-950/90 px-1.5 py-0.2 rounded border border-emerald-500/40">
                                     {rel.type}
                                   </span>
                                 </div>
@@ -675,7 +677,7 @@ export default function DatabaseInspectorHub({ isAr = true }) {
       {/* 📝 LIVE DOCUMENT EDITOR & SCHEMA BUILDER MODAL                             */}
       {/* ========================================================================= */}
       {selectedDocForEdit && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-[99999] overflow-y-auto animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-[99999] overflow-y-auto animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
             {/* Header */}
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">

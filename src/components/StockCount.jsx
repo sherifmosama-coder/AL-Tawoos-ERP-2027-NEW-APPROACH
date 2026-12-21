@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
-import { db, functions } from '../firebase';
+import { db, functions, fileToDataUrl } from '../firebase';
 import {
   collection,
   onSnapshot,
@@ -67,7 +69,8 @@ import {
   formatQuantity,
   resolveItemAllowFractions
 } from '../utils/stockResolver';
-import * as XLSX from 'xlsx';
+import { exportSheetsToXlsx, readXlsxBufferToRows } from '../utils/excelWorkbook';
+import { useNotification } from '../context/NotificationContext';
 
 // 5-Priority Hierarchical Sorting Helper: Warehouse -> Category -> Item -> Variant -> Lot
 const sortStockCountLines = (lines = []) => {
@@ -103,6 +106,7 @@ const sortStockCountLines = (lines = []) => {
 };
 
 export default function StockCount({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { companyProfile } = useCompanyProfile();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -340,13 +344,13 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     } = directAdjForm;
 
     if (!warehouseId || !itemId || !variantCode) {
-      alert(isAr ? 'يرجى تحديد المستودع، الخامة، والتنوع.' : 'Please specify warehouse, item, and variation.');
+      showAlert({ message: isAr ? 'يرجى تحديد المستودع، الخامة، والتنوع.' : 'Please specify warehouse, item, and variation.', variant: 'warning' });
       return;
     }
 
     const targetLotNumber = lotMode === 'existing' ? selectedLotNumber : newLotNumber.trim();
     if (!targetLotNumber) {
-      alert(isAr ? 'يرجى تحديد أو إدخال رقم اللوط.' : 'Please specify lot number.');
+      showAlert({ message: isAr ? 'يرجى تحديد أو إدخال رقم اللوط.' : 'Please specify lot number.', variant: 'warning' });
       return;
     }
 
@@ -354,22 +358,22 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     const allowFractions = resolveItemAllowFractions(itemObj);
 
     if (actualSmallQty === '' || actualSmallQty === null || isNaN(Number(actualSmallQty))) {
-      alert(isAr ? 'يرجى إدخال الرصيد الفعلي بعد التسوية.' : 'Please enter actual count.');
+      showAlert({ message: isAr ? 'يرجى إدخال الرصيد الفعلي بعد التسوية.' : 'Please enter actual count.', variant: 'warning' });
       return;
     }
 
     if (!allowFractions && !Number.isInteger(Number(actualSmallQty))) {
-      alert(isAr ? 'هذا البند وحداته غير قابلة للكسور (أعداد صحيحة فقط).' : 'This item does not accept decimal fractions (whole integers only).');
+      showAlert({ message: isAr ? 'هذا البند وحداته غير قابلة للكسور (أعداد صحيحة فقط).' : 'This item does not accept decimal fractions (whole integers only).', variant: 'warning' });
       return;
     }
 
     if (lotMode === 'new' && (unitCost === '' || Number(unitCost) < 0 || isNaN(Number(unitCost)))) {
-      alert(isAr ? 'تكلفة الوحدة إلزامية للوطات الجديدة لحساب تقييم الـ FIFO.' : 'Unit cost is mandatory for new lot valuation.');
+      showAlert({ message: isAr ? 'تكلفة الوحدة إلزامية للوطات الجديدة لحساب تقييم الـ FIFO.' : 'Unit cost is mandatory for new lot valuation.', variant: 'warning' });
       return;
     }
 
     if (!reason.trim()) {
-      alert(isAr ? 'يرجى كتابة سبب / تبرير التسوية المخزنية (إلزامي).' : 'Please enter adjustment reason.');
+      showAlert({ message: isAr ? 'يرجى كتابة سبب / تبرير التسوية المخزنية (إلزامي).' : 'Please enter adjustment reason.', variant: 'warning' });
       return;
     }
 
@@ -378,12 +382,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     const varianceDelta = actualCount - bookCount;
 
     if (varianceDelta === 0 && lotMode === 'existing') {
-      alert(isAr ? 'الرصيد الفعلي مطابق تماماً للرصيد الدفتري الحالي (الفارق = 0).' : 'Actual count equals book balance (Variance = 0).');
+      showAlert({ message: isAr ? 'الرصيد الفعلي مطابق تماماً للرصيد الدفتري الحالي (الفارق = 0).' : 'Actual count equals book balance (Variance = 0).', variant: 'warning' });
       return;
     }
 
     if (lotMode === 'new' && actualCount <= 0) {
-      alert(isAr ? 'كمية اللوط الجديد يجب أن تكون أكبر من الصفر.' : 'New lot quantity must be greater than zero.');
+      showAlert({ message: isAr ? 'كمية اللوط الجديد يجب أن تكون أكبر من الصفر.' : 'New lot quantity must be greater than zero.', variant: 'warning' });
       return;
     }
 
@@ -488,10 +492,10 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       });
 
       setShowDirectAdjModal(false);
-      alert(isAr ? `تمت التسوية المخزنية المباشرة للبند (${variantCode}) ورقم اللوط (${targetLotNumber}) بنجاح!` : `Direct stock adjustment for (${variantCode}) Lot (${targetLotNumber}) posted successfully!`);
+      showAlert({ message: isAr ? `تمت التسوية المخزنية المباشرة للبند (${variantCode}) ورقم اللوط (${targetLotNumber}) بنجاح!` : `Direct stock adjustment for (${variantCode}) Lot (${targetLotNumber}) posted successfully!`, variant: 'success' });
     } catch (err) {
       console.error('Error executing direct adjustment:', err);
-      alert(err.message || (isAr ? 'حدث خطأ أثناء تنفيذ التسوية المباشرة.' : 'Error saving direct adjustment.'));
+      showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء تنفيذ التسوية المباشرة.' : 'Error saving direct adjustment.'), variant: 'error' });
     } finally {
       setIsSavingDirectAdj(false);
     }
@@ -649,7 +653,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   const handleCreateSnapshotSession = async (e) => {
     e.preventDefault();
     if (finalMatchingLots.length === 0) {
-      alert(isAr ? 'لا توجد أصناف أو لوطات مطابقة للنطاق المحدد لبدء الجرد.' : 'No items match the selected scope.');
+      showAlert({ message: isAr ? 'لا توجد أصناف أو لوطات مطابقة للنطاق المحدد لبدء الجرد.' : 'No items match the selected scope.', variant: 'warning' });
       return;
     }
 
@@ -741,7 +745,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       setActiveSession(newSession);
     } catch (err) {
       console.error('Error creating stock count session:', err);
-      alert(isAr ? 'حدث خطأ أثناء بدء دورة الجرد.' : 'Error creating stock count session.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء بدء دورة الجرد.' : 'Error creating stock count session.', variant: 'error' });
     }
   };
 
@@ -749,8 +753,6 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   // 2. EXPORT STANDARDIZED & STYLED MULTI-TAB XLSX WORKBOOK
   // =========================================================================
   const handleExportMultiTabXlsx = async (session) => {
-    const wb = XLSX.utils.book_new();
-
     // Group snapshot lines by warehouse
     const linesByWarehouse = {};
     (session.lines || []).forEach((line) => {
@@ -764,9 +766,27 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       a.localeCompare(b, undefined, { numeric: true })
     );
 
-    sortedWarehouseKeys.forEach((whCode) => {
+    const colWidths = [
+      6,   // #
+      24,  // Category
+      14,  // Item Code
+      28,  // Item Name
+      34,  // Variant & Specs
+      26,  // Lot #
+      14,  // Large Unit
+      13,  // Ratio
+      14,  // Small Unit
+      18,  // Book Large
+      22,  // Book Total Small
+      20,  // Actual Large
+      22,  // Actual Loose Small
+      20,  // Actual Total Small
+      30,  // Notes
+    ];
+
+    const sheets = sortedWarehouseKeys.map((whCode) => {
       const lines = linesByWarehouse[whCode];
-      
+
       // 2. Sort Records within Sheet: Category -> Item -> Variant -> Lot
       const sortedLines = sortStockCountLines(lines);
 
@@ -789,36 +809,16 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         [isAr ? 'ملاحظات لجان الجرد' : 'Auditor Notes']: l.notes || '',
       }));
 
-      const ws = XLSX.utils.json_to_sheet(sheetData);
-
-      // 1. Right-to-Left (RTL) Active View for Clean Arabic Reading
-      ws['!views'] = [{ RTL: isAr }];
-
-      // 2. Formatted Column Widths (Auto-fitted character widths)
-      ws['!cols'] = [
-        { wch: 6 },   // #
-        { wch: 24 },  // Category
-        { wch: 14 },  // Item Code
-        { wch: 28 },  // Item Name
-        { wch: 34 },  // Variant & Specs
-        { wch: 26 },  // Lot #
-        { wch: 14 },  // Large Unit
-        { wch: 13 },  // Ratio
-        { wch: 14 },  // Small Unit
-        { wch: 18 },  // Book Large
-        { wch: 22 },  // Book Total Small
-        { wch: 20 },  // Actual Large
-        { wch: 22 },  // Actual Loose Small
-        { wch: 20 },  // Actual Total Small
-        { wch: 30 },  // Notes
-      ];
-
-      const sheetName = `${whCode}`.substring(0, 30);
-      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      return {
+        name: `${whCode}`.substring(0, 30),
+        rows: sheetData,
+        rtl: isAr,
+        colWidths,
+      };
     });
 
     const fileName = `${session.id}_Physical_Stock_Count.xlsx`;
-    XLSX.writeFile(wb, fileName);
+    await exportSheetsToXlsx({ fileName, sheets });
 
     const newStatus = session.status === 'pending' ? 'in-process' : session.status;
     const exportLog = createAuditLog(
@@ -873,131 +873,120 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   // =========================================================================
   // 3. RE-IMPORT FILLED XLSX WORKBOOK (Robust Fixed Schema Mapping)
   // =========================================================================
-  const handleImportFilledXlsx = (e, session) => {
+  const handleImportFilledXlsx = async (e, session) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      try {
-        const bstr = evt.target.result;
-        const wb = XLSX.read(bstr, { type: 'binary' });
+    try {
+      const buffer = await file.arrayBuffer();
+      const importedRows = await readXlsxBufferToRows(buffer);
 
-        const importedRows = [];
-        wb.SheetNames.forEach((sheetName) => {
-          const ws = wb.Sheets[sheetName];
-          const data = XLSX.utils.sheet_to_json(ws);
-          importedRows.push(...data);
-        });
-
-        if (importedRows.length === 0) {
-          alert(isAr ? 'الملف فارغ أو لا يحتوي على صفوف صالحة.' : 'Empty or invalid spreadsheet.');
-          return;
-        }
-
-        const updatedLines = session.lines.map((line) => {
-          // Match row strictly by Lot Number or Item Code
-          const matchedRow = importedRows.find((row) => {
-            const rowLot =
-              row[isAr ? 'رقم اللوط / التشغيلة' : 'Lot Number'] ||
-              row['رقم اللوط / التشغيلة'] ||
-              row['Lot Number'] ||
-              row['Lot #'] ||
-              row['lotNumber'];
-
-            return rowLot && String(rowLot).trim() === String(line.lotNumber).trim();
-          });
-
-          if (matchedRow) {
-            const actualTotalCol =
-              matchedRow[isAr ? 'إجمالي الفعلي (صغرى)' : 'Actual Total (Small)'] ||
-              matchedRow['إجمالي الفعلي (صغرى)'] ||
-              matchedRow['Actual Total (Small)'] ||
-              matchedRow['Actual Total Found'];
-
-            const actualLargeCol =
-              matchedRow[isAr ? 'الفعلي المخزني (كبرى)' : 'Actual Found (Large)'] ||
-              matchedRow['الفعلي المخزني (كبرى)'] ||
-              matchedRow['Actual Found (Large)'] ||
-              matchedRow['Actual Large Found'];
-
-            const actualRemCol =
-              matchedRow[isAr ? 'الفعلي المتبقي فرط (صغرى)' : 'Actual Loose (Small)'] ||
-              matchedRow['الفعلي المتبقي فرط (صغرى)'] ||
-              matchedRow['Actual Loose (Small)'] ||
-              matchedRow['Actual Small Remaining'];
-
-            const notesCol =
-              matchedRow[isAr ? 'ملاحظات لجان الجرد' : 'Auditor Notes'] ||
-              matchedRow['ملاحظات لجان الجرد'] ||
-              matchedRow['Auditor Notes'] ||
-              matchedRow['Auditor Remarks'] ||
-              '';
-
-            const ratio = Number(line.packagingRatio || 1);
-            let totalActual = null;
-
-            if (actualTotalCol !== undefined && actualTotalCol !== '' && !isNaN(Number(actualTotalCol))) {
-              totalActual = Number(actualTotalCol);
-            } else if ((actualLargeCol !== '' && actualLargeCol !== undefined) || (actualRemCol !== '' && actualRemCol !== undefined)) {
-              totalActual = (Number(actualLargeCol || 0) * ratio) + Number(actualRemCol || 0);
-            }
-
-            if (totalActual !== null) {
-              const prevCount = line.actualSmallQty;
-              const hasChanged = prevCount !== totalActual;
-              const now = new Date();
-              const rowHistoryEntry = hasChanged ? {
-                id: `hist_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-                user: currentUserName,
-                userId: currentUserId,
-                previousCount: prevCount !== null && prevCount !== undefined ? prevCount : null,
-                newCount: totalActual,
-                unit: line.smallUnit,
-                source: 'xlsx_import',
-                timestamp: now.toISOString(),
-                displayDate: now.toISOString().split('T')[0],
-                displayTime: now.toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }),
-              } : null;
-
-              return {
-                ...line,
-                actualLargeQty: actualLargeCol !== undefined && actualLargeCol !== '' ? actualLargeCol : '',
-                actualSmallRemainingQty: actualRemCol !== undefined && actualRemCol !== '' ? actualRemCol : '',
-                actualSmallQty: totalActual,
-                variance: totalActual - Number(line.bookSmallQty || 0),
-                notes: notesCol || line.notes,
-                history: rowHistoryEntry ? [...(line.history || []), rowHistoryEntry] : (line.history || []),
-              };
-            }
-          }
-          return line;
-        });
-
-        const importLog = createAuditLog(
-          'xlsx_imported',
-          `استيراد وتحديث الكميات الفعلية من ملف Excel (${file.name})`,
-          `Imported actual count findings from Excel (${file.name})`,
-          { fileName: file.name, rowsImported: importedRows.length }
-        );
-
-        await setDoc(
-          doc(db, 'stock_counts', session.id),
-          {
-            lines: updatedLines,
-            auditLogs: [...(session.auditLogs || []), importLog],
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-
-        alert(isAr ? 'تم استيراد وتحديث الكميات الفعلية من ملف Excel بنجاح!' : 'Actual counts imported from Excel successfully!');
-      } catch (err) {
-        console.error('Error importing XLSX:', err);
-        alert(isAr ? 'حدث خطأ أثناء قراءة ملف Excel.' : 'Error parsing Excel file.');
+      if (importedRows.length === 0) {
+        showAlert({ message: isAr ? 'الملف فارغ أو لا يحتوي على صفوف صالحة.' : 'Empty or invalid spreadsheet.', variant: 'error' });
+        return;
       }
-    };
-    reader.readAsBinaryString(file);
+
+      const updatedLines = session.lines.map((line) => {
+        // Match row strictly by Lot Number or Item Code
+        const matchedRow = importedRows.find((row) => {
+          const rowLot =
+            row[isAr ? 'رقم اللوط / التشغيلة' : 'Lot Number'] ||
+            row['رقم اللوط / التشغيلة'] ||
+            row['Lot Number'] ||
+            row['Lot #'] ||
+            row['lotNumber'];
+
+          return rowLot && String(rowLot).trim() === String(line.lotNumber).trim();
+        });
+
+        if (matchedRow) {
+          const actualTotalCol =
+            matchedRow[isAr ? 'إجمالي الفعلي (صغرى)' : 'Actual Total (Small)'] ||
+            matchedRow['إجمالي الفعلي (صغرى)'] ||
+            matchedRow['Actual Total (Small)'] ||
+            matchedRow['Actual Total Found'];
+
+          const actualLargeCol =
+            matchedRow[isAr ? 'الفعلي المخزني (كبرى)' : 'Actual Found (Large)'] ||
+            matchedRow['الفعلي المخزني (كبرى)'] ||
+            matchedRow['Actual Found (Large)'] ||
+            matchedRow['Actual Large Found'];
+
+          const actualRemCol =
+            matchedRow[isAr ? 'الفعلي المتبقي فرط (صغرى)' : 'Actual Loose (Small)'] ||
+            matchedRow['الفعلي المتبقي فرط (صغرى)'] ||
+            matchedRow['Actual Loose (Small)'] ||
+            matchedRow['Actual Small Remaining'];
+
+          const notesCol =
+            matchedRow[isAr ? 'ملاحظات لجان الجرد' : 'Auditor Notes'] ||
+            matchedRow['ملاحظات لجان الجرد'] ||
+            matchedRow['Auditor Notes'] ||
+            matchedRow['Auditor Remarks'] ||
+            '';
+
+          const ratio = Number(line.packagingRatio || 1);
+          let totalActual = null;
+
+          if (actualTotalCol !== undefined && actualTotalCol !== '' && !isNaN(Number(actualTotalCol))) {
+            totalActual = Number(actualTotalCol);
+          } else if ((actualLargeCol !== '' && actualLargeCol !== undefined) || (actualRemCol !== '' && actualRemCol !== undefined)) {
+            totalActual = (Number(actualLargeCol || 0) * ratio) + Number(actualRemCol || 0);
+          }
+
+          if (totalActual !== null) {
+            const prevCount = line.actualSmallQty;
+            const hasChanged = prevCount !== totalActual;
+            const now = new Date();
+            const rowHistoryEntry = hasChanged ? {
+              id: `hist_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+              user: currentUserName,
+              userId: currentUserId,
+              previousCount: prevCount !== null && prevCount !== undefined ? prevCount : null,
+              newCount: totalActual,
+              unit: line.smallUnit,
+              source: 'xlsx_import',
+              timestamp: now.toISOString(),
+              displayDate: now.toISOString().split('T')[0],
+              displayTime: now.toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit' }),
+            } : null;
+
+            return {
+              ...line,
+              actualLargeQty: actualLargeCol !== undefined && actualLargeCol !== '' ? actualLargeCol : '',
+              actualSmallRemainingQty: actualRemCol !== undefined && actualRemCol !== '' ? actualRemCol : '',
+              actualSmallQty: totalActual,
+              variance: totalActual - Number(line.bookSmallQty || 0),
+              notes: notesCol || line.notes,
+              history: rowHistoryEntry ? [...(line.history || []), rowHistoryEntry] : (line.history || []),
+            };
+          }
+        }
+        return line;
+      });
+
+      const importLog = createAuditLog(
+        'xlsx_imported',
+        `استيراد وتحديث الكميات الفعلية من ملف Excel (${file.name})`,
+        `Imported actual count findings from Excel (${file.name})`,
+        { fileName: file.name, rowsImported: importedRows.length }
+      );
+
+      await setDoc(
+        doc(db, 'stock_counts', session.id),
+        {
+          lines: updatedLines,
+          auditLogs: [...(session.auditLogs || []), importLog],
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+
+      showAlert({ message: isAr ? 'تم استيراد وتحديث الكميات الفعلية من ملف Excel بنجاح!' : 'Actual counts imported from Excel successfully!', variant: 'success' });
+    } catch (err) {
+      console.error('Error importing XLSX:', err);
+      showAlert({ message: isAr ? 'حدث خطأ أثناء قراءة ملف Excel.' : 'Error parsing Excel file.', variant: 'error' });
+    }
   };
 
   // ==========================================
@@ -1009,23 +998,28 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
     const newAttachments = [];
     for (const file of files) {
-      const reader = new FileReader();
-      const fileDataPromise = new Promise((resolve) => {
-        reader.onload = () => resolve(reader.result);
-        reader.readAsDataURL(file);
-      });
-
-      const base64Data = await fileDataPromise;
-      newAttachments.push({
-        id: `att_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-        name: file.name,
-        type: file.type.includes('pdf') ? 'pdf' : 'image',
-        size: `${(file.size / 1024).toFixed(1)} KB`,
-        data: base64Data,
-        uploadedBy: currentUserName,
-        uploadedAt: new Date().toISOString(),
-      });
+      try {
+        const res = await fileToDataUrl(file);
+        if (!res?.url) continue;
+        newAttachments.push({
+          id: `att_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+          name: res.name || file.name,
+          type: String(res.type || file.type || '').includes('pdf') ? 'pdf' : 'image',
+          size: res.size || `${(file.size / 1024).toFixed(1)} KB`,
+          data: res.url,
+          uploadedBy: currentUserName,
+          uploadedAt: res.uploadedAt || new Date().toISOString(),
+        });
+      } catch (err) {
+        console.error('Error processing stock count attachment:', err);
+        showAlert({
+          title: isAr ? 'تعذر إرفاق الملف' : 'Attachment Failed',
+          message: err?.message || (isAr ? 'حدث خطأ أثناء معالجة الملف.' : 'Failed to process file.'),
+          variant: 'error',
+        });
+      }
     }
+    if (newAttachments.length === 0) return;
 
     try {
       const updatedList = [...(session.attachments || []), ...newAttachments];
@@ -1047,12 +1041,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       );
     } catch (err) {
       console.error('Error saving attachments:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المرفقات.' : 'Error uploading attachments.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المرفقات.' : 'Error uploading attachments.', variant: 'error' });
     }
   };
 
   const handleDeleteAttachment = async (attId, session) => {
-    if (!window.confirm(isAr ? 'حذف هذا المرفق نهائياً؟' : 'Delete this attachment?')) return;
+    if (!(await showConfirm({ message: isAr ? 'حذف هذا المرفق نهائياً؟' : 'Delete this attachment?', variant: 'danger' }))) return;
     const targetAtt = (session.attachments || []).find((a) => a.id !== attId);
     const deleteLog = createAuditLog(
       'attachment_deleted',
@@ -1100,12 +1094,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     }
 
     if (totalActual === null || totalActual === '' || isNaN(Number(totalActual))) {
-      alert(isAr ? 'يرجى إدخال الكمية الفعلية المحصورة.' : 'Please enter the actual counted quantity.');
+      showAlert({ message: isAr ? 'يرجى إدخال الكمية الفعلية المحصورة.' : 'Please enter the actual counted quantity.', variant: 'warning' });
       return;
     }
 
     if (!allowFractions && !Number.isInteger(Number(totalActual))) {
-      alert(isAr ? 'هذا البند وحداته غير قابلة للكسور (أعداد صحيحة فقط).' : 'This item does not accept decimal fractions (whole integers only).');
+      showAlert({ message: isAr ? 'هذا البند وحداته غير قابلة للكسور (أعداد صحيحة فقط).' : 'This item does not accept decimal fractions (whole integers only).', variant: 'warning' });
       return;
     }
 
@@ -1166,18 +1160,16 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       setShowEditLineModal(null);
     } catch (err) {
       console.error('Error updating line count:', err);
-      alert(isAr ? 'حدث خطأ أثناء تحديث الكميات.' : 'Error updating quantities.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تحديث الكميات.' : 'Error updating quantities.', variant: 'error' });
     }
   };
 
   const handleSubmitFindings = async (session) => {
     const uncountedCount = (session.lines || []).filter((l) => l.actualSmallQty === null || l.actualSmallQty === undefined).length;
     if (uncountedCount > 0) {
-      if (!window.confirm(
-        isAr
+      if (!(await showConfirm({ message: isAr
           ? `يوجد (${uncountedCount}) بند لم يتم إدخال نتائج جرده بعد. هل تريد تسليم الجرد الآن؟`
-          : `There are ${uncountedCount} uncounted items. Submit findings anyway?`
-      )) return;
+          : `There are ${uncountedCount} uncounted items. Submit findings anyway?`, variant: 'warning' }))) return;
     }
 
     const submitLog = createAuditLog(
@@ -1196,10 +1188,10 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         },
         { merge: true }
       );
-      alert(isAr ? 'تم تسليم نتائج الجرد بنجاح! بانتظار مراجعة واعتماد المسؤول العام.' : 'Findings submitted for Admin Review.');
+      showAlert({ message: isAr ? 'تم تسليم نتائج الجرد بنجاح! بانتظار مراجعة واعتماد المسؤول العام.' : 'Findings submitted for Admin Review.', variant: 'success' });
     } catch (err) {
       console.error('Error submitting findings:', err);
-      alert(isAr ? 'حدث خطأ أثناء تسليم الجرد.' : 'Error submitting findings.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تسليم الجرد.' : 'Error submitting findings.', variant: 'error' });
     }
   };
 
@@ -1208,12 +1200,12 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
   // ==========================================
   const handleApproveReconciliationLines = async (session, indicesToApprove) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'اعتماد التسويات المخزنية مقصور حصراً على المسؤول العام.' : 'Reconciliation approval is strictly restricted to General Admin.');
+      showAlert({ message: isAr ? 'اعتماد التسويات المخزنية مقصور حصراً على المسؤول العام.' : 'Reconciliation approval is strictly restricted to General Admin.', variant: 'warning' });
       return;
     }
 
     if (indicesToApprove.length === 0) {
-      alert(isAr ? 'يرجى تحديد بند واحد على الأقل للاعتماد.' : 'Please select lines to approve.');
+      showAlert({ message: isAr ? 'يرجى تحديد بند واحد على الأقل للاعتماد.' : 'Please select lines to approve.', variant: 'warning' });
       return;
     }
 
@@ -1227,10 +1219,10 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       });
 
       setSelectedLineIndices([]);
-      alert(isAr ? `تم اعتماد وتسوية (${indicesToApprove.length}) بند بنجاح وتحديث أرصدة المخازن فورياً!` : `Approved (${indicesToApprove.length}) reconciliation lines successfully!`);
+      showAlert({ message: isAr ? `تم اعتماد وتسوية (${indicesToApprove.length}) بند بنجاح وتحديث أرصدة المخازن فورياً!` : `Approved (${indicesToApprove.length}) reconciliation lines successfully!`, variant: 'success' });
     } catch (err) {
       console.error('Error approving reconciliation:', err);
-      alert(isAr ? 'حدث خطأ أثناء اعتماد التسوية.' : 'Error approving reconciliation.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء اعتماد التسوية.' : 'Error approving reconciliation.', variant: 'error' });
     } finally {
       setIsProcessingApproval(false);
     }
@@ -1435,32 +1427,32 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                       {/* Actions */}
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setShowSessionAuditModal(sess)}
-                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition cursor-pointer"
-                            title={isAr ? 'سجل تدقيق دورة الجرد' : 'Session Audit Trail'}
-                          >
-                            <History className="h-4 w-4 text-indigo-600" />
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setActiveSession(sess)}
-                            className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-bold text-xs transition cursor-pointer flex items-center gap-1"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            <span>{isAr ? 'فتح الجرد' : 'Open'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleExportMultiTabXlsx(sess)}
-                            className="p-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl transition cursor-pointer"
-                            title={isAr ? 'تصدير شيت Excel' : 'Download XLSX'}
-                          >
-                            <FileSpreadsheet className="h-4 w-4" />
-                          </button>
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'open',
+                                label: isAr ? 'فتح الجرد' : 'Open Session',
+                                icon: Eye,
+                                tone: 'primary',
+                                onClick: () => setActiveSession(sess),
+                              },
+                              {
+                                key: 'audit',
+                                label: isAr ? 'سجل تدقيق دورة الجرد' : 'Session Audit Trail',
+                                icon: History,
+                                tone: 'info',
+                                onClick: () => setShowSessionAuditModal(sess),
+                              },
+                              {
+                                key: 'export',
+                                label: isAr ? 'تصدير شيت Excel' : 'Download XLSX',
+                                icon: FileSpreadsheet,
+                                tone: 'success',
+                                onClick: () => handleExportMultiTabXlsx(sess),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -1771,7 +1763,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                                 >
                                   {(line.variance * (line.unitCost || 0)).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </span>
-                                <span className="text-[9px] text-slate-400 font-normal">EGP</span>
+                                <span className="text-[10px] text-slate-400 font-normal">EGP</span>
                               </>
                             )}
                           </td>
@@ -1785,7 +1777,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                                 <CheckCircle2 className="h-3.5 w-3.5" />
                                 <span>{isAr ? 'تمت التسوية' : 'Reconciled'}</span>
                               </span>
-                              <span className="text-[9px] text-slate-400 block font-mono mt-0.5">{line.approvedBy}</span>
+                              <span className="text-[10px] text-slate-400 block font-mono mt-0.5">{line.approvedBy}</span>
                             </div>
                           ) : isUncounted ? (
                             <span className="text-slate-400 text-xs">{isAr ? 'قيد الحصر' : 'Pending Count'}</span>
@@ -1853,7 +1845,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
       {/* 🚀 SMART SEQUENTIAL CASCADING SCOPE MODAL (MULTI-SELECT AT ALL LEVELS)  */}
       {/* ========================================================================= */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
           <div className="bg-white rounded-3xl max-w-3xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -2227,7 +2219,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* EDIT FOUND LINE COUNT MODAL */}
       {showEditLineModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
@@ -2375,7 +2367,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* ATTACHMENT MANAGER MODAL (Images & PDFs) */}
       {showAttachmentModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
@@ -2392,20 +2384,20 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
               </button>
             </div>
 
-            <label className="p-4 border-2 border-dashed border-indigo-200 hover:border-indigo-400 rounded-2xl bg-indigo-50/40 flex flex-col items-center justify-center gap-1 cursor-pointer transition">
-              <UploadCloud className="h-6 w-6 text-indigo-600" />
-              <span className="text-xs font-bold text-indigo-900">
-                {isAr ? 'انقر لرفع صور أوراق الجرد الموقعة أو ملفات PDF' : 'Upload signed physical count sheets (Images/PDFs)'}
-              </span>
-              <span className="text-[10px] text-slate-400">JPG, PNG, PDF</span>
-              <input
-                type="file"
+            <div className="p-4 border-2 border-dashed border-indigo-200 rounded-2xl bg-indigo-50/40 flex flex-col items-center justify-center gap-2 text-center">
+              <SplitUploadQrButton
+                isAr={isAr}
+                variant="primary"
                 multiple
                 accept="image/*,application/pdf"
-                onChange={(e) => handleUploadAttachment(e, showAttachmentModal)}
-                className="sr-only"
+                label={isAr ? 'رفع صور أوراق الجرد / PDF' : 'Upload Count Sheets / PDF'}
+                sessionLabel={isAr ? 'أوراق الجرد الموقعة' : 'Signed Stock Count Sheets'}
+                currentUser={currentUser}
+                onFilesSelect={(files) => handleUploadAttachment({ target: { files, value: '' } }, showAttachmentModal)}
+                className="min-w-[230px]"
               />
-            </label>
+              <span className="text-[10px] text-slate-400">JPG, PNG, PDF</span>
+            </div>
 
             <div className="space-y-2 max-h-60 overflow-y-auto text-xs">
               {showAttachmentModal.attachments?.length === 0 ? (
@@ -2460,7 +2452,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* PRINTABLE OFFICIAL STOCK COUNT SHEET MODAL */}
       {printSessionData && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-4xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center border-b border-slate-200 pb-3 print:hidden">
               <div className="flex items-center gap-2">
@@ -2564,7 +2556,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* SESSION AUDIT TRAIL MODAL */}
       {showSessionAuditModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[88vh] flex flex-col justify-between overflow-hidden">
             {/* Modal Header */}
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
@@ -2654,7 +2646,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
       {/* ROW-LEVEL AUDIT TRAIL MODAL (PER SINGLE ITEM / LOT) */}
       {showLineHistoryModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[9999] animate-in fade-in">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[85vh] flex flex-col justify-between overflow-hidden">
             {/* Modal Header */}
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
@@ -2838,7 +2830,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         const financialImpact = varianceDelta * finalCost;
 
         return (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-[9999] overflow-y-auto animate-in fade-in duration-150">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-[9999] overflow-y-auto animate-in fade-in duration-150">
             <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 my-auto max-h-[92vh] overflow-y-auto">
               {/* Header */}
               <div className="flex justify-between items-center border-b border-slate-100 pb-3">
@@ -3104,7 +3096,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <div>
-                          <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                          <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                             {isAr ? 'تشغيلة المورد (اختياري):' : 'Supplier Batch #:'}
                           </label>
                           <input
@@ -3117,7 +3109,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         </div>
 
                         <div>
-                          <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                          <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                             {isAr ? 'تاريخ الإنتاج:' : 'Production Date:'}
                           </label>
                           <input
@@ -3129,7 +3121,7 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
                         </div>
 
                         <div>
-                          <label className="block text-[9px] font-bold text-slate-500 mb-0.5">
+                          <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
                             {isAr ? 'تاريخ الصلاحية:' : 'Expiry Date:'}
                           </label>
                           <input

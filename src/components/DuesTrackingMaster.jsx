@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { getScopedHashParams, syncTabHashParams } from '../utils/urlRouting';
 import {
   collection,
   doc,
@@ -37,16 +38,34 @@ import {
   Sparkles,
   History,
   Info,
-  ChevronDown,
-  Lock
+  Lock,
+  ArrowRightLeft,
+  Vault,
+  ChevronUp,
+  ChevronDown
 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
+import AdaptiveSelect from './banks/AdaptiveSelect';
+import FilterToggleButton from './FilterToggleButton';
 import WhtNotePrintSlip from './WhtNotePrintSlip';
+import SupplierPaymentPrintSlip from './SupplierPaymentPrintSlip';
+import AttachmentViewerModal from './AttachmentViewerModal';
+import { partitionRecordAttachments } from '../utils/printedReceiptArchiveHelpers';
+import FolderTabs from './FolderTabs';
 import CashVoucherModal from './CashVoucherModal';
 import ClientReceivablesSubTab from './ClientReceivablesSubTab';
+import SupplierPaymentsAllocationModal from './SupplierPaymentsAllocationModal';
 import PeacockLoader from './PeacockLoader';
+import RowActionMenu from './RowActionMenu';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { RowCommentButton, useRecordComments } from './comments';
 import { useNotification } from '../context/NotificationContext';
+import { sortBankAccountsCurrentNonCpsFirst } from '../utils/bankEngine';
+import { round2 } from '../utils/numberUtils';
+import {
+  computeSupplierPaymentPools,
+  buildSupplierPaymentsFeed,
+} from '../utils/duesSyncHelpers';
 
 // Helper: Calculate Due Date from Source Date, Base Date Rule, and Grace Days
 const computeDueDate = (sourceDateStr, baseDateType, graceDays) => {
@@ -69,8 +88,6 @@ const computeDueDate = (sourceDateStr, baseDateType, graceDays) => {
   return `${yyyy}-${mm}-${dd}`;
 };
 
-const round2 = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
-
 export default function DuesTrackingMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
@@ -87,8 +104,51 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     ? (currentUser?.nameAr || currentUser?.name || 'المسؤول المالي')
     : (currentUser?.name || currentUser?.nameAr || 'Finance Officer');
 
-  // Active Subtab: 'suppliers' | 'clients'
-  const [activeSubTab, setActiveSubTab] = useState('suppliers');
+  // Active Subtab: 'suppliers' | 'clients' & Level-2 View Mode ('subSubTab')
+  const VALID_SUPPLIER_VIEWS = new Set(['tranches', 'all_payments']);
+  const VALID_CLIENT_VIEWS = new Set(['invoices', 'clients_forecast', 'all_receipts']);
+
+  const [activeSubTab, setActiveSubTab] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    if (pre?.subTab === 'clients' || pre?.subTab === 'suppliers') return pre.subTab;
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const hashSub = hp.get('subTab');
+    if (hashSub === 'clients' || hashSub === 'suppliers') return hashSub;
+    const hashSubSub = hp.get('subSubTab') || hp.get('view') || '';
+    return VALID_CLIENT_VIEWS.has(hashSubSub) ? 'clients' : 'suppliers';
+  });
+
+  const [supplierViewMode, setSupplierViewMode] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    const preSubSub = pre?.subSubTab || '';
+    if (VALID_SUPPLIER_VIEWS.has(preSubSub)) return preSubSub;
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const hashSubSub = hp.get('subSubTab') || hp.get('view') || '';
+    return VALID_SUPPLIER_VIEWS.has(hashSubSub) ? hashSubSub : 'tranches';
+  });
+
+  const [clientViewMode, setClientViewMode] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    const preSubSub = pre?.subSubTab || '';
+    if (VALID_CLIENT_VIEWS.has(preSubSub)) return preSubSub;
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const hashSubSub = hp.get('subSubTab') || hp.get('view') || '';
+    return VALID_CLIENT_VIEWS.has(hashSubSub) ? hashSubSub : 'invoices';
+  });
+
+  useEffect(() => {
+    const activeSubSub = activeSubTab === 'clients' ? clientViewMode : supplierViewMode;
+    syncTabHashParams(['dues_tracking', 'dues'], 'finance', (params) => {
+      params.set('subTab', activeSubTab);
+      params.set('subSubTab', activeSubSub);
+      params.delete('view');
+    });
+  }, [activeSubTab, supplierViewMode, clientViewMode]);
+
+  const [focusedClientTarget, setFocusedClientTarget] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    return pre?.clientId ? { clientId: pre.clientId, ts: Date.now() } : null;
+  });
 
   // Live Firestore Data
   const [suppliers, setSuppliers] = useState([]);
@@ -96,19 +156,37 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   const [goodsReceipts, setGoodsReceipts] = useState([]);
   const [cashSafes, setCashSafes] = useState([]);
   const [bankAccounts, setBankAccounts] = useState([]);
+  const [bankConfig, setBankConfig] = useState(null);
+  const [bankTransactions, setBankTransactions] = useState([]);
+  const [cashTransactions, setCashTransactions] = useState([]);
   const [settlementsMap, setSettlementsMap] = useState({});
   const [paymentBatches, setPaymentBatches] = useState([]);
   const [whtNotesMap, setWhtNotesMap] = useState({});
   const [loading, setLoading] = useState(true);
+  const [onlyUnlinkedFeed, setOnlyUnlinkedFeed] = useState(false);
+  const [cancellingPreparedId, setCancellingPreparedId] = useState('');
+  const [isAllocModalOpen, setIsAllocModalOpen] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    return Boolean(pre?.subTab === 'suppliers' && pre?.openAllocModal);
+  });
+  const [allocInitialSupplierId, setAllocInitialSupplierId] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    return pre?.supplierId || '';
+  });
 
   // Filters State
-  const [selectedSupplierFilter, setSelectedSupplierFilter] = useState('');
+  const [selectedSupplierFilter, setSelectedSupplierFilter] = useState(() => {
+    const pre = window.__appFocusDuesTracking;
+    return pre?.subTab === 'suppliers' && pre?.supplierId ? pre.supplierId : '';
+  });
   const [docTypeFilter, setDocTypeFilter] = useState('all'); // 'all' | 'receipt' | 'return' | 'po_advance'
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'open' | 'overdue' | 'partially_closed' | 'closed'
   const [taxFilter, setTaxFilter] = useState('all'); // 'all' | 'taxable_wht' | 'non_taxable'
   const [dueDateFrom, setDueDateFrom] = useState('');
   const [dueDateTo, setDueDateTo] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [showFiltersDrawer, setShowFiltersDrawer] = useState(false);
+  const [showPreparedDrawer, setShowPreparedDrawer] = useState(false);
 
   // Table Row Multi-Select Checkboxes
   const [checkedRowIds, setCheckedRowIds] = useState([]);
@@ -125,6 +203,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
   const [sourceSafeId, setSourceSafeId] = useState('');
   const [sourceBankId, setSourceBankId] = useState('');
   const [transferRefNumber, setTransferRefNumber] = useState('');
+  const [chequeBookId, setChequeBookId] = useState('');
   const [chequeNumber, setChequeNumber] = useState('');
   const [chequeDueDate, setChequeDueDate] = useState('');
   const [paymentNotes, setPaymentNotes] = useState('');
@@ -142,6 +221,22 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
   // WHT Certificate Print Modal State
   const [activeWhtSlip, setActiveWhtSlip] = useState(null);
+
+  // Supplier Payment Acknowledgment Printout & Preview State
+  const [activePaymentSlip, setActivePaymentSlip] = useState(null);
+  const [previewAttachmentState, setPreviewAttachmentState] = useState({ att: null, recordAttachments: [] });
+  const [pendingPrintRequest, setPendingPrintRequest] = useState(() => {
+    const pre = typeof window !== 'undefined' ? window.__appFocusDuesTracking : null;
+    if (pre?.printVoucher) {
+      const req = { id: pre.printVoucher, src: pre.printSrc || '' };
+      delete pre.printVoucher;
+      delete pre.printSrc;
+      return req;
+    }
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const pv = hp.get('printVoucher');
+    return pv ? { id: pv, src: hp.get('printSrc') || '' } : null;
+  });
 
   // Payment History Drawer/Modal for a specific Tranche
   const [historyModalTranche, setHistoryModalTranche] = useState(null);
@@ -166,9 +261,23 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       setCashSafes(list);
     });
 
-    const unsubBanks = onSnapshot(collection(db, 'bank_accounts'), (snap) => {
-      const list = snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((b) => b.status !== 'inactive');
-      setBankAccounts(list);
+    const unsubBanks = onSnapshot(collection(db, 'corporate_banks'), (snap) => {
+      const list = snap.docs
+        .map((d) => ({ ...d.data(), id: d.id }))
+        .filter((b) => !b.isDeleted && b.isActive !== false && b.status !== 'inactive');
+      setBankAccounts(sortBankAccountsCurrentNonCpsFirst(list));
+    });
+
+    const unsubBankConfig = onSnapshot(doc(db, 'system_config', 'bank_configuration'), (snap) => {
+      setBankConfig(snap.exists() ? snap.data() : null);
+    });
+
+    const unsubBankTxs = onSnapshot(collection(db, 'bank_transactions'), (snap) => {
+      setBankTransactions(snap.docs.map((d) => ({ ...d.data(), id: d.id })).filter((t) => !t.isDeleted));
+    });
+
+    const unsubCashTxs = onSnapshot(collection(db, 'cash_transactions'), (snap) => {
+      setCashTransactions(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
     });
 
     const unsubSettlements = onSnapshot(collection(db, 'dues_settlements'), (snap) => {
@@ -193,12 +302,49 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       setWhtNotesMap(map);
     });
 
+    const handleFocusEvent = (evt) => {
+      const d = evt?.detail || {};
+      if (d.subTab === 'clients' || d.subTab === 'suppliers') {
+        setActiveSubTab(d.subTab);
+      }
+      if (d.subSubTab) {
+        if (VALID_CLIENT_VIEWS.has(d.subSubTab)) {
+          setActiveSubTab('clients');
+          setClientViewMode(d.subSubTab);
+        } else if (VALID_SUPPLIER_VIEWS.has(d.subSubTab)) {
+          setActiveSubTab('suppliers');
+          setSupplierViewMode(d.subSubTab);
+        }
+      }
+      if (d.clientId) {
+        setActiveSubTab('clients');
+        setFocusedClientTarget({ clientId: d.clientId, ts: Date.now() });
+      }
+      if (d.supplierId) {
+        setActiveSubTab('suppliers');
+        setSelectedSupplierFilter(d.supplierId);
+        if (d.openAllocModal) {
+          setAllocInitialSupplierId(d.supplierId);
+          setIsAllocModalOpen(true);
+        }
+      }
+      if (d.printVoucher) {
+        setActiveSubTab('suppliers');
+        setPendingPrintRequest({ id: d.printVoucher, src: d.printSrc || '' });
+      }
+    };
+    window.addEventListener('app_focus_dues_tracking', handleFocusEvent);
+
     return () => {
+      window.removeEventListener('app_focus_dues_tracking', handleFocusEvent);
       unsubSuppliers();
       unsubPos();
       unsubGrns();
       unsubSafes();
       unsubBanks();
+      unsubBankConfig();
+      unsubBankTxs();
+      unsubCashTxs();
       unsubSettlements();
       unsubBatches();
       unsubWht();
@@ -212,6 +358,147 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     });
     return map;
   }, [suppliers]);
+
+  // Deep-link auto-open for Supplier Payment Voucher Printout (from Mobile QR Scan)
+  useEffect(() => {
+    if (!pendingPrintRequest?.id) return undefined;
+    const targetId = String(pendingPrintRequest.id).trim();
+    const src = String(pendingPrintRequest.src || '').trim();
+
+    const openWithBankTx = (bTx, linkedBatch = null) => {
+      setActiveSubTab('suppliers');
+      setActivePaymentSlip({
+        voucherTarget: {
+          sourceType: 'bank_tx',
+          sourceId: bTx.id,
+          bankTxId: bTx.id,
+          duesBatchId: bTx.duesBatchId || linkedBatch?.id || '',
+          channel: String(bTx.tranxType || '').includes('cheque')
+            ? 'bank_cheque'
+            : 'bank_transfer',
+          tranxType: bTx.tranxType || '',
+          amount: Math.max(Number(bTx.credit) || 0, Number(bTx.debit) || 0),
+          currency: bTx.currency || 'EGP',
+          paymentDate: bTx.postingDate || '',
+          dueDate: bTx.chequeDueDate || bTx.expectedValueDate || '',
+          refNumber: bTx.chequeSerial || bTx.refNumber || '',
+          accountLabel: bTx.bankAccountNameAr || bTx.bankAccountId || '',
+          supplierId: bTx.partnerId || '',
+          supplierName: bTx.partnerName || '',
+          notes: bTx.description || '',
+          attachments: bTx.attachments || [],
+          allocatedItems: bTx.duesItems || linkedBatch?.allocatedItems || [],
+        },
+        supplier: suppliersById[bTx.partnerId] || null,
+      });
+      setPendingPrintRequest(null);
+    };
+
+    const openWithCashTx = (cTx, linkedBatch = null) => {
+      setActiveSubTab('suppliers');
+      setActivePaymentSlip({
+        voucherTarget: {
+          sourceType: 'cash_voucher',
+          sourceId: cTx.id,
+          bankTxId: '',
+          cashTxId: cTx.id,
+          duesBatchId: cTx.duesBatchId || linkedBatch?.id || '',
+          channel: 'cash_voucher',
+          amount: Number(cTx.amount || 0),
+          currency: cTx.currency || 'EGP',
+          paymentDate: cTx.date || '',
+          dueDate: '',
+          refNumber: cTx.refNumber || cTx.id || '',
+          accountLabel: cTx.safeName || '',
+          supplierId: cTx.partnerId || '',
+          supplierName: cTx.partnerName || '',
+          notes: cTx.notes || cTx.description || '',
+          attachments: cTx.attachments || [],
+          allocatedItems: linkedBatch?.allocatedItems || [],
+        },
+        supplier: suppliersById[cTx.partnerId] || null,
+      });
+      setPendingPrintRequest(null);
+    };
+
+    const openWithBatch = (b) => {
+      setActiveSubTab('suppliers');
+      setActivePaymentSlip({
+        voucherTarget: {
+          sourceType: b.linkedBankTxId ? 'bank_tx' : b.linkedCashTxId ? 'cash_voucher' : 'dues_batch',
+          sourceId: b.linkedBankTxId || b.linkedCashTxId || b.id,
+          bankTxId: b.linkedBankTxId || '',
+          cashTxId: b.linkedCashTxId || '',
+          duesBatchId: b.id,
+          channel:
+            b.paymentMethod === 'cheque'
+              ? 'bank_cheque'
+              : b.paymentMethod === 'cash'
+              ? 'cash_voucher'
+              : 'bank_transfer',
+          amount: Number(b.netReleaseAmount || 0),
+          paymentDate: b.paymentDate || '',
+          dueDate: b.chequeDueDate || '',
+          refNumber: b.chequeNumber || b.transferRefNumber || '',
+          accountLabel: b.sourceLabel || '',
+          supplierId: b.supplierId || '',
+          supplierName: b.supplierName || '',
+          notes: b.notes || '',
+          allocatedItems: b.allocatedItems || [],
+        },
+        supplier: suppliersById[b.supplierId] || null,
+      });
+      setPendingPrintRequest(null);
+    };
+
+    const matchedBank = bankTransactions.find((t) => t.id === targetId);
+    const matchedCash = cashTransactions.find((c) => c.id === targetId);
+    const matchedBatch = paymentBatches.find(
+      (b) => b.id === targetId || b.linkedBankTxId === targetId || b.linkedCashTxId === targetId
+    );
+
+    if (src === 'bank_tx' && matchedBank) {
+      openWithBankTx(matchedBank, matchedBatch || null);
+      return undefined;
+    }
+    if ((src === 'cash_voucher' || src === 'cash_tx') && matchedCash) {
+      openWithCashTx(matchedCash, matchedBatch || null);
+      return undefined;
+    }
+    if (matchedBank) {
+      openWithBankTx(matchedBank, matchedBatch || null);
+      return undefined;
+    }
+    if (matchedCash) {
+      openWithCashTx(matchedCash, matchedBatch || null);
+      return undefined;
+    }
+    if (matchedBatch) {
+      openWithBatch(matchedBatch);
+      return undefined;
+    }
+
+    if (loading) return undefined;
+    const timer = setTimeout(() => {
+      const inferredBankId = src === 'bank_tx' || targetId.startsWith('BNK-') ? targetId : '';
+      const inferredCashId = src === 'cash_voucher' || src === 'cash_tx' || targetId.startsWith('CSH-') || targetId.startsWith('VCH-') ? targetId : '';
+      const inferredBatchId = !inferredBankId && !inferredCashId ? targetId : '';
+      setActiveSubTab('suppliers');
+      setActivePaymentSlip({
+        voucherTarget: {
+          sourceType: src || (inferredBankId ? 'bank_tx' : inferredCashId ? 'cash_voucher' : 'dues_batch'),
+          sourceId: targetId,
+          bankTxId: inferredBankId,
+          cashTxId: inferredCashId,
+          duesBatchId: inferredBatchId,
+          channel: inferredCashId ? 'cash_voucher' : 'bank_transfer',
+        },
+        supplier: null,
+      });
+      setPendingPrintRequest(null);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [pendingPrintRequest, bankTransactions, cashTransactions, paymentBatches, suppliersById, loading]);
 
   // Core Tranche Allocation & Anti-Repayment Engine
   const allDuesRecords = useMemo(() => {
@@ -425,7 +712,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         allocatedSoFar = round2(allocatedSoFar + rawTrancheAmount);
 
         const trancheId = `${grn.id}-T${idx + 1}`;
-        const dueDate = computeDueDate(sourceDate, tranche.baseDate, tranche.days);
+        const explicitObDue =
+          grn.isOpeningBalance && (grn.explicitDueDate || grn.dueDate)
+            ? String(grn.explicitDueDate || grn.dueDate).slice(0, 10)
+            : '';
+        const dueDate = explicitObDue || computeDueDate(sourceDate, tranche.baseDate, tranche.days);
         const settlement = settlementsMap[trancheId];
         const directPaidAmount = round2(settlement?.paidAmount || 0);
 
@@ -464,7 +755,8 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         records.push({
           id: trancheId,
           docId: grn.id,
-          docType: isReturn ? 'return' : 'receipt',
+          docType: isReturn ? 'return' : grn.docType === 'opening_balance_bill' ? 'opening_balance_bill' : 'receipt',
+          isOpeningBalance: Boolean(grn.isOpeningBalance),
           isAdHocUnpaidPo: false,
           poId: grn.poId || '',
           supplierId: grn.supplierId,
@@ -555,6 +847,65 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     whtNotesMap
   ]);
 
+  const supplierPaymentPools = useMemo(
+    () =>
+      computeSupplierPaymentPools({
+        bankTransactions,
+        cashTransactions,
+        suppliers,
+      }),
+    [bankTransactions, cashTransactions, suppliers]
+  );
+
+  const supplierPaymentsFeed = useMemo(() => {
+    const all = buildSupplierPaymentsFeed({
+      bankTransactions,
+      cashTransactions,
+      suppliers,
+    });
+    const q = searchTerm.trim().toLowerCase();
+    return all.filter((row) => {
+      if (selectedSupplierFilter && row.supplierId !== selectedSupplierFilter) return false;
+      if (onlyUnlinkedFeed && row.allocationState === 'allocated') return false;
+      if (dueDateFrom && row.date < dueDateFrom) return false;
+      if (dueDateTo && row.date > dueDateTo) return false;
+      if (q) {
+        const hay = `${row.sourceId} ${row.ref} ${row.supplierName} ${row.accountLabel} ${row.description}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [bankTransactions, cashTransactions, suppliers, selectedSupplierFilter, onlyUnlinkedFeed, dueDateFrom, dueDateTo, searchTerm]);
+
+  const preparedSupplierVouchers = useMemo(
+    () =>
+      (paymentBatches || []).filter(
+        (b) =>
+          b.executionStatus === 'prepared_for_treasury' &&
+          b.voucherKind !== 'client_collection' &&
+          (!selectedSupplierFilter || b.supplierId === selectedSupplierFilter)
+      ),
+    [paymentBatches, selectedSupplierFilter]
+  );
+
+  const handleCancelPreparedVoucher = async (batch) => {
+    setCancellingPreparedId(batch.id);
+    try {
+      const fn = httpsCallable(functions, 'financeCancelPreparedDuesVoucher');
+      await fn({ batchId: batch.id, currentUser });
+      toast.success(
+        isAr ? `تم إلغاء الإذن المُجهز (${batch.id}) بنجاح.` : `Prepared voucher ${batch.id} cancelled.`
+      );
+    } catch (err) {
+      showAlert(
+        isAr ? 'خطأ' : 'Error',
+        err?.message || (isAr ? 'تعذر إلغاء الإذن المُجهز.' : 'Failed to cancel prepared voucher.')
+      );
+    } finally {
+      setCancellingPreparedId('');
+    }
+  };
+
   // KPI Metrics for Suppliers Subtab
   const kpiStats = useMemo(() => {
     let totalOpenPayables = 0;
@@ -624,10 +975,15 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     setPaymentDate(new Date().toISOString().slice(0, 10));
     setPaymentMethod('transfer');
     setSourceSafeId(cashSafes[0]?.id || '');
-    setSourceBankId(bankAccounts[0]?.id || '');
+    setSourceBankId('');
     setTransferRefNumber('');
+    setChequeBookId('');
     setChequeNumber('');
-    setChequeDueDate('');
+    const defaultDueDates = sameSupplierRows
+      .map((r) => String(r?.dueDate || '').trim().slice(0, 10))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort();
+    setChequeDueDate(defaultDueDates[0] || '');
     setPaymentNotes('');
     setPaymentAttachment(null);
     setInlineClampWarning('');
@@ -635,6 +991,33 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     setRecordDropdownSearch('');
     setIsPaymentModalOpen(true);
   };
+
+  // Active Cheque Books & Unused Leaves for Selected Bank in Batch Modal
+  const accountChequeBooks = useMemo(() => {
+    return (bankConfig?.chequeBookRanges || []).filter(
+      (b) => b.isActive !== false && b.accountId === sourceBankId
+    );
+  }, [bankConfig?.chequeBookRanges, sourceBankId]);
+
+  const availableChequeLeaves = useMemo(() => {
+    if (!chequeBookId) return [];
+    const book = accountChequeBooks.find((b) => b.id === chequeBookId);
+    if (!book) return [];
+    const from = Number(book.fromSerial) || 0;
+    const to = Number(book.toSerial) || 0;
+    if (!from || to < from || to - from > 500) return [];
+    const usedSet = new Set(
+      (bankTransactions || [])
+        .filter((t) => !t.isDeleted && t.status !== 'cancelled' && t.chequeSerial)
+        .map((t) => String(t.chequeSerial).trim())
+    );
+    const leaves = [];
+    for (let s = from; s <= to; s += 1) {
+      const str = String(s);
+      leaves.push({ serial: str, used: usedSet.has(str) });
+    }
+    return leaves;
+  }, [chequeBookId, accountChequeBooks, bankTransactions]);
 
   // Eligible Unpaid / Incomplete Records for Modal Supplier
   const supplierOpenRecords = useMemo(() => {
@@ -786,9 +1169,13 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       return;
     }
 
-    // Validate Payment Source
+    const isPreparedMode = paymentMethod === 'prepared';
+
+    // Validate Payment Source (only when direct execution via Safe or Bank)
     let resolvedSourceLabel = '';
-    if (paymentMethod === 'cash') {
+    if (isPreparedMode) {
+      resolvedSourceLabel = isAr ? 'إذن سداد مُجهز (بانتظار الخزينة / البنك)' : 'Prepared Voucher (Pick Safe/Bank Later)';
+    } else if (paymentMethod === 'cash') {
       const safeObj = cashSafes.find((s) => s.id === sourceSafeId);
       if (!safeObj) {
         showAlert(isAr ? 'اختر الخزينة' : 'Select Safe', isAr ? 'يرجى اختيار الخزينة النقدية.' : 'Please select a cash safe.');
@@ -797,8 +1184,15 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       resolvedSourceLabel = `${isAr ? safeObj.nameAr : (safeObj.nameEn || safeObj.nameAr)} (${safeObj.id})`;
     } else if (paymentMethod === 'transfer') {
       const bankObj = bankAccounts.find((b) => b.id === sourceBankId);
+      if (!bankObj) {
+        showAlert(isAr ? 'اختر الحساب البنكي' : 'Select Bank Account', isAr ? 'يرجى اختيار الحساب البنكي المحوّل منه.' : 'Please select the source bank account.');
+        return;
+      }
+      const bankTitle = bankObj
+        ? (isAr ? (bankObj.bankNameAr || bankObj.accountLabel || bankObj.bankNameEn) : (bankObj.accountLabel || bankObj.bankNameEn || bankObj.bankNameAr))
+        : (isAr ? 'تحويل بنكي' : 'Bank Transfer');
       resolvedSourceLabel = bankObj
-        ? `${bankObj.bankName} - ${bankObj.accountNumber}${transferRefNumber ? ` [مستند: ${transferRefNumber}]` : ''}`
+        ? `${bankTitle}${bankObj.accountNumber ? ` - ${bankObj.accountNumber}` : ''}${transferRefNumber ? ` [مستند: ${transferRefNumber}]` : ''}`
         : transferRefNumber || (isAr ? 'تحويل بنكي' : 'Bank Transfer');
     } else if (paymentMethod === 'cheque') {
       if (!chequeNumber.trim()) {
@@ -806,7 +1200,14 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         return;
       }
       const bankObj = bankAccounts.find((b) => b.id === sourceBankId);
-      resolvedSourceLabel = `${bankObj ? bankObj.bankName : (isAr ? 'بنك' : 'Bank')} - شيك رقم ${chequeNumber.trim()}${
+      if (!bankObj) {
+        showAlert(isAr ? 'اختر الحساب البنكي' : 'Select Bank Account', isAr ? 'يرجى اختيار الحساب البنكي الصادر عليه الشيك.' : 'Please select the bank account for this cheque.');
+        return;
+      }
+      const bankTitle = bankObj
+        ? (isAr ? (bankObj.bankNameAr || bankObj.accountLabel || bankObj.bankNameEn) : (bankObj.accountLabel || bankObj.bankNameEn || bankObj.bankNameAr))
+        : (isAr ? 'بنك' : 'Bank');
+      resolvedSourceLabel = `${bankTitle} - شيك رقم ${chequeNumber.trim()}${
         chequeDueDate ? ` (استحقاق: ${chequeDueDate})` : ''
       }`;
     }
@@ -816,16 +1217,18 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       const supplierObj = suppliersById[modalSupplierId];
       const releaseDuesFn = httpsCallable(functions, 'financeReleaseDuesBatchPayment');
       const res = await releaseDuesFn({
+        mode: isPreparedMode ? 'prepared_for_treasury' : 'direct',
         supplierId: modalSupplierId,
         supplierName: supplierObj?.name || modalChronologicalRows[0]?.supplierName || '',
         paymentDate,
         paymentMethod,
         sourceLabel: resolvedSourceLabel,
-        sourceSafeId: paymentMethod === 'cash' ? sourceSafeId : null,
-        sourceBankId: paymentMethod !== 'cash' ? sourceBankId : null,
-        transferRefNumber: paymentMethod === 'transfer' ? transferRefNumber : null,
-        chequeNumber: paymentMethod === 'cheque' ? chequeNumber : null,
-        chequeDueDate: paymentMethod === 'cheque' ? chequeDueDate : null,
+        sourceSafeId: !isPreparedMode && paymentMethod === 'cash' ? sourceSafeId : null,
+        sourceBankId: !isPreparedMode && paymentMethod !== 'cash' ? sourceBankId : null,
+        transferRefNumber: !isPreparedMode && paymentMethod === 'transfer' ? transferRefNumber : null,
+        chequeNumber: !isPreparedMode && paymentMethod === 'cheque' ? chequeNumber : null,
+        chequeBookId: !isPreparedMode && paymentMethod === 'cheque' ? chequeBookId : '',
+        chequeDueDate: !isPreparedMode && paymentMethod === 'cheque' ? chequeDueDate : null,
         paymentNotes: paymentNotes || '',
         paymentAttachment: paymentAttachment || null,
         currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
@@ -836,6 +1239,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
           poId: row.poId || null,
           trancheIndex: row.trancheIndex,
           dueDate: row.dueDate || null,
+          isTaxOfficial: Boolean(row.isTaxOfficial),
           originalDueAmount: row.originalDueAmount,
           prePaidViaPoAdvanceAmount: row.prePaidViaPoAdvanceAmount || 0,
           releaseAmount: round2(Number(modalReleaseAmounts[row.id]) || 0)
@@ -843,14 +1247,19 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       });
 
       const batchId = res?.data?.batchId || 'PAY-BATCH';
+      const linkedBankTxId = res?.data?.linkedBankTxId || '';
       const netRelease = res?.data?.netReleaseAmount ?? modalBatchSummary.netReleaseAmount;
 
       setCheckedRowIds([]);
       setIsPaymentModalOpen(false);
       toast.success(
-        isAr
-          ? `تم تسجيل الدفعة (${batchId}) بصافي ${Number(netRelease).toLocaleString()} ج.م بنجاح!`
-          : `Batch payment (${batchId}) of ${Number(netRelease).toLocaleString()} EGP saved!`
+        linkedBankTxId
+          ? isAr
+            ? `تم تسجيل الدفعة (${batchId}) وإنشاء مسودة حركة بنكية (${linkedBankTxId}) بحالة Draft للمراجعة في تبويب البنوك ✓`
+            : `Batch payment (${batchId}) saved & placed Draft bank tx (${linkedBankTxId}) in Banks for review ✓`
+          : isAr
+            ? `تم تسجيل الدفعة (${batchId}) بصافي ${Number(netRelease).toLocaleString()} ج.م بنجاح!`
+            : `Batch payment (${batchId}) of ${Number(netRelease).toLocaleString()} EGP saved!`
       );
     } catch (err) {
       console.error('Error saving batch payment:', err);
@@ -1005,309 +1414,776 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     return <PeacockLoader />;
   }
 
+  const activeSupplierFiltersCount = [
+    searchTerm.trim(),
+    selectedSupplierFilter,
+    docTypeFilter !== 'all' ? docTypeFilter : '',
+    statusFilter !== 'all' ? statusFilter : '',
+    taxFilter !== 'all' ? taxFilter : '',
+    dueDateFrom,
+    dueDateTo,
+  ].filter(Boolean).length;
+
+  const openSuppliersCount = allDuesRecords.filter((r) => !r.isAdHocUnpaidPo && r.status !== 'closed').length;
+
   return (
-    <div className="space-y-5">
-      {/* Subtab Switcher: Suppliers Dues vs Clients Dues */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2.5 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('suppliers')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-              activeSubTab === 'suppliers'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Building2 className="h-4 w-4" />
-            <span>{isAr ? 'استحقاقات ودفعات الموردين' : 'Suppliers Dues & Installments'}</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${
-                activeSubTab === 'suppliers'
-                  ? 'bg-emerald-700 text-emerald-100'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {allDuesRecords.filter((r) => !r.isAdHocUnpaidPo && r.status !== 'closed').length}
-            </span>
-          </button>
+    <div>
+      {/* Browser/Folder-Style Level-1 Subtab Strip (active tab merges cleanly into canvas below) */}
+      <FolderTabs
+        size="md"
+        ariaLabel={isAr ? 'أقسام متابعة المستحقات' : 'Dues Tracking Subtabs'}
+        activeId={activeSubTab}
+        onChange={setActiveSubTab}
+        tabs={[
+          {
+            id: 'suppliers',
+            label: isAr ? 'استحقاقات ودفعات الموردين' : 'Suppliers Dues & Installments',
+            icon: Building2,
+            count: openSuppliersCount,
+          },
+          {
+            id: 'clients',
+            label: isAr ? 'استحقاقات وتحصيلات العملاء' : 'Clients Receivables & Dues',
+            icon: Users,
+          },
+        ]}
+      />
 
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('clients')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-              activeSubTab === 'clients'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Users className="h-4 w-4" />
-            <span>{isAr ? 'استحقاقات وتحصيلات العملاء' : 'Clients Receivables & Dues'}</span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-100 text-amber-800 font-bold">
-              {isAr ? 'قريباً' : 'Soon'}
-            </span>
-          </button>
-        </div>
-
-        {activeSubTab === 'suppliers' && (
-          <div className="flex items-center gap-2">
-            {checkedRowIds.length > 0 && canSettleDues && (
-              <button
-                type="button"
-                onClick={() => {
-                  const selectedObjs = allDuesRecords.filter((r) => checkedRowIds.includes(r.id));
-                  handleOpenPaymentModal(selectedObjs);
-                }}
-                className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs animate-in fade-in"
-              >
-                <CheckSquare className="h-4 w-4" />
-                <span>
+      {/* Merged Workspace Content Canvas */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-4 sm:p-5 space-y-4 relative z-10">
+        {activeSubTab === 'clients' ? (
+          <ClientReceivablesSubTab
+            cashSafes={cashSafes}
+            bankAccounts={bankAccounts}
+            bankTransactions={bankTransactions}
+            cashTransactions={cashTransactions}
+            paymentBatches={paymentBatches}
+            focusedClientTarget={focusedClientTarget}
+            viewMode={clientViewMode}
+            onViewModeChange={setClientViewMode}
+            currentUser={currentUser}
+            onOpenClientCollection={(safeObj, clientId, clientsList) => {
+              setCashVoucherModalContext({
+                initialType: 'collection',
+                initialClientId: clientId,
+                clientsList: clientsList || []
+              });
+              setCashVoucherModalSafe(safeObj);
+            }}
+          />
+        ) : (
+          <>
+            {/* Separated Workspace Header & Action Buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+              <div>
+                <h2 className="text-sm font-black text-slate-900">
+                  {isAr ? 'لوحة متابعة استحقاقات وسداد الموردين' : 'Suppliers Payables & Settlements'}
+                </h2>
+                <p className="text-[11px] text-slate-500 font-semibold mt-0.5">
                   {isAr
-                    ? `تسوية السجلات المحددة (${checkedRowIds.length})`
-                    : `Settle Selected (${checkedRowIds.length})`}
-                </span>
-              </button>
-            )}
-
-            {canSettleDues ? (
-              <button
-                type="button"
-                onClick={() => handleOpenPaymentModal([])}
-                className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
-              >
-                <PlusCircle className="h-4 w-4" />
-                <span>{isAr ? 'تسجيل دفعة / تسوية مجمعة' : 'Record Batch Payment'}</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-semibold">
-                <Lock className="h-3.5 w-3.5" />
-                <span>{isAr ? 'وضع العرض فقط' : 'Read-Only Mode'}</span>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* CLIENTS SUBTAB: CLIENT RECEIVABLES, CONTRACT DUE DATES & DEDUCTIONS FORECAST */}
-      {activeSubTab === 'clients' ? (
-        <ClientReceivablesSubTab
-          cashSafes={cashSafes}
-          bankAccounts={bankAccounts}
-          onOpenClientCollection={(safeObj, clientId, clientsList) => {
-            setCashVoucherModalContext({
-              initialType: 'collection',
-              initialClientId: clientId,
-              clientsList: clientsList || []
-            });
-            setCashVoucherModalSafe(safeObj);
-          }}
-        />
-      ) : (
-        <>
-          {/* SUPPLIERS SUBTAB: KPI SUMMARY CARDS */}
-          {canViewTotals && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-slate-500 font-semibold mb-1">
-                  <span>{isAr ? 'إجمالي الاستحقاقات المفتوحة' : 'Open GRN Payables'}</span>
-                  <Wallet className="h-4 w-4 text-emerald-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-slate-900">
-                  {kpiStats.totalOpenPayables.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  <span className="text-xs font-normal text-slate-500">{isAr ? 'ج.م' : 'EGP'}</span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  {isAr ? 'صافي بعد المرتجعات:' : 'Net after returns:'}{' '}
-                  <span className="font-mono font-bold text-emerald-700">
-                    {kpiStats.netPayableAfterReturns.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                    ? 'صافي الالتزام بعد المرتجعات والدفعات غير المخصصة:'
+                    : 'Net Exposure after Returns & Unallocated Paid:'}{' '}
+                  <span className="font-mono font-black text-slate-900">
+                    {round2(
+                      kpiStats.netPayableAfterReturns - supplierPaymentPools.totals.totalReadyUnallocated
+                    ).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                    {isAr ? 'ج.م' : 'EGP'}
                   </span>
-                </div>
+                </p>
               </div>
 
-              <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-rose-700 font-semibold mb-1">
-                  <span>{isAr ? 'دفعات مستحقة متأخرة' : 'Overdue Installments'}</span>
-                  <AlertTriangle className="h-4 w-4 text-rose-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-rose-700">
-                  {kpiStats.totalOverdue.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  <span className="text-xs font-normal text-rose-500">{isAr ? 'ج.م' : 'EGP'}</span>
-                </div>
-                <div className="text-[11px] text-rose-600 mt-1">
-                  {isAr ? 'تجاوزت تاريخ الاستحقاق' : 'Past scheduled due date'}
-                </div>
-              </div>
-
-              <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-amber-800 font-semibold mb-1">
-                  <span>{isAr ? 'مرتجعات واجبة الخصم (RTN)' : 'Open Returns to Deduct'}</span>
-                  <ArrowUpRight className="h-4 w-4 text-amber-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-amber-700">
-                  -{kpiStats.totalOpenReturns.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  <span className="text-xs font-normal text-amber-600">{isAr ? 'ج.م' : 'EGP'}</span>
-                </div>
-                <div className="text-[11px] text-amber-700 mt-1">
-                  {isAr ? 'تُخصم مستقلة حسب شروط السداد' : 'Independent return tranches'}
-                </div>
-              </div>
-
-              <div className="bg-white p-4 rounded-2xl border border-indigo-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-indigo-800 font-semibold mb-1">
-                  <span>{isAr ? 'دفعات مقدمة مخصومة تلقائياً' : 'Auto-Applied PO Advances'}</span>
-                  <ShieldCheck className="h-4 w-4 text-indigo-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-indigo-700">
-                  {kpiStats.totalPrePaidAdvances.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  <span className="text-xs font-normal text-indigo-500">{isAr ? 'ج.م' : 'EGP'}</span>
-                </div>
-                <div className="text-[11px] text-indigo-600 mt-1">
-                  {isAr ? `سجلات مغلقة جزئياً: ${kpiStats.partiallyClosedCount}` : `Partially closed: ${kpiStats.partiallyClosedCount}`}
-                </div>
-              </div>
-
-              <div className="bg-white p-4 rounded-2xl border border-blue-200 shadow-xs">
-                <div className="flex items-center justify-between text-xs text-blue-800 font-semibold mb-1">
-                  <span>{isAr ? 'إشعارات الخصم الضريبي (1%)' : '1% WHT Certificates'}</span>
-                  <FileText className="h-4 w-4 text-blue-600" />
-                </div>
-                <div className="text-lg font-black font-mono text-blue-800">
-                  {kpiStats.issuedWhtCount}
-                </div>
-                <div className="text-[11px] text-blue-600 mt-1">
-                  {isAr ? 'شهادات نموذج 41 جاهزة للطباعة A4' : 'Printable dual-half A4 slips'}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* FILTER BAR */}
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-              {/* Supplier SearchableSelect */}
-              <div className="lg:col-span-2">
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'تصفية حسب المورد' : 'Filter by Supplier'}
-                </label>
-                <SearchableSelect
-                  options={supplierOptions}
-                  value={selectedSupplierFilter}
-                  onChange={(val) => setSelectedSupplierFilter(val)}
-                  placeholder={isAr ? 'كل الموردين...' : 'All Suppliers...'}
-                />
-              </div>
-
-              {/* Document Type Filter */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'نوع السجل' : 'Record Type'}
-                </label>
-                <select
-                  value={docTypeFilter}
-                  onChange={(e) => setDocTypeFilter(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs bg-white font-semibold"
-                >
-                  <option value="all">{isAr ? 'الكل (توريد + مرتجع + مقدم)' : 'All Records'}</option>
-                  <option value="receipt">{isAr ? 'إذن استلام (GRN +)' : 'Goods Receipts (GRN +)'}</option>
-                  <option value="return">{isAr ? 'إذن مرتجع (RTN -)' : 'Returns (RTN -)'}</option>
-                  <option value="po_advance">{isAr ? 'دفعات مقدمة لأوامر الشراء (PO)' : 'PO Advance Payments'}</option>
-                </select>
-              </div>
-
-              {/* Status Filter */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'حالة السداد' : 'Settlement Status'}
-                </label>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs bg-white font-semibold"
-                >
-                  <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-                  <option value="open">{isAr ? 'مفتوح (لم يُسدد)' : 'Open (Unpaid)'}</option>
-                  <option value="overdue">{isAr ? 'متأخر السداد (Overdue)' : 'Overdue'}</option>
-                  <option value="partially_closed">{isAr ? 'مغلق جزئياً (Partially Closed)' : 'Partially Closed'}</option>
-                  <option value="closed">{isAr ? 'مغلق بالكامل (Closed)' : 'Fully Closed'}</option>
-                </select>
-              </div>
-
-              {/* Due Date From / To */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'من تاريخ استحقاق' : 'Due Date From'}
-                </label>
-                <input
-                  type="date"
-                  value={dueDateFrom}
-                  onChange={(e) => setDueDateFrom(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs font-mono bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  {isAr ? 'إلى تاريخ استحقاق' : 'Due Date To'}
-                </label>
-                <input
-                  type="date"
-                  value={dueDateTo}
-                  onChange={(e) => setDueDateTo(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs font-mono bg-white"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-              <div className="relative flex-1 min-w-[240px] max-w-md">
-                <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? 'بحث برقم إذن الاستلام، المرتجع، أمر الشراء، الفاتورة الضريبية، إشعار الخصم...'
-                      : 'Search by GRN, RTN, PO, Tax Invoice, WHT Serial...'
-                  }
-                  className="w-full ps-9 pe-3 py-1.5 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div className="flex items-center gap-2">
-                <select
-                  value={taxFilter}
-                  onChange={(e) => setTaxFilter(e.target.value)}
-                  className="p-1.5 border border-slate-300 rounded-xl text-xs bg-white font-semibold"
-                >
-                  <option value="all">{isAr ? 'كل المعاملات الضريبية' : 'All Tax Types'}</option>
-                  <option value="taxable_wht">{isAr ? 'خاضع لإشعار خصم 1% (WHT)' : 'Subject to 1% WHT Note'}</option>
-                  <option value="non_taxable">{isAr ? 'غير ضريبي' : 'Non-Taxable'}</option>
-                </select>
-
-                {(selectedSupplierFilter || docTypeFilter !== 'all' || statusFilter !== 'all' || taxFilter !== 'all' || dueDateFrom || dueDateTo || searchTerm) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {checkedRowIds.length > 0 && canSettleDues && (
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedSupplierFilter('');
-                      setDocTypeFilter('all');
-                      setStatusFilter('all');
-                      setTaxFilter('all');
-                      setDueDateFrom('');
-                      setDueDateTo('');
-                      setSearchTerm('');
+                      const selectedObjs = allDuesRecords.filter((r) => checkedRowIds.includes(r.id));
+                      handleOpenPaymentModal(selectedObjs);
                     }}
-                    className="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs animate-in fade-in"
                   >
-                    {isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                    <CheckSquare className="h-4 w-4" />
+                    <span>
+                      {isAr
+                        ? `تسوية السجلات المحددة (${checkedRowIds.length})`
+                        : `Settle Selected (${checkedRowIds.length})`}
+                    </span>
                   </button>
+                )}
+
+                {canSettleDues ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAllocInitialSupplierId(selectedSupplierFilter || '');
+                        setIsAllocModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-sky-50 text-sky-800 border border-sky-200 rounded-xl text-xs font-extrabold transition cursor-pointer shadow-2xs"
+                    >
+                      <ArrowRightLeft className="h-4 w-4 text-sky-600" />
+                      <span>{isAr ? 'تخصيص دفعات (خزينة / بنوك)' : 'Allocate Cash/Bank Payments'}</span>
+                      {supplierPaymentPools.totals.totalReadyUnallocated > 0.01 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-mono">
+                          {supplierPaymentPools.totals.totalReadyUnallocated.toLocaleString('en-US', {
+                            maximumFractionDigits: 0,
+                          })}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenPaymentModal([])}
+                      className="inline-flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
+                    >
+                      <PlusCircle className="h-4 w-4" />
+                      <span>{isAr ? 'تسجيل دفعة / تسوية مجمعة' : 'Record Batch Payment'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500 font-semibold">
+                    <Lock className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'وضع العرض فقط' : 'Read-Only Mode'}</span>
+                  </div>
                 )}
               </div>
             </div>
-          </div>
 
-          {/* SUPPLIERS DUES & INSTALLMENTS TABLE */}
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+            {/* 4-Column Interactive Executive KPI Strip */}
+            {canViewTotals && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupplierViewMode('tranches');
+                    setDocTypeFilter('all');
+                    setStatusFilter('all');
+                  }}
+                  className={`bg-slate-50/60 hover:bg-slate-50 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
+                    supplierViewMode === 'tranches' && docTypeFilter === 'all' && statusFilter === 'all'
+                      ? 'border-blue-300 ring-1 ring-blue-200'
+                      : 'border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs text-slate-600 font-bold mb-1">
+                    <span>{isAr ? 'إجمالي الاستحقاقات المفتوحة' : 'Open GRN Payables'}</span>
+                    <Wallet className="h-4 w-4 text-blue-600" />
+                  </div>
+                  <div className="text-lg font-black font-mono text-slate-900">
+                    {kpiStats.totalOpenPayables.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                    <span className="text-xs font-normal text-slate-500">{isAr ? 'ج.م' : 'EGP'}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500 mt-1">
+                    <span>
+                      {isAr ? 'الصافي:' : 'Net:'}{' '}
+                      <span className="font-mono font-bold text-slate-800">
+                        {kpiStats.netPayableAfterReturns.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                      </span>
+                    </span>
+                    <span className="text-indigo-700 font-semibold">
+                      {isAr ? 'مقدم PO:' : 'PO Adv:'}{' '}
+                      <span className="font-mono font-bold">
+                        {kpiStats.totalPrePaidAdvances.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                      </span>
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupplierViewMode('tranches');
+                    setStatusFilter((prev) => (prev === 'overdue' ? 'all' : 'overdue'));
+                  }}
+                  className={`bg-white hover:bg-rose-50/40 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
+                    supplierViewMode === 'tranches' && statusFilter === 'overdue'
+                      ? 'border-rose-400 ring-2 ring-rose-200 bg-rose-50/30'
+                      : 'border-rose-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs text-rose-700 font-bold mb-1">
+                    <span>{isAr ? 'دفعات مستحقة متأخرة' : 'Overdue Installments'}</span>
+                    <AlertTriangle className="h-4 w-4 text-rose-600" />
+                  </div>
+                  <div className="text-lg font-black font-mono text-rose-700">
+                    {kpiStats.totalOverdue.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                    <span className="text-xs font-normal text-rose-500">{isAr ? 'ج.م' : 'EGP'}</span>
+                  </div>
+                  <div className="text-[11px] text-rose-600 mt-1 flex items-center justify-between">
+                    <span>{isAr ? 'اضغط للتصفية بالمتأخر' : 'Click to filter overdue'}</span>
+                    {kpiStats.partiallyClosedCount > 0 && (
+                      <span className="font-mono font-bold text-[10px] bg-rose-50 px-1.5 py-0.5 rounded">
+                        {isAr ? `جزئي: ${kpiStats.partiallyClosedCount}` : `Part: ${kpiStats.partiallyClosedCount}`}
+                      </span>
+                    )}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSupplierViewMode('tranches');
+                    setDocTypeFilter((prev) => (prev === 'return' ? 'all' : 'return'));
+                  }}
+                  className={`bg-white hover:bg-amber-50/40 p-3.5 rounded-2xl border text-start transition cursor-pointer ${
+                    supplierViewMode === 'tranches' && docTypeFilter === 'return'
+                      ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/30'
+                      : 'border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs text-amber-800 font-bold mb-1">
+                    <span>{isAr ? 'مرتجعات واجبة الخصم (RTN)' : 'Open Returns to Deduct'}</span>
+                    <ArrowUpRight className="h-4 w-4 text-amber-600" />
+                  </div>
+                  <div className="text-lg font-black font-mono text-amber-700">
+                    -{kpiStats.totalOpenReturns.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                    <span className="text-xs font-normal text-amber-600">{isAr ? 'ج.م' : 'EGP'}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
+                    <span>{isAr ? 'اضغط لتصفية المرتجعات' : 'Click to filter returns'}</span>
+                    <span className="text-blue-700 font-bold font-mono text-[10px] bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                      1% WHT: {kpiStats.issuedWhtCount}
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (canSettleDues && supplierPaymentPools.totals.totalReadyUnallocated > 0.01) {
+                      setAllocInitialSupplierId(selectedSupplierFilter || '');
+                      setIsAllocModalOpen(true);
+                    } else {
+                      setSupplierViewMode('all_payments');
+                    }
+                  }}
+                  className="bg-sky-50/70 hover:bg-sky-50 p-3.5 rounded-2xl border border-sky-200 text-start transition cursor-pointer"
+                >
+                  <div className="flex items-center justify-between text-xs text-sky-900 font-bold mb-1">
+                    <span>{isAr ? 'مدفوعات غير مخصصة (خزينة/بنوك)' : 'Unallocated Paid (Cash/Bank)'}</span>
+                    <ArrowRightLeft className="h-4 w-4 text-sky-600" />
+                  </div>
+                  <div className="text-lg font-black font-mono text-sky-800">
+                    {supplierPaymentPools.totals.totalReadyUnallocated.toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                    })}{' '}
+                    <span className="text-xs font-normal text-sky-600">{isAr ? 'ج.م' : 'EGP'}</span>
+                  </div>
+                  <div className="text-[11px] text-sky-700 mt-1">
+                    {isAr ? 'تحت التنفيذ/الاعتماد:' : 'Pending Clearing/Appr:'}{' '}
+                    <span className="font-mono font-bold">
+                      {supplierPaymentPools.totals.totalPendingAll.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                      })}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            )}
+
+            {/* Collapsible Prepared Vouchers Pill-Drawer (collapsed by default) */}
+            {preparedSupplierVouchers.length > 0 && (
+              <div className="bg-indigo-50/65 border border-indigo-200 rounded-2xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowPreparedDrawer((v) => !v)}
+                  className="w-full px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-indigo-900 hover:bg-indigo-100/50 transition cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 text-indigo-600 shrink-0" />
+                    <span>
+                      {isAr
+                        ? `أذون سداد مُجهزة بانتظار الخزينة أو البنك (${preparedSupplierVouchers.length})`
+                        : `Prepared Payment Vouchers Awaiting Safe / Bank (${preparedSupplierVouchers.length})`}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white text-indigo-800 border border-indigo-200 font-mono text-[10px]">
+                      {preparedSupplierVouchers
+                        .reduce((s, b) => s + Number(b.netReleaseAmount || 0), 0)
+                        .toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                      {isAr ? 'ج.م' : 'EGP'}
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700">
+                    <span>{showPreparedDrawer ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'عرض التفاصيل' : 'Show Queue')}</span>
+                    {showPreparedDrawer ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </span>
+                </button>
+                {showPreparedDrawer && (
+                  <div className="p-3 pt-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 border-t border-indigo-200/70">
+                    {preparedSupplierVouchers.map((b) => (
+                      <div key={b.id} className="bg-white border border-indigo-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-mono font-black text-indigo-900 truncate">{b.id}</div>
+                          <div className="font-bold text-slate-800 truncate">{b.supplierName || b.supplierId}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {b.paymentDate} • {(b.allocatedItems || []).length} {isAr ? 'مستند' : 'doc(s)'}
+                          </div>
+                        </div>
+                        <div className="text-end shrink-0 space-y-1">
+                          <div className="font-mono font-black text-emerald-700">
+                            {Number(b.netReleaseAmount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                            <span className="text-[10px] font-normal">{isAr ? 'ج.م' : 'EGP'}</span>
+                          </div>
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setActivePaymentSlip({
+                                  voucherTarget: {
+                                    sourceType: b.linkedBankTxId ? 'bank_tx' : 'dues_batch',
+                                    sourceId: b.linkedBankTxId || b.id,
+                                    bankTxId: b.linkedBankTxId || '',
+                                    duesBatchId: b.id,
+                                    channel: b.paymentMethod === 'cheque' ? 'bank_cheque' : b.paymentMethod === 'cash' ? 'cash_voucher' : 'bank_transfer',
+                                    amount: Number(b.netReleaseAmount || 0),
+                                    paymentDate: b.paymentDate || '',
+                                    dueDate: b.chequeDueDate || '',
+                                    refNumber: b.chequeNumber || b.transferRefNumber || '',
+                                    accountLabel: b.sourceLabel || '',
+                                    supplierId: b.supplierId || '',
+                                    supplierName: b.supplierName || '',
+                                    notes: b.notes || '',
+                                    allocatedItems: b.allocatedItems || [],
+                                  },
+                                  supplier: suppliersById[b.supplierId] || null,
+                                })
+                              }
+                              title={isAr ? 'طباعة سند سداد المورد لإقرار الاستلام' : 'Print Supplier Payment Voucher'}
+                              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              <Printer className="h-2.5 w-2.5" />
+                              <span>{isAr ? 'طباعة' : 'Print'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }))
+                              }
+                              className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              {isAr ? 'البنوك' : 'Banks'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }))
+                              }
+                              className="px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              {isAr ? 'الخزائن' : 'Safes'}
+                            </button>
+                            {canSettleDues && (
+                              <button
+                                type="button"
+                                disabled={cancellingPreparedId === b.id}
+                                onClick={() => handleCancelPreparedVoucher(b)}
+                                className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                {isAr ? 'إلغاء' : 'Cancel'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Level-2 Folder-Style Sub-Subtab Strip & Merged Content Card */}
+            <div>
+              <FolderTabs
+                size="sm"
+                ariaLabel={isAr ? 'طرق عرض مستحقات الموردين' : 'Suppliers Sub-Views'}
+                activeId={supplierViewMode}
+                onChange={setSupplierViewMode}
+                tabs={[
+                  {
+                    id: 'tranches',
+                    label: isAr ? 'جدول الاستحقاقات' : 'Due Tranches',
+                    icon: Receipt,
+                    count: filteredRecords.length,
+                  },
+                  {
+                    id: 'all_payments',
+                    label: isAr ? 'سجل الدفعات' : 'Payments Ledger',
+                    icon: Landmark,
+                    count: supplierPaymentsFeed.length,
+                  },
+                ]}
+              />
+
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden relative z-10">
+                <div className="p-3 bg-white border-b border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {supplierViewMode === 'all_payments' && (
+                        <button
+                          type="button"
+                          onClick={() => setOnlyUnlinkedFeed((v) => !v)}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition cursor-pointer ${
+                            onlyUnlinkedFeed
+                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isAr
+                            ? onlyUnlinkedFeed ? '✓ غير المربوطة فقط' : 'تصفية: غير المربوطة'
+                            : onlyUnlinkedFeed ? '✓ Unlinked Only' : 'Filter: Unlinked'}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Collapsed-by-Default Filter Toggler */}
+                    <div className="flex flex-wrap items-center gap-2 ms-auto">
+                      <FilterToggleButton
+                        size="sm"
+                        isOpen={showFiltersDrawer}
+                        onClick={() => setShowFiltersDrawer((v) => !v)}
+                        activeCount={activeSupplierFiltersCount}
+                        isAr={isAr}
+                      />
+                    </div>
+                  </div>
+
+                {/* Collapsible Filter Drawer (including Search + All Advanced Filters) */}
+                {showFiltersDrawer && (
+                  <div className="pt-3 border-t border-slate-200/80 space-y-3 animate-in fade-in duration-100">
+                    <div className="relative w-full">
+                      <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-3.5 w-3.5" />
+                      <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder={
+                          isAr
+                            ? 'بحث برقم GRN، المرتجع، PO، الفاتورة...'
+                            : 'Search GRN, RTN, PO, Invoice...'
+                        }
+                        className="w-full ps-8 pe-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+                      <div className="lg:col-span-2">
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'تصفية حسب المورد' : 'Filter by Supplier'}
+                        </label>
+                        <SearchableSelect
+                          options={supplierOptions}
+                          value={selectedSupplierFilter}
+                          onChange={(val) => setSelectedSupplierFilter(val)}
+                          placeholder={isAr ? 'كل الموردين...' : 'All Suppliers...'}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'نوع السجل' : 'Record Type'}
+                        </label>
+                        <select
+                          value={docTypeFilter}
+                          onChange={(e) => setDocTypeFilter(e.target.value)}
+                          className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold"
+                        >
+                          <option value="all">{isAr ? 'الكل (توريد + مرتجع + مقدم)' : 'All Records'}</option>
+                          <option value="receipt">{isAr ? 'إذن استلام (GRN +)' : 'Goods Receipts (GRN +)'}</option>
+                          <option value="return">{isAr ? 'إذن مرتجع (RTN -)' : 'Returns (RTN -)'}</option>
+                          <option value="po_advance">{isAr ? 'دفعات مقدمة لأوامر الشراء (PO)' : 'PO Advance Payments'}</option>
+                          <option value="opening_balance_bill">{isAr ? 'فواتير رصيد افتتاحي' : 'Opening Balance Bills'}</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'حالة السداد' : 'Settlement Status'}
+                        </label>
+                        <select
+                          value={statusFilter}
+                          onChange={(e) => setStatusFilter(e.target.value)}
+                          className="w-full p-2 border border-slate-200 rounded-xl text-xs bg-white font-semibold"
+                        >
+                          <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                          <option value="open">{isAr ? 'مفتوح (لم يُسدد)' : 'Open (Unpaid)'}</option>
+                          <option value="overdue">{isAr ? 'متأخر السداد (Overdue)' : 'Overdue'}</option>
+                          <option value="partially_closed">{isAr ? 'مغلق جزئياً (Partially Closed)' : 'Partially Closed'}</option>
+                          <option value="closed">{isAr ? 'مغلق بالكامل (Closed)' : 'Fully Closed'}</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'من تاريخ استحقاق' : 'Due Date From'}
+                        </label>
+                        <input
+                          type="date"
+                          value={dueDateFrom}
+                          onChange={(e) => setDueDateFrom(e.target.value)}
+                          className="w-full p-2 border border-slate-200 rounded-xl text-xs font-mono bg-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          {isAr ? 'إلى تاريخ استحقاق' : 'Due Date To'}
+                        </label>
+                        <input
+                          type="date"
+                          value={dueDateTo}
+                          onChange={(e) => setDueDateTo(e.target.value)}
+                          className="w-full p-2 border border-slate-200 rounded-xl text-xs font-mono bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60">
+                      <select
+                        value={taxFilter}
+                        onChange={(e) => setTaxFilter(e.target.value)}
+                        className="p-1.5 border border-slate-200 rounded-xl text-xs bg-white font-semibold"
+                      >
+                        <option value="all">{isAr ? 'كل المعاملات الضريبية' : 'All Tax Types'}</option>
+                        <option value="taxable_wht">{isAr ? 'خاضع لإشعار خصم 1% (WHT)' : 'Subject to 1% WHT Note'}</option>
+                        <option value="non_taxable">{isAr ? 'غير ضريبي' : 'Non-Taxable'}</option>
+                      </select>
+
+                      {(activeSupplierFiltersCount > 0 || searchTerm) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedSupplierFilter('');
+                            setDocTypeFilter('all');
+                            setStatusFilter('all');
+                            setTaxFilter('all');
+                            setDueDateFrom('');
+                            setDueDateTo('');
+                            setSearchTerm('');
+                          }}
+                          className="px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+                        >
+                          {isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* SUPPLIERS DUES & INSTALLMENTS OR ALL PAYMENTS FEED */}
+              {supplierViewMode === 'all_payments' ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-start border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                      <th className="p-3 text-start">{isAr ? 'المستند / القناة' : 'Source & Channel'}</th>
+                      <th className="p-3 text-start">{isAr ? 'المورد' : 'Supplier'}</th>
+                      <th className="p-3 text-start">{isAr ? 'الحساب / الخزينة' : 'Account / Safe'}</th>
+                      <th className="p-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                      <th className="p-3 text-start">{isAr ? 'إجمالي الدفعة' : 'Gross Paid'}</th>
+                      <th className="p-3 text-start">{isAr ? 'المخصص' : 'Allocated'}</th>
+                      <th className="p-3 text-start">{isAr ? 'غير مخصص' : 'Unallocated'}</th>
+                      <th className="p-3 text-center">{isAr ? 'حالة التنفيذ والتخصيص' : 'Status'}</th>
+                      <th className="p-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {supplierPaymentsFeed.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="p-10 text-center text-slate-400 font-semibold">
+                          {isAr
+                            ? 'لا توجد دفعات موردين مسجلة في الخزينة أو البنوك.'
+                            : 'No supplier payments recorded in Cash Safes or Banks.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      supplierPaymentsFeed.map((p) => (
+                        <tr key={p.uid} className="hover:bg-slate-50/70">
+                          <td className="p-3 align-top">
+                            <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
+                              {p.sourceType === 'bank_tx' ? (
+                                <Landmark className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                              ) : (
+                                <Vault className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              )}
+                              <span>{p.sourceId}</span>
+                            </div>
+                            <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-1">
+                              <span>
+                                {p.channel === 'bank_cheque'
+                                  ? isAr ? 'شيك بنكي صادر' : 'Outgoing Cheque'
+                                  : p.channel === 'bank_transfer'
+                                    ? isAr ? 'تحويل بنكي صادر' : 'Bank Transfer Out'
+                                    : isAr ? 'إذن صرف خزينة' : 'Cash Disbursement'}
+                              </span>
+                              {p.duesBatchId && <span className="font-mono">• {p.duesBatchId}</span>}
+                              {p.isInAdvanceGl && (
+                                <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-bold">
+                                  {isAr ? 'دفعة مقدمة (1020407)' : 'In-Advance (1020407)'}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="p-3 align-top">
+                            <div className="font-bold text-slate-900">{p.supplierName || '—'}</div>
+                            <div className="text-[10px] font-mono text-slate-400">{p.supplierId || '—'}</div>
+                          </td>
+                          <td className="p-3 align-top text-slate-700 font-semibold">
+                            <div>{p.accountLabel}</div>
+                            {p.ref && p.ref !== p.sourceId && (
+                              <div className="text-[10px] font-mono text-slate-400">#{p.ref}</div>
+                            )}
+                          </td>
+                          <td className="p-3 align-top font-mono text-slate-600">{p.date || '—'}</td>
+                          <td className="p-3 align-top font-mono font-bold text-slate-900">
+                            {p.grossAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="p-3 align-top font-mono font-semibold text-emerald-700">
+                            {p.allocatedAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="p-3 align-top font-mono font-black text-sky-700">
+                            {p.unallocatedAmount > 0.01
+                              ? p.unallocatedAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })
+                              : '—'}
+                          </td>
+                          <td className="p-3 align-top text-center">
+                            {p.allocationState === 'draft' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-100 text-violet-800 border border-violet-300 border-dashed">
+                                <Clock className="h-3 w-3" />
+                                {isAr ? 'مسودة بالبنك (Draft)' : 'Draft in Bank'}
+                              </span>
+                            ) : p.allocationState === 'awaiting_execution' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                <Clock className="h-3 w-3" />
+                                {p.executionStatus === 'pending_approval'
+                                  ? isAr ? 'بانتظار اعتماد الخزينة' : 'Pending Approval'
+                                  : isAr ? 'بانتظار التنفيذ البنكي' : 'Awaiting Clearing'}
+                              </span>
+                            ) : p.allocationState === 'allocated' ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                <CheckCircle2 className="h-3 w-3" />
+                                {isAr ? 'مخصص بالكامل' : 'Fully Allocated'}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
+                                {p.allocationState === 'partial'
+                                  ? isAr ? 'مخصص جزئياً' : 'Partial'
+                                  : isAr ? 'غير مخصص' : 'Unallocated'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3 align-top text-center">
+                            <div className="flex items-center justify-center gap-1.5">
+                              <RowActionMenu
+                                isAr={isAr}
+                                items={[
+                                  {
+                                    key: 'allocate',
+                                    label: isAr ? 'تخصيص الدفعة' : 'Allocate Payment',
+                                    icon: CheckCircle2,
+                                    tone: 'info',
+                                    hidden: !(p.unallocatedAmount > 0.01 && p.supplierId && canSettleDues),
+                                    onClick: () => {
+                                      setAllocInitialSupplierId(p.supplierId);
+                                      setIsAllocModalOpen(true);
+                                    },
+                                  },
+                                  {
+                                    key: 'voucher',
+                                    label: isAr ? 'طباعة السند' : 'Print Voucher',
+                                    icon: Printer,
+                                    tone: 'primary',
+                                    onClick: () =>
+                                      setActivePaymentSlip({
+                                        voucherTarget: {
+                                          sourceType: p.sourceType,
+                                          sourceId: p.sourceId,
+                                          bankTxId: p.sourceType === 'bank_tx' ? p.sourceId : '',
+                                          duesBatchId: p.duesBatchId || '',
+                                          cashTxId: p.sourceType === 'cash_voucher' ? p.sourceId : '',
+                                          channel: p.channel,
+                                          amount: p.grossAmount,
+                                          paymentDate: p.date || '',
+                                          dueDate: p.raw?.chequeDueDate || p.raw?.expectedValueDate || '',
+                                          refNumber: p.ref || '',
+                                          accountLabel: p.accountLabel || '',
+                                          supplierId: p.supplierId || '',
+                                          supplierName: p.supplierName || '',
+                                          notes: p.description || '',
+                                          attachments: p.raw?.attachments || [],
+                                          tranxType: p.raw?.tranxType || '',
+                                        },
+                                        supplier: suppliersById[p.supplierId] || null,
+                                      }),
+                                  },
+                                  {
+                                    key: 'source',
+                                    label: isAr ? 'فتح المصدر' : 'Open Source',
+                                    icon: History,
+                                    dividerBefore: true,
+                                    onClick: () => {
+                                      if (p.sourceType === 'bank_tx') {
+                                        window.__appFocusBankTxId = p.sourceId;
+                                        window.dispatchEvent(new CustomEvent('app_focus_bank_tx', { detail: { txId: p.sourceId } }));
+                                        window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }));
+                                      } else {
+                                        window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }));
+                                      }
+                                    },
+                                  },
+                                ]}
+                              />
+                              {Array.isArray(p.raw?.attachments) && p.raw.attachments.length > 0 && (() => {
+                                const { standaloneMedia, printedReceipts } = partitionRecordAttachments(p.raw.attachments);
+                                return (
+                                  <>
+                                    {standaloneMedia.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewAttachmentState({
+                                            att:
+                                              standaloneMedia.find((a) => a.kind === 'cheque_copy') ||
+                                              standaloneMedia.find((a) => String(a.kind || '').startsWith('recipient_id')) ||
+                                              standaloneMedia[0],
+                                            recordAttachments: p.raw.attachments,
+                                          })
+                                        }
+                                        title={isAr ? 'معاينة صور الشيك / البطاقة المستقلة' : 'View standalone ID/Cheque media'}
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                                      >
+                                        <Paperclip className="h-3 w-3" />
+                                        <span>{standaloneMedia.length}</span>
+                                      </button>
+                                    )}
+                                    {printedReceipts.map((prn) => (
+                                      <button
+                                        key={prn.id || prn.version}
+                                        type="button"
+                                        onClick={() =>
+                                          setPreviewAttachmentState({
+                                            att: prn,
+                                            recordAttachments: p.raw.attachments,
+                                          })
+                                        }
+                                        title={isAr ? `نسخة مطبوعة v${prn.version} — للمعاينة فقط` : `Printed Voucher v${prn.version} (Preview Only)`}
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-900 border border-violet-200 text-[10px] font-extrabold font-mono cursor-pointer"
+                                      >
+                                        <Printer className="h-2.5 w-2.5" />
+                                        <span>v{prn.version}</span>
+                                      </button>
+                                    ))}
+                                  </>
+                                );
+                              })()}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-start border-collapse text-xs">
                 <thead>
@@ -1445,6 +2321,32 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           <td className="p-3 align-top">
                             <div className="font-bold text-slate-900">{rec.supplierName}</div>
                             <div className="text-[10px] font-mono text-slate-400">{rec.supplierId}</div>
+                            {supplierPaymentPools.bySupplier[rec.supplierId]?.totalReadyToAllocate > 0.01 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAllocInitialSupplierId(rec.supplierId);
+                                  setIsAllocModalOpen(true);
+                                }}
+                                className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[10px] font-bold text-sky-800 transition cursor-pointer"
+                              >
+                                <ArrowRightLeft className="h-2.5 w-2.5" />
+                                <span>
+                                  {isAr ? 'رصيد مدفوع غير مخصص:' : 'Unalloc Paid:'}{' '}
+                                  {supplierPaymentPools.bySupplier[
+                                    rec.supplierId
+                                  ].totalReadyToAllocate.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                                </span>
+                              </button>
+                            )}
+                            {supplierPaymentPools.bySupplier[rec.supplierId]?.totalPending > 0.01 && (
+                              <div className="mt-1 text-[10px] font-semibold text-amber-700">
+                                {isAr ? 'معلق:' : 'Pending:'}{' '}
+                                {supplierPaymentPools.bySupplier[rec.supplierId].totalPending.toLocaleString('en-US', {
+                                  maximumFractionDigits: 0,
+                                })}
+                              </div>
+                            )}
                           </td>
 
                           {/* Tranche & Payment Terms */}
@@ -1536,7 +2438,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                   })}
                                 </div>
                                 {rec.prePaidViaPoAdvanceAmount > 0 && (
-                                  <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-sans font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                  <div className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-sans font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
                                     <ShieldCheck className="h-2.5 w-2.5" />
                                     <span>
                                       {isAr
@@ -1630,32 +2532,33 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                           {/* Actions */}
                           <td className="p-3 align-top text-center">
                             <div className="flex items-center justify-center gap-1">
-                              {rec.status !== 'closed' && canSettleDues && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenPaymentModal([rec])}
-                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition cursor-pointer shadow-2xs"
-                                >
-                                  {isAr ? 'سداد / تسوية' : 'Settle'}
-                                </button>
-                              )}
-
-                              {(rec.paymentsHistory?.length > 0 || rec.prePaidViaPoAdvanceAmount > 0) && (
-                                <button
-                                  type="button"
-                                  onClick={() => setHistoryModalTranche(rec)}
-                                  className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
-                                  title={isAr ? 'سجل الدفعات والتسويات' : 'Payment History'}
-                                >
-                                  <History className="h-4 w-4" />
-                                </button>
-                              )}
-
                               <RowCommentButton
                                 docId={rec.id}
                                 docNumber={rec.id}
                                 tab="dues_tracking"
                                 module="finance"
+                              />
+
+                              <RowActionMenu
+                                isAr={isAr}
+                                items={[
+                                  {
+                                    key: 'settle',
+                                    label: isAr ? 'سداد / تسوية' : 'Settle / Pay',
+                                    icon: CheckCircle2,
+                                    tone: 'success',
+                                    hidden: !(rec.status !== 'closed' && canSettleDues),
+                                    onClick: () => handleOpenPaymentModal([rec]),
+                                  },
+                                  {
+                                    key: 'history',
+                                    label: isAr ? 'سجل الدفعات والتسويات' : 'Payment History',
+                                    icon: History,
+                                    tone: 'primary',
+                                    hidden: !(rec.paymentsHistory?.length > 0 || rec.prePaidViaPoAdvanceAmount > 0),
+                                    onClick: () => setHistoryModalTranche(rec),
+                                  },
+                                ]}
                               />
                             </div>
                           </td>
@@ -1666,13 +2569,16 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 </tbody>
               </table>
             </div>
-          </div>
-        </>
-      )}
+            )}
+            </div>
+            </div>
+          </>
+        )}
+      </div>
 
       {/* MULTI-RECORD BATCH PAYMENT & CHRONOLOGICAL ALLOCATION MODAL */}
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
             <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
@@ -1803,7 +2709,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                                     <div className="font-mono font-bold flex items-center gap-1.5">
                                       <span>{rec.id}</span>
                                       <span
-                                        className={`px-1.5 py-0.2 rounded text-[9px] ${
+                                        className={`px-1.5 py-0.2 rounded text-[10px] ${
                                           isRet
                                             ? 'bg-amber-100 text-amber-800'
                                             : isPo
@@ -1925,7 +2831,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               <td className="p-2.5 font-mono font-bold text-slate-700">
                                 {row.dueDate}
                                 {idx === modalChronologicalRows.length - 1 && modalChronologicalRows.length > 1 && (
-                                  <span className="ms-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-sans">
+                                  <span className="ms-1.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-sans">
                                     {isAr ? 'الأبعد استحقاقاً' : 'Furthest Due'}
                                   </span>
                                 )}
@@ -1943,6 +2849,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               <td className="p-2.5">
                                 <input
                                   type="number"
+                                  placeholder="0"
                                   step="0.01"
                                   value={modalReleaseAmounts[row.id] ?? ''}
                                   onChange={(e) => handleReleaseAmountChange(row, e.target.value)}
@@ -2045,55 +2952,110 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {isAr ? 'طريقة السداد *' : 'Payment Method *'}
+                    {isAr ? 'طريقة السداد / التنفيذ *' : 'Payment / Execution Method *'}
                   </label>
                   <select
                     value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    onChange={(e) => {
+                      const nextMethod = e.target.value;
+                      setPaymentMethod(nextMethod);
+                      if (nextMethod === 'cheque' && !chequeDueDate) {
+                        const trancheDates = modalChronologicalRows
+                          .map((r) => String(r?.dueDate || '').trim().slice(0, 10))
+                          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+                          .sort();
+                        if (trancheDates[0]) {
+                          setChequeDueDate(trancheDates[0]);
+                        }
+                      }
+                    }}
                     className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
                   >
                     <option value="transfer">{isAr ? 'تحويل بنكي (Bank Transfer)' : 'Bank Transfer'}</option>
                     <option value="cheque">{isAr ? 'شيك بنكي (Cheque)' : 'Cheque'}</option>
                     <option value="cash">{isAr ? 'نقدي من الخزينة (Cash Safe)' : 'Cash Safe'}</option>
+                    <option value="prepared">
+                      {isAr
+                        ? 'إعداد إذن سداد مُجهز (تُحدد الخزينة أو البنك عند الصرف)'
+                        : 'Prepare Open Voucher (Pick Safe/Bank Later)'}
+                    </option>
                   </select>
                 </div>
 
                 {/* Dynamic Source Selector */}
-                {paymentMethod === 'cash' ? (
+                {paymentMethod === 'prepared' ? (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      {isAr ? 'ملاحظات الإذن المُجهز' : 'Prepared Voucher Notes'}
+                    </label>
+                    <input
+                      type="text"
+                      value={paymentNotes}
+                      onChange={(e) => setPaymentNotes(e.target.value)}
+                      placeholder={isAr ? 'اختياري...' : 'Optional remarks...'}
+                      className="w-full p-2 border border-slate-300 rounded-xl text-xs bg-white"
+                    />
+                  </div>
+                ) : paymentMethod === 'cash' ? (
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
                       {isAr ? 'الخزينة النقدية (المصدر) *' : 'Source Cash Safe *'}
                     </label>
-                    <select
+                    <AdaptiveSelect
+                      options={cashSafes.map((s) => ({
+                        value: s.id,
+                        label: `${isAr ? s.nameAr : s.nameEn || s.nameAr} (${s.id})`,
+                        sublabel: `${Number(s.balances?.EGP?.currentBalance ?? s.currentBalance ?? 0).toLocaleString()} EGP`,
+                      }))}
                       value={sourceSafeId}
-                      onChange={(e) => setSourceSafeId(e.target.value)}
+                      onChange={(val) => setSourceSafeId(val)}
+                      placeholder={isAr ? 'اختر الخزينة...' : 'Select cash safe...'}
+                      isAr={isAr}
                       className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
-                    >
-                      {cashSafes.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {isAr ? s.nameAr : s.nameEn || s.nameAr} ({s.id})
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                 ) : (
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">
-                      {isAr ? 'الحساب البنكي (المصدر) *' : 'Source Bank Account *'}
+                      {isAr ? 'الحساب البنكي (المصدر — الحسابات الجارية أولاً) *' : 'Source Bank Account (Current Non-CPS First) *'}
                     </label>
-                    <select
+                    <AdaptiveSelect
+                      options={bankAccounts.map((b) => ({
+                        value: b.id,
+                        label: isAr
+                          ? (b.bankNameAr || b.accountLabel || b.bankNameEn || b.id)
+                          : (b.accountLabel || b.bankNameEn || b.bankNameAr || b.id),
+                        sublabel: `${b.accountNumber || b.id} • ${b.currency || 'EGP'}${b.isCps ? ' • CPS' : ''}`,
+                      }))}
                       value={sourceBankId}
-                      onChange={(e) => setSourceBankId(e.target.value)}
+                      onChange={(val) => {
+                        setSourceBankId(val);
+                        setChequeBookId('');
+                      }}
+                      placeholder={isAr ? 'اختر الحساب البنكي...' : 'Select bank account...'}
+                      isAr={isAr}
                       className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold bg-white"
-                    >
-                      {bankAccounts.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.bankName} - {b.accountNumber} ({b.currency || 'EGP'})
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                 )}
+              </div>
+
+              {/* Execution Workflow Notice */}
+              <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-sky-50 border border-sky-200 text-[11px] text-sky-900 font-semibold">
+                <Info className="h-4 w-4 text-sky-600 shrink-0 mt-0.5" />
+                <span>
+                  {paymentMethod === 'prepared'
+                    ? (isAr
+                        ? 'سيتم حجز الأقساط وإصدار إذن سداد مُجهز (بدون اختيار خزينة أو بنك الآن) ليتمكن مسؤول الخزينة أو البنوك من اختياره وربطه تلقائياً عند السداد.'
+                        : 'Tranches will be reserved and an Open Prepared Voucher will be issued so Cash Safe / Bank operators can select and pay it later.')
+                    : paymentMethod === 'cash'
+                    ? (isAr
+                        ? 'سيتم حجز الأقساط فوراً وإنشاء إذن صرف نقدي معلق ومهمة اعتماد لأمين الخزينة في تبويب الخزائن لإتمام الصرف.'
+                        : 'Tranches will be reserved and a pending Cash Voucher + Action Task will be created in Cash Safes for cashier approval.')
+                    : (isAr
+                        ? 'سيتم حجز الأقساط فوراً وإنشاء حركة بنكية معلقة (Not Yet) ومهمة تنفيذ في تبويب البنوك حتى تأكيد الصرف (Done). عند الرفض أو الإلغاء تعود الأقساط مفتوحة تلقائياً.'
+                        : 'Tranches will be reserved and a pending Bank Transaction (Not Yet) + Action Task will be created in Banks until confirmed Done. Rejecting/cancelling automatically restores the tranches.')}
+                </span>
               </div>
 
               {/* Extra Method Details: Transfer Reference or Cheque Number & Maturity Date */}
@@ -2127,41 +3089,92 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
               )}
 
               {paymentMethod === 'cheque' && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-amber-50/60 p-3 rounded-xl border border-amber-200">
-                  <div>
-                    <label className="block text-xs font-bold text-amber-900 mb-1">
-                      {isAr ? 'رقم الشيك البنكي *' : 'Cheque Number *'}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={chequeNumber}
-                      onChange={(e) => setChequeNumber(e.target.value)}
-                      placeholder={isAr ? 'أدخل رقم الشيك...' : 'Enter cheque no...'}
-                      className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-amber-900 mb-1">
-                      {isAr ? 'تاريخ استحقاق الشيك' : 'Cheque Maturity Date'}
-                    </label>
-                    <input
-                      type="date"
-                      value={chequeDueDate}
-                      onChange={(e) => setChequeDueDate(e.target.value)}
-                      className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-amber-900 mb-1">
-                      {isAr ? 'ملاحظات' : 'Notes'}
-                    </label>
-                    <input
-                      type="text"
-                      value={paymentNotes}
-                      onChange={(e) => setPaymentNotes(e.target.value)}
-                      className="w-full p-2 border border-amber-300 rounded-xl text-xs bg-white"
-                    />
+                <div className="space-y-3 bg-amber-50/60 p-3 rounded-xl border border-amber-200">
+                  {accountChequeBooks.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-2.5 border-b border-amber-200/70">
+                      <div>
+                        <label className="block text-xs font-bold text-amber-900 mb-1">
+                          {isAr ? 'دفتر الشيكات (اختياري)' : 'Cheque Book (Optional)'}
+                        </label>
+                        <AdaptiveSelect
+                          options={[
+                            { value: '', label: isAr ? 'إدخال رقم الشيك يدوياً' : 'Enter Cheque Serial Manually' },
+                            ...accountChequeBooks.map((bk) => ({
+                              value: bk.id,
+                              label: `${bk.fromSerial} → ${bk.toSerial}`,
+                              sublabel: bk.id,
+                            })),
+                          ]}
+                          value={chequeBookId}
+                          onChange={(val) => setChequeBookId(val)}
+                          placeholder={isAr ? 'اختر دفتر الشيكات...' : 'Select cheque book...'}
+                          isAr={isAr}
+                          className="w-full p-2 border border-amber-300 rounded-xl text-xs font-bold bg-white"
+                        />
+                      </div>
+                      {availableChequeLeaves.length > 0 && (
+                        <div>
+                          <label className="block text-xs font-bold text-amber-900 mb-1">
+                            {isAr ? 'ورقة الشيك المتاحة *' : 'Pick Available Leaf Serial *'}
+                          </label>
+                          <AdaptiveSelect
+                            options={[
+                              { value: '', label: isAr ? 'اختر ورقة الشيك...' : 'Select serial...' },
+                              ...availableChequeLeaves.map((item) => ({
+                                value: item.serial,
+                                label: item.serial,
+                                badgeText: item.used ? (isAr ? 'مستخدم' : 'Used') : '',
+                                isLinked: item.used,
+                                disabled: item.used,
+                              })),
+                            ]}
+                            value={chequeNumber}
+                            onChange={(val) => setChequeNumber(val)}
+                            placeholder={isAr ? 'ابحث برقم الشيك...' : 'Search cheque serial...'}
+                            isAr={isAr}
+                            className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono font-bold bg-white"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-amber-900 mb-1">
+                        {isAr ? 'رقم الشيك البنكي *' : 'Cheque Number *'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={chequeNumber}
+                        onChange={(e) => setChequeNumber(e.target.value)}
+                        placeholder={isAr ? 'أدخل رقم الشيك...' : 'Enter cheque no...'}
+                        className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-amber-900 mb-1">
+                        {isAr ? 'تاريخ استحقاق الشيك' : 'Cheque Maturity Date'}
+                      </label>
+                      <input
+                        type="date"
+                        value={chequeDueDate}
+                        onChange={(e) => setChequeDueDate(e.target.value)}
+                        className="w-full p-2 border border-amber-300 rounded-xl text-xs font-mono bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-amber-900 mb-1">
+                        {isAr ? 'ملاحظات' : 'Notes'}
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentNotes}
+                        onChange={(e) => setPaymentNotes(e.target.value)}
+                        className="w-full p-2 border border-amber-300 rounded-xl text-xs bg-white"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -2207,20 +3220,26 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       : 'Attach Transfer Slip / Cheque / Receipt (Optional)'}
                   </span>
                 </div>
-                <label className="px-3 py-1 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg font-bold text-slate-700 cursor-pointer transition">
-                  <span>{isAr ? 'اختيار ملف' : 'Upload'}</span>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
+                <SplitUploadQrButton
+                  isAr={isAr}
+                  size="sm"
+                  accept="image/*,.pdf"
+                  label={isAr ? 'اختيار ملف' : 'Upload'}
+                  sessionLabel={isAr ? 'إرفاق مستند سداد المورد' : 'Supplier Payment Slip'}
+                  currentUser={currentUser}
+                  onFileSelect={async (file) => {
+                    try {
                       const data = await fileToDataUrl(file);
                       if (data) setPaymentAttachment(data);
-                    }}
-                  />
-                </label>
+                    } catch (err) {
+                      showAlert(
+                        isAr ? 'تعذر إرفاق الملف' : 'Attachment Failed',
+                        err?.message || (isAr ? 'حدث خطأ أثناء معالجة الملف.' : 'Failed to process file.')
+                      );
+                    }
+                  }}
+                  className="min-w-[130px]"
+                />
               </div>
 
               {/* Modal Footer Buttons */}
@@ -2235,19 +3254,22 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 <button
                   type="submit"
                   disabled={isSavingPayment || modalChronologicalRows.length === 0}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
+                  className="inline-flex items-center gap-1.5 px-5 py-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white rounded-xl text-xs font-extrabold transition cursor-pointer shadow-xs"
                 >
-                  {isSavingPayment
-                    ? isAr
-                      ? 'جاري الحفظ...'
-                      : 'Saving...'
-                    : isAr
-                    ? `اعتماد وتسجيل الدفعة (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
-                        minimumFractionDigits: 2
-                      })} ج.م)`
-                    : `Confirm Payment (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
-                        minimumFractionDigits: 2
-                      })} EGP)`}
+                  {isSavingPayment && <PeacockLoader size="xxs" inline variant="white" />}
+                  <span>
+                    {isSavingPayment
+                      ? isAr
+                        ? 'جاري الحفظ...'
+                        : 'Saving...'
+                      : isAr
+                      ? `اعتماد وتسجيل الدفعة (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
+                          minimumFractionDigits: 2
+                        })} ج.م)`
+                      : `Confirm Payment (${modalBatchSummary.netReleaseAmount.toLocaleString('en-US', {
+                          minimumFractionDigits: 2
+                        })} EGP)`}
+                  </span>
                 </button>
               </div>
             </form>
@@ -2257,7 +3279,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
 
       {/* PAYMENT HISTORY MODAL FOR A SPECIFIC TRANCHE */}
       {historyModalTranche && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-xl w-full overflow-hidden">
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -2300,26 +3322,113 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                 </div>
               )}
 
-              {(historyModalTranche.paymentsHistory || []).map((p, idx) => (
-                <div
-                  key={idx}
-                  className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between"
-                >
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-slate-900">
-                      {p.batchId} — {p.sourceLabel}
+              {(historyModalTranche.paymentsHistory || []).map((p, idx) => {
+                const batchDoc = paymentBatches.find((b) => b.id === p.batchId);
+                const execStatus = p.reversed
+                  ? 'reversed'
+                  : batchDoc?.executionStatus || 'completed';
+                const linkedBankTxId = p.linkedBankTxId || batchDoc?.linkedBankTxId;
+                const linkedCashVoucherId = p.linkedCashVoucherId || batchDoc?.linkedCashVoucherId;
+                return (
+                  <div
+                    key={idx}
+                    className={`p-3 border rounded-xl flex items-center justify-between gap-2 ${
+                      p.reversed ? 'bg-rose-50/50 border-rose-200 opacity-75' : 'bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5 font-bold text-slate-900">
+                        <span>{p.batchId}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold border ${
+                            execStatus === 'completed'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : execStatus === 'pending_execution'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-rose-100 text-rose-800 border-rose-200'
+                          }`}
+                        >
+                          {execStatus === 'completed'
+                            ? isAr ? 'منفذة' : 'Executed'
+                            : execStatus === 'pending_execution'
+                              ? isAr ? 'بانتظار التنفيذ' : 'Pending Execution'
+                              : isAr ? 'ملغاة / مستردة' : 'Reversed'}
+                        </span>
+                        <span className="text-slate-600 font-semibold">— {p.sourceLabel}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
+                        <span>{isAr ? 'التاريخ:' : 'Date:'} {p.paymentDate}</span>
+                        <span>• {isAr ? 'بواسطة:' : 'By:'} {p.recordedBy}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setActivePaymentSlip({
+                              voucherTarget: {
+                                sourceType: linkedBankTxId ? 'bank_tx' : 'dues_batch',
+                                sourceId: linkedBankTxId || p.batchId,
+                                bankTxId: linkedBankTxId || '',
+                                duesBatchId: p.batchId || '',
+                                cashTxId: linkedCashVoucherId || '',
+                                channel:
+                                  (p.paymentMethod || batchDoc?.paymentMethod) === 'cheque'
+                                    ? 'bank_cheque'
+                                    : (p.paymentMethod || batchDoc?.paymentMethod) === 'cash'
+                                    ? 'cash_voucher'
+                                    : 'bank_transfer',
+                                amount: Number(batchDoc?.netReleaseAmount || p.amount || 0),
+                                paymentDate: p.paymentDate || '',
+                                dueDate: batchDoc?.chequeDueDate || '',
+                                refNumber: batchDoc?.chequeNumber || batchDoc?.transferRefNumber || '',
+                                accountLabel: p.sourceLabel || '',
+                                supplierId: historyModalTranche.supplierId || '',
+                                supplierName: historyModalTranche.supplierName || '',
+                                notes: p.notes || '',
+                                allocatedItems: batchDoc?.allocatedItems || [],
+                              },
+                              supplier: suppliersById[historyModalTranche.supplierId] || null,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold cursor-pointer"
+                        >
+                          <Printer className="h-3 w-3" />
+                          <span>{isAr ? 'طباعة السند' : 'Print Voucher'}</span>
+                        </button>
+                        {linkedBankTxId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              window.__appFocusBankTxId = linkedBankTxId;
+                              window.dispatchEvent(new CustomEvent('app_focus_bank_tx', { detail: { txId: linkedBankTxId } }));
+                              window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'banks' } }));
+                              setHistoryModalTranche(null);
+                            }}
+                            className="text-indigo-700 hover:underline font-mono font-bold cursor-pointer"
+                          >
+                            {isAr ? `فتح في البنوك (${linkedBankTxId})` : `Open in Banks (${linkedBankTxId})`}
+                          </button>
+                        )}
+                        {linkedCashVoucherId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              window.dispatchEvent(new CustomEvent('navigate_to_tab', { detail: { module: 'finance', tab: 'cash_safes' } }));
+                              setHistoryModalTranche(null);
+                            }}
+                            className="text-emerald-700 hover:underline font-mono font-bold cursor-pointer"
+                          >
+                            {isAr ? `فتح في الخزائن (${linkedCashVoucherId})` : `Open in Cash Safes (${linkedCashVoucherId})`}
+                          </button>
+                        )}
+                      </div>
+                      {p.notes && <div className="text-[11px] text-slate-600">{p.notes}</div>}
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      {isAr ? 'التاريخ:' : 'Date:'} {p.paymentDate} | {isAr ? 'بواسطة:' : 'By:'} {p.recordedBy}
+                    <div className={`font-mono font-black text-sm shrink-0 ${p.reversed ? 'text-rose-600 line-through' : 'text-emerald-700'}`}>
+                      {Number(p.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
+                      {isAr ? 'ج.م' : 'EGP'}
                     </div>
-                    {p.notes && <div className="text-[11px] text-slate-600">{p.notes}</div>}
                   </div>
-                  <div className="font-mono font-black text-emerald-700 text-sm">
-                    {Number(p.amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                    {isAr ? 'ج.م' : 'EGP'}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -2347,6 +3456,18 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         />
       )}
 
+      {/* SUPPLIER EXISTING PAYMENTS ALLOCATION MODAL */}
+      <SupplierPaymentsAllocationModal
+        isOpen={isAllocModalOpen}
+        onClose={() => setIsAllocModalOpen(false)}
+        initialSupplierId={allocInitialSupplierId}
+        suppliers={suppliers}
+        allDuesRecords={allDuesRecords}
+        supplierPaymentPools={supplierPaymentPools}
+        paymentBatches={paymentBatches}
+        currentUser={currentUser}
+      />
+
       {/* A4 DUAL-HALF 1% WHT CERTIFICATE PRINT SLIP */}
       {activeWhtSlip && (
         <WhtNotePrintSlip
@@ -2358,6 +3479,33 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
           onToggleDelivered={handleToggleWhtDelivered}
         />
       )}
+
+      {/* A4 DUAL-HALF SUPPLIER PAYMENT VOUCHER & CHEQUE FRAME PRINT SLIP */}
+      {activePaymentSlip && (
+        <SupplierPaymentPrintSlip
+          isOpen={Boolean(activePaymentSlip)}
+          onClose={() => {
+            setActivePaymentSlip(null);
+            syncTabHashParams(['dues_tracking', 'dues'], 'finance', (params) => {
+              params.delete('printVoucher');
+              params.delete('printSrc');
+            });
+          }}
+          originTab="dues_tracking"
+          voucherTarget={activePaymentSlip.voucherTarget}
+          supplier={activePaymentSlip.supplier}
+          currentUser={currentUser}
+          isAr={isAr}
+        />
+      )}
+
+      {/* Standalone Cheque/ID & Archived Preview-Only Printed Receipt Modal */}
+      <AttachmentViewerModal
+        attachment={previewAttachmentState.att}
+        recordAttachments={previewAttachmentState.recordAttachments}
+        isOpen={Boolean(previewAttachmentState.att)}
+        onClose={() => setPreviewAttachmentState({ att: null, recordAttachments: [] })}
+      />
     </div>
   );
 }

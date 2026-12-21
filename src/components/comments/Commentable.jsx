@@ -156,14 +156,14 @@ export default function Commentable({
           className={`
             ${positionClass}
             absolute z-20 inline-flex items-center justify-center
-            min-w-[15px] h-[15px] px-1 rounded-full text-[9px] font-bold
+            min-w-[15px] h-[15px] px-1 rounded-full text-[10px] font-bold
             transition-transform duration-150 hover:scale-125 cursor-pointer
             ${badgeClasses}
           `}
         >
           <BadgeIcon className="h-2.5 w-2.5 shrink-0" />
           {displayCount !== null && (
-            <span className="ms-0.5 font-mono text-[8px] leading-none font-bold">
+            <span className="ms-0.5 font-mono text-[10px] leading-none font-bold">
               {displayCount}
             </span>
           )}
@@ -179,7 +179,7 @@ export default function Commentable({
           className={`
             ${positionClass}
             absolute z-20 inline-flex items-center justify-center
-            w-4 h-4 rounded-full text-[9px] font-bold bg-emerald-500 hover:bg-emerald-600 text-white
+            w-4 h-4 rounded-full text-[10px] font-bold bg-emerald-500 hover:bg-emerald-600 text-white
             shadow-xs opacity-0 group-hover/commentable:opacity-100 transition-all duration-150 hover:scale-110
             cursor-pointer ring-1 ring-white
           `}

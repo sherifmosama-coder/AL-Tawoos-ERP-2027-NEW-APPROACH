@@ -17,8 +17,10 @@ import {
   registerFcmPushToken,
   markNotificationAsRead,
   markAllNotificationsAsRead,
-  completeActionRequired
+  completeActionRequired,
+  resolveModuleAndTab
 } from '../utils/notificationEngine';
+import { buildCanonicalHash } from '../utils/urlRouting';
 import { syncOneSignalUser, sendTestMobilePush, optInOneSignalPush } from '../utils/oneSignalEngine';
 import { getRecordDepartmentIds } from '../utils/personnelDirectory';
 
@@ -177,7 +179,10 @@ export function useHeaderAlerts(currentUser, departmentsList = []) {
         targetModule: item.targetModule,
         onClick: () => {
           if (item.targetTab) {
-            window.location.hash = `#tab=${item.targetTab}${item.highlightId ? `&highlight=${item.highlightId}` : ''}`;
+            const resolved = resolveModuleAndTab(item.targetModule, item.targetTab);
+            const p = new URLSearchParams();
+            if (item.highlightId) p.set('highlight', item.highlightId);
+            window.location.hash = buildCanonicalHash(resolved.tab, resolved.module, p);
           }
         }
       });

@@ -13,7 +13,8 @@ import {
   AlertTriangle,
   Calculator,
   RotateCcw,
-  Palette
+  Palette,
+  Sparkles
 } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
@@ -22,6 +23,7 @@ import {
   BANK_INSTITUTION_OPTIONS,
   BANK_TRANX_TYPES,
   inferBankGroup,
+  resolveBankInstitutionLabel,
   getAccountDisplayName,
   resolveTransactionRuleDefaults,
   checkChequeRangeOverlap,
@@ -30,18 +32,34 @@ import {
 import BankFeeRuleEditorRow from './BankFeeRuleEditorRow';
 import BankSeedImportModal from './BankSeedImportModal';
 import BankBrandingSection from './BankBrandingSection';
+import FacilitiesAndFundsConfigSection from './FacilitiesAndFundsConfigSection';
 import BankGroupAvatar from './BankGroupAvatar';
+import AdaptiveSelect from './AdaptiveSelect';
+import FolderTabs from '../FolderTabs';
 
 export default function BanksConfigTab({
   banksList = [],
   bankConfig = {},
   currentUser = {},
   canEditConfig = false,
+  canManageFacilityPrograms = false,
+  canManageChequeBooks = false,
   canOpenMasterData = false,
+  subSection: controlledSubSection,
+  onSubSectionChange,
   onNavigateToBankMaster = () => {},
   isAr = true,
 }) {
-  const [subSection, setSubSection] = useState('accounts'); // 'accounts' | 'rules' | 'cheque_books' | 'counterparties'
+  const canEditFacilities = Boolean(canEditConfig || canManageFacilityPrograms);
+  const canEditBooks = Boolean(canEditConfig || canManageChequeBooks);
+  const [localSubSection, setLocalSubSection] = useState(() => {
+    if (canEditConfig) return 'accounts';
+    if (canManageFacilityPrograms) return 'facilities';
+    if (canManageChequeBooks) return 'cheque_books';
+    return 'accounts';
+  }); // 'accounts' | 'rules' | 'cheque_books' | 'counterparties'
+  const subSection = controlledSubSection !== undefined ? controlledSubSection : localSubSection;
+  const setSubSection = onSubSectionChange || setLocalSubSection;
   const [toastMsg, setToastMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -243,7 +261,7 @@ export default function BanksConfigTab({
   // Handler 4: Cheque Book Ranges
   const handleAddChequeBook = async (e) => {
     e.preventDefault();
-    if (!canEditConfig) return;
+    if (!canEditBooks) return;
     const acc = banksList.find((b) => b.id === bookForm.accountId);
     if (!acc) {
       setErrorMsg(isAr ? 'يرجى اختيار الحساب البنكي' : 'Select a bank account');
@@ -292,7 +310,7 @@ export default function BanksConfigTab({
   };
 
   const handleToggleChequeBook = async (bookId) => {
-    if (!canEditConfig) return;
+    if (!canEditBooks) return;
     const nextBooks = chequeBookRanges.map((b) =>
       b.id === bookId ? { ...b, isActive: !b.isActive } : b
     );
@@ -300,7 +318,7 @@ export default function BanksConfigTab({
   };
 
   const handleDeleteChequeBook = async (bookId) => {
-    if (!canEditConfig) return;
+    if (!canEditBooks) return;
     const nextBooks = chequeBookRanges.filter((b) => b.id !== bookId);
     await persistBankConfigPatch({ chequeBookRanges: nextBooks });
     showToast(isAr ? 'تم حذف الدفتر' : 'Cheque book removed');
@@ -350,11 +368,24 @@ export default function BanksConfigTab({
   };
 
   const SUB_TABS = [
-    { id: 'accounts', labelAr: 'الحسابات والأرصدة الافتتاحية', labelEn: 'Accounts & Opening Balances', icon: Landmark },
-    { id: 'branding', labelAr: 'الشعارات والألوان', labelEn: 'Logos & Color Schemes', icon: Palette },
-    { id: 'rules', labelAr: 'قواعد العمولات وأيام التسوية', labelEn: 'Fee & Clearing Rules', icon: SlidersHorizontal },
-    { id: 'cheque_books', labelAr: 'دفاتر ومسلسلات الشيكات', labelEn: 'Cheque Book Serials', icon: BookOpen },
-    { id: 'counterparties', labelAr: 'دليل البنوك الأخرى', labelEn: 'Counterparty Banks', icon: Building2 },
+    ...(canEditConfig
+      ? [
+          { id: 'accounts', labelAr: 'الحسابات والأرصدة الافتتاحية', labelEn: 'Accounts & Opening Balances', icon: Landmark },
+          { id: 'branding', labelAr: 'الشعارات والألوان', labelEn: 'Logos & Color Schemes', icon: Palette },
+        ]
+      : []),
+    ...(canEditFacilities
+      ? [{ id: 'facilities', labelAr: 'التسهيلات والصناديق', labelEn: 'Facilities and Funds', icon: Sparkles }]
+      : []),
+    ...(canEditConfig
+      ? [{ id: 'rules', labelAr: 'قواعد العمولات وأيام التسوية', labelEn: 'Fee & Clearing Rules', icon: SlidersHorizontal }]
+      : []),
+    ...(canEditBooks
+      ? [{ id: 'cheque_books', labelAr: 'دفاتر ومسلسلات الشيكات', labelEn: 'Cheque Book Serials', icon: BookOpen }]
+      : []),
+    ...(canEditConfig
+      ? [{ id: 'counterparties', labelAr: 'دليل البنوك الأخرى', labelEn: 'Counterparty Banks', icon: Building2 }]
+      : []),
   ];
 
   return (
@@ -373,28 +404,21 @@ export default function BanksConfigTab({
         </div>
       )}
 
-      {/* Sub-section Selector Pills */}
-      <div className="flex flex-wrap items-center gap-2 bg-slate-50 p-2 rounded-2xl border border-slate-200">
-        {SUB_TABS.map((t) => {
-          const Icon = t.icon;
-          const active = subSection === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubSection(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer min-h-[38px] ${
-                active
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-emerald-400' : 'text-slate-500'}`} />
-              <span>{isAr ? t.labelAr : t.labelEn}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Level-2 Folder-Style Config Subtabs & Merged Content Card */}
+      <div>
+        <FolderTabs
+          size="sm"
+          ariaLabel={isAr ? 'أقسام تهيئة البنوك' : 'Bank Configuration Sections'}
+          activeId={subSection}
+          onChange={setSubSection}
+          tabs={SUB_TABS.map((t) => ({
+            id: t.id,
+            icon: t.icon,
+            label: isAr ? t.labelAr : t.labelEn,
+          }))}
+        />
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-5 relative z-10">
 
       {/* SECTION 1: Accounts, Opening Balances & BANKS 25-26 Seed */}
       {subSection === 'accounts' && (
@@ -418,7 +442,7 @@ export default function BanksConfigTab({
                 <button
                   type="button"
                   onClick={onNavigateToBankMaster}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   <span>{isAr ? 'إدارة الحسابات في البيانات الأساسية' : 'Manage in Master Data'}</span>
@@ -429,7 +453,7 @@ export default function BanksConfigTab({
                 <button
                   type="button"
                   onClick={() => setSeedModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-bold shadow-2xs transition cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>{isAr ? 'استيراد وتأسيس ٢٥ حساباً (BANKS 25-26)' : 'Seed 25 Accounts (BANKS 25-26)'}</span>
@@ -478,7 +502,7 @@ export default function BanksConfigTab({
                               <BankGroupAvatar bankGroup={inferBankGroup(bank)} bankConfig={bankConfig} size="sm" />
                               <div className="min-w-0">
                                 <div className="font-bold text-slate-900">{getAccountDisplayName(bank, isAr)}</div>
-                                <div className="text-[10px] text-slate-500 font-mono">{inferBankGroup(bank)} • {bank.currency || 'EGP'}</div>
+                                <div className="text-[10px] text-slate-500">{resolveBankInstitutionLabel(inferBankGroup(bank), bankConfig, isAr)} • {bank.currency || 'EGP'}</div>
                               </div>
                             </div>
                           </td>
@@ -487,7 +511,7 @@ export default function BanksConfigTab({
                               {isAr ? natureMeta.labelAr : natureMeta.labelEn}
                             </span>
                             {bank.isCps && (
-                              <span className="ms-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-black">
+                              <span className="ms-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black">
                                 CPS
                               </span>
                             )}
@@ -496,6 +520,7 @@ export default function BanksConfigTab({
                           <td className="p-3">
                             <input
                               type="number"
+                              placeholder="0"
                               step="0.01"
                               disabled={!canEditConfig}
                               value={obVal}
@@ -528,7 +553,7 @@ export default function BanksConfigTab({
                                 type="button"
                                 disabled={!isDirty || savingAccountId === bank.id}
                                 onClick={() => handleSaveOpeningBalance(bank)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-35 text-white text-[11px] font-bold transition cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-35 text-white text-[11px] font-bold transition cursor-pointer"
                               >
                                 <Save className="h-3.5 w-3.5" />
                                 <span>{isAr ? 'حفظ' : 'Save'}</span>
@@ -553,6 +578,19 @@ export default function BanksConfigTab({
           bankConfig={bankConfig}
           canEditConfig={canEditConfig}
           onSaveBrandsMap={(nextBrands) => persistBankConfigPatch({ bankBrands: nextBrands })}
+          onToast={showToast}
+          onError={(msg) => setErrorMsg(msg)}
+          isAr={isAr}
+        />
+      )}
+
+      {/* SECTION 1.75: Facilities and Funds (CBE Programs & Daily NAV AI Provider) */}
+      {subSection === 'facilities' && (
+        <FacilitiesAndFundsConfigSection
+          customPrograms={bankConfig?.facilityPrograms || []}
+          onSaveProgramsCatalog={(nextPrograms) => persistBankConfigPatch({ facilityPrograms: nextPrograms })}
+          canEditConfig={canEditFacilities}
+          isGeneralAdmin={Boolean(currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin')}
           onToast={showToast}
           onError={(msg) => setErrorMsg(msg)}
           isAr={isAr}
@@ -598,7 +636,9 @@ export default function BanksConfigTab({
                     className="px-3 py-2 bg-blue-50 border border-blue-200 rounded-xl text-xs font-black text-blue-900 cursor-pointer"
                   >
                     {availableBankGroups.map((code) => (
-                      <option key={code} value={code}>{code}</option>
+                      <option key={code} value={code}>
+                        {resolveBankInstitutionLabel(code, bankConfig, isAr)} ({code})
+                      </option>
                     ))}
                   </select>
                   {canEditConfig && (
@@ -627,7 +667,7 @@ export default function BanksConfigTab({
                             setIsAddingBankGroup(false);
                             showToast(isAr ? `تمت إضافة مؤسسة ${clean} ✓` : `Bank group ${clean} added ✓`);
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer"
+                          className="px-2.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold cursor-pointer"
                         >
                           {isAr ? 'حفظ' : 'Add'}
                         </button>
@@ -653,17 +693,20 @@ export default function BanksConfigTab({
                 </div>
               ) : (
                 <div className="flex items-center gap-2 flex-wrap">
-                  <select
-                    value={activeRuleAccount?.id || ''}
-                    onChange={(e) => setSelectedOverrideAccountId(e.target.value)}
-                    className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-950 cursor-pointer max-w-xs"
-                  >
-                    {banksList.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {getAccountDisplayName(acc, isAr)} ({inferBankGroup(acc)})
-                      </option>
-                    ))}
-                  </select>
+                  <div className="min-w-[230px]">
+                    <AdaptiveSelect
+                      options={banksList.map((acc) => ({
+                        value: acc.id,
+                        label: getAccountDisplayName(acc, isAr),
+                        sublabel: resolveBankInstitutionLabel(inferBankGroup(acc), bankConfig, isAr),
+                      }))}
+                      value={activeRuleAccount?.id || ''}
+                      onChange={(val) => setSelectedOverrideAccountId(val)}
+                      placeholder={isAr ? 'اختر الحساب...' : 'Select account...'}
+                      isAr={isAr}
+                      className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-950 cursor-pointer max-w-xs"
+                    />
+                  </div>
                   {canEditConfig && activeRuleAccount && bankConfig?.accountRuleOverrides?.[activeRuleAccount.id] && (
                     <button
                       type="button"
@@ -702,33 +745,36 @@ export default function BanksConfigTab({
           </div>
 
           {/* Live 3-Date & Fee Simulator */}
-          <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 space-y-4">
+          <div className="bg-slate-50 border border-slate-200 text-slate-900 rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <Calculator className="h-4 w-4 text-emerald-400 shrink-0" />
-              <h4 className="text-xs sm:text-sm font-black">
+              <Calculator className="h-4 w-4 text-brand-600 shrink-0" />
+              <h4 className="text-xs sm:text-sm font-black text-slate-900">
                 {isAr ? 'محاكي اختبار العمولة وتاريخ الاستحقاق المتوقع (3 Dates & Rule Tester)' : 'Live Fee & Expected Value Date Simulator'}
               </h4>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'الحساب:' : 'Account:'}</label>
-                <select
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'الحساب:' : 'Account:'}</label>
+                <AdaptiveSelect
+                  options={banksList.map((b) => ({
+                    value: b.id,
+                    label: getAccountDisplayName(b, isAr),
+                    sublabel: resolveBankInstitutionLabel(inferBankGroup(b), bankConfig, isAr),
+                  }))}
                   value={simAccount?.id || ''}
-                  onChange={(e) => setSimAccountId(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
-                >
-                  {banksList.map((b) => (
-                    <option key={b.id} value={b.id}>{getAccountDisplayName(b, isAr)}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setSimAccountId(val)}
+                  placeholder={isAr ? 'اختر الحساب...' : 'Select account...'}
+                  isAr={isAr}
+                  className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900"
+                />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'نوع الحركة:' : 'Tranx Type:'}</label>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'نوع الحركة:' : 'Tranx Type:'}</label>
                 <select
                   value={simTranxType}
                   onChange={(e) => setSimTranxType(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
+                  className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 >
                   {BANK_TRANX_TYPES.map((t) => (
                     <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
@@ -736,59 +782,65 @@ export default function BanksConfigTab({
                 </select>
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'بنك الطرف الآخر:' : 'Counterparty Bank:'}</label>
-                <select
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'بنك الطرف الآخر:' : 'Counterparty Bank:'}</label>
+                <AdaptiveSelect
+                  options={[
+                    { value: '', label: isAr ? 'نفس البنك / بدون' : 'Same Bank / None' },
+                    ...counterpartyBanks.map((c) => ({
+                      value: c.code,
+                      label: isAr ? (c.nameAr || c.nameEn || c.code) : (c.nameEn || c.nameAr || c.code),
+                      sublabel: c.code,
+                    })),
+                  ]}
                   value={simCounterparty}
-                  onChange={(e) => setSimCounterparty(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-bold text-white"
-                >
-                  <option value="">{isAr ? 'نفس البنك / بدون' : 'Same Bank / None'}</option>
-                  {counterpartyBanks.map((c) => (
-                    <option key={c.code} value={c.code}>{c.code} — {isAr ? c.nameAr : c.nameEn}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setSimCounterparty(val)}
+                  placeholder={isAr ? 'نفس البنك / بدون' : 'Same Bank / None'}
+                  isAr={isAr}
+                  className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-900"
+                />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'المبلغ:' : 'Amount:'}</label>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'المبلغ:' : 'Amount:'}</label>
                 <input
                   type="number"
                   value={simAmount}
                   onChange={(e) => setSimAmount(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-mono font-bold text-white"
+                  placeholder="0"
+                  className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 mb-1">{isAr ? 'تاريخ التنفيذ (Posting):' : 'Posting Date:'}</label>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">{isAr ? 'تاريخ التنفيذ (Posting):' : 'Posting Date:'}</label>
                 <input
                   type="date"
                   value={simPostingDate}
                   onChange={(e) => setSimPostingDate(e.target.value)}
-                  className="w-full px-2 py-2 bg-slate-800 border border-slate-700 rounded-xl text-xs font-mono text-white"
+                  className="w-full px-2 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono text-slate-900 focus:ring-2 focus:ring-brand-500 focus:outline-none"
                 />
               </div>
             </div>
 
             {simResult && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-800 text-xs">
-                <div className="bg-slate-800/70 p-2.5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">{isAr ? 'العمولة البنكية المحسوبة' : 'Computed Bank Fee'}</span>
-                  <span className="text-sm font-mono font-black text-amber-400">
-                    {simResult.feeAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-200 text-xs">
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'العمولة البنكية المحسوبة' : 'Computed Bank Fee'}</span>
+                  <span className="text-sm font-mono font-black text-amber-700">
+                    {simResult.feeAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })} {isAr ? 'ج.م' : 'EGP'}
                   </span>
                 </div>
-                <div className="bg-slate-800/70 p-2.5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">{isAr ? 'أيام التسوية' : 'Clearing Offset'}</span>
-                  <span className="text-sm font-mono font-black text-sky-400">
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'أيام التسوية' : 'Clearing Offset'}</span>
+                  <span className="text-sm font-mono font-black text-brand-700">
                     +{simResult.clearingDays} {simResult.dayMode === 'working_days' ? (isAr ? 'أيام عمل' : 'work days') : (isAr ? 'يوم تقويمي' : 'cal days')}
                   </span>
                 </div>
-                <div className="bg-slate-800/70 p-2.5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">{isAr ? 'تاريخ التفعيل المتوقع (Expected)' : 'Expected Value Date'}</span>
-                  <span className="text-sm font-mono font-black text-emerald-400">{simResult.expectedValueDate}</span>
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'تاريخ التفعيل المتوقع (Expected)' : 'Expected Value Date'}</span>
+                  <span className="text-sm font-mono font-black text-emerald-700">{simResult.expectedValueDate}</span>
                 </div>
-                <div className="bg-slate-800/70 p-2.5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">{isAr ? 'مصدر القاعدة المطبق' : 'Matched Rule Level'}</span>
-                  <span className="text-xs font-mono font-bold text-slate-200">{simResult.ruleSource}</span>
+                <div className="bg-white border border-slate-200 p-2.5 rounded-xl">
+                  <span className="text-[10px] text-slate-500 block">{isAr ? 'مصدر القاعدة المطبق' : 'Matched Rule Level'}</span>
+                  <span className="text-xs font-mono font-bold text-slate-800">{simResult.ruleSource}</span>
                 </div>
               </div>
             )}
@@ -799,7 +851,7 @@ export default function BanksConfigTab({
       {/* SECTION 3: Cheque Book Serial Ranges */}
       {subSection === 'cheque_books' && (
         <div className="space-y-4">
-          {canEditConfig && (
+          {canEditBooks && (
             <form onSubmit={handleAddChequeBook} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
               <h4 className="text-xs font-extrabold text-slate-800">
                 {isAr ? 'تسجيل دفتر شيكات جديد (Bank Serials Range)' : 'Register Cheque Book Serial Range'}
@@ -807,19 +859,22 @@ export default function BanksConfigTab({
               <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs">
                 <div className="sm:col-span-2">
                   <label className="block text-[10px] font-bold text-slate-500 mb-1">{isAr ? 'الحساب البنكي:' : 'Bank Account:'} *</label>
-                  <select
+                  <AdaptiveSelect
                     required
+                    options={[
+                      { value: '', label: isAr ? 'اختر حساباً يدعم الشيكات...' : 'Select cheque-enabled account...' },
+                      ...chequeCapableAccounts.map((acc) => ({
+                        value: acc.id,
+                        label: getAccountDisplayName(acc, isAr),
+                        sublabel: acc.accountNumber || '',
+                      })),
+                    ]}
                     value={bookForm.accountId}
-                    onChange={(e) => setBookForm((p) => ({ ...p, accountId: e.target.value }))}
+                    onChange={(val) => setBookForm((p) => ({ ...p, accountId: val }))}
+                    placeholder={isAr ? 'اختر حساباً يدعم الشيكات...' : 'Select cheque-enabled account...'}
+                    isAr={isAr}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
-                  >
-                    <option value="">{isAr ? 'اختر حساباً يدعم الشيكات...' : 'Select cheque-enabled account...'}</option>
-                    {chequeCapableAccounts.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {getAccountDisplayName(acc, isAr)} ({acc.accountNumber})
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold text-slate-500 mb-1">{isAr ? 'من مسلسل:' : 'From Serial:'} *</label>
@@ -847,7 +902,7 @@ export default function BanksConfigTab({
                   <button
                     type="submit"
                     disabled={isSavingBooks}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
                     <span>{isAr ? 'إضافة الدفتر' : 'Add Book'}</span>
@@ -867,13 +922,13 @@ export default function BanksConfigTab({
                     <th className="p-3 text-start">{isAr ? 'إلى مسلسل' : 'To Serial'}</th>
                     <th className="p-3 text-start">{isAr ? 'عدد الأوراق' : 'Total Leaves'}</th>
                     <th className="p-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                    {canEditConfig && <th className="p-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>}
+                    {canEditBooks && <th className="p-3 text-center">{isAr ? 'إجراء' : 'Action'}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {chequeBookRanges.length === 0 ? (
                     <tr>
-                      <td colSpan={canEditConfig ? 6 : 5} className="p-8 text-center text-slate-400 font-semibold">
+                      <td colSpan={canEditBooks ? 6 : 5} className="p-8 text-center text-slate-400 font-semibold">
                         {isAr ? 'لا توجد دفاتر شيكات مسجلة بعد.' : 'No cheque book ranges registered yet.'}
                       </td>
                     </tr>
@@ -895,7 +950,7 @@ export default function BanksConfigTab({
                           <td className="p-3">
                             <button
                               type="button"
-                              disabled={!canEditConfig}
+                              disabled={!canEditBooks}
                               onClick={() => handleToggleChequeBook(book.id)}
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition ${
                                 book.isActive !== false
@@ -906,7 +961,7 @@ export default function BanksConfigTab({
                               {book.isActive !== false ? (isAr ? 'نشط' : 'Active') : (isAr ? 'منتهي / موقوف' : 'Inactive')}
                             </button>
                           </td>
-                          {canEditConfig && (
+                          {canEditBooks && (
                             <td className="p-3 text-center">
                               <button
                                 type="button"
@@ -970,7 +1025,7 @@ export default function BanksConfigTab({
                 <button
                   type="submit"
                   disabled={isSavingCp}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl transition cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>{isAr ? 'إضافة بنك' : 'Add Bank'}</span>
@@ -1009,6 +1064,8 @@ export default function BanksConfigTab({
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       {/* Customizable BANKS 25-26 Import Modal */}
       {seedModalOpen && (

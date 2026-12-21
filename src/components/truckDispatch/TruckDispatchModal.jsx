@@ -19,7 +19,7 @@ import { roundQty } from '../../utils/fgStockEngine.js';
 import {
   buildAvailableLotsByCol,
   computeAllExistingStockWeightedCost,
-  resolveProductCatalogCost,
+  resolveBestSameSkuCostPerLarge,
   validateManualPalletAllocations,
 } from '../../utils/palletCogsHelpers.js';
 import {
@@ -32,6 +32,7 @@ import { ORDER_TYPE_META, fmtCtn } from './truckDispatchConstants.js';
 import { isBannedDefaultPackingLabel } from '../../utils/packingOptionUtils.js';
 import LabourEffortRosterEditor from './LabourEffortRosterEditor.jsx';
 import TruckNameBadge from '../TruckNameBadge.jsx';
+import { useNotification } from '../../context/NotificationContext';
 
 // DISPATCH MATRIX MODAL (Clients × Products/Options + Extras + Dual Labour)
 // =========================================================================
@@ -41,6 +42,12 @@ export default function TruckDispatchModal({
   trip,
   finishedProducts = [],
   stagedPallets = [],
+  fgStocktakes = [],
+  faultyReturns = [],
+  bomRecipes = [],
+  intermediateRecipes = [],
+  itemsMaster = [],
+  goodsReceipts = [],
   workerPool = [],
   stockMatrixSkuMap = {},
   currentUser = {},
@@ -49,6 +56,7 @@ export default function TruckDispatchModal({
   onSaved,
   isAr = true,
 }) {
+  const { showAlert } = useNotification();
   const existing = trip?.dispatchDoc || null;
 
   const { columns: initialColumns, clientRows } = useMemo(() => {
@@ -87,15 +95,26 @@ export default function TruckDispatchModal({
       extMap[c.colKey] = Number(c.extraQty || 0);
       const savedCol = (existing?.columns || []).find((ec) => ec.colKey === c.colKey);
       picksMap[c.colKey] = Array.isArray(savedCol?.palletAllocations)
-        ? savedCol.palletAllocations.map((a) => ({
-            palletId: a.palletId,
-            lotType: a.lotType || (String(a.palletId).startsWith('OB-') ? 'opening' : 'pallet'),
-            palletNumber: a.palletNumber || '',
-            orderNumber: a.orderNumber || '',
-            batchRangeDisplay: a.batchRangeDisplay || '',
-            pickedQtyLarge: Number(a.pickedQtyLarge || 0),
-            costPerLarge: Number(a.costPerLarge || 0),
-          }))
+        ? savedCol.palletAllocations.map((a) => {
+            const pid = String(a.palletId || '');
+            const inferredLotType =
+              a.lotType || (pid.startsWith('OB-') ? 'opening' : pid.startsWith('ST::') ? 'stocktake' : 'pallet');
+            return {
+              palletId: a.palletId,
+              lotType: inferredLotType,
+              ...(inferredLotType === 'stocktake'
+                ? {
+                    stocktakeId: a.stocktakeId || pid.split('::')[1] || '',
+                    optionCode: a.optionCode || pid.split('::')[2] || '',
+                  }
+                : {}),
+              palletNumber: a.palletNumber || '',
+              orderNumber: a.orderNumber || '',
+              batchRangeDisplay: a.batchRangeDisplay || '',
+              pickedQtyLarge: Number(a.pickedQtyLarge || 0),
+              costPerLarge: Number(a.costPerLarge || 0),
+            };
+          })
         : [];
     });
     setExtrasByCol(extMap);
@@ -128,9 +147,15 @@ export default function TruckDispatchModal({
         columns: effectiveColsWithTotals,
         stagedPallets,
         finishedProducts,
+        fgStocktakes,
+        faultyReturns,
+        bomRecipes,
+        intermediateRecipes,
+        itemsMaster,
+        goodsReceipts,
         existingDispatch: existing,
       }),
-    [effectiveColsWithTotals, stagedPallets, finishedProducts, existing]
+    [effectiveColsWithTotals, stagedPallets, finishedProducts, fgStocktakes, faultyReturns, bomRecipes, intermediateRecipes, itemsMaster, goodsReceipts, existing]
   );
 
   const palletValidation = useMemo(
@@ -169,6 +194,80 @@ export default function TruckDispatchModal({
     return opts.sort((a, b) => a.label.localeCompare(b.label, isAr ? 'ar' : 'en'));
   }, [finishedProducts, columns, isAr]);
 
+  const stockExceptionSummary = useMemo(() => {
+    const prodByCode = {};
+    finishedProducts.forEach((p) => {
+      const code = String(p?.code || p?.id || '').trim();
+      if (code) prodByCode[code] = p;
+      if (p?.id) prodByCode[p.id] = p;
+    });
+
+    const shortfallByCol = {};
+    const weightedCostByCol = {};
+    const availByCol = {};
+    let totalShortfall = 0;
+
+    effectiveColsWithTotals.forEach((col) => {
+      if (!col?.colKey || Number(col.totalDispatchedQty || 0) <= 0) return;
+      const lots = availableLotsByCol[col.colKey] || [];
+      const availQty = roundQty(
+        lots.reduce((s, l) => s + Math.max(0, Number(l.remainingQtyLarge || 0)), 0)
+      );
+      availByCol[col.colKey] = availQty;
+
+      const prod = prodByCode[col.productCode] || prodByCode[col.productId] || null;
+      const fallbackCost = resolveBestSameSkuCostPerLarge({
+        ratio: Math.max(1, Number(col.packagingRatio || prod?.packagingRatio || 1)),
+        prod,
+        productIds: [col.productCode, col.productId].filter(Boolean),
+        optSuffix: col.optionSuffix || 'A',
+        stagedPallets,
+        bomRecipes,
+        intermediateRecipes,
+        itemsMaster,
+        goodsReceipts,
+      });
+      weightedCostByCol[col.colKey] = computeAllExistingStockWeightedCost({
+        availableLots: lots,
+        fallbackCatalogCost: fallbackCost,
+      });
+
+      const reqQty = roundQty(Number(col.totalDispatchedQty || 0));
+      if (availQty + 0.001 < reqQty) {
+        const diff = roundQty(reqQty - availQty);
+        shortfallByCol[col.colKey] = diff;
+        totalShortfall = roundQty(totalShortfall + diff);
+      }
+    });
+
+    return {
+      hasInsufficientStock: totalShortfall > 0.001,
+      totalShortfall,
+      shortfallByCol,
+      weightedCostByCol,
+      availByCol,
+    };
+  }, [effectiveColsWithTotals, availableLotsByCol, finishedProducts, stagedPallets, bomRecipes, intermediateRecipes, itemsMaster, goodsReceipts]);
+
+  const palletAssignCheck = useMemo(() => {
+    if (!isNeedsPalletizingMode) return { isReady: false, pendingByCol: {} };
+    const pendingMap = existing?.pendingDeductionQtyByCol || {};
+    let allMatched = true;
+    const colsCheck = {};
+    effectiveColsWithTotals.forEach((col) => {
+      if (!col?.colKey || Number(col.totalDispatchedQty || 0) <= 0) return;
+      const pendingShort = roundQty(Math.max(0, Number(pendingMap[col.colKey] || 0)));
+      const expectedAlloc = roundQty(Math.max(0, Number(col.totalDispatchedQty || 0) - pendingShort));
+      const pickedSum = roundQty(
+        (palletPicksByCol[col.colKey] || []).reduce((s, p) => s + Math.max(0, Number(p?.pickedQtyLarge || 0)), 0)
+      );
+      const ok = Math.abs(expectedAlloc - pickedSum) <= 0.001;
+      if (!ok) allMatched = false;
+      colsCheck[col.colKey] = { expectedAlloc, pickedSum, pendingShort, ok };
+    });
+    return { isReady: allMatched, colsCheck };
+  }, [isNeedsPalletizingMode, existing?.pendingDeductionQtyByCol, effectiveColsWithTotals, palletPicksByCol]);
+
   if (!isOpen || !trip) return null;
 
   const handleAddExtraColumn = () => {
@@ -198,7 +297,7 @@ export default function TruckDispatchModal({
         extraQty: 0,
       },
     ]);
-    setExtrasByCol((prev) => ({ ...prev, [found.colKey]: 0 }));
+    setExtrasByCol((prev) => ({ ...prev, [found.colKey]: '' }));
     setExtraCatalogPick('');
   };
 
@@ -213,74 +312,10 @@ export default function TruckDispatchModal({
     return roundQty(base + Number(prevSavedCol?.extraQty || 0));
   };
 
-  const stockExceptionSummary = useMemo(() => {
-    const prodByCode = {};
-    finishedProducts.forEach((p) => {
-      const code = String(p?.code || p?.id || '').trim();
-      if (code) prodByCode[code] = p;
-      if (p?.id) prodByCode[p.id] = p;
-    });
-
-    const shortfallByCol = {};
-    const weightedCostByCol = {};
-    const availByCol = {};
-    let totalShortfall = 0;
-
-    effectiveColsWithTotals.forEach((col) => {
-      if (!col?.colKey || Number(col.totalDispatchedQty || 0) <= 0) return;
-      const lots = availableLotsByCol[col.colKey] || [];
-      const availQty = roundQty(
-        lots.reduce((s, l) => s + Math.max(0, Number(l.remainingQtyLarge || 0)), 0)
-      );
-      availByCol[col.colKey] = availQty;
-
-      const prod = prodByCode[col.productCode] || prodByCode[col.productId] || null;
-      const fallbackCost = resolveProductCatalogCost(prod, col.optionSuffix || 'A');
-      weightedCostByCol[col.colKey] = computeAllExistingStockWeightedCost({
-        availableLots: lots,
-        fallbackCatalogCost: fallbackCost,
-      });
-
-      const reqQty = roundQty(Number(col.totalDispatchedQty || 0));
-      if (availQty + 0.001 < reqQty) {
-        const diff = roundQty(reqQty - availQty);
-        shortfallByCol[col.colKey] = diff;
-        totalShortfall = roundQty(totalShortfall + diff);
-      }
-    });
-
-    return {
-      hasInsufficientStock: totalShortfall > 0.001,
-      totalShortfall,
-      shortfallByCol,
-      weightedCostByCol,
-      availByCol,
-    };
-  }, [effectiveColsWithTotals, availableLotsByCol, finishedProducts]);
-
   const effectiveBypass = Boolean(bypassPalletPicking);
   const effectiveTempSave = Boolean(allowInsufficientStockTempSave && stockExceptionSummary.hasInsufficientStock);
   const usingAnyException = effectiveBypass || effectiveTempSave;
   const stockCoversRequired = !stockExceptionSummary.hasInsufficientStock || effectiveTempSave;
-
-  const palletAssignCheck = useMemo(() => {
-    if (!isNeedsPalletizingMode) return { isReady: false, pendingByCol: {} };
-    const pendingMap = existing?.pendingDeductionQtyByCol || {};
-    let allMatched = true;
-    const colsCheck = {};
-    effectiveColsWithTotals.forEach((col) => {
-      if (!col?.colKey || Number(col.totalDispatchedQty || 0) <= 0) return;
-      const pendingShort = roundQty(Math.max(0, Number(pendingMap[col.colKey] || 0)));
-      const expectedAlloc = roundQty(Math.max(0, Number(col.totalDispatchedQty || 0) - pendingShort));
-      const pickedSum = roundQty(
-        (palletPicksByCol[col.colKey] || []).reduce((s, p) => s + Math.max(0, Number(p?.pickedQtyLarge || 0)), 0)
-      );
-      const ok = Math.abs(expectedAlloc - pickedSum) <= 0.001;
-      if (!ok) allMatched = false;
-      colsCheck[col.colKey] = { expectedAlloc, pickedSum, pendingShort, ok };
-    });
-    return { isReady: allMatched, colsCheck };
-  }, [isNeedsPalletizingMode, existing?.pendingDeductionQtyByCol, effectiveColsWithTotals, palletPicksByCol]);
 
   const loadingCheck = sumWorkerEffortPct(loadingWorkers);
   const offloadingCheck = sumWorkerEffortPct(offloadingWorkers);
@@ -308,6 +343,9 @@ export default function TruckDispatchModal({
       const nextEntry = {
         palletId: lot.palletId,
         lotType: lot.lotType,
+        ...(lot.lotType === 'stocktake'
+          ? { stocktakeId: lot.stocktakeId || '', optionCode: lot.optionCode || '' }
+          : {}),
         palletNumber: lot.palletNumber || '',
         orderNumber: lot.orderNumber || '',
         batchRangeDisplay: lot.batchRangeDisplay || '',
@@ -708,7 +746,7 @@ export default function TruckDispatchModal({
       }
     } catch (err) {
       console.error('Error saving truck dispatch slip:', err);
-      alert(isAr ? `حدث خطأ أثناء حفظ بيان الصرف: ${err.message}` : `Error saving truck dispatch: ${err.message}`);
+      showAlert({ message: isAr ? `حدث خطأ أثناء حفظ بيان الصرف: ${err.message}` : `Error saving truck dispatch: ${err.message}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -728,7 +766,7 @@ export default function TruckDispatchModal({
       onClose();
     } catch (err) {
       console.error('Error assigning deferred pallets:', err);
-      alert(isAr ? `تعذر حفظ تخصيص الباليتات: ${err.message}` : `Error assigning pallets: ${err.message}`);
+      showAlert({ message: isAr ? `تعذر حفظ تخصيص الباليتات: ${err.message}` : `Error assigning pallets: ${err.message}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -749,7 +787,7 @@ export default function TruckDispatchModal({
       onClose();
     } catch (err) {
       console.error('Error resolving dispatch approval:', err);
-      alert(isAr ? `تعذر تنفيذ قرار المسؤول العام: ${err.message}` : `Error resolving approval: ${err.message}`);
+      showAlert({ message: isAr ? `تعذر تنفيذ قرار المسؤول العام: ${err.message}` : `Error resolving approval: ${err.message}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -757,6 +795,8 @@ export default function TruckDispatchModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/65 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={onClose}
     >
@@ -930,7 +970,7 @@ export default function TruckDispatchModal({
                               {optDisp}
                             </span>
                           )}
-                          <span className="text-[9px] font-mono text-slate-400">
+                          <span className="text-[10px] font-mono text-slate-400">
                             {col.optionCode} • {isAr ? 'متاح:' : 'Shelf:'} {fmtCtn(availShelf)}
                           </span>
                         </div>
@@ -975,7 +1015,7 @@ export default function TruckDispatchModal({
                         )}
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className="font-mono text-[10px] font-bold text-slate-500">#{row.serial}</span>
-                          <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${ORDER_TYPE_META[row.orderType]?.cls || ''}`}>
+                          <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${ORDER_TYPE_META[row.orderType]?.cls || ''}`}>
                             {isAr ? ORDER_TYPE_META[row.orderType]?.ar : ORDER_TYPE_META[row.orderType]?.en}
                           </span>
                         </div>
@@ -1037,7 +1077,8 @@ export default function TruckDispatchModal({
                     </span>
                   </td>
                   {columns.map((col) => {
-                    const extVal = extrasByCol[col.colKey] ?? 0;
+                    const rawExt = extrasByCol[col.colKey];
+                    const extVal = rawExt === undefined || rawExt === null || rawExt === '' || Number(rawExt) === 0 ? '' : rawExt;
                     const totalColNeed = roundQty((col.lockedQty || 0) + Number(extVal || 0));
                     const availShelf = getAvailableOnShelfForCol(col);
                     const exceedsShelf = Number(extVal || 0) > 0 && totalColNeed > availShelf;
@@ -1045,12 +1086,15 @@ export default function TruckDispatchModal({
                       <td key={col.colKey} className="py-2 px-2 text-center border-e border-teal-200/70">
                         <input
                           type="number"
+                          inputMode="numeric"
                           min="0"
                           step="1"
                           disabled={!canConfirmDispatch}
                           value={extVal}
+                          placeholder="0"
                           onChange={(e) => {
-                            const val = Math.max(0, Number(e.target.value) || 0);
+                            const raw = e.target.value;
+                            const val = raw === '' ? '' : Math.max(0, Number(raw) || 0);
                             setExtrasByCol((prev) => ({ ...prev, [col.colKey]: val }));
                           }}
                           className={`w-20 text-center font-mono text-xs font-black bg-white border rounded-xl py-1 px-2 outline-none focus:ring-2 ${
@@ -1060,7 +1104,7 @@ export default function TruckDispatchModal({
                           }`}
                         />
                         {exceedsShelf && (
-                          <div className="text-[9px] text-amber-700 font-bold mt-0.5">
+                          <div className="text-[10px] text-amber-700 font-bold mt-0.5">
                             {isAr ? 'يتجاوز رصيد المخزن' : 'Exceeds shelf'}
                           </div>
                         )}
@@ -1372,8 +1416,8 @@ export default function TruckDispatchModal({
                       {lots.length === 0 ? (
                         <div className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
                           {isAr
-                            ? 'لا توجد باليتات مستلمة أو رصيد افتتاحي متاح لهذا الصنف حالياً.'
-                            : 'No accepted pallets or opening lots with remaining stock available for this SKU.'}
+                            ? 'لا توجد باليتات مستلمة أو رصيد افتتاحي أو جرد معتمد متاح لهذا الصنف حالياً.'
+                            : 'No accepted pallets, opening lots, or approved stocktake balance remaining for this SKU.'}
                         </div>
                       ) : (
                         <>
@@ -1401,15 +1445,20 @@ export default function TruckDispatchModal({
                                   return (
                                     <tr key={lot.palletId} className={pickedVal > 0 ? 'bg-indigo-50/40' : ''}>
                                       <td className="py-1.5 px-2 font-mono font-bold text-slate-800">
-                                        {lot.palletId}
+                                        {lot.lotType === 'stocktake' ? (lot.palletNumber || lot.palletId) : lot.palletId}
                                         {lot.isReturnPallet && (
-                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-amber-100 text-amber-800 text-[9px]">
+                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px]">
                                             {isAr ? 'مرتجع' : 'RET'}
                                           </span>
                                         )}
                                         {lot.lotType === 'opening' && (
-                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[9px]">
+                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[10px]">
                                             OB
+                                          </span>
+                                        )}
+                                        {lot.lotType === 'stocktake' && (
+                                          <span className="ms-1.5 px-1 py-0.2 rounded bg-teal-100 text-teal-800 text-[10px]">
+                                            {isAr ? 'جرد' : 'ST'}
                                           </span>
                                         )}
                                       </td>
@@ -1428,6 +1477,7 @@ export default function TruckDispatchModal({
                                         <div className="inline-flex items-center gap-1">
                                           <input
                                             type="number"
+                                            inputMode="decimal"
                                             min="0"
                                             max={lot.remainingQtyLarge}
                                             step="any"
@@ -1447,7 +1497,7 @@ export default function TruckDispatchModal({
                                                 );
                                                 handlePalletPickQtyChange(col.colKey, lot, fill);
                                               }}
-                                              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-indigo-800 text-[9px] font-bold cursor-pointer"
+                                              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-100 text-indigo-800 text-[10px] font-bold cursor-pointer"
                                             >
                                               {isAr ? 'استكمال' : 'Fill'}
                                             </button>

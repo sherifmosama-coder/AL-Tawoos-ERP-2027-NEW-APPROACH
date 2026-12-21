@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import {
   collection,
@@ -10,7 +11,8 @@ import {
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore';
-import { db } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
+import { db, functions } from '../firebase';
 import PeacockLoader from './PeacockLoader';
 import {
   resolveDisplayPackingOptionLabel,
@@ -34,7 +36,6 @@ import {
   X,
   Printer,
   AlertCircle,
-  Filter,
   Check,
   Package,
   Layers,
@@ -53,6 +54,7 @@ import {
 } from 'lucide-react';
 import { translateBatchToPallets, parseInkjetBatch } from '../utils/inkjetBatchTranslator';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
 import {
   getStoredThermalConfig,
   saveStoredThermalConfig,
@@ -63,6 +65,7 @@ import {
   completeActionRequired,
   createNotification
 } from '../utils/notificationEngine';
+import { useNotification } from '../context/NotificationContext';
 
 // Client-side image compression helper
 const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.75) => {
@@ -100,6 +103,7 @@ const compressImage = (file, maxWidth = 800, maxHeight = 800, quality = 0.75) =>
 };
 
 export default function FaultyFGReturnMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -136,6 +140,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   const [isLoading, setIsLoading] = useState(true);
 
   // Filters & Search State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'pending_acceptance' | 'received_on_floor' | 'reworked' | 'scrapped'
   const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'fg_warehouse' | 'sales_return'
@@ -383,7 +388,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   // Trigger Inkjet Batch Code Translation for active line
   const handleTranslateBatch = () => {
     if (!printedBatchNo.trim()) {
-      alert(isAr ? 'يرجى إدخال كود التشغيلة المطبوع (8 أرقام: DDMMHHMM).' : 'Please enter 8-digit batch code (DDMMHHMM).');
+      showAlert({ message: isAr ? 'يرجى إدخال كود التشغيلة المطبوع (8 أرقام: DDMMHHMM).' : 'Please enter 8-digit batch code (DDMMHHMM).', variant: 'warning' });
       return;
     }
     const res = translateBatchToPallets(printedBatchNo.trim(), workOrders, selectedProductId || null);
@@ -393,15 +398,15 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   // Staged Item Action: Add Current Product to Staged Items & Reset Line Form
   const handleStageCurrentProduct = () => {
     if (!selectedProductId) {
-      alert(isAr ? 'يرجى اختيار المنتج التام أولاً.' : 'Please select finished good first.');
+      showAlert({ message: isAr ? 'يرجى اختيار المنتج التام أولاً.' : 'Please select finished good first.', variant: 'warning' });
       return false;
     }
     if (!qtySmall || Number(qtySmall) <= 0) {
-      alert(isAr ? 'يرجى إدخال كمية مرتجعة صالحة.' : 'Please enter a valid return quantity.');
+      showAlert({ message: isAr ? 'يرجى إدخال كمية مرتجعة صالحة.' : 'Please enter a valid return quantity.', variant: 'warning' });
       return false;
     }
     if (selectedTags.length === 0) {
-      alert(isAr ? 'يرجى تحديد تصنيف عيب واحد على الأقل.' : 'Please select at least one fault type tag.');
+      showAlert({ message: isAr ? 'يرجى تحديد تصنيف عيب واحد على الأقل.' : 'Please select at least one fault type tag.', variant: 'warning' });
       return false;
     }
 
@@ -528,7 +533,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
   // Open Voucher in Edit Mode
   const handleOpenEditVoucher = (voucher) => {
     if (!canEditVoucher(voucher)) {
-      alert(isAr ? 'لا يمكن تعديل هذا الإشعار (مغلق بعد المعالجة أو لا تملك الصلاحية).' : 'Cannot edit this voucher (completed or unauthorized).');
+      showAlert({ message: isAr ? 'لا يمكن تعديل هذا الإشعار (مغلق بعد المعالجة أو لا تملك الصلاحية).' : 'Cannot edit this voucher (completed or unauthorized).', variant: 'error' });
       return;
     }
 
@@ -741,12 +746,12 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
     }
 
     if (finalItems.length === 0) {
-      alert(isAr ? 'يرجى إضافة صنف واحد على الأقل إلى إشعار المرتجع.' : 'Please add at least one product to the return voucher.');
+      showAlert({ message: isAr ? 'يرجى إضافة صنف واحد على الأقل إلى إشعار المرتجع.' : 'Please add at least one product to the return voucher.', variant: 'warning' });
       return;
     }
 
     if (sourceType === 'sales_return' && !returnNoteNo.trim()) {
-      alert(isAr ? 'رقم إذن الارتجاع إلزامي لمرتجعات المبيعات.' : 'Return Note # is mandatory for sales returns.');
+      showAlert({ message: isAr ? 'رقم إذن الارتجاع إلزامي لمرتجعات المبيعات.' : 'Return Note # is mandatory for sales returns.', variant: 'warning' });
       return;
     }
 
@@ -831,13 +836,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
         resetCreateForm();
 
         if (wasReceivedOnFloor) {
-          alert(
-            isAr
+          showAlert({ message: isAr
               ? `تم حفظ تعديلات الإشعار (${voucherId}) بنجاح.\n\n⚠️ نظراً لتأكيد استلامه بالصالة سابقاً، تمت إعادة حالته إلى "بانتظار الاستلام" وإدراج الفروقات ليتسنى لمسؤول الصالة مراجعتها وإعادة تأكيد الاستلام.`
-              : `Voucher (${voucherId}) updated. Re-confirmation required by production floor.`
-          );
+              : `Voucher (${voucherId}) updated. Re-confirmation required by production floor.`, variant: 'success' });
         } else {
-          alert(isAr ? `تم تعديل إشعار المرتجع بنجاح برقم: ${voucherId}` : `Return voucher updated successfully: ${voucherId}`);
+          showAlert({ message: isAr ? `تم تعديل إشعار المرتجع بنجاح برقم: ${voucherId}` : `Return voucher updated successfully: ${voucherId}`, variant: 'success' });
         }
       } else {
         const voucherId = generateVoucherId();
@@ -907,11 +910,11 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
         setShowCreateModal(false);
         resetCreateForm();
-        alert(isAr ? `تم تسجيل إشعار المرتجع بنجاح برقم: ${voucherId} متضمناً (${finalItems.length}) أصناف.` : `Return voucher registered successfully: ${voucherId} with (${finalItems.length}) products.`);
+        showAlert({ message: isAr ? `تم تسجيل إشعار المرتجع بنجاح برقم: ${voucherId} متضمناً (${finalItems.length}) أصناف.` : `Return voucher registered successfully: ${voucherId} with (${finalItems.length}) products.`, variant: 'success' });
       }
     } catch (err) {
       console.error('Error saving return voucher:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ إشعار المرتجع.' : 'Error saving return voucher.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ إشعار المرتجع.' : 'Error saving return voucher.', variant: 'error' });
     } finally {
       setIsSubmitting(false);
     }
@@ -964,46 +967,37 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       setShowConfirmModal(false);
       setConfirmNotes('');
       setActiveVoucher(null);
-      alert(isAr ? 'تم تأكيد استلام المنتجات المعيبة بصالة الإنتاج وانتقال العهدة بنجاح.' : 'Receipt confirmed on production floor. Custody officially transferred.');
+      showAlert({ message: isAr ? 'تم تأكيد استلام المنتجات المعيبة بصالة الإنتاج وانتقال العهدة بنجاح.' : 'Receipt confirmed on production floor. Custody officially transferred.', variant: 'success' });
     } catch (err) {
       console.error('Error confirming receipt:', err);
-      alert(isAr ? 'حدث خطأ أثناء تأكيد الاستلام.' : 'Error confirming receipt.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تأكيد الاستلام.' : 'Error confirming receipt.', variant: 'error' });
     } finally {
       setIsConfirming(false);
     }
   };
 
-  // Resolve Return Voucher (Rework vs Scrap)
+  // Resolve Return Voucher (Rework vs Scrap — atomic GL scrap entry for FG warehouse pulls)
   const handleResolveVoucher = async () => {
     if (!activeVoucher) return;
     setIsResolving(true);
     try {
-      const voucherRef = doc(db, 'faulty_fg_returns', activeVoucher.id);
-      await updateDoc(voucherRef, {
-        status: resolutionType, // 'reworked' | 'scrapped'
-        resolution: {
-          type: resolutionType,
-          resolvedBy: {
-            userId: currentUser?.id || 'unknown',
-            userName: currentUser?.nameAr || currentUser?.name || 'إدارة التشغيل',
-          },
-          resolvedAt: new Date().toISOString(),
-          notes: resolutionNotes.trim(),
-        },
-        updatedAt: serverTimestamp(),
+      const resolveFaultyFn = httpsCallable(functions, 'inventoryResolveFaultyFgReturn');
+      await resolveFaultyFn({
+        voucherId: activeVoucher.id,
+        resolutionType,
+        notes: resolutionNotes.trim(),
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
 
       setShowResolveModal(false);
       setResolutionNotes('');
       setActiveVoucher(null);
-      alert(
-        resolutionType === 'reworked'
+      showAlert({ message: resolutionType === 'reworked'
           ? (isAr ? 'تم توثيق إعادة تشغيل وتعبئة المرتجع بنجاح.' : 'Voucher closed as Reworked successfully.')
-          : (isAr ? 'تم توثيق تخريد وإعدام المرتجع بنجاح.' : 'Voucher closed as Scrapped successfully.')
-      );
+          : (isAr ? 'تم توثيق تخريد وإعدام المرتجع بنجاح.' : 'Voucher closed as Scrapped successfully.'), variant: 'success' });
     } catch (err) {
       console.error('Error resolving voucher:', err);
-      alert(isAr ? 'حدث خطأ أثناء توثيق المعالجة.' : 'Error resolving voucher.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء توثيق المعالجة.' : 'Error resolving voucher.', variant: 'error' });
     } finally {
       setIsResolving(false);
     }
@@ -1063,7 +1057,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
     });
 
     if (unprintedQueue.length === 0) {
-      alert(isAr ? 'جميع الأصناف المصفاة حالياً تمت طباعة استيكراتها بالفعل!' : 'All currently filtered items have already been printed!');
+      showAlert({ message: isAr ? 'جميع الأصناف المصفاة حالياً تمت طباعة استيكراتها بالفعل!' : 'All currently filtered items have already been printed!', variant: 'success' });
       return;
     }
 
@@ -1333,121 +1327,155 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
         </div>
       </div>
 
-      {/* 2. SEARCH, FILTERS & ACTION BAR */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Search Input */}
-          <div className="relative flex-1 min-w-[240px]">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={isAr ? 'بحث برقم الإشعار، الصنف، إذن الارتجاع، العميل، السيارة أو كود التشغيلة...' : 'Search by voucher ID, product, return note, client...'}
-              className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 focus:outline-none transition"
-            />
-          </div>
+      {/* 2. ACTION BAR & COLLAPSIBLE FILTERS */}
+      {(() => {
+        const faultyFilterCount = [
+          searchTerm.trim() !== '',
+          statusFilter !== 'all',
+          sourceFilter !== 'all',
+          printFilter !== 'all',
+        ].filter(Boolean).length;
 
-          {/* Action Buttons: Bulk Print Unprinted + New Voucher */}
-          <div className="flex items-center gap-2">
-            {unprintedItemsCount > 0 && (
-              <button
-                type="button"
-                onClick={handleOpenBulkUnprintedPrint}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl shadow-xs transition cursor-pointer shrink-0"
-                title={isAr ? 'طباعة استيكرات لكافة الأصناف التي لم تطبع بعد ضمن النتائج' : 'Print all unprinted labels in current results'}
-              >
-                <Printer className="h-4 w-4 text-amber-600" />
-                <span>{isAr ? `طباعة الكل غير المطبوع (${unprintedItemsCount})` : `Print Unprinted (${unprintedItemsCount})`}</span>
-              </button>
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                {faultyFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setStatusFilter('all');
+                      setSourceFilter('all');
+                      setPrintFilter('all');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    {isAr ? 'ضبط' : 'Reset'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={faultyFilterCount}
+                  isAr={isAr}
+                />
+
+                {unprintedItemsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleOpenBulkUnprintedPrint}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl shadow-xs transition cursor-pointer shrink-0"
+                    title={isAr ? 'طباعة استيكرات لكافة الأصناف التي لم تطبع بعد ضمن النتائج' : 'Print all unprinted labels in current results'}
+                  >
+                    <Printer className="h-4 w-4 text-amber-600" />
+                    <span>{isAr ? `طباعة الكل غير المطبوع (${unprintedItemsCount})` : `Print Unprinted (${unprintedItemsCount})`}</span>
+                  </button>
+                )}
+
+                {canCreate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetCreateForm();
+                      setShowCreateModal(true);
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs hover:shadow-md transition cursor-pointer shrink-0"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>{isAr ? 'تسجيل إشعار مرتجع معيب جديد' : 'New Faulty Return Voucher'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder={isAr ? 'بحث برقم الإشعار، الصنف، إذن الارتجاع، العميل، السيارة أو كود التشغيلة...' : 'Search by voucher ID, product, return note, client...'}
+                    className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 focus:outline-none transition"
+                  />
+                </div>
+
+                {/* Filter Chips Row */}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-slate-500 font-bold shrink-0">{isAr ? 'الحالة:' : 'Status:'}</span>
+
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'all' ? 'bg-slate-800 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                  >
+                    {isAr ? 'الكل' : 'All'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('pending_acceptance')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'pending_acceptance' ? 'bg-amber-600 text-white shadow-xs' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
+                  >
+                    {isAr ? `قيد الاستلام (${metrics.pending})` : `Pending (${metrics.pending})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('received_on_floor')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'received_on_floor' ? 'bg-brand-600 text-white shadow-xs' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
+                  >
+                    {isAr ? `في عهدة الصالة (${metrics.onFloor})` : `On Floor (${metrics.onFloor})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('reworked')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'reworked' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}
+                  >
+                    {isAr ? `تمت إعادة التشغيل (${metrics.reworked})` : `Reworked (${metrics.reworked})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('scrapped')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'scrapped' ? 'bg-rose-600 text-white shadow-xs' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
+                  >
+                    {isAr ? `تم التخريد (${metrics.scrapped})` : `Scrapped (${metrics.scrapped})`}
+                  </button>
+
+                  <span className="text-slate-300 mx-1">|</span>
+
+                  <span className="text-slate-500 font-bold shrink-0">{isAr ? 'المصدر:' : 'Source:'}</span>
+                  <select
+                    value={sourceFilter}
+                    onChange={(e) => setSourceFilter(e.target.value)}
+                    className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
+                  >
+                    <option value="all">{isAr ? 'كافة المصادر' : 'All Sources'}</option>
+                    <option value="fg_warehouse">{isAr ? 'مستودع المنتج التام' : 'FG Warehouse'}</option>
+                    <option value="sales_return">{isAr ? 'مرتجع مبيعات (سيارات/عملاء)' : 'Sales Returns (Vans/Clients)'}</option>
+                  </select>
+
+                  <span className="text-slate-300 mx-1">|</span>
+
+                  <span className="text-slate-500 font-bold shrink-0">{isAr ? 'الطباعة:' : 'Print:'}</span>
+                  <select
+                    value={printFilter}
+                    onChange={(e) => setPrintFilter(e.target.value)}
+                    className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
+                  >
+                    <option value="all">{isAr ? 'الكل' : 'All'}</option>
+                    <option value="unprinted">{isAr ? 'لم تتم طباعتها' : 'Unprinted'}</option>
+                    <option value="printed">{isAr ? 'تمت طباعتها' : 'Printed'}</option>
+                  </select>
+                </div>
+              </div>
             )}
-
-            {canCreate && (
-              <button
-                type="button"
-                onClick={() => {
-                  resetCreateForm();
-                  setShowCreateModal(true);
-                }}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs hover:shadow-md transition cursor-pointer shrink-0"
-              >
-                <Plus className="h-4 w-4" />
-                <span>{isAr ? 'تسجيل إشعار مرتجع معيب جديد' : 'New Faulty Return Voucher'}</span>
-              </button>
-            )}
           </div>
-        </div>
-
-        {/* Filter Chips Row */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs">
-          <span className="text-slate-500 font-bold flex items-center gap-1 shrink-0">
-            <Filter className="h-3.5 w-3.5 text-slate-400" />
-            <span>{isAr ? 'الحالة:' : 'Status:'}</span>
-          </span>
-
-          <button
-            type="button"
-            onClick={() => setStatusFilter('all')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'all' ? 'bg-slate-800 text-white shadow-xs' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
-          >
-            {isAr ? 'الكل' : 'All'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('pending_acceptance')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'pending_acceptance' ? 'bg-amber-600 text-white shadow-xs' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'}`}
-          >
-            {isAr ? `قيد الاستلام (${metrics.pending})` : `Pending (${metrics.pending})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('received_on_floor')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'received_on_floor' ? 'bg-blue-600 text-white shadow-xs' : 'bg-blue-50 text-blue-700 hover:bg-blue-100'}`}
-          >
-            {isAr ? `في عهدة الصالة (${metrics.onFloor})` : `On Floor (${metrics.onFloor})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('reworked')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'reworked' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}`}
-          >
-            {isAr ? `تمت إعادة التشغيل (${metrics.reworked})` : `Reworked (${metrics.reworked})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatusFilter('scrapped')}
-            className={`px-2.5 py-1 rounded-lg font-bold transition ${statusFilter === 'scrapped' ? 'bg-rose-600 text-white shadow-xs' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'}`}
-          >
-            {isAr ? `تم التخريد (${metrics.scrapped})` : `Scrapped (${metrics.scrapped})`}
-          </button>
-
-          <span className="text-slate-300 mx-1">|</span>
-
-          <span className="text-slate-500 font-bold shrink-0">{isAr ? 'المصدر:' : 'Source:'}</span>
-          <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value)}
-            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
-          >
-            <option value="all">{isAr ? 'كافة المصادر' : 'All Sources'}</option>
-            <option value="fg_warehouse">{isAr ? 'مستودع المنتج التام' : 'FG Warehouse'}</option>
-            <option value="sales_return">{isAr ? 'مرتجع مبيعات (سيارات/عملاء)' : 'Sales Returns (Vans/Clients)'}</option>
-          </select>
-
-          <span className="text-slate-300 mx-1">|</span>
-
-          <span className="text-slate-500 font-bold shrink-0">{isAr ? 'الطباعة:' : 'Print:'}</span>
-          <select
-            value={printFilter}
-            onChange={(e) => setPrintFilter(e.target.value)}
-            className="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 text-xs focus:outline-none"
-          >
-            <option value="all">{isAr ? 'الكل' : 'All'}</option>
-            <option value="unprinted">{isAr ? 'لم تتم طباعتها' : 'Unprinted'}</option>
-            <option value="printed">{isAr ? 'تمت طباعتها' : 'Printed'}</option>
-          </select>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* 3. RETURNS TABLE (MULTI-PRODUCT & PRINT STATUS AWARE) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -1655,83 +1683,69 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
 
                       {/* Actions */}
                       <td className="p-3.5 text-center whitespace-nowrap align-top">
-                        <div className="inline-flex items-center gap-1">
-                          {/* Edit Action Button */}
-                          {isReworked || isScrapped ? (
-                            (isGeneralAdmin || voucher.submittedBy?.userId === currentUserId) && (
-                              <span
-                                className="p-1.5 text-slate-300 rounded-lg cursor-not-allowed"
-                                title={isAr ? 'لا يمكن التعديل: تم إنجاز إعادة التشغيل أو التخريد لهذا الإشعار' : 'Cannot edit: Voucher is already completed'}
-                              >
-                                <Edit3 className="h-4 w-4" />
-                              </span>
-                            )
-                          ) : (
-                            canEditVoucher(voucher) && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditVoucher(voucher)}
-                                className="p-1.5 text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-lg border border-blue-200 hover:border-blue-300 transition cursor-pointer"
-                                title={isAr ? 'تعديل بيانات وأصناف الإشعار' : 'Edit Return Voucher'}
-                              >
-                                <Edit3 className="h-4 w-4" />
-                              </button>
-                            )
-                          )}
-
-                          {/* Print Thermal Sticker Action */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenVoucherPrint(voucher)}
-                            className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg border border-amber-200 hover:border-amber-300 transition cursor-pointer"
-                            title={isAr ? 'طباعة استيكرات حرارية للرول' : 'Print Thermal Labels'}
-                          >
-                            <Printer className="h-4 w-4" />
-                          </button>
-
-                          {/* View Details Modal */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveVoucher(voucher);
-                              setShowDetailsModal(true);
-                            }}
-                            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'عرض التفاصيل والصور' : 'View details'}
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-
-                          {isPending && canConfirm && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveVoucher(voucher);
-                                setConfirmNotes('');
-                                setShowConfirmModal(true);
-                              }}
-                              className={`px-2 py-1 text-white rounded-lg text-[11px] font-bold shadow-xs transition cursor-pointer ${voucher.reconfirmationRequired ? 'bg-amber-600 hover:bg-amber-700' : 'bg-amber-600 hover:bg-amber-700'}`}
-                              title={voucher.reconfirmationRequired ? (isAr ? 'إعادة تأكيد استلام الصالة بعد التعديل' : 'Re-confirm floor receipt') : (isAr ? 'تأكيد استلام الصالة' : 'Confirm Floor Receipt')}
-                            >
-                              {voucher.reconfirmationRequired ? (isAr ? 'إعادة تأكيد الاستلام' : 'Re-confirm') : (isAr ? 'تأكيد الاستلام' : 'Confirm Receipt')}
-                            </button>
-                          )}
-
-                          {isOnFloor && canResolve && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveVoucher(voucher);
-                                setResolutionType('reworked');
-                                setResolutionNotes('');
-                                setShowResolveModal(true);
-                              }}
-                              className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold shadow-xs transition cursor-pointer"
-                              title={isAr ? 'توثيق المعالجة (تشغيل أو تخريد)' : 'Resolve: Rework or Scrap'}
-                            >
-                              {isAr ? 'تسجيل المعالجة' : 'Resolve'}
-                            </button>
-                          )}
+                        <div className="inline-flex items-center justify-center gap-1">
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'confirm',
+                                label: voucher.reconfirmationRequired
+                                  ? (isAr ? 'إعادة تأكيد الاستلام' : 'Re-confirm Receipt')
+                                  : (isAr ? 'تأكيد الاستلام' : 'Confirm Receipt'),
+                                icon: CheckCircle2,
+                                tone: 'warning',
+                                hidden: !(isPending && canConfirm),
+                                onClick: () => {
+                                  setActiveVoucher(voucher);
+                                  setConfirmNotes('');
+                                  setShowConfirmModal(true);
+                                },
+                              },
+                              {
+                                key: 'resolve',
+                                label: isAr ? 'تسجيل المعالجة' : 'Resolve (Rework / Scrap)',
+                                icon: CheckCircle2,
+                                tone: 'primary',
+                                hidden: !(isOnFloor && canResolve),
+                                onClick: () => {
+                                  setActiveVoucher(voucher);
+                                  setResolutionType('reworked');
+                                  setResolutionNotes('');
+                                  setShowResolveModal(true);
+                                },
+                              },
+                              {
+                                key: 'edit',
+                                label: isReworked || isScrapped
+                                  ? (isAr ? 'التعديل مغلق (مكتمل)' : 'Cannot edit (completed)')
+                                  : (isAr ? 'تعديل الإشعار' : 'Edit Return Voucher'),
+                                icon: Edit3,
+                                tone: 'info',
+                                disabled: isReworked || isScrapped,
+                                hidden:
+                                  isReworked || isScrapped
+                                    ? !(isGeneralAdmin || voucher.submittedBy?.userId === currentUserId)
+                                    : !canEditVoucher(voucher),
+                                onClick: () => handleOpenEditVoucher(voucher),
+                              },
+                              {
+                                key: 'print',
+                                label: isAr ? 'طباعة استيكرات حرارية' : 'Print Thermal Labels',
+                                icon: Printer,
+                                tone: 'warning',
+                                onClick: () => handleOpenVoucherPrint(voucher),
+                              },
+                              {
+                                key: 'view',
+                                label: isAr ? 'عرض التفاصيل والصور' : 'View details',
+                                icon: Eye,
+                                onClick: () => {
+                                  setActiveVoucher(voucher);
+                                  setShowDetailsModal(true);
+                                },
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -1747,7 +1761,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 4. MODAL: CREATE NEW RETURN VOUCHER (MULTI-PRODUCT STAGING)               */}
       {/* ========================================================================= */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
             <div className={`p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between ${editingVoucher ? 'bg-blue-50/80' : 'bg-slate-50/80'}`}>
@@ -2260,7 +2274,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className={`px-5 py-2 text-white rounded-xl font-bold shadow-xs hover:shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50 ${editingVoucher ? 'bg-blue-600 hover:bg-blue-700' : 'bg-rose-600 hover:bg-rose-700'}`}
+                    className={`px-5 py-2 text-white rounded-xl font-bold shadow-xs hover:shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50 ${editingVoucher ? 'bg-brand-600 hover:bg-brand-700' : 'bg-rose-600 hover:bg-rose-700'}`}
                   >
                     {isSubmitting ? (
                       <span>{isAr ? 'جاري الحفظ...' : 'Saving...'}</span>
@@ -2282,7 +2296,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 5. MODAL: THERMAL ROLLED LABEL PRINTING & PAGE SETUP                      */}
       {/* ========================================================================= */}
       {showPrintModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden text-xs">
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between">
@@ -2337,7 +2351,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       type="button"
                       onClick={() => {
                         saveStoredThermalConfig(thermalConfig);
-                        alert(isAr ? 'تم حفظ إعدادات المقاس كافتراضي لهذه المحطة بنجاح!' : 'Thermal settings saved as default!');
+                        showAlert({ message: isAr ? 'تم حفظ إعدادات المقاس كافتراضي لهذه المحطة بنجاح!' : 'Thermal settings saved as default!', variant: 'success' });
                       }}
                       className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-[11px] shadow-2xs transition"
                     >
@@ -2350,6 +2364,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       <label className="block text-slate-700 font-bold mb-1">{isAr ? 'العرض (mm)' : 'Width (mm)'}</label>
                       <input
                         type="number"
+                        placeholder="0"
                         min="20"
                         max="120"
                         value={thermalConfig.widthMm}
@@ -2362,6 +2377,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       <label className="block text-slate-700 font-bold mb-1">{isAr ? 'الارتفاع (mm)' : 'Height (mm)'}</label>
                       <input
                         type="number"
+                        placeholder="0"
                         min="20"
                         max="150"
                         value={thermalConfig.heightMm}
@@ -2386,6 +2402,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                       <label className="block text-slate-700 font-bold mb-1">{isAr ? 'فاصل الحساس (Gap)' : 'Sensor Gap'}</label>
                       <input
                         type="number"
+                        placeholder="0"
                         min="0"
                         max="10"
                         step="0.5"
@@ -2686,7 +2703,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 7. MODAL: CONFIRM FLOOR RECEIPT (HANDSHAKE)                               */}
       {/* ========================================================================= */}
       {showConfirmModal && activeVoucher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden text-xs">
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-amber-50/80 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -2790,7 +2807,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 8. MODAL: RESOLVE RETURN (REWORK / SCRAP)                                 */}
       {/* ========================================================================= */}
       {showResolveModal && activeVoucher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden text-xs">
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-blue-50/80 flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -2872,7 +2889,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
                   type="button"
                   onClick={handleResolveVoucher}
                   disabled={isResolving}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" />
                   <span>{isResolving ? (isAr ? 'جاري الإغلاق...' : 'Closing...') : (isAr ? 'إغلاق وتوثيق الإجراء' : 'Close Voucher')}</span>
@@ -2887,7 +2904,7 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
       {/* 9. MODAL: FULL VOUCHER DETAILS VIEW                                       */}
       {/* ========================================================================= */}
       {showDetailsModal && activeVoucher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden text-xs">
             {/* Header */}
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/80 flex items-center justify-between">

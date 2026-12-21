@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
 import { db } from '../firebase';
+import { getNextSequentialId, assertDocDoesNotExist } from '../utils/sequentialId';
 import {
   collection,
   doc,
@@ -24,6 +26,8 @@ import {
   X,
   UserCheck
 } from 'lucide-react';
+import FilterToggleButton from './FilterToggleButton';
+import { useNotification } from '../context/NotificationContext';
 
 const CLASSIFICATION_OPTIONS = [
   { value: 'raw_materials', labelAr: 'مستودع خامات ومستلزمات إنتاج', labelEn: 'Raw Materials Storage', defaultColor: '#059669' },
@@ -47,6 +51,7 @@ const PRESET_COLORS = [
 ];
 
 export default function WarehouseMaster({ currentUser = {}, permissions = {} }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin';
@@ -55,6 +60,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
   const [usersList, setUsersList] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [classificationFilter, setClassificationFilter] = useState('all');
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingWhId, setEditingWhId] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -94,16 +100,9 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
     };
   }, []);
 
-  // Helper to generate next warehouse code
+  // Helper to generate next warehouse code (strictly sequential max + 1)
   const generateWarehouseCode = () => {
-    const existingNums = warehouses
-      .map((w) => {
-        const m = (w.code || '').match(/WH-(\d+)/i);
-        return m ? parseInt(m[1], 10) : 0;
-      })
-      .filter((n) => !isNaN(n));
-    const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : warehouses.length + 1;
-    return `WH-${String(nextNum).padStart(2, '0')}`;
+    return getNextSequentialId(warehouses, { prefix: 'WH-', field: ['code', 'id'], pad: 2 });
   };
 
   // Filtered warehouses
@@ -166,7 +165,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.nameAr.trim()) {
-      alert(isAr ? 'يرجى إدخال اسم المستودع بالعربية.' : 'Please enter warehouse name in Arabic.');
+      showAlert({ message: isAr ? 'يرجى إدخال اسم المستودع بالعربية.' : 'Please enter warehouse name in Arabic.', variant: 'warning' });
       return;
     }
 
@@ -194,6 +193,14 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
         });
       }
 
+      if (!editingWhId) {
+        await assertDocDoesNotExist(db, 'warehouses', whId, {
+          isAr,
+          labelAr: 'مستودع',
+          labelEn: 'warehouse',
+        });
+      }
+
       batch.set(
         doc(db, 'warehouses', whId),
         {
@@ -215,7 +222,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
       showToast(isAr ? 'تم حفظ بيانات المستودع بنجاح' : 'Warehouse saved successfully');
     } catch (err) {
       console.error('Error saving warehouse:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المستودع.' : 'Failed to save warehouse.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المستودع.' : 'Failed to save warehouse.', variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -224,26 +231,24 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
   // Delete warehouse
   const handleDelete = async (wh) => {
     if (!isGeneralAdmin) {
-      alert(isAr ? 'حذف المستودعات مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete warehouses.');
+      showAlert({ message: isAr ? 'حذف المستودعات مقتصر على المسؤول العام فقط.' : 'Only General Admin can delete warehouses.', variant: 'warning' });
       return;
     }
 
     if (wh.classification === 'factory_floor' || wh.isFactoryLinked) {
-      alert(
-        isAr
+      showAlert({ message: isAr
           ? 'لا يمكن حذف صالة الإنتاج الرئيسية (Factory Floor). يرجى تعيين مستودع آخر كصالة أولاً.'
-          : 'Cannot delete active Factory Floor. Designate another warehouse as floor first.'
-      );
+          : 'Cannot delete active Factory Floor. Designate another warehouse as floor first.', variant: 'error' });
       return;
     }
 
-    if (window.confirm(isAr ? `هل أنت متأكد من حذف المستودع (${wh.nameAr || wh.code})؟` : `Delete warehouse (${wh.code})?`)) {
+    if (await showConfirm({ message: isAr ? `هل أنت متأكد من حذف المستودع (${wh.nameAr || wh.code})؟` : `Delete warehouse (${wh.code})?`, variant: 'danger' })) {
       try {
         await deleteDoc(doc(db, 'warehouses', wh.id));
         showToast(isAr ? 'تم حذف المستودع بنجاح' : 'Warehouse deleted successfully');
       } catch (err) {
         console.error('Error deleting warehouse:', err);
-        alert(isAr ? 'حدث خطأ أثناء حذف المستودع.' : 'Failed to delete warehouse.');
+        showAlert({ message: isAr ? 'حدث خطأ أثناء حذف المستودع.' : 'Failed to delete warehouse.', variant: 'error' });
       }
     }
   };
@@ -307,41 +312,53 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
       </div>
 
       {/* Filter and Action Bar */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1 max-w-2xl">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث بالكود، اسم المستودع، أو أمين العهدة...' : 'Search code, name or custodian...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
-          </div>
+      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <FilterToggleButton
+            isOpen={isFiltersOpen}
+            onClick={() => setIsFiltersOpen((prev) => !prev)}
+            activeCount={(searchTerm.trim() ? 1 : 0) + (classificationFilter !== 'all' ? 1 : 0)}
+            isAr={isAr}
+            size="sm"
+          />
 
-          <select
-            value={classificationFilter}
-            onChange={(e) => setClassificationFilter(e.target.value)}
-            className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 font-semibold focus:outline-none cursor-pointer"
-          >
-            <option value="all">{isAr ? 'كافة التصنيفات' : 'All Classifications'}</option>
-            {CLASSIFICATION_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {isAr ? opt.labelAr : opt.labelEn}
-              </option>
-            ))}
-          </select>
+          {isGeneralAdmin && (
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? 'إضافة مستودع جديد' : 'Add Warehouse'}</span>
+            </button>
+          )}
         </div>
 
-        {isGeneralAdmin && (
-          <button
-            onClick={handleOpenAdd}
-            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{isAr ? 'إضافة مستودع جديد' : 'Add Warehouse'}</span>
-          </button>
+        {isFiltersOpen && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+            <div className="relative flex-1 min-w-[200px] max-w-md">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+              <input
+                type="text"
+                placeholder={isAr ? 'بحث بالكود، اسم المستودع، أو أمين العهدة...' : 'Search code, name or custodian...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <select
+              value={classificationFilter}
+              onChange={(e) => setClassificationFilter(e.target.value)}
+              className="px-3 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 font-semibold focus:outline-none cursor-pointer"
+            >
+              <option value="all">{isAr ? 'كافة التصنيفات' : 'All Classifications'}</option>
+              {CLASSIFICATION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {isAr ? opt.labelAr : opt.labelEn}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
       </div>
 
@@ -416,20 +433,26 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
                     {isGeneralAdmin && (
                       <td className="p-3 text-center">
                         <div className="flex items-center justify-center gap-1.5">
-                          <button
-                            onClick={() => handleOpenEdit(wh)}
-                            className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition"
-                            title={isAr ? 'تعديل' : 'Edit'}
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(wh)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                            title={isAr ? 'حذف' : 'Delete'}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <RowActionMenu
+                            isAr={isAr}
+                            items={[
+                              {
+                                key: 'edit',
+                                label: isAr ? 'تعديل' : 'Edit',
+                                icon: Edit2,
+                                tone: 'success',
+                                onClick: () => handleOpenEdit(wh),
+                              },
+                              {
+                                key: 'delete',
+                                label: isAr ? 'حذف' : 'Delete',
+                                icon: Trash2,
+                                tone: 'danger',
+                                dividerBefore: true,
+                                onClick: () => handleDelete(wh),
+                              },
+                            ]}
+                          />
                         </div>
                       </td>
                     )}
@@ -443,7 +466,7 @@ export default function WarehouseMaster({ currentUser = {}, permissions = {} }) 
 
       {/* Add / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
             <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-extrabold text-sm text-slate-900">

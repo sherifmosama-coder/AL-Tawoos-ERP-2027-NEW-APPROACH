@@ -62,6 +62,7 @@ import {
 import { db } from '../firebase.js';
 import SearchableSelect from './SearchableSelect.jsx';
 import PeacockLoader from './PeacockLoader.jsx';
+import FilterToggleButton from './FilterToggleButton.jsx';
 import { canAccessAction } from '../config/appArchitecture.js';
 import { RowCommentButton } from './comments';
 import { resolveLocationInfo, normalizeLocationUrl } from '../utils/locationUtils.js';
@@ -78,6 +79,8 @@ import ClientProfileModal from './ClientProfileModal.jsx';
 import TruckNameBadge from './TruckNameBadge.jsx';
 import SplitDocChip from './shared/SplitDocChip.jsx';
 import QuickDocumentPreviewModal from './shared/QuickDocumentPreviewModal.jsx';
+import OrderWorkflowChips from './salesOrders/OrderWorkflowChips.jsx';
+import LoadCapacityGauge, { computeLoadGaugeModel } from './shared/LoadCapacityGauge.jsx';
 import EtaPdfBadgeButton from './invoicing/EtaPdfBadgeButton.jsx';
 import { buildOrderTripAvailabilityMap } from '../utils/fgStockEngine.js';
 import { makeTripDispatchDocId, evaluateReturnDiscrepancySummary } from '../utils/truckDispatchUtils.js';
@@ -90,6 +93,7 @@ import { syncOrdersDeliveryGlNonBlocking } from '../utils/salesGlSyncClient.js';
 import { formatDateKey } from '../utils/pricingEngine.js';
 import { getCairoTodayDateKey } from '../utils/cairoTime.js';
 import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster.jsx';
+import { useNotification } from '../context/NotificationContext';
 
 const ORDER_TYPES = [
   { id: 'supply', labelAr: 'أمر توريد بيع', labelEn: 'Supply Order' },
@@ -535,7 +539,7 @@ function TripRoadwayCarousel({
         <div className="flex-1 h-0.5 animate-road-dashes-static mx-1 hidden sm:block opacity-60"></div>
 
         {hasPrior && (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[9px] font-black shrink-0 animate-pulse">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10px] font-black shrink-0 animate-pulse">
             <AlertTriangle className="w-2.5 h-2.5 text-rose-400" />
             <span>{isAr ? 'رحلة سابقة مفتوحة' : 'Prior Open Trip'}</span>
           </span>
@@ -586,7 +590,7 @@ function TripRoadwayCarousel({
             <button
               type="button"
               onClick={() => onSelectTrip(safeIdx - 1, 'prev')}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold border transition cursor-pointer truncate max-w-[74px] ${
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold border transition cursor-pointer truncate max-w-[74px] ${
                 prevTrip.hasStatusConflict
                   ? 'bg-rose-950/90 border-rose-500/60 text-rose-200 hover:bg-rose-900'
                   : 'bg-slate-800/95 border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'
@@ -599,7 +603,7 @@ function TripRoadwayCarousel({
               {prevTrip.hasStatusConflict && <AlertTriangle className="w-2.5 h-2.5 text-rose-400 shrink-0" />}
             </button>
           ) : (
-            <span className="text-[9px] text-slate-600 font-mono px-1 hidden sm:inline">•</span>
+            <span className="text-[10px] text-slate-600 font-mono px-1 hidden sm:inline">•</span>
           )}
         </div>
 
@@ -641,7 +645,7 @@ function TripRoadwayCarousel({
               </button>
             )}
             {trips.length > 1 && (
-              <span className="text-[8px] opacity-80 font-normal ms-0.5">
+              <span className="text-[10px] opacity-80 font-normal ms-0.5">
                 ({safeIdx + 1}/{trips.length})
               </span>
             )}
@@ -654,7 +658,7 @@ function TripRoadwayCarousel({
             <button
               type="button"
               onClick={() => onSelectTrip(safeIdx + 1, 'next')}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold border transition cursor-pointer truncate max-w-[74px] ${
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold border transition cursor-pointer truncate max-w-[74px] ${
                 nextTrip.hasStatusConflict
                   ? 'bg-rose-950/90 border-rose-500/60 text-rose-200 hover:bg-rose-900'
                   : 'bg-slate-800/95 border-slate-700 text-slate-300 hover:text-white hover:border-slate-500'
@@ -667,7 +671,7 @@ function TripRoadwayCarousel({
               {nextTrip.hasStatusConflict && <AlertTriangle className="w-2.5 h-2.5 text-rose-400 shrink-0" />}
             </button>
           ) : (
-            <span className="text-[9px] text-slate-600 font-mono px-1 hidden sm:inline">•</span>
+            <span className="text-[10px] text-slate-600 font-mono px-1 hidden sm:inline">•</span>
           )}
           {trips.length > 1 && (
             <button
@@ -757,6 +761,7 @@ function CompactTruckCard({
     vehicle: veh,
     operationalStatus,
     conflicts,
+    alerts = [],
     trips,
     priorOpenOrders,
     defaultTripIndex
@@ -769,14 +774,22 @@ function CompactTruckCard({
   const slideDir = selectedTripState?.dir || 'next';
   const activeTrip = trips.length > 0 ? trips[activeTripIndex] : null;
 
+  const minCap = Number(veh.minCapacityKg) || 0;
+  const optCap = Number(veh.optimumCapacityKg) || 0;
   const maxCap = Number(veh.maxCapacityKg) || 0;
   const tripWeightKg = activeTrip ? activeTrip.totalWeightKg : 0;
   const tripCartons = activeTrip ? activeTrip.totalCartons : 0;
   const tripBonus = activeTrip ? activeTrip.totalBonus : 0;
   const tripOrders = activeTrip ? activeTrip.orders : [];
-  const weightPct = maxCap > 0 ? Math.min(100, Math.round((tripWeightKg / maxCap) * 100)) : 0;
-  const rawWeightPct = maxCap > 0 ? Math.round((tripWeightKg / maxCap) * 100) : 0;
-  const isOverweight = maxCap > 0 && tripWeightKg > maxCap;
+  const gaugeModel = computeLoadGaugeModel({
+    loadKg: tripWeightKg,
+    minCapKg: minCap,
+    optCapKg: optCap,
+    maxCapKg: maxCap,
+  });
+  const weightPct = Math.min(100, gaugeModel.rawMaxPct);
+  const rawWeightPct = gaugeModel.rawMaxPct;
+  const isOverweight = gaugeModel.isOverweight;
 
   const precedingStep =
     activeTrip && !activeTrip.hasStatusConflict && activeTrip.currentStepIndex > 0
@@ -800,6 +813,8 @@ function CompactTruckCard({
       ? 'bg-rose-50/45 border-rose-400 ring-2 ring-rose-400/50 shadow-xs'
       : displayStatus === 'conflict'
       ? 'bg-rose-50/40 border-rose-300 ring-1 ring-rose-500/20 shadow-xs'
+      : displayStatus === 'alert'
+      ? 'bg-amber-50/55 border-amber-300 ring-1 ring-amber-400/30 shadow-xs'
       : displayStatus === 'shipped'
       ? 'bg-sky-50/30 border-sky-300 shadow-2xs hover:border-sky-400'
       : displayStatus === 'prepare'
@@ -911,43 +926,53 @@ function CompactTruckCard({
             <button
               type="button"
               onClick={() => activeTrip && onFilterConflict(activeTrip.loadingOrderNumber, veh)}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-black bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 shadow-2xs animate-pulse cursor-pointer"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 shadow-2xs animate-pulse cursor-pointer"
               title={isAr ? 'تعارض: انقر لتصفية الطلبات وإصلاحه يدوياً' : 'Conflict: Click to filter orders & resolve manually'}
             >
               <AlertTriangle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
               <span>{isAr ? 'تعارض' : 'Conflict'}</span>
             </button>
+          ) : displayStatus === 'alert' ? (
+            <button
+              type="button"
+              onClick={() => activeTrip && onFilterConflict(activeTrip.loadingOrderNumber, veh)}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 shadow-2xs cursor-pointer"
+              title={isAr ? 'تنبيه حمولة زائدة: انقر لتصفية الطلبات ومراجعتها' : 'Overweight alert: Click to filter orders & review'}
+            >
+              <AlertTriangle className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+              <span>{isAr ? 'تنبيه' : 'Alert'}</span>
+            </button>
           ) : displayStatus === 'shipped' ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-black bg-sky-100 text-sky-950 border border-sky-300">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-sky-100 text-sky-950 border border-sky-300">
               <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-ping"></span>
               <span>{isAr ? 'جاري التوصيل' : 'Out for Delivery'}</span>
             </span>
           ) : displayStatus === 'prepare' ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-black bg-amber-100 text-amber-950 border border-amber-300">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-amber-100 text-amber-950 border border-amber-300">
               <PackageCheck className="w-2.5 h-2.5 text-amber-600 shrink-0" />
               <span>{isAr ? 'جاري التجهيز' : 'Preparing'}</span>
             </span>
           ) : displayStatus === 'not_yet' ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-black bg-slate-100 text-slate-800 border border-slate-300">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-slate-100 text-slate-800 border border-slate-300">
               <Clock className="w-2.5 h-2.5 text-slate-600 shrink-0" />
               <span>{isAr ? 'قيد الانتظار' : 'Pending'}</span>
             </span>
           ) : displayStatus === 'delivered' ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-emerald-100 text-emerald-950 border border-emerald-300">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-950 border border-emerald-300">
               <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
               <span>{isAr ? 'تم التسليم' : 'Delivered'}</span>
             </span>
           ) : displayStatus === 'maintenance' ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-purple-100 text-purple-900 border border-purple-200">
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-900 border border-purple-200">
               <Wrench className="w-2.5 h-2.5 text-purple-600 shrink-0" />
               <span>{isAr ? 'صيانة' : 'Maint'}</span>
             </span>
           ) : displayStatus === 'inactive' ? (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-slate-200 text-slate-700">
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-200 text-slate-700">
               {isAr ? 'متوقفة' : 'Inactive'}
             </span>
           ) : (
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
               {isAr ? 'متاحة' : 'Available'}
             </span>
           )}
@@ -994,13 +1019,17 @@ function CompactTruckCard({
                   </div>
                   {maxCap > 0 && (
                     <>
-                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full ${isOverweight ? 'bg-rose-500' : rawWeightPct > 85 ? 'bg-amber-500' : 'bg-emerald-500'}`}
-                          style={{ width: `${weightPct}%` }}
-                        />
-                      </div>
-                      <div className={`text-[9px] font-bold ${isOverweight ? 'text-rose-600' : 'text-slate-500'}`}>
+                      <LoadCapacityGauge
+                        loadKg={tripWeightKg}
+                        minCapKg={minCap}
+                        optCapKg={optCap}
+                        maxCapKg={maxCap}
+                        isAr={isAr}
+                        variant="light"
+                        size="sm"
+                        className="pt-0.5"
+                      />
+                      <div className={`text-[10px] font-bold ${isOverweight ? 'text-rose-600' : 'text-slate-500'}`}>
                         {isOverweight
                           ? (isAr ? `حمولة زائدة بمقدار ${((tripWeightKg - maxCap) / 1000).toFixed(2)} طن!` : `Overweight by ${((tripWeightKg - maxCap) / 1000).toFixed(2)} Ton!`)
                           : (isAr ? `متبقي ${( (maxCap - tripWeightKg) / 1000).toFixed(2)} طن متاح` : `${((maxCap - tripWeightKg) / 1000).toFixed(2)} Ton available`)}
@@ -1070,7 +1099,7 @@ function CompactTruckCard({
                               <span className="font-mono font-black text-indigo-700 shrink-0">#{oSerial}</span>
                               <span className="font-bold text-slate-800 truncate">{ord.clientName || '—'}</span>
                             </div>
-                            <span className={`px-1 py-0.2 rounded text-[8px] font-bold border shrink-0 ${stCfg.badgeClasses}`}>
+                            <span className={`px-1 py-0.2 rounded text-[10px] font-bold border shrink-0 ${stCfg.badgeClasses}`}>
                               {isAr ? stCfg.labelAr : stCfg.labelEn}
                             </span>
                           </div>
@@ -1164,46 +1193,82 @@ function CompactTruckCard({
             )}
           </div>
 
-          {/* Clickable Conflict Alert Icon (triggers manual Trip# filter when trip or vehicle has conflict) */}
-          {(activeTrip?.hasStatusConflict || conflicts.length > 0) && (
-            <FleetRichTooltip
-              widthClass="w-60"
-              enableTap={false}
-              content={
-                <div className="space-y-1 text-[10px]">
-                  <div className="font-black text-rose-700 border-b border-rose-100 pb-1 flex items-center gap-1">
-                    <AlertTriangle className="w-3 h-3 shrink-0" />
-                    <span>{isAr ? 'تعارضات مكتشفة' : 'Detected Conflicts'}</span>
+          {/* Clickable Conflict / Capacity Alert Icon (triggers manual Trip# filter) */}
+          {(activeTrip?.hasStatusConflict || conflicts.length > 0 || alerts.length > 0) && (() => {
+            const hasBlockingConflict = Boolean(activeTrip?.hasStatusConflict || conflicts.length > 0);
+            return (
+              <FleetRichTooltip
+                widthClass="w-60"
+                enableTap={false}
+                content={
+                  <div className="space-y-1 text-[10px]">
+                    <div
+                      className={`font-black border-b pb-1 flex items-center gap-1 ${
+                        hasBlockingConflict
+                          ? 'text-rose-700 border-rose-100'
+                          : 'text-amber-700 border-amber-100'
+                      }`}
+                    >
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>
+                        {hasBlockingConflict
+                          ? (isAr ? 'تعارضات مكتشفة' : 'Detected Conflicts')
+                          : (isAr ? 'تنبيهات الحمولة' : 'Capacity Alerts')}
+                      </span>
+                    </div>
+                    {activeTrip?.hasStatusConflict && (
+                      <div className="text-rose-900 font-semibold leading-snug">
+                        • {isAr
+                          ? `تحميل #${activeTrip.loadingOrderNumber} يحتوي على أكثر من حالة تنفيذ — انقر لتصفية الطلبات وإصلاحه يدوياً.`
+                          : `Trip #${activeTrip.loadingOrderNumber} has mixed statuses — click to filter orders & fix manually.`}
+                      </div>
+                    )}
+                    {conflicts.map((c, i) => (
+                      <div key={`c-${i}`} className="text-rose-900 leading-snug">
+                        • {isAr ? c.messageAr : c.messageEn}
+                      </div>
+                    ))}
+                    {alerts.map((a, i) => (
+                      <div key={`a-${i}`} className="text-amber-900 font-semibold leading-snug">
+                        • {isAr ? a.messageAr : a.messageEn}
+                      </div>
+                    ))}
                   </div>
-                  {activeTrip?.hasStatusConflict && (
-                    <div className="text-rose-900 font-semibold leading-snug">
-                      • {isAr
-                        ? `تحميل #${activeTrip.loadingOrderNumber} يحتوي على أكثر من حالة تنفيذ — انقر لتصفية الطلبات وإصلاحه يدوياً.`
-                        : `Trip #${activeTrip.loadingOrderNumber} has mixed statuses — click to filter orders & fix manually.`}
-                    </div>
-                  )}
-                  {conflicts.map((c, i) => (
-                    <div key={i} className="text-slate-700 leading-snug">
-                      • {isAr ? c.messageAr : c.messageEn}
-                    </div>
-                  ))}
-                </div>
-              }
-            >
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const targetLo = activeTrip?.loadingOrderNumber || priorOpenOrders[0]?.loadingOrderNumber;
-                  if (targetLo) onFilterConflict(targetLo, veh);
-                }}
-                className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 border border-rose-300 shadow-2xs transition cursor-pointer animate-pulse"
+                }
               >
-                <AlertTriangle className="w-3.5 h-3.5" />
-              </button>
-            </FleetRichTooltip>
-          )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const targetLo = activeTrip?.loadingOrderNumber || priorOpenOrders[0]?.loadingOrderNumber;
+                    if (targetLo) onFilterConflict(targetLo, veh);
+                  }}
+                  className={`inline-flex items-center justify-center w-6 h-6 rounded-lg border shadow-2xs transition cursor-pointer ${
+                    hasBlockingConflict
+                      ? 'bg-rose-100 hover:bg-rose-200 text-rose-700 border-rose-300 animate-pulse'
+                      : 'bg-amber-100 hover:bg-amber-200 text-amber-800 border-amber-300'
+                  }`}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                </button>
+              </FleetRichTooltip>
+            );
+          })()}
         </div>
+
+        {/* Compact Inline Zoned Weight Capacity Gauge */}
+        {activeTrip && maxCap > 0 && (
+          <LoadCapacityGauge
+            loadKg={tripWeightKg}
+            minCapKg={minCap}
+            optCapKg={optCap}
+            maxCapKg={maxCap}
+            isAr={isAr}
+            variant="light"
+            size="sm"
+            className="pt-0.5"
+          />
+        )}
 
         {/* Synced Docs & Fast Navigation Row (Dispatch #, Invoicing #, Return # / Discrepancy Jump) */}
         {activeTrip && activeTrip.tripId && onNavigateToTruckDispatch && (
@@ -1215,10 +1280,10 @@ function CompactTruckCard({
                 ? (isAr ? 'إذن الصرف ✓' : 'Dispatch Doc ✓')
                 : (isAr ? 'صرف' : 'Dispatch');
               const dispatchClass = activeTrip.dispatchDocNumber
-                ? 'bg-teal-50 text-teal-900 border-teal-300 text-[9.5px]'
+                ? 'bg-teal-50 text-teal-900 border-teal-300 text-[10px]'
                 : activeTrip.isWarehouseConfirmed
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[9.5px]'
-                : 'bg-slate-50 text-slate-600 border-slate-200 text-[9.5px]';
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]'
+                : 'bg-slate-50 text-slate-600 border-slate-200 text-[10px]';
 
               if (typeof onOpenQuickDocPreview === 'function') {
                 return (
@@ -1268,7 +1333,7 @@ function CompactTruckCard({
                     onNavigateToTruckDispatch(activeTrip.tripId, { openReturn: false });
                   }}
                   title={isAr ? 'فتح بطاقة الرحلة في تبويب صرف الشاحنات' : 'Open Trip Card in Truck Dispatch'}
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${dispatchClass}`}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-black transition cursor-pointer ${dispatchClass}`}
                 >
                   <FileText className="w-2.5 h-2.5 shrink-0" />
                   <span>{dispatchLabel}</span>
@@ -1370,7 +1435,7 @@ function CompactTruckCard({
                     window.location.hash = `#sales_invoicing?highlight=${encodeURIComponent(firstActionableId)}`;
                   }}
                   title={isAr ? 'فتح الفواتير وإذون التسليم لأوامر هذه الرحلة' : 'Open Sales Invoicing for trip orders'}
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${badgeColor}`}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-black transition cursor-pointer ${badgeColor}`}
                 >
                   <span>{badgeText}</span>
                   <ExternalLink className="w-2 h-2 opacity-70 shrink-0" />
@@ -1411,14 +1476,14 @@ function CompactTruckCard({
                 : (isAr ? 'إذن مرتجع' : 'Return');
 
               const retClass = hasReturnDiscrepancy
-                ? 'bg-rose-100 text-rose-900 border-rose-400 text-[9.5px] animate-pulse'
+                ? 'bg-rose-100 text-rose-900 border-rose-400 text-[10px] animate-pulse'
                 : activeTrip.returnHandshakeStatus === 'reconciled'
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-300 text-[9.5px]'
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-300 text-[10px]'
                 : activeTrip.returnHandshakeStatus === 'pending_accounting_confirm'
-                ? 'bg-indigo-50 text-indigo-900 border-indigo-300 text-[9.5px] animate-pulse'
+                ? 'bg-indigo-50 text-indigo-900 border-indigo-300 text-[10px] animate-pulse'
                 : activeTrip.returnHandshakeStatus === 'pending_wh_confirm'
-                ? 'bg-sky-50 text-sky-900 border-sky-300 text-[9.5px] animate-pulse'
-                : 'bg-white text-slate-700 border-slate-300 text-[9.5px]';
+                ? 'bg-sky-50 text-sky-900 border-sky-300 text-[10px] animate-pulse'
+                : 'bg-white text-slate-700 border-slate-300 text-[10px]';
 
               if (typeof onOpenQuickDocPreview === 'function') {
                 return (
@@ -1472,7 +1537,7 @@ function CompactTruckCard({
                       ? (isAr ? 'تنبيه: يوجد فرق مرتجعات — انقر للمراجعة الفورية' : 'Return discrepancy detected — click to review')
                       : (isAr ? 'إصدار أو عرض إذن استلام المرتجع' : 'Issue / view Return Document')
                   }
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[9.5px] font-black transition cursor-pointer ${retClass}`}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-black transition cursor-pointer ${retClass}`}
                 >
                   {hasReturnDiscrepancy ? (
                     <AlertTriangle className="w-2.5 h-2.5 text-rose-600 shrink-0" />
@@ -1516,7 +1581,7 @@ function CompactTruckCard({
               <button
                 type="button"
                 onClick={() => onOpenTransitionModal(veh, precedingStep, activeTrip)}
-                className="flex-1 min-w-0 px-1.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-[9px] font-bold transition flex items-center justify-center gap-0.5 cursor-pointer shadow-2xs"
+                className="flex-1 min-w-0 px-1.5 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-[10px] font-bold transition flex items-center justify-center gap-0.5 cursor-pointer shadow-2xs"
                 title={isAr ? `تراجع إلى: ${precedingStep.labelAr}` : `Revert to: ${precedingStep.labelEn}`}
               >
                 {isAr ? <ArrowRight className="w-2.5 h-2.5 text-slate-500 shrink-0" /> : <ArrowLeft className="w-2.5 h-2.5 text-slate-500 shrink-0" />}
@@ -1528,7 +1593,7 @@ function CompactTruckCard({
 
             {/* Current Active Step Pill */}
             <div
-              className={`px-2 py-1 rounded-lg text-[9px] font-black border flex items-center gap-1 shadow-2xs shrink-0 ${
+              className={`px-2 py-1 rounded-lg text-[10px] font-black border flex items-center gap-1 shadow-2xs shrink-0 ${
                 FULFILLMENT_CONFIG_MAP[activeTrip.currentStep?.id]?.badgeClasses || 'bg-slate-100 text-slate-800 border-slate-300'
               }`}
             >
@@ -1541,7 +1606,7 @@ function CompactTruckCard({
               <button
                 type="button"
                 onClick={() => onOpenTransitionModal(veh, nextStep, activeTrip)}
-                className="flex-1 min-w-0 px-1.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[9px] font-black transition flex items-center justify-center gap-0.5 cursor-pointer shadow-2xs"
+                className="flex-1 min-w-0 px-1.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black transition flex items-center justify-center gap-0.5 cursor-pointer shadow-2xs"
                 title={isAr ? `تقديم إلى: ${nextStep.labelAr}` : `Advance to: ${nextStep.labelEn}`}
               >
                 <span className="truncate">{isAr ? nextStep.labelAr : nextStep.labelEn}</span>
@@ -1674,6 +1739,8 @@ function OrderProductsDetailsModal({ isOpen, onClose, order, availability = null
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={onClose}
     >
@@ -1956,7 +2023,7 @@ function OrderProductsDetailsModal({ isOpen, onClose, order, availability = null
                                     : `${lineAvail.availableCartons} / ${lineAvail.requiredCartons} (${lineAvail.pct}%)`}
                                 </span>
                                 {lineAvail.optionSuffix && (
-                                  <span className="text-[8px] font-mono opacity-75">
+                                  <span className="text-[10px] font-mono opacity-75">
                                     [{lineAvail.optionSuffix === 'ANY' ? (isAr ? 'أي تعبئة' : 'ANY') : lineAvail.optionSuffix}]
                                   </span>
                                 )}
@@ -2005,6 +2072,7 @@ function OrderProductsDetailsModal({ isOpen, onClose, order, availability = null
 }
 
 export default function SalesLoadingPlanMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
   const isGeneralAdmin = currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin' || currentUser?.role === 'admin';
@@ -2044,6 +2112,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   const [faultyReturns, setFaultyReturns] = useState([]);
   const [workOrders, setWorkOrders] = useState([]);
   const [truckDispatches, setTruckDispatches] = useState([]);
+  const [fgStocktakes, setFgStocktakes] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // 1. Target Planning Date (Anchor Date for Assignments & Sequence Validation)
@@ -2299,12 +2368,16 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
     const unsubTruckDispatches = onSnapshot(collection(db, 'truck_dispatches'), (snap) => {
       setTruckDispatches(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
+    const unsubFgStocktakes = onSnapshot(collection(db, 'fg_daily_stocktakes'), (snap) => {
+      setFgStocktakes(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
     return () => {
       unsubPallets();
       unsubTransfers();
       unsubFaulty();
       unsubWorkOrders();
       unsubTruckDispatches();
+      unsubFgStocktakes();
     };
   }, []);
 
@@ -3056,6 +3129,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       salesOrders: orders,
       workOrders,
       truckDispatches,
+      fgStocktakes,
       stagedAssignments,
       todayStr,
     });
@@ -3067,6 +3141,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
     orders,
     workOrders,
     truckDispatches,
+    fgStocktakes,
     stagedAssignments,
     todayStr,
   ]);
@@ -3288,21 +3363,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       const optCap = Number(vehObj?.optimumCapacityKg) || 0;
       const maxCap = Number(vehObj?.maxCapacityKg) || 0;
 
-      let gaugeStatus = 'normal';
-      let gaugePct = 0;
-
-      if (maxCap > 0) {
-        gaugePct = Math.min(100, Math.round((g.totalWeightKg / maxCap) * 100));
-        if (minCap > 0 && g.totalWeightKg < minCap) {
-          gaugeStatus = 'under';
-        } else if (optCap > 0 && g.totalWeightKg >= optCap * 0.9 && g.totalWeightKg <= optCap * 1.1) {
-          gaugeStatus = 'optimal';
-        } else if (g.totalWeightKg > maxCap) {
-          gaugeStatus = 'over';
-        } else if (optCap > 0 && g.totalWeightKg > optCap * 1.1) {
-          gaugeStatus = 'heavy';
-        }
-      }
+      const gauge = computeLoadGaugeModel({
+        loadKg: g.totalWeightKg,
+        minCapKg: minCap,
+        optCapKg: optCap,
+        maxCapKg: maxCap,
+      });
+      const gaugeStatus = maxCap > 0 ? gauge.status : 'normal';
+      const gaugePct = Math.min(100, gauge.rawMaxPct);
 
       return {
         ...g,
@@ -3415,8 +3483,10 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
           }
 
           let tripOperationalStatus = 'not_yet';
-          if (hasStatusConflict || isTripOverweight) {
+          if (hasStatusConflict) {
             tripOperationalStatus = 'conflict';
+          } else if (isTripOverweight) {
+            tripOperationalStatus = 'alert';
           } else {
             tripOperationalStatus = distinctStatuses[0] || 'not_yet';
           }
@@ -3468,10 +3538,11 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       const anyTripMixedConflict = trips.some((t) => t.hasStatusConflict);
       const anyTripOverweight = trips.some((t) => t.isOverweight);
 
-      // 6. Compile vehicle-level conflicts
-      // Case A: A single Trip # has mixed fulfillment statuses on the same day (anyTripMixedConflict)
-      // Case B: A single Truck is on 2 or more trips simultaneously Out for Delivery (onRoadTrips.length > 1)
+      // 6. Compile vehicle-level conflicts & capacity alerts
+      // Blocking Conflicts: mixed statuses within one trip OR simultaneous Out for Delivery trips
+      // Capacity Alerts: trip weight exceeding truck maxCapacityKg (non-blocking amber Alert)
       const conflicts = [];
+      const alerts = [];
       if (onRoadTrips.length > 1) {
         const roadTripNums = onRoadTrips.map((t) => `#${t.loadingOrderNumber}`).join(isAr ? ' و ' : ' & ');
         conflicts.push({
@@ -3491,7 +3562,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       if (anyTripOverweight) {
         const maxTripKg = Math.max(...trips.map((t) => t.totalWeightKg));
-        conflicts.push({
+        alerts.push({
           type: 'overweight',
           messageAr: `حمولة زائدة: وزن الرحلة (${(maxTripKg / 1000).toFixed(2)} طن) يتجاوز السعة القصوى (${(maxCapKg / 1000).toFixed(1)} طن)`,
           messageEn: `Overweight: Trip weight (${(maxTripKg / 1000).toFixed(2)} Ton) exceeds truck max capacity (${(maxCapKg / 1000).toFixed(1)} Ton)`
@@ -3506,6 +3577,8 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         operationalStatus = 'inactive';
       } else if (conflicts.length > 0) {
         operationalStatus = 'conflict';
+      } else if (alerts.length > 0) {
+        operationalStatus = 'alert';
       } else if (trips.length === 0) {
         operationalStatus = 'available';
       } else if (trips.some((t) => t.tripOperationalStatus === 'shipped')) {
@@ -3519,14 +3592,16 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       }
 
       // 8. Choose smart default active trip index ("where the default is the current trip/state"):
-      // Priority: active conflict -> shipped -> prepare -> not_yet -> latest delivered (last)
+      // Priority: active conflict -> alert -> shipped -> prepare -> not_yet -> latest delivered (last)
       let defaultTripIndex = 0;
       if (trips.length > 1) {
         const conflictIdx = trips.findIndex((t) => t.hasStatusConflict || t.tripOperationalStatus === 'conflict');
+        const alertIdx = trips.findIndex((t) => t.tripOperationalStatus === 'alert');
         const shippedIdx = trips.findIndex((t) => t.tripOperationalStatus === 'shipped');
         const prepareIdx = trips.findIndex((t) => t.tripOperationalStatus === 'prepare');
         const pendingIdx = trips.findIndex((t) => t.tripOperationalStatus === 'not_yet');
         if (conflictIdx >= 0) defaultTripIndex = conflictIdx;
+        else if (alertIdx >= 0) defaultTripIndex = alertIdx;
         else if (shippedIdx >= 0) defaultTripIndex = shippedIdx;
         else if (prepareIdx >= 0) defaultTripIndex = prepareIdx;
         else if (pendingIdx >= 0) defaultTripIndex = pendingIdx;
@@ -3537,6 +3612,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         vehicle: veh,
         operationalStatus,
         conflicts,
+        alerts,
         targetOrders,
         trips,
         defaultTripIndex,
@@ -3544,16 +3620,17 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       };
     });
 
-    // Sort order: conflicts first -> shipped (Out for Delivery) -> prepare (Preparing) -> not_yet (Pending) -> available -> delivered -> maintenance/inactive
+    // Sort order: conflicts -> alerts -> shipped -> prepare -> not_yet -> available -> delivered -> maintenance/inactive
     const priorityMap = {
       conflict: 0,
-      shipped: 1,
-      prepare: 2,
-      not_yet: 3,
-      available: 4,
-      delivered: 5,
-      maintenance: 6,
-      inactive: 7
+      alert: 1,
+      shipped: 2,
+      prepare: 3,
+      not_yet: 4,
+      available: 5,
+      delivered: 6,
+      maintenance: 7,
+      inactive: 8
     };
 
     analyzed.sort((a, b) => {
@@ -3915,9 +3992,9 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   };
 
   // Discard all staged changes
-  const handleDiscardChanges = () => {
+  const handleDiscardChanges = async () => {
     if (Object.keys(stagedAssignments).length === 0) return;
-    if (window.confirm(isAr ? 'هل تريد بالتأكيد إلغاء كافة التعديلات غير المحفوظة في خطة التحميل؟' : 'Discard all unsaved dispatch changes?')) {
+    if (await showConfirm({ message: isAr ? 'هل تريد بالتأكيد إلغاء كافة التعديلات غير المحفوظة في خطة التحميل؟' : 'Discard all unsaved dispatch changes?', variant: 'danger' })) {
       setStagedAssignments({});
       setIsManifestExpanded(false);
       setActiveEditingOrderId(null);
@@ -3928,7 +4005,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   // Pre-Save Validations & Open Confirmation Modal
   const handleOpenSaveModal = () => {
     if (hasIncompleteStagedOrder) {
-      alert(isAr ? 'لا يمكن حفظ الخطة! يوجد طلبات غير مكتملة البيانات الإلزامية (رقم الرحلة، السيارة، أو السائق). يرجى استكمالها أولاً.' : 'Cannot save plan! Some orders have incomplete mandatory fields (Trip #, Truck, or Driver). Please complete them first.');
+      showAlert({ message: isAr ? 'لا يمكن حفظ الخطة! يوجد طلبات غير مكتملة البيانات الإلزامية (رقم الرحلة، السيارة، أو السائق). يرجى استكمالها أولاً.' : 'Cannot save plan! Some orders have incomplete mandatory fields (Trip #, Truck, or Driver). Please complete them first.', variant: 'error' });
       return;
     }
 
@@ -3939,11 +4016,11 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       const targetStatus = eff.fulfillmentStatus || originalOrder?.fulfillmentStatus || 'not_yet';
       if (targetStatus !== 'not_yet' && eff.loadingOrderNumber) {
         if (!eff.assignedVehicleId) {
-          alert(isAr ? `تحميل #${eff.loadingOrderNumber} ينقصه اختيار السيارة!` : `Trip #${eff.loadingOrderNumber} is missing a selected truck!`);
+          showAlert({ message: isAr ? `تحميل #${eff.loadingOrderNumber} ينقصه اختيار السيارة!` : `Trip #${eff.loadingOrderNumber} is missing a selected truck!`, variant: 'warning' });
           return;
         }
         if (!eff.assignedDriverId) {
-          alert(isAr ? `تحميل #${eff.loadingOrderNumber} ينقصه تعيين السائق!` : `Trip #${eff.loadingOrderNumber} is missing an assigned driver!`);
+          showAlert({ message: isAr ? `تحميل #${eff.loadingOrderNumber} ينقصه تعيين السائق!` : `Trip #${eff.loadingOrderNumber} is missing an assigned driver!`, variant: 'warning' });
           return;
         }
       }
@@ -4124,7 +4201,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       showToast(isAr ? `تم حفظ واعتماد خطة التحميل بنجاح (${updatedCount} أمر بيع)` : `Loading Plan saved successfully (${updatedCount} orders)`);
     } catch (err) {
       console.error('Error saving loading plan:', err);
-      alert(isAr ? `حدث خطأ أثناء حفظ الخطة: ${err.message}` : `Error saving plan: ${err.message}`);
+      showAlert({ message: isAr ? `حدث خطأ أثناء حفظ الخطة: ${err.message}` : `Error saving plan: ${err.message}`, variant: 'error' });
     } finally {
       setIsSaving(false);
     }
@@ -4236,27 +4313,16 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
               (groupBy !== 'status_hierarchy' ? 1 : 0) +
               (sortBy !== 'trip_asc' ? 1 : 0);
             const fleetConflictsCount = truckFleetAnalysis.filter((t) => t.operationalStatus === 'conflict').length;
+            const fleetAlertsCount = truckFleetAnalysis.filter((t) => t.operationalStatus === 'alert').length;
             return (
               <>
-                <button
-                  type="button"
+                <FilterToggleButton
+                  size="lg"
+                  isOpen={isFiltersOpen}
                   onClick={() => setIsFiltersOpen((prev) => !prev)}
-                  title={isFiltersOpen ? (isAr ? 'إخفاء شريط الفلاتر' : 'Hide Filter Bar') : (isAr ? 'إظهار شريط الفلاتر' : 'Show Filter Bar')}
-                  aria-label={isFiltersOpen ? (isAr ? 'إخفاء شريط الفلاتر' : 'Hide Filter Bar') : (isAr ? 'إظهار شريط الفلاتر' : 'Show Filter Bar')}
-                  aria-expanded={isFiltersOpen}
-                  className={`relative w-12 min-h-[48px] rounded-2xl border flex items-center justify-center transition cursor-pointer shadow-2xs ${
-                    isFiltersOpen
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white hover:bg-slate-50 text-slate-600 border-slate-200'
-                  }`}
-                >
-                  <Filter className={`w-5 h-5 ${isFiltersOpen ? 'text-emerald-400' : 'text-slate-600'}`} />
-                  {lpFilterCount > 0 && (
-                    <span className="absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs">
-                      {lpFilterCount}
-                    </span>
-                  )}
-                </button>
+                  activeCount={lpFilterCount}
+                  isAr={isAr}
+                />
 
                 <button
                   type="button"
@@ -4271,11 +4337,15 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                   }`}
                 >
                   <Truck className="w-5 h-5 rtl:-scale-x-100" />
-                  {fleetConflictsCount > 0 && (
+                  {fleetConflictsCount > 0 ? (
                     <span className="absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white font-mono text-[10px] font-black flex items-center justify-center shadow-xs animate-pulse">
                       {fleetConflictsCount}
                     </span>
-                  )}
+                  ) : fleetAlertsCount > 0 ? (
+                    <span className="absolute -top-1.5 -end-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-slate-950 font-mono text-[10px] font-black flex items-center justify-center shadow-xs">
+                      {fleetAlertsCount}
+                    </span>
+                  ) : null}
                 </button>
               </>
             );
@@ -4368,7 +4438,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
               onClick={() => setConfirmedOnly((prev) => !prev)}
               className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
                 confirmedOnly
-                  ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
+                  ? 'bg-brand-600 text-white border-brand-700 shadow-2xs'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
@@ -4495,6 +4565,15 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
               <span>{isAr ? 'متاحة:' : 'Available:'}</span>
               <span className="font-mono font-black">{truckFleetAnalysis.filter((t) => t.operationalStatus === 'available').length}</span>
             </span>
+
+            {/* Alerts Pill (Overweight Trips) */}
+            {truckFleetAnalysis.filter((t) => t.operationalStatus === 'alert').length > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-black bg-amber-50 text-amber-800 border border-amber-300 ring-1 ring-amber-400/30 shadow-2xs">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>{isAr ? 'تنبيه حمولة:' : 'Alerts:'}</span>
+                <span className="font-mono">{truckFleetAnalysis.filter((t) => t.operationalStatus === 'alert').length}</span>
+              </span>
+            )}
 
             {/* Conflicts Alert Pill */}
             {truckFleetAnalysis.filter((t) => t.operationalStatus === 'conflict').length > 0 && (
@@ -4788,16 +4867,23 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   </span>
                                 </div>
 
+                                <OrderWorkflowChips
+                                  order={order}
+                                  client={clientObj}
+                                  isAr={isAr}
+                                  compact
+                                />
+
                                 {(order.splitParentId || (order.hasPartialRejection && Number(order.returnedCartons || 0) > 0)) && (
                                   <div className="flex flex-wrap items-center gap-1">
                                     {order.splitParentId && (
-                                      <span className="inline-flex items-center gap-0.5 text-[9px] font-black text-blue-800 bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded">
+                                      <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-blue-800 bg-blue-50 border border-blue-200 px-1.5 py-0.2 rounded">
                                         <GitFork className="w-2.5 h-2.5 text-blue-600 shrink-0" />
                                         <span>{isAr ? `جزء ${order.splitIndex}/${order.splitTotal}` : `Split ${order.splitIndex}/${order.splitTotal}`}</span>
                                       </span>
                                     )}
                                     {order.hasPartialRejection && Number(order.returnedCartons || 0) > 0 && (
-                                      <span className="inline-flex items-center gap-0.5 text-[9px] font-black text-rose-800 bg-rose-50 border border-rose-200 px-1.5 py-0.2 rounded">
+                                      <span className="inline-flex items-center gap-0.5 text-[10px] font-black text-rose-800 bg-rose-50 border border-rose-200 px-1.5 py-0.2 rounded">
                                         <PackageMinus className="w-2.5 h-2.5 text-rose-600 shrink-0" />
                                         <span>{isAr ? `مرتجع: -${Number(order.returnedCartons)}` : `Ret: -${Number(order.returnedCartons)}`}</span>
                                       </span>
@@ -4861,7 +4947,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                 )}
 
                                 {order.region && (
-                                  <span className="inline-flex items-center gap-0.5 text-[9px] bg-slate-200/70 text-slate-700 px-1.5 py-0.2 rounded font-semibold truncate max-w-full">
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] bg-slate-200/70 text-slate-700 px-1.5 py-0.2 rounded font-semibold truncate max-w-full">
                                     <MapPin className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                                     <span className="truncate">{order.region}</span>
                                   </span>
@@ -4876,22 +4962,22 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
                                 {/* Purchase Orders with Copy Buttons */}
                                 {order.poTawoos && (
-                                  <div className="inline-flex items-center gap-1 text-[9px] font-mono font-bold bg-slate-200/70 text-slate-800 px-1.5 py-0.5 rounded border border-slate-300">
-                                    <span className="text-[8px] text-slate-500 font-sans">{isAr ? 'طاووس:' : 'TW:'}</span>
+                                  <div className="inline-flex items-center gap-1 text-[10px] font-mono font-bold bg-slate-200/70 text-slate-800 px-1.5 py-0.5 rounded border border-slate-300">
+                                    <span className="text-[10px] text-slate-500 font-sans">{isAr ? 'طاووس:' : 'TW:'}</span>
                                     <span>{order.poTawoos}</span>
                                     <CopyButton text={order.poTawoos} title={isAr ? 'نسخ أمر شراء طاووس' : 'Copy Tawoos PO #'} isAr={isAr} />
                                   </div>
                                 )}
                                 {order.poPrivateLabel && (
-                                  <div className="inline-flex items-center gap-1 text-[9px] font-mono font-bold bg-purple-100/70 text-purple-900 px-1.5 py-0.5 rounded border border-purple-200">
-                                    <span className="text-[8px] text-purple-600 font-sans">{isAr ? 'علامة:' : 'PL:'}</span>
+                                  <div className="inline-flex items-center gap-1 text-[10px] font-mono font-bold bg-purple-100/70 text-purple-900 px-1.5 py-0.5 rounded border border-purple-200">
+                                    <span className="text-[10px] text-purple-600 font-sans">{isAr ? 'علامة:' : 'PL:'}</span>
                                     <span>{order.poPrivateLabel}</span>
                                     <CopyButton text={order.poPrivateLabel} title={isAr ? 'نسخ أمر شراء العلامة' : 'Copy Private Label PO #'} isAr={isAr} />
                                   </div>
                                 )}
 
                                 {clientNotes && (
-                                  <div className="text-[9px] text-amber-900 bg-amber-50/90 p-1 rounded border border-amber-200 line-clamp-2" title={clientNotes}>
+                                  <div className="text-[10px] text-amber-900 bg-amber-50/90 p-1 rounded border border-amber-200 line-clamp-2" title={clientNotes}>
                                     <span className="font-bold">{isAr ? 'ملاحظة:' : 'Note:'}</span> {clientNotes}
                                   </div>
                                 )}
@@ -4983,7 +5069,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                           <span className="truncate">{isAr ? step.labelAr : step.labelEn}</span>
                                         </div>
                                         {badgeText && (
-                                          <span className={`text-[9px] px-1 py-0.2 rounded font-mono font-bold shrink-0 ${
+                                          <span className={`text-[10px] px-1 py-0.2 rounded font-mono font-bold shrink-0 ${
                                             isCurrent ? 'bg-white/20 text-white' : 'bg-white/80 text-slate-600'
                                           }`}>
                                             {badgeText}
@@ -5078,7 +5164,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                         {isAr ? 'السائق:' : 'Driver:'} *
                                       </label>
                                       {eff.assignedVehicleId && (
-                                        <span className={`text-[9px] font-bold px-1 rounded flex items-center gap-0.5 ${
+                                        <span className={`text-[10px] font-bold px-1 rounded flex items-center gap-0.5 ${
                                           isDefaultDriver
                                             ? 'bg-emerald-100 text-emerald-800'
                                             : eff.assignedDriverId
@@ -5348,13 +5434,19 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   </span>
                                 </div>
 
-                                {/* Cartons Summary & Sequential Trip Availability Chip */}
-                                <div className="flex items-center gap-2">
+                                {/* Cartons Summary & Sequential Trip Availability Chip + Client Workflow Chips */}
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <OrderCartonsAvailabilityChip
                                     order={order}
                                     availability={orderAvailabilityMap[order.id]}
                                     onClick={() => setSelectedOrderForProducts(order)}
                                     isAr={isAr}
+                                  />
+                                  <OrderWorkflowChips
+                                    order={order}
+                                    client={clientObj}
+                                    isAr={isAr}
+                                    compact
                                   />
                                 </div>
                               </div>
@@ -5485,14 +5577,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   {/* Purchase Orders with Copy Buttons */}
                                   {order.poTawoos && (
                                     <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md border border-slate-200 shadow-2xs" title={isAr ? 'أمر شراء طاووس' : 'Tawoos PO'}>
-                                      <span className="text-[9px] text-slate-400 font-sans">{isAr ? 'طاووس:' : 'TW:'}</span>
+                                      <span className="text-[10px] text-slate-400 font-sans">{isAr ? 'طاووس:' : 'TW:'}</span>
                                       <span>{order.poTawoos}</span>
                                       <CopyButton text={order.poTawoos} title={isAr ? 'نسخ أمر شراء طاووس' : 'Copy Tawoos PO #'} isAr={isAr} />
                                     </span>
                                   )}
                                   {order.poPrivateLabel && (
                                     <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold bg-purple-50 text-purple-900 px-2 py-0.5 rounded-md border border-purple-200 shadow-2xs" title={isAr ? 'أمر شراء علامة خاصة' : 'Private Label PO'}>
-                                      <span className="text-[9px] text-purple-500 font-sans">{isAr ? 'علامة:' : 'PL:'}</span>
+                                      <span className="text-[10px] text-purple-500 font-sans">{isAr ? 'علامة:' : 'PL:'}</span>
                                       <span>{order.poPrivateLabel}</span>
                                       <CopyButton text={order.poPrivateLabel} title={isAr ? 'نسخ أمر شراء العلامة الخاصة' : 'Copy Private Label PO #'} isAr={isAr} />
                                     </span>
@@ -5577,7 +5669,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
                                 {/* Status Mini-Pill on 20% Strip */}
                                 <div className="flex items-center justify-between">
-                                  <span className={`inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded-md font-black border shadow-2xs ${currentStatusConfig.badgeClasses}`}>
+                                  <span className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md font-black border shadow-2xs ${currentStatusConfig.badgeClasses}`}>
                                     <CurrentStatusIcon className={`w-2.5 h-2.5 shrink-0 ${currentStatusConfig.iconColor || 'text-slate-500'} ${currentStatusConfig.color === 'sky' ? 'rtl:-scale-x-100' : ''}`} />
                                     <span>{isAr ? currentStatusConfig.labelAr : currentStatusConfig.labelEn}</span>
                                   </span>
@@ -5624,7 +5716,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   <span>{eff.loadingDate}</span>
                                 </span>
                                 {isStaged && (
-                                  <span className="text-[9px] font-bold px-1 rounded bg-amber-100 text-amber-900 border border-amber-200">
+                                  <span className="text-[10px] font-bold px-1 rounded bg-amber-100 text-amber-900 border border-amber-200">
                                     {isAr ? 'معلق' : 'staged'}
                                   </span>
                                 )}
@@ -5787,13 +5879,19 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   </span>
                                 </div>
 
-                                {/* Cartons Summary & Sequential Trip Availability Chip */}
-                                <div className="flex items-center gap-2">
+                                {/* Cartons Summary & Sequential Trip Availability Chip + Client Workflow Chips */}
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <OrderCartonsAvailabilityChip
                                     order={order}
                                     availability={orderAvailabilityMap[order.id]}
                                     onClick={() => setSelectedOrderForProducts(order)}
                                     isAr={isAr}
+                                  />
+                                  <OrderWorkflowChips
+                                    order={order}
+                                    client={clientObj}
+                                    isAr={isAr}
+                                    compact
                                   />
                                 </div>
                               </div>
@@ -5924,14 +6022,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   {/* Purchase Orders with Copy Buttons */}
                                   {order.poTawoos && (
                                     <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded-md border border-slate-200 shadow-2xs" title={isAr ? 'أمر شراء طاووس' : 'Tawoos PO'}>
-                                      <span className="text-[9px] text-slate-400 font-sans">{isAr ? 'طاووس:' : 'TW:'}</span>
+                                      <span className="text-[10px] text-slate-400 font-sans">{isAr ? 'طاووس:' : 'TW:'}</span>
                                       <span>{order.poTawoos}</span>
                                       <CopyButton text={order.poTawoos} title={isAr ? 'نسخ أمر شراء طاووس' : 'Copy Tawoos PO #'} isAr={isAr} />
                                     </span>
                                   )}
                                   {order.poPrivateLabel && (
                                     <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold bg-purple-50 text-purple-900 px-2 py-0.5 rounded-md border border-purple-200 shadow-2xs" title={isAr ? 'أمر شراء علامة خاصة' : 'Private Label PO'}>
-                                      <span className="text-[9px] text-purple-500 font-sans">{isAr ? 'علامة:' : 'PL:'}</span>
+                                      <span className="text-[10px] text-purple-500 font-sans">{isAr ? 'علامة:' : 'PL:'}</span>
                                       <span>{order.poPrivateLabel}</span>
                                       <CopyButton text={order.poPrivateLabel} title={isAr ? 'نسخ أمر شراء العلامة الخاصة' : 'Copy Private Label PO #'} isAr={isAr} />
                                     </span>
@@ -5998,7 +6096,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   <div className="w-9 h-9 rounded-2xl bg-slate-200 group-hover:bg-slate-300 text-slate-500 border border-slate-300 flex items-center justify-center shadow-2xs transition">
                                     <Lock className="w-4 h-4 text-slate-600" />
                                   </div>
-                                  <span className="text-[9px] font-black text-slate-600 mt-1.5 text-center leading-tight">
+                                  <span className="text-[10px] font-black text-slate-600 mt-1.5 text-center leading-tight">
                                     {isAr ? 'مكتمل' : 'Closed'}
                                   </span>
                                 </>
@@ -6131,7 +6229,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                             <div className="pt-2 border-t border-slate-700/60 mb-2">
                               <div className="text-[10px] font-bold text-slate-400 mb-1 flex items-center justify-between">
                                 <span>{isAr ? 'إجمالي طلبات الرحلة:' : 'Trip Orders:'}</span>
-                                <span className="font-mono text-[9px] text-emerald-400">
+                                <span className="font-mono text-[10px] text-emerald-400">
                                   {tm.stagedOrderIds?.size || 0} {isAr ? 'قيد التعديل' : 'staged'} / {tm.assignedOrders.length} {isAr ? 'إجمالي' : 'total'}
                                 </span>
                               </div>
@@ -6188,7 +6286,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                     <button
                                       type="button"
                                       onClick={() => handleStageTripSequence(tm.assignedOrders, null)}
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[9px] font-bold transition cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-700 text-slate-300 border border-slate-600 text-[10px] font-bold transition cursor-pointer"
                                     >
                                       <RotateCcw className="w-2.5 h-2.5" />
                                       <span>{isAr ? 'تلقائي' : 'Reset Auto'}</span>
@@ -6197,7 +6295,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                     <button
                                       type="button"
                                       onClick={() => handleStageTripSequence(tm.assignedOrders, manifestStops)}
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600/80 hover:bg-indigo-500 text-white text-[9px] font-black transition cursor-pointer"
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600/80 hover:bg-indigo-500 text-white text-[10px] font-black transition cursor-pointer"
                                     >
                                       <ListOrdered className="w-2.5 h-2.5" />
                                       <span>{isAr ? 'تحديد الترتيب' : 'Set Sequence'}</span>
@@ -6213,7 +6311,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                         className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-slate-900/90 border border-indigo-500/40 text-[10px]"
                                       >
                                         <div className="flex items-center gap-1.5 min-w-0">
-                                          <span className="w-4 h-4 rounded-full bg-indigo-500 text-white font-mono text-[9px] font-black inline-flex items-center justify-center shrink-0">
+                                          <span className="w-4 h-4 rounded-full bg-indigo-500 text-white font-mono text-[10px] font-black inline-flex items-center justify-center shrink-0">
                                             {idx + 1}
                                           </span>
                                           <span className="font-bold text-slate-100 truncate">
@@ -6250,7 +6348,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                           })()}
 
                           {/* Weight Capacity Gauge */}
-                          <div className="space-y-1 pt-2 border-t border-slate-700/60 text-xs">
+                          <div className="space-y-1.5 pt-2 border-t border-slate-700/60 text-xs">
                             <div className="flex items-center justify-between text-[11px] font-mono">
                               <span className="text-slate-300 font-bold">
                                 {tm.totalCartons} {isAr ? 'كرتونة' : 'ctn'}
@@ -6260,35 +6358,26 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                                   ? 'text-rose-400'
                                   : tm.gaugeStatus === 'optimal'
                                   ? 'text-emerald-400'
-                                  : tm.gaugeStatus === 'under'
+                                  : tm.gaugeStatus === 'heavy'
                                   ? 'text-amber-400'
-                                  : 'text-slate-200'
+                                  : tm.gaugeStatus === 'normal'
+                                  ? 'text-sky-300'
+                                  : 'text-slate-300'
                               }`}>
                                 {(tm.totalWeightKg / 1000).toFixed(2)} / {tm.maxCap ? `${(tm.maxCap / 1000).toFixed(1)} ${isAr ? 'طن' : 'Ton'}` : '—'}
                               </span>
                             </div>
 
-                            {/* Progress Bar */}
-                            {tm.maxCap > 0 ? (
-                              <div className="w-full bg-slate-700 h-2 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full transition-all duration-300 ${
-                                    tm.gaugeStatus === 'over'
-                                      ? 'bg-rose-500 animate-pulse'
-                                      : tm.gaugeStatus === 'optimal'
-                                      ? 'bg-emerald-500'
-                                      : tm.gaugeStatus === 'heavy'
-                                      ? 'bg-amber-500'
-                                      : 'bg-amber-400'
-                                  }`}
-                                  style={{ width: `${tm.gaugePct}%` }}
-                                />
-                              </div>
-                            ) : (
-                              <div className="text-[10px] text-slate-500">
-                                {isAr ? 'لم تسجل محددات الحمولة للمركبة' : 'Vehicle capacity not set'}
-                              </div>
-                            )}
+                            {/* Zoned Progress Bar + Pin Indicator */}
+                            <LoadCapacityGauge
+                              loadKg={tm.totalWeightKg}
+                              minCapKg={tm.minCap}
+                              optCapKg={tm.optCap}
+                              maxCapKg={tm.maxCap}
+                              isAr={isAr}
+                              variant="dark"
+                              size="md"
+                            />
                           </div>
 
                           {/* Misalignment Warning Alert & 1-Click Align Button */}
@@ -6425,7 +6514,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       {/* EXTENDED MULTI-DATE MISMATCH PROMPT MODAL (Loading Date + Invoice Date) */}
       {dateMismatchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden text-start">
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-slate-200 bg-amber-50/70 flex items-center justify-between">
@@ -6587,7 +6676,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                         newInvoiceDate: dateMismatchModal.customInvoiceDate
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-xs transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl font-bold shadow-xs transition cursor-pointer"
                   >
                     <Check className="w-4 h-4" />
                     <span>{isAr ? 'تطبيق التحديثات والمتابعة' : 'Apply & Continue'}</span>
@@ -6601,7 +6690,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       {/* INTENTIONAL ALIGNMENT DISCREPANCY CONFIRMATION MODAL */}
       {isIntentionalDiscrepancyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden text-start">
             <div className="px-6 py-4 border-b border-slate-200 bg-amber-50/70 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -6711,7 +6800,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       {/* STATUS JUMP / REVERT CONFIRMATION MODAL */}
       {statusJumpConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden text-start">
             <div className="px-6 py-4 border-b border-slate-200 bg-indigo-50/70 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -6792,7 +6881,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       {/* TRUCK BULK FULFILLMENT STATUS TRANSITION CONFIRMATION MODAL */}
       {truckStatusModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 text-start">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
@@ -6987,12 +7076,12 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
                               isChecked &&
                               isOrderRetailRoute(ord, clients, segments) &&
                               ord.retailSettlementStatus !== 'settled' && (
-                                <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-extrabold text-[9px]">
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-extrabold text-[10px]">
                                   {isAr ? 'تجزئة ← بانتظار تأكيد المباع' : 'Retail → Pending Settlement'}
                                 </span>
                               )}
                             {!isChecked && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 font-bold text-[9px]">
+                              <span className="px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 font-bold text-[10px]">
                                 {isAr ? 'مرتجع ← قيد الانتظار' : 'Return → Pending'}
                               </span>
                             )}
@@ -7143,6 +7232,8 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
       {/* Quick Delivery Sequence Modal for Saved Multi-Client Trips (from Truck Scorecard) */}
       {sequenceModal && (
         <div
+          role="dialog"
+          aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !sequenceModal.isSaving && setSequenceModal(null)}
         >
@@ -7294,6 +7385,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         salesOrders={orders}
         workOrders={workOrders}
         truckDispatches={truckDispatches}
+        fgStocktakes={fgStocktakes}
         stagedAssignments={stagedAssignments}
         targetPlanningDate={targetPlanningDate}
         todayStr={todayStr}
@@ -7312,7 +7404,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
 
       {/* General Admin Dispatch & Invoice Gate Override Modal */}
       {gateOverrideModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden text-start">
             <div className="px-5 py-4 border-b border-rose-200 bg-rose-50 flex items-center justify-between">
               <div className="flex items-center gap-2">

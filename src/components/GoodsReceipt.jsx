@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
-import { db, functions } from '../firebase';
+import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../utils/brandLogos';
+import { db, functions, fileToDataUrl } from '../firebase';
 import {
   collection,
   onSnapshot,
   doc,
   setDoc,
+  writeBatch,
   serverTimestamp
 } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
@@ -56,11 +58,14 @@ import {
   Upload,
   MessageSquare
 } from 'lucide-react';
+import RowActionMenu from './RowActionMenu';
+import SplitUploadQrButton from './SplitUploadQrButton';
 import { RowCommentButton, useRecordComments } from './comments';
 import PeacockLoader from './PeacockLoader';
 import SearchableSelect from './SearchableSelect';
 import VariantComboBox from './VariantComboBox';
 import VariantIdentifierChip from './VariantIdentifierChip';
+import FilterToggleButton from './FilterToggleButton';
 import { useNotification } from '../context/NotificationContext';
 import {
   buildLiveStockMatrix,
@@ -113,6 +118,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const [loading, setLoading] = useState(true);
 
   // Filters State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [docTypeFilter, setDocTypeFilter] = useState('all'); // 'all' | 'receipt' | 'return'
   const [statusFilter, setStatusFilter] = useState('all');
@@ -171,6 +177,10 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const [taxInvoiceNumber, setTaxInvoiceNumber] = useState('');
   const [taxInvoiceDate, setTaxInvoiceDate] = useState('');
   const [etaPortalRegistered, setEtaPortalRegistered] = useState(false);
+
+  // FX Rate & Landed Cost Capitalization (EGP)
+  const [exchangeRate, setExchangeRate] = useState('1');
+  const [landedCostTotal, setLandedCostTotal] = useState('0');
 
   // Credit Note for Returns (إشعار دائن/خصم ضريبي للمرتجع)
   const [creditNoteNumber, setCreditNoteNumber] = useState('');
@@ -325,7 +335,13 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const availableFilterSuppliers = useMemo(() => {
     const matchingReceipts = receipts.filter((r) => {
       // Exclude internal stock counts and opening balances
-      if (r.docType === 'inventory_reconciliation' || r.isDirectAdjustment || r.docType === 'opening_balance') return false;
+      if (
+        r.docType === 'inventory_reconciliation' ||
+        r.isDirectAdjustment ||
+        r.docType === 'opening_balance' ||
+        r.docType === 'opening_balance_bill' ||
+        r.isOpeningBalance
+      ) return false;
 
       const isReturn = r.docType === 'return' || r.id?.startsWith('RTN');
       const matchDocType =
@@ -892,7 +908,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         };
       } else if (docType === 'return') {
         // Returns strictly prohibit new variations
-        alert(isAr ? 'عفواً، لا توجد تنوعات مسجلة لهذا المورد في هذه الخامة.' : 'No certified variations exist for this supplier.');
+        showAlert({ message: isAr ? 'عفواً، لا توجد تنوعات مسجلة لهذا المورد في هذه الخامة.' : 'No certified variations exist for this supplier.', variant: 'warning' });
         updated[index] = {
           ...updated[index],
           itemId: selectedItem.code,
@@ -1201,8 +1217,23 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     });
 
     const netPayable = subtotal + totalVat - totalWht;
-    return { hasPricing, currency: detectedCurrency, subtotal, totalVat, totalWht, netPayable };
-  }, [grnLines, isTaxOfficial, selectedSupplier]);
+    const effRate = detectedCurrency === 'EGP' ? 1 : Math.max(0.0001, parseFloat(exchangeRate) || 1);
+    const effLanded = docType !== 'return' ? Math.max(0, parseFloat(landedCostTotal) || 0) : 0;
+    const subtotalEgp = Math.round((subtotal * effRate + effLanded) * 100) / 100;
+    const netPayableEgp = Math.round((netPayable * effRate) * 100) / 100;
+    return {
+      hasPricing,
+      currency: detectedCurrency,
+      exchangeRate: effRate,
+      landedCostTotal: effLanded,
+      subtotal,
+      totalVat,
+      totalWht,
+      netPayable,
+      subtotalEgp,
+      netPayableEgp,
+    };
+  }, [grnLines, isTaxOfficial, selectedSupplier, exchangeRate, landedCostTotal, docType]);
 
   const handleOpenCreate = (targetDocType = 'receipt') => {
     setModalMode('create');
@@ -1222,6 +1253,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     setCreditNoteNumber('');
     setCreditNoteDate('');
     setEtaPortalRegistered(false);
+    setExchangeRate('1');
+    setLandedCostTotal('0');
     setStagedAttachments([]);
 
     const defaultWh = targetDocType === 'return'
@@ -1265,7 +1298,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
   const handleOpenEdit = (grn) => {
     if (!canEditGrn(grn)) {
-      alert(isAr ? 'عفواً، لا يمكن تعديل الإذن بعد انتهاء يوم إنشائه إلا من خلال المسؤول العام.' : 'Cannot edit document after creation day.');
+      showAlert({ message: isAr ? 'عفواً، لا يمكن تعديل الإذن بعد انتهاء يوم إنشائه إلا من خلال المسؤول العام.' : 'Cannot edit document after creation day.', variant: 'error' });
       return;
     }
 
@@ -1287,6 +1320,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     setCreditNoteNumber(grn.creditNoteNumber || '');
     setCreditNoteDate(grn.creditNoteDate || '');
     setEtaPortalRegistered(grn.etaPortalRegistered !== false);
+    setExchangeRate(String(grn.exchangeRate ?? grn.financials?.exchangeRate ?? '1'));
+    setLandedCostTotal(String(grn.landedCostTotal ?? grn.financials?.landedCostTotal ?? '0'));
     setGrnLines(grn.lines || []);
     setStagedAttachments(Array.isArray(grn.attachments) ? [...grn.attachments] : []);
     setShowModal(true);
@@ -1311,6 +1346,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     setCreditNoteNumber(grn.creditNoteNumber || '');
     setCreditNoteDate(grn.creditNoteDate || '');
     setEtaPortalRegistered(grn.etaPortalRegistered !== false);
+    setExchangeRate(String(grn.exchangeRate ?? grn.financials?.exchangeRate ?? '1'));
+    setLandedCostTotal(String(grn.landedCostTotal ?? grn.financials?.landedCostTotal ?? '0'));
     setGrnLines(grn.lines || []);
     setStagedAttachments(Array.isArray(grn.attachments) ? [...grn.attachments] : []);
     setShowModal(true);
@@ -1323,29 +1360,38 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     setActiveAttachmentPopover(null);
   };
 
-  const handleFilesSelected = (e) => {
+  const handleFilesSelected = async (e) => {
     const files = Array.from(e.target.files || []);
+    e.target.value = '';
     if (files.length === 0) return;
 
-    files.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const newAttachment = {
+    const processed = [];
+    for (const file of files) {
+      try {
+        const res = await fileToDataUrl(file);
+        if (!res?.url) continue;
+        processed.push({
           id: `att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          fileName: file.name,
-          fileSize: (file.size / 1024).toFixed(1) + ' KB',
-          fileType: file.type || 'application/octet-stream',
-          dataUrl: reader.result,
+          fileName: res.name || file.name,
+          fileSize: res.size || (file.size / 1024).toFixed(1) + ' KB',
+          fileType: res.type || file.type || 'application/octet-stream',
+          dataUrl: res.url,
           label: file.name.replace(/\.[^/.]+$/, ''), // Default label to filename without extension
-          uploadedAt: new Date().toISOString(),
+          uploadedAt: res.uploadedAt || new Date().toISOString(),
           uploadedBy: currentUserName,
-        };
-        setStagedAttachments((prev) => [...prev, newAttachment]);
-      };
-      reader.readAsDataURL(file);
-    });
-
-    e.target.value = '';
+        });
+      } catch (err) {
+        console.error('Error processing GRN attachment:', err);
+        showAlert({
+          title: isAr ? 'تعذر إرفاق الملف' : 'Attachment Failed',
+          message: err?.message || (isAr ? 'حدث خطأ أثناء معالجة الملف.' : 'Failed to process file.'),
+          variant: 'error',
+        });
+      }
+    }
+    if (processed.length > 0) {
+      setStagedAttachments((prev) => [...prev, ...processed]);
+    }
   };
 
   const handleUpdateAttachmentLabel = (index, newLabel) => {
@@ -1406,7 +1452,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
       setStagedAttachments([]);
     } catch (err) {
       console.error('Error saving attachments:', err);
-      alert(isAr ? 'حدث خطأ أثناء حفظ المرفقات.' : 'Error saving attachments.');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المرفقات.' : 'Error saving attachments.', variant: 'error' });
     } finally {
       setSavingAttachments(false);
     }
@@ -1458,7 +1504,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   const handleCancelGrn = async (grnToCancel) => {
     if (!grnToCancel || grnToCancel.status === 'cancelled') return;
     if (!isGeneralAdmin && !isPurchasingAdmin) {
-      alert(isAr ? 'عفواً، إلغاء الأذون متاح للمسؤولين فقط.' : 'Admin permission required to cancel document.');
+      showAlert({ message: isAr ? 'عفواً، إلغاء الأذون متاح للمسؤولين فقط.' : 'Admin permission required to cancel document.', variant: 'warning' });
       return;
     }
 
@@ -1469,7 +1515,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
       ? `هل أنت متأكد من إلغاء ${docLabel} (${grnToCancel.id})؟\nسيتم عكس جميع الحركات وتحديث أرصدة المخازن وحالة أمر الشراء المرتبط.`
       : `Are you sure you want to cancel ${docLabel} (${grnToCancel.id})?\nAll inventory movements will be reversed.`;
 
-    if (!window.confirm(confirmMsg)) return;
+    if (!(await showConfirm({ message: confirmMsg, variant: 'warning' }))) return;
 
     setIsSavingGrn(true);
     try {
@@ -1486,7 +1532,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
       setEditingGrn(null);
     } catch (err) {
       console.error('Error cancelling document:', err);
-      alert(err.message || (isAr ? 'حدث خطأ أثناء إلغاء الإذن.' : 'Error cancelling document.'));
+      showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء إلغاء الإذن.' : 'Error cancelling document.'), variant: 'error' });
     } finally {
       setIsSavingGrn(false);
     }
@@ -1690,11 +1736,11 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
   // Commit Document (Receipt / Return, Draft or Approved) + Unified Stock & PO Sync
   const handleSaveGrn = async (statusToSet = 'approved') => {
     if (!selectedSupplierId) {
-      alert(isAr ? 'يرجى تحديد المورد المعتمد.' : 'Please select certified supplier.');
+      showAlert({ message: isAr ? 'يرجى تحديد المورد المعتمد.' : 'Please select certified supplier.', variant: 'warning' });
       return;
     }
     if (!receiptDate) {
-      alert(isAr ? 'يرجى تحديد التاريخ.' : 'Please select date.');
+      showAlert({ message: isAr ? 'يرجى تحديد التاريخ.' : 'Please select date.', variant: 'warning' });
       return;
     }
 
@@ -1704,19 +1750,19 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     for (let idx = 0; idx < grnLines.length; idx++) {
       const line = grnLines[idx];
       if (!line.itemId) {
-        alert(isAr ? `السطر ${idx + 1}: يرجى اختيار الخامة.` : `Row ${idx + 1}: Select item.`);
+        showAlert({ message: isAr ? `السطر ${idx + 1}: يرجى اختيار الخامة.` : `Row ${idx + 1}: Select item.`, variant: 'warning' });
         return;
       }
       if (!line.variantCode) {
-        alert(isAr ? `السطر ${idx + 1}: تنوع الخامة إلزامي.` : `Row ${idx + 1}: Variation is mandatory.`);
+        showAlert({ message: isAr ? `السطر ${idx + 1}: تنوع الخامة إلزامي.` : `Row ${idx + 1}: Variation is mandatory.`, variant: 'warning' });
         return;
       }
       if (statusToSet === 'approved' && Number(line.receivedSmallUnits) <= 0) {
-        alert(isAr ? `السطر ${idx + 1}: يرجى إدخال الكمية الفعلية للاعتماد.` : `Row ${idx + 1}: Enter actual quantity.`);
+        showAlert({ message: isAr ? `السطر ${idx + 1}: يرجى إدخال الكمية الفعلية للاعتماد.` : `Row ${idx + 1}: Enter actual quantity.`, variant: 'warning' });
         return;
       }
       if (!line.targetWarehouse?.trim()) {
-        alert(isAr ? `السطر ${idx + 1}: يرجى تحديد المخزن المستهدف.` : `Row ${idx + 1}: Specify warehouse.`);
+        showAlert({ message: isAr ? `السطر ${idx + 1}: يرجى تحديد المخزن المستهدف.` : `Row ${idx + 1}: Specify warehouse.`, variant: 'warning' });
         return;
       }
 
@@ -1733,11 +1779,9 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
         const requestedQty = Number(line.receivedSmallUnits) || 0;
         if (requestedQty > effectiveMaxStock) {
-          alert(
-            isAr
+          showAlert({ message: isAr
               ? `السطر ${idx + 1}: الكمية المرتجعة (${requestedQty.toLocaleString()} ${line.smallUnit}) تتجاوز الرصيد المتاح في ${line.targetWarehouse} (${effectiveMaxStock.toLocaleString()} ${line.smallUnit}).`
-              : `Row ${idx + 1}: Return quantity (${requestedQty}) exceeds available stock in ${line.targetWarehouse} (${effectiveMaxStock}).`
-          );
+              : `Row ${idx + 1}: Return quantity (${requestedQty}) exceeds available stock in ${line.targetWarehouse} (${effectiveMaxStock}).`, variant: 'warning' });
           return;
         }
       }
@@ -1845,6 +1889,8 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         creditNoteNumber: isTaxOfficial && isReturn ? creditNoteNumber : '',
         creditNoteDate: isTaxOfficial && isReturn ? creditNoteDate : '',
         etaPortalRegistered: isTaxOfficial ? Boolean(etaPortalRegistered) : false,
+        exchangeRate: computedTotals.currency === 'EGP' ? 1 : computedTotals.exchangeRate,
+        landedCostTotal: computedTotals.landedCostTotal,
         notes,
         status: statusToSet,
         version: nextVersion,
@@ -1949,7 +1995,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
       setEditingGrn(null);
     } catch (err) {
       console.error('Error saving document:', err);
-      alert(err.message || (isAr ? 'حدث خطأ أثناء حفظ الإذن في السحابة.' : 'Error saving document.'));
+      showAlert({ message: err.message || (isAr ? 'حدث خطأ أثناء حفظ الإذن في السحابة.' : 'Error saving document.'), variant: 'error' });
     } finally {
       setIsSavingGrn(false);
     }
@@ -2082,42 +2128,80 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         }
       `}} />
 
-      {/* Top Filter & Control Panel */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-lg">
-            <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
-            <input
-              type="text"
-              placeholder={isAr ? 'بحث برقم الإذن، أمر الشراء، المورد، اسم الخامة، التنوع، أو المواصفات...' : 'Search GRN, PO, supplier, material, variation, or specs...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
-          </div>
+      {/* Top Action & Collapsible Filter Panel */}
+      {(() => {
+        const grnFilterCount = [
+          searchTerm.trim() !== '',
+          docTypeFilter !== 'all',
+          supplierFilter !== 'all',
+          materialFilter !== 'all',
+          warehouseFilter !== 'all',
+          typeFilter !== 'all',
+          statusFilter !== 'all',
+          printFilter !== 'all',
+          taxFilter !== 'all',
+        ].filter(Boolean).length;
 
-          {/* Action Buttons: GRN + RTV Return */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => handleOpenCreate('return')}
-              className="flex items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-            >
-              <ArrowUpRight className="h-4 w-4" />
-              <span>{isAr ? 'إذن مرتجع خامات للمورد (RTV)' : 'Supplier Return (RTV)'}</span>
-            </button>
+        return (
+          <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-700">
+                  {isAr ? `أذون الاستلام والمرتجعات (${filteredReceipts.length})` : `Goods Receipts & Returns (${filteredReceipts.length})`}
+                </span>
+                {grnFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
 
-            <button
-              onClick={() => handleOpenCreate('receipt')}
-              className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
-            >
-              <ArrowDownLeft className="h-4 w-4" />
-              <span>{isAr ? 'إذن استلام خامات جديد (GRN)' : 'New Goods Receipt (GRN)'}</span>
-            </button>
-          </div>
-        </div>
+              {/* Action Buttons: Filter Toggle + GRN + RTV Return */}
+              <div className="flex flex-wrap items-center gap-2 ms-auto">
+                <FilterToggleButton
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={grnFilterCount}
+                  isAr={isAr}
+                />
 
-        {/* Secondary Filter Dropdowns */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-2 pt-2 border-t border-slate-100 text-xs">
+                <button
+                  onClick={() => handleOpenCreate('return')}
+                  className="flex items-center justify-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+                >
+                  <ArrowUpRight className="h-4 w-4" />
+                  <span>{isAr ? 'إذن مرتجع خامات للمورد (RTV)' : 'Supplier Return (RTV)'}</span>
+                </button>
+
+                <button
+                  onClick={() => handleOpenCreate('receipt')}
+                  className="flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-xs"
+                >
+                  <ArrowDownLeft className="h-4 w-4" />
+                  <span>{isAr ? 'إذن استلام خامات جديد (GRN)' : 'New Goods Receipt (GRN)'}</span>
+                </button>
+              </div>
+            </div>
+
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="absolute start-3 top-1/2 -translate-y-1/2 text-slate-400 h-4 w-4" />
+                  <input
+                    type="text"
+                    placeholder={isAr ? 'بحث برقم الإذن، أمر الشراء، المورد، اسم الخامة، التنوع، أو المواصفات...' : 'Search GRN, PO, supplier, material, variation, or specs...'}
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className="w-full ps-10 pe-4 py-2 border border-slate-300 rounded-xl text-xs bg-slate-50/60 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-9 gap-2 text-xs">
           <div>
             <label className="block text-[10px] font-bold text-slate-500 mb-1">{isAr ? 'نوع الحركة:' : 'Operation Type:'}</label>
             <select
@@ -2241,7 +2325,11 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
             </button>
           </div>
         </div>
+        </div>
+        )}
       </div>
+        );
+      })()}
 
       {/* Main Receipts Table */}
       <div className="overflow-x-auto border border-slate-200 rounded-2xl shadow-xs bg-white min-h-[320px]">
@@ -2576,65 +2664,58 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                           module="purchases"
                         />
 
-                        <button
-                          onClick={() => handleOpenView(grn)}
-                          className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'معاينة إذن الاستلام والمواصفات' : 'View Full Details & Specs'}
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
-
-                        <button
-                          onClick={() => handleOpenAttachmentModal(grn)}
-                          className="p-1.5 text-slate-500 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'إدارة المرفقات والوثائق' : 'Manage Attachments'}
-                        >
-                          <Paperclip className="h-4 w-4" />
-                        </button>
-
-                        {canEdit ? (
-                          <button
-                            onClick={() => handleOpenEdit(grn)}
-                            className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'تعديل إذن الاستلام وتحديث الأرصدة' : 'Edit GRN'}
-                          >
-                            <Edit3 className="h-4 w-4" />
-                          </button>
-                        ) : (
-                          <button
-                            disabled
-                            className="p-1.5 text-slate-300 cursor-not-allowed"
-                            title={isAr ? 'التعديل متاح في نفس يوم الاستلام فقط أو بواسطة المسؤول العام' : 'Edit locked'}
-                          >
-                            <Lock className="h-4 w-4" />
-                          </button>
-                        )}
-
-                        <button
-                          onClick={() => setAuditGrnData(grn)}
-                          className="p-1.5 text-slate-500 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'سجل المراجعة والاعتمادات (Audit Trail)' : 'View Audit Trail'}
-                        >
-                          <History className="h-4 w-4" />
-                        </button>
-
-                        <button
-                          onClick={() => handleTriggerPrint(grn)}
-                          className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition cursor-pointer"
-                          title={isAr ? 'طباعة إذن الاستلام' : 'Print GRN'}
-                        >
-                          <Printer className="h-4 w-4" />
-                        </button>
-
-                        {canReverse && grn.status === 'approved' && !grn.isReversed && (
-                          <button
-                            onClick={() => handleOpenAdminGrnReversal(grn)}
-                            className="p-1.5 text-purple-600 hover:text-purple-800 hover:bg-purple-100 rounded-lg transition cursor-pointer"
-                            title={isAr ? 'إلغاء الإذن إدارياً وعكس الأرصدة وأمر الشراء' : 'Admin Reversal & Stock Rollback'}
-                          >
-                            <ShieldAlert className="h-4 w-4" />
-                          </button>
-                        )}
+                        <RowActionMenu
+                          isAr={isAr}
+                          items={[
+                            {
+                              key: 'view',
+                              label: isAr ? 'معاينة إذن الاستلام' : 'View Full Details & Specs',
+                              icon: Eye,
+                              tone: 'success',
+                              onClick: () => handleOpenView(grn),
+                            },
+                            {
+                              key: 'attachments',
+                              label: isAr ? 'إدارة المرفقات والوثائق' : 'Manage Attachments',
+                              icon: Paperclip,
+                              tone: 'purple',
+                              onClick: () => handleOpenAttachmentModal(grn),
+                            },
+                            {
+                              key: 'edit',
+                              label: canEdit
+                                ? (isAr ? 'تعديل إذن الاستلام' : 'Edit GRN')
+                                : (isAr ? 'التعديل مغلق' : 'Edit locked'),
+                              icon: canEdit ? Edit3 : Lock,
+                              tone: 'info',
+                              disabled: !canEdit,
+                              onClick: () => handleOpenEdit(grn),
+                            },
+                            {
+                              key: 'audit',
+                              label: isAr ? 'سجل المراجعة والاعتمادات' : 'View Audit Trail',
+                              icon: History,
+                              tone: 'purple',
+                              onClick: () => setAuditGrnData(grn),
+                            },
+                            {
+                              key: 'print',
+                              label: isAr ? 'طباعة إذن الاستلام' : 'Print GRN',
+                              icon: Printer,
+                              tone: 'info',
+                              onClick: () => handleTriggerPrint(grn),
+                            },
+                            {
+                              key: 'reverse',
+                              label: isAr ? 'إلغاء الإذن وعكس الأرصدة' : 'Admin Reversal & Rollback',
+                              icon: ShieldAlert,
+                              tone: 'purple',
+                              dividerBefore: true,
+                              hidden: !(canReverse && grn.status === 'approved' && !grn.isReversed),
+                              onClick: () => handleOpenAdminGrnReversal(grn),
+                            },
+                          ]}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -2647,7 +2728,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* Fully Redesigned & Polished High-Contrast Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-50 overflow-y-auto">
           <div className="bg-slate-100 rounded-3xl max-w-5xl w-full p-6 shadow-2xl border-2 border-slate-300 max-h-[92vh] overflow-y-auto space-y-5">
             {/* Sticky Modal Header */}
             <div className="sticky -top-6 -mt-6 pt-6 bg-slate-100 z-30 flex justify-between items-start pb-4 border-b-2 border-slate-200 gap-3">
@@ -3256,6 +3337,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                           </label>
                           <input
                             type="number"
+                            placeholder="0"
                             min="1"
                             disabled={isReadOnly}
                             value={line.packagingRatio}
@@ -3489,13 +3571,56 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
               {/* Financial Breakdown Summary Box */}
               {computedTotals.hasPricing && (
-                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-3">
+                  {(computedTotals.currency !== 'EGP' || docType !== 'return') && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-2.5 border-b border-slate-200">
+                      {computedTotals.currency !== 'EGP' && (
+                        <div>
+                          <label className="block text-[11px] font-bold text-indigo-800 mb-1">
+                            {isAr ? `سعر الصرف (${computedTotals.currency} → EGP)` : `FX Rate (${computedTotals.currency} → EGP)`}
+                          </label>
+                          <input
+                            type="number"
+                            placeholder="0"
+                            step="0.01"
+                            min="0.01"
+                            disabled={isReadOnly}
+                            value={exchangeRate}
+                            onChange={(e) => setExchangeRate(e.target.value)}
+                            className="w-full p-1.5 border border-indigo-200 rounded-lg bg-white font-mono text-xs font-bold"
+                          />
+                        </div>
+                      )}
+                      {docType !== 'return' && (
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            {isAr ? 'مصاريف شحن / جمارك إضافية (ج.م للرسملة على التكلفة)' : 'Landed Costs — Freight / Customs (EGP)'}
+                          </label>
+                          <input
+                            type="number"
+                            placeholder="0"
+                            step="0.01"
+                            min="0"
+                            disabled={isReadOnly}
+                            value={landedCostTotal}
+                            onChange={(e) => setLandedCostTotal(e.target.value)}
+                            className="w-full p-1.5 border border-slate-300 rounded-lg bg-white font-mono text-xs font-bold"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div>
                       <span className="text-slate-500 block">{isAr ? 'المجموع قبل الضريبة:' : 'Subtotal:'}</span>
                       <span className="font-mono font-extrabold text-slate-800 text-sm">
                         {computedTotals.subtotal.toLocaleString(undefined, { minimumFractionDigits: 2 })} {computedTotals.currency}
                       </span>
+                      {(computedTotals.currency !== 'EGP' || computedTotals.landedCostTotal > 0) && (
+                        <span className="block text-[10px] font-bold text-indigo-700 font-mono">
+                          ≈ {computedTotals.subtotalEgp.toLocaleString(undefined, { minimumFractionDigits: 2 })} EGP
+                        </span>
+                      )}
                     </div>
 
                     <div>
@@ -3562,20 +3687,16 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
               {!isReadOnly && (
                 <div className="p-3 border-2 border-dashed border-purple-200 rounded-xl bg-purple-50/30 text-center space-y-1.5">
-                  <label
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-white border border-purple-300 rounded-xl text-xs font-bold text-purple-900 hover:bg-purple-50 cursor-pointer transition"
-                    title={isAr ? 'يدعم صور الفواتير وإيصالات الاستلام ووثائق PDF' : 'Supports PDF & Images synced to General Ledger'}
-                  >
-                    <UploadCloud className="h-4 w-4" />
-                    <span>{isAr ? 'رفع مرفقات' : 'Upload Attachments'}</span>
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*,application/pdf"
-                      onChange={handleFilesSelected}
-                      className="hidden"
-                    />
-                  </label>
+                  <SplitUploadQrButton
+                    isAr={isAr}
+                    multiple
+                    accept="image/*,application/pdf"
+                    label={isAr ? 'رفع مرفقات' : 'Upload Attachments'}
+                    sessionLabel={isAr ? 'مرفقات إذن الاستلام (GRN)' : 'GRN Attachments'}
+                    currentUser={currentUser}
+                    onFilesSelect={(files) => handleFilesSelected({ target: { files, value: '' } })}
+                    className="min-w-[180px]"
+                  />
                 </div>
               )}
 
@@ -3745,7 +3866,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                       <span className="font-bold text-slate-800 text-[11px] block truncate" title={att.label || att.fileName}>
                         {att.label || att.fileName}
                       </span>
-                      <span className="text-[9px] text-slate-400 block truncate font-mono">
+                      <span className="text-[10px] text-slate-400 block truncate font-mono">
                         {att.fileName} • {att.fileSize}
                       </span>
                     </div>
@@ -3798,7 +3919,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* Attachment Upload & Management Modal */}
       {attachmentModalGrn && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex justify-between items-center pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -3837,16 +3958,17 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                   {isAr ? 'يدعم الصور، ملفات PDF، الفواتير الممسوحة، وأذون التسليم' : 'Supports PDF, images, scanned delivery notes, COA...'}
                 </span>
               </div>
-              <label className="inline-flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-xs">
-                <Plus className="h-3.5 w-3.5" />
-                <span>{isAr ? 'تحديد ملفات من الجهاز' : 'Browse Files'}</span>
-                <input
-                  type="file"
-                  multiple
-                  onChange={handleFilesSelected}
-                  className="hidden"
-                />
-              </label>
+              <SplitUploadQrButton
+                isAr={isAr}
+                variant="primary"
+                multiple
+                accept="image/*,application/pdf"
+                label={isAr ? 'تحديد ملفات من الجهاز' : 'Browse Files'}
+                sessionLabel={isAr ? 'مرفقات إذن الاستلام (GRN)' : 'GRN Attachments'}
+                currentUser={currentUser}
+                onFilesSelect={(files) => handleFilesSelected({ target: { files, value: '' } })}
+                className="min-w-[225px]"
+              />
             </div>
 
             {/* Staged Attachments List */}
@@ -3944,7 +4066,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* Localized Audit Trail Modal */}
       {auditGrnData && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
             <div className="flex justify-between items-center pb-3 mb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
@@ -3994,13 +4116,14 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         const isPrintReturn = printGrnData.docType === 'return' || printGrnData.id?.startsWith('RTN');
 
         return (
-          <div id="printable-grn-slip" className="fixed inset-0 bg-white p-8 z-[99999] hidden print:block text-slate-800">
+          <div role="dialog" aria-modal="true" id="printable-grn-slip" className="fixed inset-0 bg-white p-8 z-[99999] hidden print:block text-slate-800">
             {/* Print Header */}
             <div className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-4">
               <div className="flex items-center gap-4">
                 <img
-                  src="/logo.svg"
+                  src={getCompanyLogoSrc(printLang === 'ar')}
                   alt="Al Tawoos Logo"
+                  onError={(e) => { e.currentTarget.src = getCompanyLogoFallbackSrc(printLang === 'ar'); }}
                   className="h-14 w-auto max-w-[180px] object-contain"
                 />
                 <div>
@@ -4266,7 +4389,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* 1. ADMIN DEPENDENCY MODAL (LIFO POLICY ENFORCEMENT & VISUAL CASCADE) */}
       {adminDependencyModal.open && adminDependencyModal.receipt && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-rose-400 space-y-4 text-slate-800">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
@@ -4334,7 +4457,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
                 {/* Downstream Blocker Rows */}
                 {(adminDependencyModal.blockers || []).map((b, bIdx) => (
-                  <div key={bIdx} className="flex items-center gap-2 pl-6 rtl:pr-6 text-rose-500">
+                  <div key={bIdx} className="flex items-center gap-2 ps-6 rtl:pe-6 text-rose-500">
                     <CornerDownRight className="h-3.5 w-3.5" />
                     <div className="flex-1 p-2.5 bg-rose-50 rounded-xl border border-rose-200 text-rose-950 font-sans text-xs shadow-2xs">
                       <div className="font-bold flex items-center justify-between">
@@ -4394,7 +4517,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
 
       {/* 2. ADMIN REVERSAL CONFIRMATION MODAL */}
       {adminReversalModal.open && adminReversalModal.receipt && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-in fade-in duration-150">
           <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-purple-400 space-y-4 text-slate-800">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">

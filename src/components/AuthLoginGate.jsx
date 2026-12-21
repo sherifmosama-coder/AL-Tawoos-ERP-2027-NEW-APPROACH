@@ -124,24 +124,16 @@ export default function AuthLoginGate({
         console.warn('Password reset prep fallback:', prepErr?.message);
       }
 
-      if (deliveryMode === 'corporate_smtp') {
-        setResetMsg(
-          isAr
-            ? `تم إرسال رابط تعيين كلمة المرور من خادم الشركة الرسمي إلى ${cleanEmail} — يرجى مراجعة البريد الوارد.`
-            : `A corporate-branded password reset link was dispatched to ${cleanEmail}. Please check your inbox.`
-        );
-      } else {
-        if (deliveryMode === 'firebase_default_fallback') {
-          await sendPasswordResetEmail(auth, cleanEmail, {
-            url: typeof window !== 'undefined' ? window.location.origin : 'https://al-tawoos-erp.web.app',
-          });
-        }
-        setResetMsg(
-          isAr
-            ? `إذا كان البريد (${cleanEmail}) مفعلاً بالمنظومة فسيصلك رابط تعيين كلمة المرور — يرجى مراجعة البريد الوارد و(Spam/Junk).`
-            : `If ${cleanEmail} is an active ERP account, a password reset link has been dispatched. Please check your Inbox and Spam/Junk.`
-        );
+      if (deliveryMode === 'firebase_default_fallback') {
+        await sendPasswordResetEmail(auth, cleanEmail, {
+          url: typeof window !== 'undefined' ? window.location.origin : 'https://al-tawoos-erp.web.app',
+        });
       }
+      setResetMsg(
+        isAr
+          ? `إذا كان البريد (${cleanEmail}) مفعلاً بالمنظومة فسيصلك رابط تعيين كلمة المرور — يرجى مراجعة البريد الوارد و(Spam/Junk).`
+          : `If ${cleanEmail} is an active ERP account, a password reset link has been dispatched. Please check your Inbox and Spam/Junk.`
+      );
     } catch (err) {
       setLocalError(err?.message || 'Could not send reset email.');
     } finally {

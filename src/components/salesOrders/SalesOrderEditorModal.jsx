@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { db } from '../../firebase';
 import { syncOrdersDeliveryGlNonBlocking } from '../../utils/salesGlSyncClient';
+import { isSafeAttachmentPreviewUrl } from '../../utils/urlSecurity';
 import {
   collection,
   doc,
@@ -44,9 +45,18 @@ import {
   PackageMinus,
   Store,
   ClipboardList,
+  CalendarCheck,
+  Globe,
+  ExternalLink,
 } from 'lucide-react';
 import SearchableSelect from '../SearchableSelect';
 import PeacockLoader from '../PeacockLoader';
+import {
+  isBranchActive,
+  filterSelectableBranches,
+  resolveClientWorkflowFlags,
+  shiftIsoDate,
+} from '../../utils/clientWorkflowHelpers';
 import {
   PHYSICAL_DELIVERY_EXCLUDED_TYPES,
   POST_DISPATCH_STATUSES,
@@ -58,6 +68,7 @@ import {
   extractPastOrderDuplicationSpec,
 } from '../../utils/salesOrderUtils';
 import ClientProfileModal from '../ClientProfileModal';
+import AnchoredPortalPopover from '../invoicing/AnchoredPortalPopover';
 import { normalizeLocationUrl } from '../../utils/locationUtils';
 import {
   hasMultiplePackingOptions,
@@ -89,6 +100,7 @@ import {
   CopyButton,
 } from './salesOrderConstants';
 import TruckNameBadge from '../TruckNameBadge';
+import { useNotification } from '../../context/NotificationContext';
 
 /**
  * =========================================================================
@@ -124,6 +136,7 @@ export function SalesOrderEditorModal({
   currentUserId = 'usr_unknown',
   onOpenAuditTrail = null
 }) {
+  const { showAlert, showConfirm } = useNotification();
   const nextSerial = generateNextOrderSerial(allOrders);
   const initialSerial = editingOrder ? resolveOrderSerial(editingOrder, allOrders) : nextSerial;
 
@@ -169,10 +182,10 @@ export function SalesOrderEditorModal({
     branchName: editingOrder?.branchName || '',
     region: editingOrder?.region || '',
     deliveryAddress: editingOrder?.deliveryAddress || '',
-    invoiceDate: editingOrder?.invoiceDate || prefillTripContext?.loadingDate || todayStr,
-    loadingDate: editingOrder?.loadingDate || prefillTripContext?.loadingDate || todayStr,
+    invoiceDate: editingOrder ? (editingOrder.invoiceDate || '') : (prefillTripContext?.loadingDate || todayStr),
+    loadingDate: editingOrder ? (editingOrder.loadingDate || '') : (prefillTripContext?.loadingDate || todayStr),
     isDatesLinked: editingOrder
-      ? Boolean(editingOrder.invoiceDate === editingOrder.loadingDate)
+      ? Boolean(editingOrder.invoiceDate && editingOrder.invoiceDate === editingOrder.loadingDate)
       : true,
     loadingOrderNumber: editingOrder?.loadingOrderNumber ?? prefillTripContext?.loadingOrderNumber ?? null,
     assignedVehicleId: editingOrder?.assignedVehicleId || prefillTripContext?.assignedVehicleId || '',
@@ -206,6 +219,12 @@ export function SalesOrderEditorModal({
     poPrivateLabel: editingOrder?.poPrivateLabel || '',
     salesRep: editingOrder?.salesRep || '',
     salesRepId: editingOrder?.salesRepId || '',
+    onlineBookingStatus: editingOrder?.onlineBookingStatus || '',
+    onlineBookingRef: editingOrder?.onlineBookingRef || '',
+    requestedDeliveryDate: editingOrder?.requestedDeliveryDate || '',
+    requestedDeliveryTime: editingOrder?.requestedDeliveryTime || '',
+    confirmedDeliveryDate: editingOrder?.confirmedDeliveryDate || '',
+    confirmedDeliveryTime: editingOrder?.confirmedDeliveryTime || '',
     internalComments: editingOrder?.internalComments || '',
     externalComments: editingOrder?.externalComments || '',
     poAttachments: editingOrder?.poAttachments ? [...editingOrder.poAttachments] : [],
@@ -217,12 +236,39 @@ export function SalesOrderEditorModal({
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [acknowledgedPlWarning, setAcknowledgedPlWarning] = useState(false);
+  const [isChangesPopoverOpen, setIsChangesPopoverOpen] = useState(false);
+  const changesPopoverRef = useRef(null);
+  const hasAutoSyncedEditPricesRef = useRef(false);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!isChangesPopoverOpen) return undefined;
+    const handleOutside = (e) => {
+      if (changesPopoverRef.current && changesPopoverRef.current.contains(e.target)) return;
+      if (e.target?.closest?.('[data-changes-popover="true"]')) return;
+      setIsChangesPopoverOpen(false);
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setIsChangesPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isChangesPopoverOpen]);
 
   // Selected client object
   const selectedClient = useMemo(() => {
     return clients.find((c) => c.id === formData.clientId) || null;
   }, [clients, formData.clientId]);
+
+  // Active workflows resolved from selected Client Master config
+  const clientWorkflowFlags = useMemo(
+    () => resolveClientWorkflowFlags(selectedClient),
+    [selectedClient]
+  );
 
   // Client Branches list
   const clientBranches = useMemo(() => {
@@ -230,22 +276,27 @@ export function SalesOrderEditorModal({
     return selectedClient.branches;
   }, [selectedClient]);
 
-  // In Sales Mode: Delivery / Warehouse branches only (Main Branch excluded when multiple branches exist)
+  // Selectable Delivery Branches (inactive branches hidden on create; inactive current branch kept with badge on edit)
   const deliveryBranches = useMemo(() => {
-    if (!selectedClient || !Array.isArray(selectedClient.branches)) return [];
-    const deliv = selectedClient.branches.filter((b) => !b.isMain && b.id !== 'br_main');
-    return deliv.length > 0 ? deliv : selectedClient.branches;
-  }, [selectedClient]);
+    return filterSelectableBranches(selectedClient?.branches, {
+      isAdminModal,
+      currentBranchId: formData.branchId,
+      includeCurrentInactive: Boolean(editingOrder),
+    });
+  }, [selectedClient, isAdminModal, formData.branchId, editingOrder]);
 
   // SearchableSelect options for Delivery Branch picker (branch name only; region/address stay searchable via `specs`)
   const branchSelectOptions = useMemo(() => {
     return deliveryBranches.map((b) => {
       const id = b.id || 'br_main';
-      const label = resolveBranchDisplayName(b, isAr);
+      const baseLabel = resolveBranchDisplayName(b, isAr);
+      const label = !isBranchActive(b)
+        ? `${baseLabel} (${isAr ? 'غير نشط' : 'Inactive'})`
+        : baseLabel;
       return {
         value: id,
         label,
-        sublabel: '',
+        sublabel: !isBranchActive(b) ? (isAr ? 'فرع متوقف — محفوظ من أمر سابق' : 'Inactive branch') : '',
         specs: `${b.nameAr || ''} ${b.nameEn || ''} ${b.name || ''} ${b.code || ''} ${b.region || ''} ${b.address || ''} ${b.contactPerson || ''} ${id}`.toLowerCase(),
         icon: MapPin,
         iconColor: b.isMain ? '#6366f1' : '#059669'
@@ -560,59 +611,33 @@ export function SalesOrderEditorModal({
       ? (cl.tradeNameAr || cl.legalName || cl.tradeNameEn || cl.name || cl.id)
       : (cl.tradeNameEn || cl.tradeNameAr || cl.legalName || cl.name || cl.id);
 
-    // Auto-select branch ONLY if there is a single branch (sales mode); otherwise leave empty until explicitly chosen
-    const branches = Array.isArray(cl.branches) ? cl.branches : [];
-    let selectedBr = null;
-    if (isAdminModal) {
-      selectedBr = branches.find((b) => b.isMain) || branches[0] || null;
-    } else {
-      const deliveryList = branches.filter((b) => !b.isMain && b.id !== 'br_main');
-      const availableBranches = deliveryList.length > 0 ? deliveryList : branches;
-      selectedBr = availableBranches.length === 1 ? availableBranches[0] : null;
-    }
+    // Auto-select ONLY active branches when picking a client
+    const availableBranches = filterSelectableBranches(cl.branches, {
+      isAdminModal,
+      includeCurrentInactive: false,
+    });
+    const selectedBr = isAdminModal
+      ? (availableBranches.find((b) => b.isMain) || availableBranches[0] || null)
+      : (availableBranches.length === 1 ? availableBranches[0] : null);
 
     const branchId = selectedBr ? (selectedBr.id || 'br_main') : '';
     const branchName = selectedBr ? resolveBranchDisplayName(selectedBr, isAr) : '';
     const region = selectedBr?.region || cl.region || '';
     const deliveryAddress = selectedBr?.address || cl.address || '';
+    const wf = resolveClientWorkflowFlags(cl);
 
     setFormData((prev) => {
-      // Re-resolve prices for existing line items with the new client/branch
-      const updatedLines = prev.lines.map((line) => {
-        const prod = products.find((p) => p.id === line.productId);
-        const resolved = detectProductPrice({
-          clientId: cl.id,
-          clientName,
-          branchId,
-          branchName,
-          strategy: cl.pricingStrategy || 'wholesalers',
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          priceLists
-        });
-        const promoInfo = detectPromotionalDiscount({
-          clientId: cl.id,
-          clientName,
-          branchId,
-          branchName,
-          strategy: cl.pricingStrategy || 'wholesalers',
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          priceLists
-        });
-
-        const contractInfo = resolveContractInvoiceDiscount({
-          clientId: cl.id,
-          branchId,
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          invoiceDiscountSchedules,
-          contracts: clientContracts
-        });
-
-        const detectedUnitPrice = resolved.price || 0;
-        return calculateLineTotals(line, detectedUnitPrice, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
+      const updatedLines = repriceLinesFromCatalog(prev.lines, {
+        clientId: cl.id,
+        clientName,
+        branchId,
+        branchName,
+        strategy: cl.pricingStrategy || 'wholesalers',
+        invoiceDate: prev.invoiceDate,
+        vatMode: prev.vatMode,
       });
+
+      const isPhysicalSalesOrder = !isAdminModal && !['admin', 'collection'].includes(prev.orderType);
 
       return {
         ...prev,
@@ -624,6 +649,17 @@ export function SalesOrderEditorModal({
         branchName,
         region,
         deliveryAddress,
+        ...(!editingOrder && isPhysicalSalesOrder
+          ? {
+              confirmationStatus: wf.requiresDeliveryAppointment ? 'not_confirmed' : 'confirmed',
+              onlineBookingStatus: wf.requiresOnlineBookingWindow ? 'not_yet' : '',
+              onlineBookingRef: '',
+              requestedDeliveryDate: wf.requiresDeliveryAppointment ? (prev.invoiceDate || todayStr) : '',
+              requestedDeliveryTime: '',
+              confirmedDeliveryDate: '',
+              confirmedDeliveryTime: '',
+            }
+          : {}),
         lines: updatedLines
       };
     });
@@ -641,36 +677,14 @@ export function SalesOrderEditorModal({
     setDuplicateFeedback(null);
 
     setFormData((prev) => {
-      const updatedLines = prev.lines.map((line) => {
-        const resolved = detectProductPrice({
-          clientId: prev.clientId,
-          clientName: prev.clientName,
-          branchId: newBranchId,
-          branchName,
-          strategy: clientStrategy,
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          priceLists
-        });
-        const promoInfo = detectPromotionalDiscount({
-          clientId: prev.clientId,
-          clientName: prev.clientName,
-          branchId: newBranchId,
-          branchName,
-          strategy: clientStrategy,
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          priceLists
-        });
-        const contractInfo = resolveContractInvoiceDiscount({
-          clientId: prev.clientId,
-          branchId: newBranchId,
-          invoiceDate: prev.invoiceDate,
-          productId: line.productId,
-          invoiceDiscountSchedules,
-          contracts: clientContracts
-        });
-        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
+      const updatedLines = repriceLinesFromCatalog(prev.lines, {
+        clientId: prev.clientId,
+        clientName: prev.clientName,
+        branchId: newBranchId,
+        branchName,
+        strategy: clientStrategy,
+        invoiceDate: prev.invoiceDate,
+        vatMode: prev.vatMode,
       });
 
       return {
@@ -725,36 +739,14 @@ export function SalesOrderEditorModal({
     setFormData((prev) => {
       const hasAssignment = Boolean(prev.assignedVehicleId || prev.loadingOrderNumber);
       const loadingDate = (prev.isDatesLinked && !hasAssignment) ? newDate : prev.loadingDate;
-      const updatedLines = prev.lines.map((line) => {
-        const resolved = detectProductPrice({
-          clientId: prev.clientId,
-          clientName: prev.clientName,
-          branchId: prev.branchId,
-          branchName: prev.branchName,
-          strategy: clientStrategy,
-          invoiceDate: newDate,
-          productId: line.productId,
-          priceLists
-        });
-        const promoInfo = detectPromotionalDiscount({
-          clientId: prev.clientId,
-          clientName: prev.clientName,
-          branchId: prev.branchId,
-          branchName: prev.branchName,
-          strategy: clientStrategy,
-          invoiceDate: newDate,
-          productId: line.productId,
-          priceLists
-        });
-        const contractInfo = resolveContractInvoiceDiscount({
-          clientId: prev.clientId,
-          branchId: prev.branchId,
-          invoiceDate: newDate,
-          productId: line.productId,
-          invoiceDiscountSchedules,
-          contracts: clientContracts
-        });
-        return calculateLineTotals(line, resolved.price || 0, resolved.isPromotional, promoInfo.discountPct, prev.vatMode, contractInfo.discountPct);
+      const updatedLines = repriceLinesFromCatalog(prev.lines, {
+        clientId: prev.clientId,
+        clientName: prev.clientName,
+        branchId: prev.branchId,
+        branchName: prev.branchName,
+        strategy: clientStrategy,
+        invoiceDate: newDate,
+        vatMode: prev.vatMode,
       });
 
       return {
@@ -810,6 +802,362 @@ export function SalesOrderEditorModal({
       lineWeightKg
     };
   };
+
+  /**
+   * Re-resolves unit prices, promotional discounts, and contract invoice discounts from live catalog.
+   */
+  const repriceLinesFromCatalog = (
+    lines = [],
+    { clientId, clientName, branchId, branchName, strategy, invoiceDate, vatMode, preserveExistingIfMissing = false }
+  ) => {
+    return (lines || []).map((line) => {
+      const resolved = detectProductPrice({
+        clientId,
+        clientName,
+        branchId,
+        branchName,
+        strategy,
+        invoiceDate,
+        productId: line.productId,
+        priceLists,
+      });
+      const promoInfo = detectPromotionalDiscount({
+        clientId,
+        clientName,
+        branchId,
+        branchName,
+        strategy,
+        invoiceDate,
+        productId: line.productId,
+        priceLists,
+      });
+      const contractInfo = resolveContractInvoiceDiscount({
+        clientId,
+        branchId,
+        invoiceDate,
+        productId: line.productId,
+        invoiceDiscountSchedules,
+        contracts: clientContracts,
+      });
+      const hasLivePrice = resolved.price !== null && resolved.price > 0;
+      const nextPrice = hasLivePrice
+        ? resolved.price
+        : preserveExistingIfMissing
+          ? Number(line.detectedUnitPrice || 0)
+          : 0;
+      const nextIsPromo = hasLivePrice
+        ? Boolean(resolved.isPromotional)
+        : preserveExistingIfMissing
+          ? Boolean(line.isPromotional)
+          : false;
+      const nextPromoPct = hasLivePrice
+        ? Number(promoInfo.discountPct || 0)
+        : preserveExistingIfMissing
+          ? Number(line.promoDiscountPct || 0)
+          : 0;
+      return calculateLineTotals(
+        line,
+        nextPrice,
+        nextIsPromo,
+        nextPromoPct,
+        vatMode,
+        contractInfo.discountPct
+      );
+    });
+  };
+
+  // Auto-reflect latest price list & contract discount updates when opening Edit modal on pre-dispatch orders
+  useEffect(() => {
+    hasAutoSyncedEditPricesRef.current = false;
+  }, [editingOrder?.id, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !editingOrder || isStructureLocked || hasAutoSyncedEditPricesRef.current) return;
+    if (formData.orderType === 'admin' || formData.orderType === 'collection') return;
+    if (
+      (!priceLists || priceLists.length === 0) &&
+      (!clientContracts || clientContracts.length === 0) &&
+      (!invoiceDiscountSchedules || invoiceDiscountSchedules.length === 0)
+    ) {
+      return;
+    }
+    hasAutoSyncedEditPricesRef.current = true;
+
+    setFormData((prev) => {
+      if (!prev.lines || prev.lines.length === 0) return prev;
+      const refreshedLines = repriceLinesFromCatalog(prev.lines, {
+        clientId: prev.clientId,
+        clientName: prev.clientName,
+        branchId: prev.branchId,
+        branchName: prev.branchName,
+        strategy: clientStrategy,
+        invoiceDate: prev.invoiceDate,
+        vatMode: prev.vatMode,
+        preserveExistingIfMissing: true,
+      });
+      const eqNum = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-4;
+      const anyChanged = refreshedLines.some((nl, idx) => {
+        const pl = prev.lines[idx];
+        return (
+          !eqNum(nl.detectedUnitPrice, pl?.detectedUnitPrice) ||
+          !eqNum(nl.promoDiscountPct, pl?.promoDiscountPct) ||
+          !eqNum(nl.contractDiscountPct, pl?.contractDiscountPct) ||
+          !eqNum(nl.lineTotal, pl?.lineTotal)
+        );
+      });
+      if (!anyChanged) return prev;
+      return { ...prev, lines: refreshedLines };
+    });
+  }, [
+    isOpen,
+    editingOrder?.id,
+    isStructureLocked,
+    formData.orderType,
+    clientStrategy,
+    priceLists,
+    clientContracts,
+    invoiceDiscountSchedules,
+  ]);
+
+  // Private Label Alert & Brand Presence Detection
+  const isLinePrivateLabel = (line) =>
+    typeof line?.isPrivateLabel === 'boolean'
+      ? line.isPrivateLabel
+      : isProductPrivateLabel(products.find((p) => p.id === line?.productId));
+
+  const hasPrivateLabelLines = useMemo(() => {
+    return formData.lines.some(isLinePrivateLabel);
+  }, [formData.lines, products]);
+
+  const hasOwnBrandLines = useMemo(() => {
+    return formData.lines.some((l) => !isLinePrivateLabel(l));
+  }, [formData.lines, products]);
+
+  // Unified real-time diff summary between saved editingOrder and current formData
+  const editDiffSummary = useMemo(() => {
+    if (!editingOrder) return { metaDiffs: [], lineChanges: [], totalCount: 0 };
+    const old = editingOrder;
+    const eqStr = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
+    const eqNum = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-4;
+    const isDirectAdmin = formData.orderType === 'admin' || isAdminModal;
+    const isCollection = formData.orderType === 'collection';
+    const isInvoiceOrSales = !isDirectAdmin && !isCollection;
+
+    const metaDiffs = [];
+    if (!eqStr(old.clientName, formData.clientName)) {
+      metaDiffs.push({ labelAr: 'العميل', labelEn: 'Client', oldValue: old.clientName || '—', newValue: formData.clientName || '—' });
+    }
+    if (!eqStr(old.branchName, formData.branchName)) {
+      metaDiffs.push({ labelAr: 'الفرع', labelEn: 'Branch', oldValue: old.branchName || '—', newValue: formData.branchName || '—' });
+    }
+    if (!eqStr(old.invoiceDate, formData.invoiceDate)) {
+      metaDiffs.push({ labelAr: 'تاريخ الفاتورة / الإجراء', labelEn: 'Date', oldValue: old.invoiceDate || '—', newValue: formData.invoiceDate || '—' });
+    }
+    if (!eqStr(old.loadingDate, formData.loadingDate)) {
+      metaDiffs.push({ labelAr: 'تاريخ التحميل', labelEn: 'Loading Date', oldValue: old.loadingDate || '—', newValue: formData.loadingDate || '—' });
+    }
+    const oldConf = (old.confirmationStatus === 'revised' ? 'confirmed' : old.confirmationStatus) || 'confirmed';
+    if (!eqStr(oldConf, formData.confirmationStatus)) {
+      metaDiffs.push({ labelAr: 'حالة التأكيد', labelEn: 'Confirmation', oldValue: oldConf, newValue: formData.confirmationStatus || '—' });
+    }
+    if (!eqStr(old.fulfillmentStatus, formData.fulfillmentStatus)) {
+      metaDiffs.push({ labelAr: 'حالة التنفيذ', labelEn: 'Fulfillment', oldValue: old.fulfillmentStatus || '—', newValue: formData.fulfillmentStatus || '—' });
+    }
+    if (!eqStr(old.vatMode || 'none', formData.vatMode || 'none')) {
+      metaDiffs.push({ labelAr: 'المعاملة الضريبية', labelEn: 'Tax Mode', oldValue: old.vatMode || 'none', newValue: formData.vatMode || 'none' });
+    }
+    if (!eqStr(old.orderType, formData.orderType)) {
+      metaDiffs.push({ labelAr: 'نوع الطلب', labelEn: 'Order Type', oldValue: old.orderType || '—', newValue: formData.orderType || '—' });
+    }
+    const effectivePoTawoos = isInvoiceOrSales && !hasOwnBrandLines ? '' : formData.poTawoos;
+    const effectivePoPrivateLabel = isInvoiceOrSales && !hasPrivateLabelLines ? '' : formData.poPrivateLabel;
+    if (!eqStr(old.poTawoos, effectivePoTawoos)) {
+      metaDiffs.push({ labelAr: 'أمر شراء طاووس', labelEn: 'PO # Tawoos', oldValue: old.poTawoos || '—', newValue: effectivePoTawoos || '—' });
+    }
+    if (!eqStr(old.poPrivateLabel, effectivePoPrivateLabel)) {
+      metaDiffs.push({ labelAr: 'أمر شراء علامة خاصة', labelEn: 'PO # Private Label', oldValue: old.poPrivateLabel || '—', newValue: effectivePoPrivateLabel || '—' });
+    }
+    if (!eqStr(old.salesRep, formData.salesRep)) {
+      metaDiffs.push({ labelAr: 'مندوب المبيعات', labelEn: 'Sales Rep', oldValue: old.salesRep || '—', newValue: formData.salesRep || '—' });
+    }
+    if (!eqStr(old.onlineBookingStatus, formData.onlineBookingStatus) || !eqStr(old.onlineBookingRef, formData.onlineBookingRef)) {
+      metaDiffs.push({
+        labelAr: 'حجز الدور أونلاين',
+        labelEn: 'Online Booking',
+        oldValue: old.onlineBookingStatus === 'booked' && old.onlineBookingRef ? `#${old.onlineBookingRef}` : (old.onlineBookingStatus || '—'),
+        newValue: formData.onlineBookingStatus === 'booked' && formData.onlineBookingRef ? `#${formData.onlineBookingRef}` : (formData.onlineBookingStatus || '—'),
+      });
+    }
+    if (
+      !eqStr(old.confirmedDeliveryDate, formData.confirmedDeliveryDate) ||
+      !eqStr(old.confirmedDeliveryTime, formData.confirmedDeliveryTime)
+    ) {
+      metaDiffs.push({
+        labelAr: 'موعد التسليم المعتمد',
+        labelEn: 'Confirmed Delivery Slot',
+        oldValue: [old.confirmedDeliveryDate, old.confirmedDeliveryTime].filter(Boolean).join(' ') || '—',
+        newValue: [formData.confirmedDeliveryDate, formData.confirmedDeliveryTime].filter(Boolean).join(' ') || '—',
+      });
+    }
+    if (!eqStr(old.internalComments, formData.internalComments)) {
+      metaDiffs.push({ labelAr: 'ملاحظات داخلية', labelEn: 'Internal Notes', oldValue: old.internalComments || '—', newValue: formData.internalComments || '—' });
+    }
+    if (!eqStr(old.externalComments, formData.externalComments)) {
+      metaDiffs.push({ labelAr: 'ملاحظات العميل / الفاتورة', labelEn: 'Invoice Notes', oldValue: old.externalComments || '—', newValue: formData.externalComments || '—' });
+    }
+    if (isDirectAdmin && !eqStr(old.adminNotes || old.notes, formData.adminNotes)) {
+      metaDiffs.push({ labelAr: 'التوجيه الإداري', labelEn: 'Admin Directive', oldValue: old.adminNotes || old.notes || '—', newValue: formData.adminNotes || '—' });
+    }
+    if (isCollection) {
+      const oldColAmt = old.collectionAmount ?? (old.orderType === 'collection' ? old.grandTotal : '');
+      if (!eqNum(oldColAmt, formData.collectionAmount)) {
+        metaDiffs.push({
+          labelAr: 'مبلغ التحصيل',
+          labelEn: 'Collection Amount',
+          oldValue: `${Number(oldColAmt || 0)} EGP`,
+          newValue: `${Number(formData.collectionAmount || 0)} EGP`,
+        });
+      }
+      if (!eqStr(old.paymentMethod || 'cash', formData.paymentMethod || 'cash')) {
+        metaDiffs.push({ labelAr: 'طريقة السداد', labelEn: 'Payment Method', oldValue: old.paymentMethod || 'cash', newValue: formData.paymentMethod || 'cash' });
+      }
+      if (!eqStr(old.receiptNumber || old.chequeNumber, formData.receiptNumber)) {
+        metaDiffs.push({ labelAr: 'رقم الإيصال / الشيك', labelEn: 'Receipt / Cheque #', oldValue: old.receiptNumber || old.chequeNumber || '—', newValue: formData.receiptNumber || '—' });
+      }
+      if (!eqStr(old.adminNotes || old.notes, formData.adminNotes)) {
+        metaDiffs.push({ labelAr: 'ملاحظات التحصيل', labelEn: 'Collection Notes', oldValue: old.adminNotes || old.notes || '—', newValue: formData.adminNotes || '—' });
+      }
+    }
+    if (isInvoiceOrSales && Boolean(old.isRetailRouteOrder) !== Boolean(retailContext.isRetailEffective)) {
+      metaDiffs.push({
+        labelAr: 'مسار التجزئة',
+        labelEn: 'Retail Route',
+        oldValue: old.isRetailRouteOrder ? (isAr ? 'تجزئة' : 'Yes') : (isAr ? 'عادي' : 'No'),
+        newValue: retailContext.isRetailEffective ? (isAr ? 'تجزئة' : 'Yes') : (isAr ? 'عادي' : 'No'),
+      });
+    }
+    const oldAttSig = JSON.stringify((old.poAttachments || []).map((a) => ({ id: a.id || '', name: a.name || '', poLabel: a.poLabel || '' })));
+    const newAttSig = JSON.stringify((formData.poAttachments || []).map((a) => ({ id: a.id || '', name: a.name || '', poLabel: a.poLabel || '' })));
+    if (oldAttSig !== newAttSig) {
+      metaDiffs.push({
+        labelAr: 'مرفقات PO',
+        labelEn: 'PO Attachments',
+        oldValue: `${(old.poAttachments || []).length}`,
+        newValue: `${(formData.poAttachments || []).length}`,
+      });
+    }
+    if (isPostDispatch && adjustmentMode && !eqStr(old.rejectionReason, rejectionReason)) {
+      metaDiffs.push({
+        labelAr: 'سبب الرفض الجزئي',
+        labelEn: 'Rejection Reason',
+        oldValue: old.rejectionReason || '—',
+        newValue: rejectionReason || '—',
+      });
+    }
+
+    const lineKey = (l) => `${l.productId || ''}::${String(l.packagingOptionSuffix || l.optionSuffix || '').toUpperCase()}`;
+    const oldLineMap = {};
+    (old.lines || []).forEach((l) => {
+      oldLineMap[lineKey(l)] = l;
+    });
+    const newLineMap = {};
+    (formData.lines || []).forEach((l) => {
+      newLineMap[lineKey(l)] = l;
+    });
+
+    const lineChanges = [];
+    if (isInvoiceOrSales) {
+      (formData.lines || []).forEach((l) => {
+        const k = lineKey(l);
+        if (!oldLineMap[k]) {
+          lineChanges.push({
+            productCode: l.productCode,
+            productNameAr: l.productNameAr,
+            productNameEn: l.productNameEn,
+            type: 'added',
+            detailAr: `${l.qty || 0} كرتونة بسعر ${Number(l.detectedUnitPrice || 0).toFixed(2)} ج.م`,
+            detailEn: `${l.qty || 0} cartons at ${Number(l.detectedUnitPrice || 0).toFixed(2)} EGP`,
+          });
+        } else {
+          const oldL = oldLineMap[k];
+          const oldQty = Number(oldL.qty || 0);
+          const newQty = Number(l.qty || 0);
+          const oldBonus = Number(oldL.bonus || 0);
+          const newBonus = Number(l.bonus || 0);
+          const oldPrice = Number(oldL.detectedUnitPrice || 0);
+          const newPrice = Number(l.detectedUnitPrice || 0);
+          const oldPromo = Number(oldL.promoDiscountPct || 0);
+          const newPromo = Number(l.promoDiscountPct || 0);
+          const oldContractDisc = Number(oldL.contractDiscountPct || 0);
+          const newContractDisc = Number(l.contractDiscountPct || 0);
+          const oldDisc = Number(oldL.manualDiscountPerUnit || 0);
+          const newDisc = Number(l.manualDiscountPerUnit || 0);
+          const oldPack = String(oldL.packagingOptionSuffix || oldL.optionSuffix || '').toUpperCase();
+          const newPack = String(l.packagingOptionSuffix || l.optionSuffix || '').toUpperCase();
+
+          const changedPartsAr = [];
+          const changedPartsEn = [];
+          if (!eqNum(oldQty, newQty)) {
+            changedPartsAr.push(`الكمية: ${oldQty} → ${newQty}`);
+            changedPartsEn.push(`Qty: ${oldQty} → ${newQty}`);
+          }
+          if (!eqNum(oldBonus, newBonus)) {
+            changedPartsAr.push(`بونص: ${oldBonus} → ${newBonus}`);
+            changedPartsEn.push(`Bonus: ${oldBonus} → ${newBonus}`);
+          }
+          if (!eqNum(oldPrice, newPrice)) {
+            changedPartsAr.push(`السعر: ${oldPrice.toFixed(2)} → ${newPrice.toFixed(2)}`);
+            changedPartsEn.push(`Price: ${oldPrice.toFixed(2)} → ${newPrice.toFixed(2)}`);
+          }
+          if (!eqNum(oldPromo, newPromo)) {
+            changedPartsAr.push(`ترويجي: ${oldPromo}% → ${newPromo}%`);
+            changedPartsEn.push(`Promo: ${oldPromo}% → ${newPromo}%`);
+          }
+          if (!eqNum(oldContractDisc, newContractDisc)) {
+            changedPartsAr.push(`خصم فاتورة: ${oldContractDisc}% → ${newContractDisc}%`);
+            changedPartsEn.push(`Invoice Disc: ${oldContractDisc}% → ${newContractDisc}%`);
+          }
+          if (!eqNum(oldDisc, newDisc)) {
+            changedPartsAr.push(`خصم: ${oldDisc} → ${newDisc}`);
+            changedPartsEn.push(`Disc: ${oldDisc} → ${newDisc}`);
+          }
+          if (oldPack !== newPack) {
+            changedPartsAr.push(`تعبئة: ${oldPack || '—'} → ${newPack || '—'}`);
+            changedPartsEn.push(`Pack: ${oldPack || '—'} → ${newPack || '—'}`);
+          }
+          if (changedPartsAr.length > 0) {
+            lineChanges.push({
+              productCode: l.productCode,
+              productNameAr: l.productNameAr,
+              productNameEn: l.productNameEn,
+              type: 'modified',
+              detailAr: changedPartsAr.join(' | '),
+              detailEn: changedPartsEn.join(' | '),
+            });
+          }
+        }
+      });
+
+      (old.lines || []).forEach((l) => {
+        if (!newLineMap[lineKey(l)]) {
+          lineChanges.push({
+            productCode: l.productCode,
+            productNameAr: l.productNameAr,
+            productNameEn: l.productNameEn,
+            type: 'removed',
+            detailAr: `تم حذف الصنف (${l.qty || 0} كرتونة)`,
+            detailEn: `Removed product (${l.qty || 0} cartons)`,
+          });
+        }
+      });
+    }
+
+    return {
+      metaDiffs,
+      lineChanges,
+      totalCount: metaDiffs.length + lineChanges.length,
+    };
+  }, [editingOrder, formData, isAdminModal, retailContext.isRetailEffective, isPostDispatch, adjustmentMode, rejectionReason, isAr, hasOwnBrandLines, hasPrivateLabelLines]);
 
   // Available products for adding to line items:
   // Restricted by category filter and private label allowed client.
@@ -951,9 +1299,9 @@ export function SalesOrderEditorModal({
         largeUnitName: prod.largeUnitName || 'كرتونة',
         packagingRatio,
         largeUnitWeightKg,
-        qty: Math.max(1, Math.floor(Number(qty) || 1)),
-        bonus: Math.max(0, Math.floor(Number(bonus) || 0)),
-        manualDiscountPerUnit: 0
+        qty: qty === '' || qty === undefined || qty === null ? '' : Math.max(0, Math.floor(Number(qty) || 0)),
+        bonus: bonus === '' || bonus === undefined || bonus === null || Number(bonus) === 0 ? '' : Math.max(0, Math.floor(Number(bonus) || 0)),
+        manualDiscountPerUnit: ''
       },
       resolved.price || 0,
       resolved.isPromotional,
@@ -971,12 +1319,12 @@ export function SalesOrderEditorModal({
 
     // Prevent duplicate row
     if (formData.lines.some((l) => l.productId === productId)) {
-      alert(isAr ? 'هذا الصنف مضاف بالفعل في قائمة بنود الطلب.' : 'This product is already in the order lines.');
+      showAlert({ message: isAr ? 'هذا الصنف مضاف بالفعل في قائمة بنود الطلب.' : 'This product is already in the order lines.', variant: 'warning' });
       setSelectedProductId('');
       return;
     }
 
-    const newLine = buildOrderLineFromProduct(prod, 1, 0);
+    const newLine = buildOrderLineFromProduct(prod, '', '');
 
     setFormData((prev) => ({
       ...prev,
@@ -1155,13 +1503,17 @@ export function SalesOrderEditorModal({
       } else {
         let nextVal = value;
         if (isPostDispatch && adjustmentMode && (field === 'qty' || field === 'bonus')) {
-          const base = baselineLineMap[existing.productId] || existing;
-          const maxAllowed =
-            field === 'qty'
-              ? Number(base.dispatchedQty ?? base.qty ?? 0)
-              : Number(base.dispatchedBonus ?? base.bonus ?? 0);
-          const parsed = Math.max(0, Math.floor(Number(value) || 0));
-          nextVal = Math.min(parsed, maxAllowed);
+          if (value === '') {
+            nextVal = '';
+          } else {
+            const base = baselineLineMap[existing.productId] || existing;
+            const maxAllowed =
+              field === 'qty'
+                ? Number(base.dispatchedQty ?? base.qty ?? 0)
+                : Number(base.dispatchedBonus ?? base.bonus ?? 0);
+            const parsed = Math.max(0, Math.floor(Number(value) || 0));
+            nextVal = Math.min(parsed, maxAllowed);
+          }
         }
         target = { ...existing, [field]: nextVal };
       }
@@ -1220,7 +1572,7 @@ export function SalesOrderEditorModal({
         }));
       } catch (err) {
         console.error('Error compressing attachment:', err);
-        alert(isAr ? `حدث خطأ أثناء تحميل الملف: ${file.name}` : `Failed to upload file: ${file.name}`);
+        showAlert({ message: isAr ? `حدث خطأ أثناء تحميل الملف: ${file.name}` : `Failed to upload file: ${file.name}`, variant: 'error' });
       }
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1267,15 +1619,6 @@ export function SalesOrderEditorModal({
     };
   }, [formData.lines, formData.vatMode]);
 
-  // Private Label Alert & Document Split Detection
-  const hasPrivateLabelLines = useMemo(() => {
-    return formData.lines.some((l) => l.isPrivateLabel);
-  }, [formData.lines]);
-
-  const hasOwnBrandLines = useMemo(() => {
-    return formData.lines.some((l) => !l.isPrivateLabel);
-  }, [formData.lines]);
-
   const showPrivateLabelTaxAlert = useMemo(() => {
     return hasPrivateLabelLines && formData.vatMode === 'none' && !acknowledgedPlWarning;
   }, [hasPrivateLabelLines, formData.vatMode, acknowledgedPlWarning]);
@@ -1320,6 +1663,18 @@ export function SalesOrderEditorModal({
     if (isInvoiceOrSales && formData.lines.length === 0) {
       setErrorMsg(isAr ? 'يرجى إضافة صنف واحد على الأقل في أمر البيع.' : 'Please add at least one line item.');
       return;
+    }
+
+    if (isInvoiceOrSales && !(isPostDispatch && adjustmentMode)) {
+      const invalidQtyLine = formData.lines.find((l) => Math.floor(Number(l.qty) || 0) < 1);
+      if (invalidQtyLine) {
+        setErrorMsg(
+          isAr
+            ? `يرجى إدخال كمية صحيحة (1 على الأقل) للصنف: ${invalidQtyLine.productNameAr || invalidQtyLine.productCode}`
+            : `Please enter a valid quantity (at least 1) for: ${invalidQtyLine.productNameEn || invalidQtyLine.productNameAr || invalidQtyLine.productCode}`
+        );
+        return;
+      }
     }
 
     // Post-dispatch partial rejection adjustment computation
@@ -1413,15 +1768,20 @@ export function SalesOrderEditorModal({
         lastAdjustedById: currentUserId,
         lastAdjustedAt: new Date().toISOString()
       };
+    } else if (isInvoiceOrSales) {
+      stampedLines = formData.lines.map((l) => ({
+        ...l,
+        qty: Math.max(1, Math.floor(Number(l.qty) || 0)),
+        bonus: Math.max(0, Math.floor(Number(l.bonus) || 0)),
+        manualDiscountPerUnit: Math.max(0, Number(l.manualDiscountPerUnit) || 0),
+      }));
     }
 
     // Confirmation if private label is unofficial
     if (isInvoiceOrSales && hasPrivateLabelLines && formData.vatMode === 'none' && !acknowledgedPlWarning) {
-      const confirmProceed = window.confirm(
-        isAr
+      const confirmProceed = await showConfirm({ message: isAr
           ? 'تنبيه: يحتوي الطلب على أصناف علامة خاصة (Private Label) تتطلب عادة فاتورة ضريبية رسمية.\nهل ترغب في المتابعة كأمر غير رسمي (عينات / هدايا)؟'
-          : 'Warning: This order contains Private Label products which typically require a Tax Invoice. Proceed anyway as sample/gift?'
-      );
+          : 'Warning: This order contains Private Label products which typically require a Tax Invoice. Proceed anyway as sample/gift?', variant: 'warning' });
       if (!confirmProceed) return;
     }
 
@@ -1507,106 +1867,11 @@ export function SalesOrderEditorModal({
           }
         };
       } else {
-        // Compute diff for editing — only track actual changes (never log empty saves)
-        const metaDiffs = [];
-        const old = editingOrder;
-        const eqStr = (a, b) => String(a || '').trim() === String(b || '').trim();
-        const eqNum = (a, b) => Math.abs((Number(a) || 0) - (Number(b) || 0)) < 1e-4;
-
-        if (!eqStr(old.clientName, formData.clientName)) metaDiffs.push({ labelAr: 'العميل', labelEn: 'Client', oldValue: old.clientName || '—', newValue: formData.clientName || '—' });
-        if (!eqStr(old.branchName, formData.branchName)) metaDiffs.push({ labelAr: 'الفرع', labelEn: 'Branch', oldValue: old.branchName || '—', newValue: formData.branchName || '—' });
-        if (!eqStr(old.invoiceDate, formData.invoiceDate)) metaDiffs.push({ labelAr: 'تاريخ الفاتورة / الإجراء', labelEn: 'Date', oldValue: old.invoiceDate || '—', newValue: formData.invoiceDate || '—' });
-        if (!eqStr(old.loadingDate, formData.loadingDate)) metaDiffs.push({ labelAr: 'تاريخ التحميل', labelEn: 'Loading Date', oldValue: old.loadingDate || '—', newValue: formData.loadingDate || '—' });
-        if (!eqStr(old.confirmationStatus, formData.confirmationStatus)) metaDiffs.push({ labelAr: 'حالة التأكيد', labelEn: 'Confirmation', oldValue: old.confirmationStatus || '—', newValue: formData.confirmationStatus || '—' });
-        if (!eqStr(old.fulfillmentStatus, formData.fulfillmentStatus)) metaDiffs.push({ labelAr: 'حالة التنفيذ', labelEn: 'Fulfillment', oldValue: old.fulfillmentStatus || '—', newValue: formData.fulfillmentStatus || '—' });
-        if (!eqStr(old.vatMode, formData.vatMode)) metaDiffs.push({ labelAr: 'المعاملة الضريبية', labelEn: 'Tax Mode', oldValue: old.vatMode || '—', newValue: formData.vatMode || '—' });
-        if (!eqStr(old.orderType, formData.orderType)) metaDiffs.push({ labelAr: 'نوع الطلب', labelEn: 'Order Type', oldValue: old.orderType || '—', newValue: formData.orderType || '—' });
-        if (!eqStr(old.poTawoos, formData.poTawoos)) metaDiffs.push({ labelAr: 'أمر شراء طاووس', labelEn: 'PO # Tawoos', oldValue: old.poTawoos || '—', newValue: formData.poTawoos || '—' });
-        if (!eqStr(old.poPrivateLabel, formData.poPrivateLabel)) metaDiffs.push({ labelAr: 'أمر شراء علامة خاصة', labelEn: 'PO # Private Label', oldValue: old.poPrivateLabel || '—', newValue: formData.poPrivateLabel || '—' });
-        if (!eqStr(old.notes, formData.notes)) metaDiffs.push({ labelAr: 'ملاحظات', labelEn: 'Notes', oldValue: old.notes || '—', newValue: formData.notes || '—' });
-        if (isCollection && !eqNum(old.collectionAmount, formData.collectionAmount)) {
-          metaDiffs.push({ labelAr: 'مبلغ التحصيل', labelEn: 'Collection Amount', oldValue: `${Number(old.collectionAmount || 0)} EGP`, newValue: `${Number(formData.collectionAmount || 0)} EGP` });
-        }
-
-        const lineKey = (l) => `${l.productId || ''}::${String(l.packagingOptionSuffix || l.optionSuffix || '').toUpperCase()}`;
-        const oldLineMap = {};
-        (old.lines || []).forEach((l) => { oldLineMap[lineKey(l)] = l; });
-        const newLineMap = {};
-        formData.lines.forEach((l) => { newLineMap[lineKey(l)] = l; });
-
-        const lineChanges = [];
-        if (isInvoiceOrSales) {
-          formData.lines.forEach((l) => {
-            const k = lineKey(l);
-            if (!oldLineMap[k]) {
-              lineChanges.push({
-                productCode: l.productCode,
-                productNameAr: l.productNameAr,
-                productNameEn: l.productNameEn,
-                type: 'added',
-                detailAr: `${l.qty} كرتونة بسعر ${l.detectedUnitPrice} ج.م`,
-                detailEn: `${l.qty} cartons at ${l.detectedUnitPrice} EGP`
-              });
-            } else {
-              const oldL = oldLineMap[k];
-              const oldQty = Number(oldL.qty || 0);
-              const newQty = Number(l.qty || 0);
-              const oldBonus = Number(oldL.bonus || 0);
-              const newBonus = Number(l.bonus || 0);
-              const oldDisc = Number(oldL.manualDiscountPerUnit || 0);
-              const newDisc = Number(l.manualDiscountPerUnit || 0);
-              const oldPack = String(oldL.packagingOptionSuffix || oldL.optionSuffix || '').toUpperCase();
-              const newPack = String(l.packagingOptionSuffix || l.optionSuffix || '').toUpperCase();
-
-              const changedPartsAr = [];
-              const changedPartsEn = [];
-              if (!eqNum(oldQty, newQty)) {
-                changedPartsAr.push(`الكمية: ${oldQty} → ${newQty}`);
-                changedPartsEn.push(`Qty: ${oldQty} → ${newQty}`);
-              }
-              if (!eqNum(oldBonus, newBonus)) {
-                changedPartsAr.push(`بونص: ${oldBonus} → ${newBonus}`);
-                changedPartsEn.push(`Bonus: ${oldBonus} → ${newBonus}`);
-              }
-              if (!eqNum(oldDisc, newDisc)) {
-                changedPartsAr.push(`خصم: ${oldDisc} → ${newDisc}`);
-                changedPartsEn.push(`Disc: ${oldDisc} → ${newDisc}`);
-              }
-              if (oldPack !== newPack) {
-                changedPartsAr.push(`تعبئة: ${oldPack || '—'} → ${newPack || '—'}`);
-                changedPartsEn.push(`Pack: ${oldPack || '—'} → ${newPack || '—'}`);
-              }
-              if (changedPartsAr.length > 0) {
-                lineChanges.push({
-                  productCode: l.productCode,
-                  productNameAr: l.productNameAr,
-                  productNameEn: l.productNameEn,
-                  type: 'modified',
-                  detailAr: changedPartsAr.join(' | '),
-                  detailEn: changedPartsEn.join(' | ')
-                });
-              }
-            }
-          });
-
-          (old.lines || []).forEach((l) => {
-            if (!newLineMap[lineKey(l)]) {
-              lineChanges.push({
-                productCode: l.productCode,
-                productNameAr: l.productNameAr,
-                productNameEn: l.productNameEn,
-                type: 'removed',
-                detailAr: `تم حذف الصنف (${l.qty || 0} كرتونة)`,
-                detailEn: `Removed product (${l.qty || 0} cartons)`
-              });
-            }
-          });
-        }
-
+        const { metaDiffs, lineChanges } = editDiffSummary;
         const hasActualDiffs = isSyncingPartialRejection || metaDiffs.length > 0 || lineChanges.length > 0;
         auditEvent = hasActualDiffs
           ? {
-              id: `AUD-${Date.now()}-${(old.auditTrail || []).length + 1}`,
+              id: `AUD-${Date.now()}-${(editingOrder?.auditTrail || []).length + 1}`,
               action: isSyncingPartialRejection ? 'partial_rejection_sync' : 'edit',
               performedBy: currentUserName,
               performedById: currentUserId,
@@ -1649,6 +1914,8 @@ export function SalesOrderEditorModal({
 
       const payload = {
         ...formData,
+        poTawoos: isInvoiceOrSales && hasOwnBrandLines ? String(formData.poTawoos || '').trim() : '',
+        poPrivateLabel: isInvoiceOrSales && hasPrivateLabelLines ? String(formData.poPrivateLabel || '').trim() : '',
         clientSegmentId: retailContext.activeSegKey,
         isRetailRouteOrder: retailContext.isRetailEffective,
         isRetailRouteOverride: formData.isRetailRouteOverride ?? null,
@@ -1688,7 +1955,7 @@ export function SalesOrderEditorModal({
         ['delivered', 'paid'].includes(payload.fulfillmentStatus) ||
         ['delivered', 'paid'].includes(editingOrder?.fulfillmentStatus)
       ) {
-        void syncOrdersDeliveryGlNonBlocking([orderRef.id], currentUser);
+        void syncOrdersDeliveryGlNonBlocking([orderRef.id], { id: currentUserId, name: currentUserName });
       }
       if (onSaved) await onSaved(payload);
       onClose();
@@ -1701,7 +1968,7 @@ export function SalesOrderEditorModal({
   };
 
   return (
-    <div className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-sans`}>
+    <div role="dialog" aria-modal="true" className={`fixed inset-0 ${zIndexClass} bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto font-sans`}>
       <div className="bg-white rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] my-4 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className={`px-6 py-4 ltr:bg-gradient-to-r rtl:bg-gradient-to-l ${
@@ -1792,7 +2059,7 @@ export function SalesOrderEditorModal({
                   handleVatModeChange('exclusive');
                   setAcknowledgedPlWarning(true);
                 }}
-                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-xs"
+                className="px-3 py-1 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-bold transition cursor-pointer shadow-xs"
               >
                 {isAr ? 'تحويل إلى ضريبي (+14%)' : 'Switch to Taxable'}
               </button>
@@ -1990,7 +2257,7 @@ export function SalesOrderEditorModal({
                     <label className="block text-[11px] font-bold text-slate-700 flex items-center gap-1">
                       <span>{isAr ? 'تاريخ التحميل *' : 'Loading Date *'}</span>
                       {hasActiveAssignment && (
-                        <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded" title={isAr ? 'مُقيد بالشاحنة المخصصة' : 'Locked to truck'}>
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 bg-amber-100 px-1.5 py-0.2 rounded" title={isAr ? 'مُقيد بالشاحنة المخصصة' : 'Locked to truck'}>
                           <Lock className="w-2.5 h-2.5" />
                           <span>{isAr ? 'مثبت بالشاحنة' : 'Locked'}</span>
                         </span>
@@ -2174,9 +2441,20 @@ export function SalesOrderEditorModal({
                           ? (isAr ? '— اختر العميل أولاً —' : '— Select client first —')
                           : (isAr ? 'اختر فرع التسليم والمستودع...' : 'Select delivery branch...')
                       }
-                      emptyText={isAr ? '— لا توجد فروع تسليم مسجلة للعميل —' : '— No delivery branches found —'}
+                      emptyText={isAr ? '— لا توجد فروع تسليم نشطة مسجلة للعميل —' : '— No active delivery branches found —'}
                       isAr={isAr}
                     />
+                    {(() => {
+                      const chosenBranch = clientBranches.find((b) => (b.id || 'br_main') === formData.branchId);
+                      if (chosenBranch && !isBranchActive(chosenBranch)) {
+                        return (
+                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-black">
+                            <span>{isAr ? 'فرع غير نشط (محتفظ به للطلب السابق)' : 'Inactive Branch (Preserved from existing order)'}</span>
+                          </span>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 )}
               </div>
@@ -2209,7 +2487,7 @@ export function SalesOrderEditorModal({
                     <button
                       type="button"
                       onClick={() => setClientProfileModalTab('profile')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-extrabold text-[10.5px] shadow-2xs transition cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 font-extrabold text-[11px] shadow-2xs transition cursor-pointer"
                     >
                       <Building2 className="w-3 h-3 shrink-0" />
                       <span>{isAr ? 'ملف العميل والفرع' : 'Client Profile'}</span>
@@ -2218,7 +2496,7 @@ export function SalesOrderEditorModal({
                       <button
                         type="button"
                         onClick={() => setClientProfileModalTab('orders')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold text-[10.5px] shadow-2xs transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold text-[11px] shadow-2xs transition cursor-pointer"
                       >
                         <History className="w-3 h-3 shrink-0" />
                         <span>{isAr ? 'الطلبات السابقة / تكرار' : 'Past Orders & Duplicate'}</span>
@@ -2237,7 +2515,7 @@ export function SalesOrderEditorModal({
                     <div className="font-bold text-slate-800 whitespace-normal break-words">
                       [{clientOperationalProfile.region}]
                     </div>
-                    <div className="text-slate-600 whitespace-normal break-words leading-relaxed text-[10.5px]">
+                    <div className="text-slate-600 whitespace-normal break-words leading-relaxed text-[11px]">
                       {clientOperationalProfile.address}
                     </div>
                   </div>
@@ -2324,6 +2602,235 @@ export function SalesOrderEditorModal({
                 )}
               </div>
             )}
+
+            {/* Client Booking Window & Delivery Appointment Assignment */}
+            {!isAdminModal &&
+              !['admin', 'collection'].includes(formData.orderType) &&
+              (clientWorkflowFlags.requiresOnlineBookingWindow ||
+                clientWorkflowFlags.requiresDeliveryAppointment ||
+                Boolean(formData.confirmedDeliveryDate) ||
+                Boolean(formData.requestedDeliveryDate) ||
+                Boolean(formData.onlineBookingRef) ||
+                Boolean(formData.onlineBookingStatus)) && (
+                <div className="mt-3 p-3.5 bg-blue-50/50 border border-blue-200 rounded-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-200/70 pb-2">
+                    <div className="flex items-center gap-2">
+                      <CalendarCheck className="w-4 h-4 text-blue-600 shrink-0" />
+                      <span className="text-xs font-extrabold text-slate-900">
+                        {isAr ? 'حجز الدور وموعد التسليم الخاص بالعميل' : 'Client Booking Window & Delivery Appointment'}
+                      </span>
+                    </div>
+                    {clientWorkflowFlags.bookingPortalUrl && (
+                      <a
+                        href={clientWorkflowFlags.bookingPortalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-bold"
+                      >
+                        <Globe className="w-3 h-3" />
+                        <span>{isAr ? 'بوابة الحجز' : 'Booking Portal'}</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    {/* Online Booking Window */}
+                    {(clientWorkflowFlags.requiresOnlineBookingWindow || Boolean(formData.onlineBookingStatus) || Boolean(formData.onlineBookingRef)) && (
+                      <div className="p-3 bg-white rounded-xl border border-blue-200/80 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
+                            <Globe className="w-3.5 h-3.5 text-sky-600" />
+                            <span>{isAr ? 'حجز الدور أونلاين' : 'Online Turn Booking'}</span>
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                            formData.onlineBookingStatus === 'booked' && String(formData.onlineBookingRef || '').trim()
+                              ? 'bg-sky-50 text-sky-800 border-sky-300'
+                              : 'bg-amber-50 text-amber-800 border-amber-300 border-dashed'
+                          }`}>
+                            {formData.onlineBookingStatus === 'booked' && String(formData.onlineBookingRef || '').trim()
+                              ? (isAr ? `حجز # ${formData.onlineBookingRef}` : `Booking # ${formData.onlineBookingRef}`)
+                              : (isAr ? 'لم يتم الحجز' : 'not yet')}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                              {isAr ? 'حالة الحجز:' : 'Booking Status:'}
+                            </label>
+                            <select
+                              value={formData.onlineBookingStatus || 'not_yet'}
+                              onChange={(e) => {
+                                const nextSt = e.target.value;
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  onlineBookingStatus: nextSt,
+                                  onlineBookingRef: nextSt === 'not_yet' ? '' : prev.onlineBookingRef,
+                                }));
+                              }}
+                              className="w-full py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-800 focus:outline-none"
+                            >
+                              <option value="not_yet">{isAr ? 'لم يتم الحجز' : 'Not Yet'}</option>
+                              <option value="booked">{isAr ? 'تم الحجز' : 'Booked'}</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                              {isAr ? 'رقم الحجز / الدور:' : 'Booking / Turn #:'}
+                            </label>
+                            <input
+                              type="text"
+                              dir="ltr"
+                              value={formData.onlineBookingRef || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  onlineBookingRef: val,
+                                  onlineBookingStatus: val.trim() ? 'booked' : 'not_yet',
+                                }));
+                              }}
+                              placeholder={isAr ? 'مثال: 4829' : 'e.g. 4829'}
+                              className="w-full py-1.5 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Requested vs Confirmed Delivery Date & Time */}
+                    {(clientWorkflowFlags.requiresDeliveryAppointment ||
+                      Boolean(formData.requestedDeliveryDate) ||
+                      Boolean(formData.confirmedDeliveryDate)) && (
+                      <div className="p-3 bg-white rounded-xl border border-indigo-200/80 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
+                            <CalendarCheck className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>{isAr ? 'موعد التسليم المطلوب والمعتمد' : 'Requested & Confirmed Delivery Slot'}</span>
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-semibold">
+                            {isAr ? 'التأكيد يحدّث تاريخ الفاتورة تلقائياً' : 'Confirmed auto-sets Invoice Date'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                              {isAr ? 'التاريخ المطلوب:' : 'Requested Date:'}
+                            </label>
+                            <input
+                              type="date"
+                              value={formData.requestedDeliveryDate || ''}
+                              onChange={(e) => setFormData({ ...formData, requestedDeliveryDate: e.target.value })}
+                              className="w-full py-1.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-700"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                              {isAr ? 'الوقت المطلوب:' : 'Requested Time:'}
+                            </label>
+                            <input
+                              type="time"
+                              value={formData.requestedDeliveryTime || ''}
+                              onChange={(e) => setFormData({ ...formData, requestedDeliveryTime: e.target.value })}
+                              className="w-full py-1.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-700"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-emerald-700 mb-1">
+                              {isAr ? 'التاريخ المعتمد (التوريد):' : 'Confirmed Delivery Date:'}
+                            </label>
+                            <input
+                              type="date"
+                              value={formData.confirmedDeliveryDate || ''}
+                              onChange={(e) => {
+                                const newConfirmedDate = e.target.value;
+                                setFormData((prev) => {
+                                  const hasAssignment = Boolean(prev.assignedVehicleId || prev.loadingOrderNumber);
+                                  const nextInvoiceDate = !isStructureLocked && newConfirmedDate ? newConfirmedDate : prev.invoiceDate;
+                                  const nextLoadingDate =
+                                    newConfirmedDate && prev.isDatesLinked && !hasAssignment && !isStructureLocked
+                                      ? newConfirmedDate
+                                      : prev.loadingDate;
+                                  const updatedLines =
+                                    nextInvoiceDate !== prev.invoiceDate
+                                      ? repriceLinesFromCatalog(prev.lines, {
+                                          clientId: prev.clientId,
+                                          clientName: prev.clientName,
+                                          branchId: prev.branchId,
+                                          branchName: prev.branchName,
+                                          strategy: clientStrategy,
+                                          invoiceDate: nextInvoiceDate,
+                                          vatMode: prev.vatMode,
+                                        })
+                                      : prev.lines;
+                                  return {
+                                    ...prev,
+                                    confirmedDeliveryDate: newConfirmedDate,
+                                    invoiceDate: nextInvoiceDate,
+                                    loadingDate: nextLoadingDate,
+                                    confirmationStatus: newConfirmedDate ? 'confirmed' : prev.confirmationStatus,
+                                    lines: updatedLines,
+                                  };
+                                });
+                              }}
+                              className="w-full py-1.5 px-2 bg-emerald-50/40 border border-emerald-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-emerald-700 mb-1">
+                              {isAr ? 'التوقيت المعتمد:' : 'Confirmed Time:'}
+                            </label>
+                            <input
+                              type="time"
+                              value={formData.confirmedDeliveryTime || ''}
+                              onChange={(e) => setFormData({ ...formData, confirmedDeliveryTime: e.target.value })}
+                              className="w-full py-1.5 px-2 bg-emerald-50/40 border border-emerald-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-emerald-600"
+                            />
+                          </div>
+                        </div>
+
+                        {formData.confirmedDeliveryDate && !hasActiveAssignment && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <span className="text-[10px] font-bold text-slate-500">
+                              {isAr ? 'مزامنة تاريخ التحميل:' : 'Loading Date:'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  loadingDate: prev.confirmedDeliveryDate || prev.invoiceDate,
+                                  isDatesLinked: true,
+                                }))
+                              }
+                              className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              {isAr ? 'نفس يوم التسليم المعتمد' : 'Same as Confirmed'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  loadingDate: shiftIsoDate(prev.confirmedDeliveryDate || prev.invoiceDate, -1),
+                                  isDatesLinked: false,
+                                }))
+                              }
+                              className="px-2 py-0.5 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold cursor-pointer"
+                            >
+                              {isAr ? 'التحميل قبلها بيوم (-1)' : 'Prior Day (-1d)'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
             {/* Retail Van-Sales Route Settlement Auto-Detection + Optional Per-Order Override */}
             {retailContext.isAllowedOrderType && (() => {
@@ -2431,7 +2938,7 @@ export function SalesOrderEditorModal({
                     activeClasses = 'bg-teal-600 text-white border-teal-700 shadow-sm ring-2 ring-teal-400/30';
                     inactiveClasses = 'bg-white text-teal-800 border-teal-200 hover:bg-teal-50 hover:border-teal-300';
                   } else if (v.id === 'inclusive') {
-                    activeClasses = 'bg-blue-600 text-white border-blue-700 shadow-sm ring-2 ring-blue-400/30';
+                    activeClasses = 'bg-brand-600 text-white border-brand-700 shadow-sm ring-2 ring-blue-400/30';
                     inactiveClasses = 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50 hover:border-blue-300';
                   } else if (v.id === 'inclusive_wht') {
                     activeClasses = 'bg-indigo-600 text-white border-indigo-700 shadow-sm ring-2 ring-indigo-400/30';
@@ -2697,7 +3204,7 @@ export function SalesOrderEditorModal({
                                           <span className="font-mono text-xs font-black text-slate-900">#{pSerial}</span>
                                           <span className="text-[10px] font-mono text-slate-500">{pastOrd.invoiceDate || '—'}</span>
                                           {pastOrd.branchName && (
-                                            <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold border ${
+                                            <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${
                                               isSameBranch
                                                 ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                                 : 'bg-slate-100 text-slate-600 border-slate-200'
@@ -2706,7 +3213,7 @@ export function SalesOrderEditorModal({
                                             </span>
                                           )}
                                         </div>
-                                        <div className="text-[10.5px] text-slate-500 truncate">
+                                        <div className="text-[11px] text-slate-500 truncate">
                                           {(pastOrd.lines || [])
                                             .slice(0, 3)
                                             .map((ln) => isAr ? (ln.productNameAr || ln.productNameEn) : (ln.productNameEn || ln.productNameAr))
@@ -2717,7 +3224,7 @@ export function SalesOrderEditorModal({
                                       </div>
 
                                       <div className="flex flex-col items-end gap-1 shrink-0">
-                                        <span className="font-mono text-[10.5px] font-black text-indigo-700">
+                                        <span className="font-mono text-[11px] font-black text-indigo-700">
                                           {totalCtn.toLocaleString()} {isAr ? 'كرتونة' : 'ctn'}
                                         </span>
                                         {renderVatAbbrChip(pastOrd.vatMode, pastOrd.orderType, isAr)}
@@ -2989,7 +3496,7 @@ export function SalesOrderEditorModal({
                                     {line.productCode}
                                   </span>
                                   {line.isPrivateLabel && (
-                                    <span className="text-[9px] font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200">
+                                    <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1 py-0.2 rounded border border-purple-200">
                                       {isAr ? 'علامة خاصة' : 'PL'}
                                     </span>
                                   )}
@@ -3050,12 +3557,14 @@ export function SalesOrderEditorModal({
                               <div className="flex flex-col items-center gap-0.5">
                                 <input
                                   type="number"
+                                  inputMode="numeric"
                                   min="0"
                                   max={adjustmentMode ? dispQty : undefined}
                                   step="1"
                                   disabled={qtyDisabled}
-                                  value={line.qty}
+                                  value={line.qty === undefined || line.qty === null ? '' : line.qty}
                                   onChange={(e) => handleLineChange(idx, 'qty', e.target.value)}
+                                  placeholder={adjustmentMode ? String(dispQty) : '1'}
                                   className={`w-20 p-1.5 text-center font-mono font-bold border rounded-lg focus:outline-none ${
                                     qtyDisabled
                                       ? 'bg-slate-100 border-slate-200 text-slate-500 cursor-not-allowed'
@@ -3065,7 +3574,7 @@ export function SalesOrderEditorModal({
                                   }`}
                                 />
                                 {isPostDispatch && (adjustmentMode || retQtyLine > 0) && (
-                                  <span className="text-[9px] font-mono text-slate-500">
+                                  <span className="text-[10px] font-mono text-slate-500">
                                     {isAr ? `منصرف: ${dispQty}` : `Disp: ${dispQty}`}
                                     {retQtyLine > 0 && (
                                       <strong className="text-rose-600 ms-1">(-{retQtyLine})</strong>
@@ -3080,11 +3589,12 @@ export function SalesOrderEditorModal({
                               <div className="flex flex-col items-center gap-0.5">
                                 <input
                                   type="number"
+                                  inputMode="numeric"
                                   min="0"
                                   max={adjustmentMode ? dispBonus : undefined}
                                   step="1"
                                   disabled={qtyDisabled}
-                                  value={line.bonus}
+                                  value={line.bonus === 0 || line.bonus === '0' || line.bonus === undefined || line.bonus === null ? '' : line.bonus}
                                   onChange={(e) => handleLineChange(idx, 'bonus', e.target.value)}
                                   placeholder="0"
                                   className={`w-16 p-1.5 text-center font-mono font-bold border rounded-lg focus:outline-none ${
@@ -3094,7 +3604,7 @@ export function SalesOrderEditorModal({
                                   }`}
                                 />
                                 {isPostDispatch && (adjustmentMode || retBonusLine > 0) && dispBonus > 0 && (
-                                  <span className="text-[9px] font-mono text-slate-500">
+                                  <span className="text-[10px] font-mono text-slate-500">
                                     {dispBonus}
                                     {retBonusLine > 0 && (
                                       <strong className="text-rose-600 ms-1">(-{retBonusLine})</strong>
@@ -3111,7 +3621,7 @@ export function SalesOrderEditorModal({
                                   {Number(line.detectedUnitPrice || 0).toFixed(2)}
                                 </span>
                                 {formData.vatMode.startsWith('inclusive') && line.vatRate !== '0%' && (
-                                  <span className="text-[9px] text-slate-400 font-normal">
+                                  <span className="text-[10px] text-slate-400 font-normal">
                                     {isAr ? 'قبل الضريبة:' : 'Base:'} {Number(line.effectiveBaseUnitPrice || 0).toFixed(2)}
                                   </span>
                                 )}
@@ -3122,10 +3632,11 @@ export function SalesOrderEditorModal({
                             <td className="py-2 px-2 text-center">
                               <input
                                 type="number"
+                                inputMode="decimal"
                                 min="0"
                                 step="0.01"
                                 disabled={isStructureLocked}
-                                value={line.manualDiscountPerUnit}
+                                value={line.manualDiscountPerUnit === 0 || line.manualDiscountPerUnit === '0' || line.manualDiscountPerUnit === undefined || line.manualDiscountPerUnit === null ? '' : line.manualDiscountPerUnit}
                                 onChange={(e) => handleLineChange(idx, 'manualDiscountPerUnit', e.target.value)}
                                 placeholder="0.00"
                                 className={`w-20 p-1.5 text-center font-mono font-semibold border rounded-lg focus:outline-none ${
@@ -3360,35 +3871,53 @@ export function SalesOrderEditorModal({
               </span>
             </h4>
 
-            {/* PO Numbers (Rendered for Sales Orders & Invoice Only) */}
+            {/* PO Numbers (Rendered dynamically by product brands in order lines) */}
             {(!isAdminModal || formData.orderType.startsWith('invoice_only')) && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم أمر شراء طاووس (PO Tawoos)' : 'PO # Tawoos'}
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.poTawoos}
-                    onChange={(e) => setFormData({ ...formData, poTawoos: e.target.value })}
-                    placeholder={isAr ? 'مثال: PO-TW-1082' : 'e.g. PO-TW-1082'}
-                    className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-mono font-semibold text-slate-800 focus:outline-none"
-                  />
+              !hasOwnBrandLines && !hasPrivateLabelLines ? (
+                <div className="px-3 py-2.5 rounded-xl border border-dashed border-slate-300 bg-white/70 text-[11px] font-semibold text-slate-500 text-center">
+                  {isAr
+                    ? 'أضف أصنافاً في القسم (٣) أعلاه ليظهر حقل رقم أمر الشراء (PO) الخاص ببراند الأصناف تلقائياً.'
+                    : 'Add products in Section 3 above to display brand-specific PO # field(s).'}
                 </div>
+              ) : (
+                <div className={`grid grid-cols-1 ${hasOwnBrandLines && hasPrivateLabelLines ? 'sm:grid-cols-2' : ''} gap-3`}>
+                  {hasOwnBrandLines && (
+                    <div>
+                      <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mb-1">
+                        <span>{isAr ? 'رقم أمر شراء طاووس (PO Tawoos)' : 'PO # Tawoos'}</span>
+                        <span className="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">
+                          {isAr ? 'طاووس' : 'Own Brand'}
+                        </span>
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.poTawoos}
+                        onChange={(e) => setFormData({ ...formData, poTawoos: e.target.value })}
+                        placeholder={isAr ? 'مثال: PO-TW-1082' : 'e.g. PO-TW-1082'}
+                        className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-mono font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                      />
+                    </div>
+                  )}
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    {isAr ? 'رقم أمر شراء العلامة الخاصة (PO Private Label)' : 'PO # Private Label'}
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.poPrivateLabel}
-                    onChange={(e) => setFormData({ ...formData, poPrivateLabel: e.target.value })}
-                    placeholder={isAr ? 'مثال: PO-PL-4409' : 'e.g. PO-PL-4409'}
-                    className="w-full py-2 px-3 bg-white border border-slate-300 rounded-xl font-mono font-semibold text-purple-800 focus:outline-none"
-                  />
+                  {hasPrivateLabelLines && (
+                    <div>
+                      <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 mb-1">
+                        <span>{isAr ? 'رقم أمر شراء العلامة الخاصة (PO Private Label)' : 'PO # Private Label'}</span>
+                        <span className="px-1.5 py-0.2 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[10px] font-extrabold">
+                          {isAr ? 'علامة خاصة' : 'Private Label'}
+                        </span>
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.poPrivateLabel}
+                        onChange={(e) => setFormData({ ...formData, poPrivateLabel: e.target.value })}
+                        placeholder={isAr ? 'مثال: PO-PL-4409' : 'e.g. PO-PL-4409'}
+                        className="w-full py-2 px-3 bg-white border border-purple-300 rounded-xl font-mono font-semibold text-purple-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30"
+                      />
+                    </div>
+                  )}
                 </div>
-              </div>
+              )
             )}
 
             {/* Attachments Uploader */}
@@ -3454,10 +3983,33 @@ export function SalesOrderEditorModal({
                         <button
                           type="button"
                           onClick={() => {
-                            if (att.url) {
-                              const win = window.open();
-                              win.document.write(`<iframe src="${att.url}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
+                            const rawUrl = String(att.url || '').trim();
+                            if (!rawUrl) return;
+                            if (!isSafeAttachmentPreviewUrl(rawUrl)) {
+                              showAlert({ message: isAr
+                                  ? 'رابط المرفق غير آمن أو غير مدعوم للمعاينة.'
+                                  : 'Attachment URL uses an unsupported or unsafe scheme.', variant: 'warning' });
+                              return;
                             }
+                            const win = window.open('', '_blank');
+                            if (!win || !win.document) return;
+                            try {
+                              win.opener = null;
+                            } catch {
+                              // Ignore read-only opener environments
+                            }
+                            const docBody = win.document.body;
+                            if (!docBody) return;
+                            docBody.style.margin = '0';
+                            docBody.style.padding = '0';
+                            docBody.style.overflow = 'hidden';
+                            const iframe = win.document.createElement('iframe');
+                            iframe.setAttribute('src', rawUrl);
+                            iframe.setAttribute('sandbox', 'allow-same-origin');
+                            iframe.style.border = '0';
+                            iframe.style.width = '100vw';
+                            iframe.style.height = '100vh';
+                            docBody.appendChild(iframe);
                           }}
                           className="p-1 text-slate-400 hover:text-slate-700 rounded"
                           title={isAr ? 'معاينة' : 'Preview'}
@@ -3486,10 +4038,132 @@ export function SalesOrderEditorModal({
           </div>
 
           {/* Modal Footer */}
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200">
-            <span className="font-mono text-xs text-slate-400">
-              Doc ID: {formData.id}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-xs text-slate-400">
+                Doc ID: {formData.id}
+              </span>
+
+              {Boolean(editingOrder) && (
+                <div className="relative" ref={changesPopoverRef}>
+                  <button
+                    type="button"
+                    onClick={() => setIsChangesPopoverOpen((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition cursor-pointer ${
+                      editDiffSummary.totalCount > 0
+                        ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border-indigo-200 shadow-2xs'
+                        : 'bg-slate-50 hover:bg-slate-100 text-slate-500 border-slate-200'
+                    }`}
+                    title={isAr ? 'عرض التغييرات المطبقة' : 'View applied changes'}
+                  >
+                    <History className={`w-3.5 h-3.5 ${editDiffSummary.totalCount > 0 ? 'text-indigo-600' : 'text-slate-400'}`} />
+                    <span>
+                      {editDiffSummary.totalCount > 0
+                        ? isAr
+                          ? `${editDiffSummary.totalCount} تعديل`
+                          : `${editDiffSummary.totalCount} ${editDiffSummary.totalCount === 1 ? 'change' : 'changes'}`
+                        : isAr
+                          ? 'لا توجد تعديلات'
+                          : 'No changes'}
+                    </span>
+                  </button>
+
+                  <AnchoredPortalPopover
+                    isOpen={isChangesPopoverOpen}
+                    anchorRef={changesPopoverRef}
+                    preferredSide="top"
+                    preferredAlign="start"
+                    offsetPx={8}
+                    zIndexClass="z-[95]"
+                    dir={isAr ? 'rtl' : 'ltr'}
+                  >
+                    <div
+                      data-changes-popover="true"
+                      className="w-80 sm:w-96 max-h-72 overflow-y-auto bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-700/80 p-3.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-700 pb-2 mb-2.5">
+                        <div className="flex items-center gap-1.5 font-black text-slate-100">
+                          <History className="w-3.5 h-3.5 text-indigo-400" />
+                          <span>{isAr ? 'ملخص التعديلات على الطلب' : 'Pending Order Changes'}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsChangesPopoverOpen(false)}
+                          className="p-0.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {editDiffSummary.totalCount === 0 ? (
+                        <p className="text-[11px] text-slate-400 py-2 text-center">
+                          {isAr
+                            ? 'كافة البيانات والأسعار مطابقة تماماً للنسخة المحفوظة.'
+                            : 'All details and prices match the saved order exactly.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {editDiffSummary.metaDiffs.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                                {isAr ? 'بيانات الطلب' : 'Order Details'}
+                              </div>
+                              {editDiffSummary.metaDiffs.map((m, i) => (
+                                <div key={i} className="bg-slate-800/80 rounded-xl px-2.5 py-1.5 border border-slate-700/60">
+                                  <div className="font-bold text-slate-200 text-[11px]">
+                                    {isAr ? m.labelAr : m.labelEn}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-mono">
+                                    <span className="text-rose-300 line-through">{m.oldValue}</span>
+                                    <span className="text-slate-500">→</span>
+                                    <span className="text-emerald-300 font-bold">{m.newValue}</span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {editDiffSummary.lineChanges.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                                {isAr ? 'تعديلات الأصناف والأسعار' : 'Product & Price Updates'}
+                              </div>
+                              {editDiffSummary.lineChanges.map((lc, i) => (
+                                <div key={i} className="bg-slate-800/80 rounded-xl px-2.5 py-1.5 border border-slate-700/60">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-bold text-slate-100 text-[11px] truncate">
+                                      {isAr ? (lc.productNameAr || lc.productNameEn) : (lc.productNameEn || lc.productNameAr)}
+                                    </span>
+                                    <span
+                                      className={`px-1.5 py-0.2 rounded text-[10px] font-black shrink-0 ${
+                                        lc.type === 'added'
+                                          ? 'bg-emerald-500/20 text-emerald-300'
+                                          : lc.type === 'removed'
+                                            ? 'bg-rose-500/20 text-rose-300'
+                                            : 'bg-indigo-500/20 text-indigo-300'
+                                      }`}
+                                    >
+                                      {lc.type === 'added'
+                                        ? (isAr ? 'مضاف' : 'Added')
+                                        : lc.type === 'removed'
+                                          ? (isAr ? 'محذوف' : 'Removed')
+                                          : (isAr ? 'محدّث' : 'Updated')}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] font-mono text-amber-200 mt-0.5">
+                                    {isAr ? lc.detailAr : lc.detailEn}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </AnchoredPortalPopover>
+                </div>
+              )}
+            </div>
 
             <div className="flex items-center gap-2">
               <button
@@ -3501,8 +4175,13 @@ export function SalesOrderEditorModal({
               </button>
               <button
                 type="submit"
-                disabled={isSaving || isSplitParentLocked}
-                className={`px-6 py-2 rounded-xl text-xs font-bold shadow-xs hover:shadow transition cursor-pointer disabled:opacity-50 flex items-center gap-1.5 text-white ${
+                disabled={isSaving || isSplitParentLocked || (Boolean(editingOrder) && editDiffSummary.totalCount === 0)}
+                title={
+                  Boolean(editingOrder) && editDiffSummary.totalCount === 0
+                    ? (isAr ? 'لا توجد تغييرات للحفظ' : 'No changes to save')
+                    : undefined
+                }
+                className={`px-6 py-2 rounded-xl text-xs font-bold shadow-xs hover:shadow transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 text-white ${
                   adjustmentMode
                     ? 'bg-amber-600 hover:bg-amber-700'
                     : formData.orderType === 'admin'

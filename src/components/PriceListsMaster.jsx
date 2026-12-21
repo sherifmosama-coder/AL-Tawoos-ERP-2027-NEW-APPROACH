@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { RowCommentButton } from './comments';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import PeacockLoader from './PeacockLoader';
 import { db } from '../firebase';
 import {
   collection,
+  getDocs,
   onSnapshot,
   doc,
   setDoc,
@@ -51,8 +54,18 @@ import {
   Eye
 } from 'lucide-react';
 import PricingStrategiesModal, { PricingStrategyBadge } from './PricingStrategiesModal';
-import { SEGMENT_ICON_MAP } from './ClientSegmentsMaster';
+import { SEGMENT_ICON_MAP, PRESET_DEFAULT_SEGMENTS } from './ClientSegmentsMaster';
+import { resolveDisplayPackingOptionLabel } from '../utils/packingOptionUtils';
+import {
+  sanitizePriceListItems,
+  diffPriceListItems,
+  analyzeAffectedOrdersForPriceEdit,
+  computeSmartRevisionDates,
+  repriceOrderLinesForPeriod,
+  shiftIsoDate,
+} from '../utils/priceListRevisionHelpers';
 import SearchableSelect from './SearchableSelect';
+import FilterToggleButton from './FilterToggleButton';
 import PricePeriodAuditModal from './PricePeriodAuditModal';
 import {
   DEFAULT_PRICING_STRATEGIES,
@@ -62,6 +75,7 @@ import {
   isPeriodActiveForDate,
   computePeriodStatus
 } from '../utils/pricingEngine';
+import { useNotification } from '../context/NotificationContext';
 
 /**
  * Resolves sequential serial (1001, 1002, ...) for any price list period.
@@ -120,6 +134,7 @@ const generateNextPeriodSerial = (allPriceLists = []) => {
 };
 
 export default function PriceListsMaster({ currentUser = {}, permissions = null }) {
+  const { showAlert, showConfirm } = useNotification();
   const { t, i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
 
@@ -138,9 +153,11 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
   const [products, setProducts] = useState([]);
   const [productCategories, setProductCategories] = useState([]);
   const [clients, setClients] = useState([]);
+  const [segments, setSegments] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // Filters State
+  const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [clientFilter, setClientFilter] = useState('all');
   const [strategyFilter, setStrategyFilter] = useState('all');
@@ -155,6 +172,110 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
   const [actionsMenuAnchor, setActionsMenuAnchor] = useState(null);
   const [deleteConfirmPeriod, setDeleteConfirmPeriod] = useState(null);
   const [auditModalPeriod, setAuditModalPeriod] = useState(null);
+  const [activePricedItemsPopover, setActivePricedItemsPopover] = useState(null);
+
+  const segmentMap = useMemo(() => {
+    const map = {};
+    (segments.length > 0 ? segments : PRESET_DEFAULT_SEGMENTS).forEach((s) => {
+      if (s?.id) map[s.id] = s;
+    });
+    return map;
+  }, [segments]);
+
+  const productsById = useMemo(() => {
+    const map = {};
+    (products || []).forEach((p) => {
+      if (p?.id) map[p.id] = p;
+    });
+    return map;
+  }, [products]);
+
+  const resolveNonZeroPricedEntries = useMemo(() => {
+    return (period) => {
+      const itemsObj = period?.items || {};
+      const entries = [];
+
+      Object.entries(itemsObj).forEach(([rawKey, rawVal]) => {
+        const numericPrice =
+          typeof rawVal === 'object' && rawVal !== null
+            ? Number(rawVal.pricePerLarge ?? rawVal.price ?? rawVal.unitPrice ?? 0)
+            : Number(rawVal);
+
+        if (!Number.isFinite(numericPrice) || numericPrice <= 0) return;
+
+        // Match direct product ID or composite packing option key (e.g., PRD-001::A / PRD-001__A)
+        let product = productsById[rawKey] || null;
+        let packLabel = '';
+
+        if (!product) {
+          const sepMatch = rawKey.match(/^(.+?)(?:::|__)([^:_]+)$/);
+          if (sepMatch && productsById[sepMatch[1]]) {
+            product = productsById[sepMatch[1]];
+            const suffix = sepMatch[2];
+            const optObj = (product.packagingOptions || []).find(
+              (o) =>
+                String(o?.suffix || '').toUpperCase() === suffix.toUpperCase() ||
+                String(o?.code || '').toUpperCase() === rawKey.toUpperCase() ||
+                String(o?.optionCode || '').toUpperCase() === rawKey.toUpperCase()
+            );
+            packLabel = resolveDisplayPackingOptionLabel({
+              product,
+              suffix: optObj?.suffix || suffix,
+              code: optObj?.code || optObj?.optionCode || rawKey,
+              rawNameAr: optObj?.nameAr || optObj?.labelAr || '',
+              rawNameEn: optObj?.nameEn || optObj?.labelEn || '',
+              isAr,
+            });
+          } else {
+            // Check if rawKey matches any product packagingOption code/sku directly
+            for (const p of products || []) {
+              const matchedOpt = (p.packagingOptions || []).find(
+                (o) => o && (o.optionCode === rawKey || o.code === rawKey || o.sku === rawKey)
+              );
+              if (matchedOpt) {
+                product = p;
+                packLabel = resolveDisplayPackingOptionLabel({
+                  product: p,
+                  suffix: matchedOpt.suffix || '',
+                  code: matchedOpt.code || matchedOpt.optionCode || rawKey,
+                  rawNameAr: matchedOpt.nameAr || matchedOpt.labelAr || '',
+                  rawNameEn: matchedOpt.nameEn || matchedOpt.labelEn || '',
+                  isAr,
+                });
+                break;
+              }
+            }
+          }
+        } else if (typeof rawVal === 'object' && rawVal !== null && (rawVal.packingLabel || rawVal.optionLabel)) {
+          packLabel = String(rawVal.packingLabel || rawVal.optionLabel || '').trim();
+        }
+
+        const productName = product
+          ? isAr
+            ? product.nameAr || product.name || rawKey
+            : product.nameEn || product.nameAr || product.name || rawKey
+          : rawKey;
+
+        const largeUnitLabel = product
+          ? isAr
+            ? product.largeUnitNameAr || product.largeUnitAr || product.largeUnit || ''
+            : product.largeUnitNameEn || product.largeUnitEn || product.largeUnit || ''
+          : '';
+
+        entries.push({
+          key: rawKey,
+          productId: product?.id || rawKey,
+          productName,
+          packLabel,
+          largeUnitLabel,
+          price: numericPrice,
+        });
+      });
+
+      entries.sort((a, b) => String(a.productName).localeCompare(String(b.productName), isAr ? 'ar' : 'en'));
+      return entries;
+    };
+  }, [products, productsById, isAr]);
 
   const activePeriodForMenu = useMemo(() => {
     if (!activeActionsMenuId) return null;
@@ -233,6 +354,45 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
     });
     return () => unsub();
   }, []);
+
+  // 6. Subscribe to Client Segments (for segment icon fallback on special price lists)
+  useEffect(() => {
+    const unsub = onSnapshot(
+      collection(db, 'client_segments'),
+      (snapshot) => {
+        setSegments(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      (err) => console.warn('client_segments listener warning:', err)
+    );
+    return () => unsub();
+  }, []);
+
+  // Close priced-items tooltip popover on outside click, Escape, scroll, or resize
+  useEffect(() => {
+    if (!activePricedItemsPopover) return;
+    const handleOutside = (e) => {
+      if (!e.target.closest('[data-priced-items-popover]') && !e.target.closest('[data-priced-items-trigger]')) {
+        setActivePricedItemsPopover(null);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setActivePricedItemsPopover(null);
+    };
+    const handleScrollOrResize = (e) => {
+      if (e?.target?.closest?.('[data-priced-items-popover]')) return;
+      setActivePricedItemsPopover(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, [activePricedItemsPopover]);
 
   // Close 3-dots actions menu on outside click or scroll/resize
   useEffect(() => {
@@ -529,7 +689,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
       setActiveActionsMenuId(null);
     } catch (e) {
       console.error('Error closing period:', e);
-      alert(isAr ? 'تعذر إغلاق الفترة' : 'Failed to close period');
+      showAlert({ message: isAr ? 'تعذر إغلاق الفترة' : 'Failed to close period', variant: 'error' });
     }
   };
 
@@ -546,7 +706,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
           ? `هل أنت متأكد من اعتماد وتفعيل هذه الفترة الآن؟ سيتم إغلاق أي فترة نشطة سابقة متداخلة.`
           : `Are you sure you want to activate this period now? Any overlapping active period will be closed.`);
 
-    if (!window.confirm(confirmMsg)) return;
+    if (!(await showConfirm({ message: confirmMsg, variant: 'warning' }))) return;
 
     try {
       const batch = writeBatch(db);
@@ -630,7 +790,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
       setActiveActionsMenuId(null);
     } catch (err) {
       console.error('Error activating draft period:', err);
-      alert(isAr ? 'حدث خطأ أثناء تفعيل الفترة' : 'Error activating period');
+      showAlert({ message: isAr ? 'حدث خطأ أثناء تفعيل الفترة' : 'Error activating period', variant: 'error' });
     }
   };
 
@@ -640,7 +800,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
       setDeleteConfirmPeriod(null);
     } catch (e) {
       console.error('Error deleting price list period:', e);
-      alert(isAr ? 'تعذر حذف فترة الأسعار' : 'Failed to delete period');
+      showAlert({ message: isAr ? 'تعذر حذف فترة الأسعار' : 'Failed to delete period', variant: 'error' });
     }
   };
 
@@ -709,135 +869,159 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
         </div>
       </div>
 
-      {/* Main Control Bar */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-          {/* Search Box */}
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={isAr ? 'بحث بالكود، العميل، الاستراتيجية، أو الملاحظات...' : 'Search code, client, strategy...'}
-              className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+      {/* Main Control Bar with Collapsible Filters */}
+      {(() => {
+        const plFilterCount = [
+          searchQuery.trim() !== '',
+          clientFilter !== 'all',
+          strategyFilter !== 'all',
+          typeFilter !== 'all',
+          statusFilter !== 'all',
+        ].filter(Boolean).length;
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Non-prominent Strategies Configuration Button */}
-            <button
-              type="button"
-              onClick={() => setIsStratModalOpen(true)}
-              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title={isAr ? 'تخصيص استراتيجيات وبطاقات التسعير' : 'Configure Pricing Strategies'}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
-              <span>{isAr ? 'إعداد الاستراتيجيات' : 'Strategies'}</span>
-            </button>
+        return (
+          <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-extrabold text-slate-700">
+                  {isAr ? `قوائم الأسعار (${filteredPeriods.length})` : `Price Lists (${filteredPeriods.length})`}
+                </span>
+                {plFilterCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClientFilter('all');
+                      setStrategyFilter('all');
+                      setTypeFilter('all');
+                      setStatusFilter('all');
+                      setSearchQuery('');
+                    }}
+                    className="text-rose-600 hover:text-rose-800 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isAr ? 'إعادة ضبط' : 'Reset'}</span>
+                  </button>
+                )}
+              </div>
 
-            {/* Primary New Period Button */}
-            <button
-              type="button"
-              onClick={handleOpenNewPeriod}
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{isAr ? 'إضافة فترة أسعار جديدة' : 'New Price Period'}</span>
-            </button>
-          </div>
-        </div>
+              {/* Action Buttons */}
+              <div className="flex items-center gap-2 flex-wrap shrink-0 ms-auto">
+                <FilterToggleButton
+                  size="sm"
+                  isOpen={isFiltersOpen}
+                  onClick={() => setIsFiltersOpen((v) => !v)}
+                  activeCount={plFilterCount}
+                  isAr={isAr}
+                />
 
-        {/* Filters Row */}
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 text-xs">
-          {/* Client Filter (SearchableSelect) */}
-          <div className="flex items-center gap-1.5 w-56 sm:w-64 min-w-0 shrink-0">
-            <span className="text-slate-400 font-bold shrink-0">{isAr ? 'العميل:' : 'Client:'}</span>
-            <div className="flex-1 min-w-0">
-              <SearchableSelect
-                value={clientFilter}
-                onChange={(val) => setClientFilter(val || 'all')}
-                options={filterClientOptions}
-                placeholder={isAr ? 'جميع العملاء (كافة النطاقات)' : 'All Clients / Scopes'}
-                isAr={isAr}
-                className="w-full text-xs font-bold"
-                emptyText={isAr ? 'لا يوجد عميل مطابق' : 'No matching client'}
-              />
+                {/* Non-prominent Strategies Configuration Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsStratModalOpen(true)}
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title={isAr ? 'تخصيص استراتيجيات وبطاقات التسعير' : 'Configure Pricing Strategies'}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                  <span>{isAr ? 'إعداد الاستراتيجيات' : 'Strategies'}</span>
+                </button>
+
+                {/* Primary New Period Button */}
+                <button
+                  type="button"
+                  onClick={handleOpenNewPeriod}
+                  className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition shadow-sm flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isAr ? 'إضافة فترة أسعار جديدة' : 'New Price Period'}</span>
+                </button>
+              </div>
             </div>
-          </div>
 
-          {/* Strategy Filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 font-bold">{isAr ? 'الاستراتيجية:' : 'Strategy:'}</span>
-            <select
-              value={strategyFilter}
-              onChange={(e) => setStrategyFilter(e.target.value)}
-              className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-            >
-              <option value="all">{isAr ? 'جميع الاستراتيجيات' : 'All Strategies'}</option>
-              {strategies.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {isAr ? s.nameAr : s.nameEn}
-                </option>
-              ))}
-            </select>
-          </div>
+            {isFiltersOpen && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5 animate-in fade-in duration-150">
+                <div className="relative w-full">
+                  <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={isAr ? 'بحث بالكود، العميل، الاستراتيجية، أو الملاحظات...' : 'Search code, client, strategy...'}
+                    className="w-full ps-9 pe-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
 
-          {/* Type Filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 font-bold">{isAr ? 'النوع:' : 'Type:'}</span>
-            <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-              className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-            >
-              <option value="all">{isAr ? 'رسمي وعروض' : 'All Types'}</option>
-              <option value="official">{isAr ? 'رسمي (Official)' : 'Official'}</option>
-              <option value="promotional">{isAr ? 'عرض ترويجي (Promotional)' : 'Promotional'}</option>
-            </select>
-          </div>
+                {/* Filters Row */}
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <div className="flex items-center gap-1.5 w-56 sm:w-64 min-w-0 shrink-0">
+                    <span className="text-slate-400 font-bold shrink-0">{isAr ? 'العميل:' : 'Client:'}</span>
+                    <div className="flex-1 min-w-0">
+                      <SearchableSelect
+                        value={clientFilter}
+                        onChange={(val) => setClientFilter(val || 'all')}
+                        options={filterClientOptions}
+                        placeholder={isAr ? 'جميع العملاء (كافة النطاقات)' : 'All Clients / Scopes'}
+                        isAr={isAr}
+                        className="w-full text-xs font-bold"
+                        emptyText={isAr ? 'لا يوجد عميل مطابق' : 'No matching client'}
+                      />
+                    </div>
+                  </div>
 
-          {/* Status Filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 font-bold">{isAr ? 'الحالة:' : 'Status:'}</span>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-            >
-              <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
-              <option value="active">{isAr ? 'ساري حالياً' : 'Active Now'}</option>
-              <option value="draft">{isAr ? 'مسودات قيد الإعداد' : 'Drafts'}</option>
-              <option value="upcoming">{isAr ? 'مستقبلي' : 'Upcoming'}</option>
-              <option value="expired">{isAr ? 'منتهي ومغلق' : 'Expired / Closed'}</option>
-            </select>
-          </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400 font-bold">{isAr ? 'الاستراتيجية:' : 'Strategy:'}</span>
+                    <select
+                      value={strategyFilter}
+                      onChange={(e) => setStrategyFilter(e.target.value)}
+                      className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">{isAr ? 'جميع الاستراتيجيات' : 'All Strategies'}</option>
+                      {strategies.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {isAr ? s.nameAr : s.nameEn}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-          {(clientFilter !== 'all' || strategyFilter !== 'all' || typeFilter !== 'all' || statusFilter !== 'all' || searchQuery) && (
-            <button
-              type="button"
-              onClick={() => {
-                setClientFilter('all');
-                setStrategyFilter('all');
-                setTypeFilter('all');
-                setStatusFilter('all');
-                setSearchQuery('');
-              }}
-              className="ms-auto text-rose-600 hover:text-rose-800 text-xs font-bold hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{isAr ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}</span>
-            </button>
-          )}
-        </div>
-      </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400 font-bold">{isAr ? 'النوع:' : 'Type:'}</span>
+                    <select
+                      value={typeFilter}
+                      onChange={(e) => setTypeFilter(e.target.value)}
+                      className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">{isAr ? 'رسمي وعروض' : 'All Types'}</option>
+                      <option value="official">{isAr ? 'رسمي (Official)' : 'Official'}</option>
+                      <option value="promotional">{isAr ? 'عرض ترويجي (Promotional)' : 'Promotional'}</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-400 font-bold">{isAr ? 'الحالة:' : 'Status:'}</span>
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="all">{isAr ? 'جميع الحالات' : 'All Statuses'}</option>
+                      <option value="active">{isAr ? 'ساري حالياً' : 'Active Now'}</option>
+                      <option value="draft">{isAr ? 'مسودات قيد الإعداد' : 'Drafts'}</option>
+                      <option value="upcoming">{isAr ? 'مستقبلي' : 'Upcoming'}</option>
+                      <option value="expired">{isAr ? 'منتهي ومغلق' : 'Expired / Closed'}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Master Periods Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
         {loading ? (
-          <div className="p-12 text-center text-slate-400 font-bold text-xs">
-            {isAr ? 'جاري تحميل قوائم وفترات الأسعار...' : 'Loading price lists...'}
+          <div className="p-14 text-center">
+            <PeacockLoader size="md" text={isAr ? 'جاري تحميل قوائم وفترات الأسعار...' : 'Loading price lists...'} />
           </div>
         ) : filteredPeriods.length === 0 ? (
           <div className="p-12 text-center space-y-3">
@@ -865,8 +1049,40 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                   const todayStr = formatDateKey(new Date());
                   const status = computePeriodStatus(period, todayStr);
                   const isSpecial = period.isSpecialPricing || period.strategyId === 'special_pricing';
-                  const pricedCount = Object.keys(period.items || {}).length;
+                  const nonZeroPricedEntries = resolveNonZeroPricedEntries(period);
+                  const pricedCount = nonZeroPricedEntries.length;
                   const periodSerial = resolvePeriodSerial(period, priceLists);
+
+                  // Resolve client logo or segment icon for special price lists
+                  const matchedClient = isSpecial
+                    ? clients.find(
+                        (c) =>
+                          (period.clientId && c.id === period.clientId) ||
+                          (period.clientName &&
+                            (c.tradeNameAr === period.clientName ||
+                              c.tradeNameEn === period.clientName ||
+                              c.name === period.clientName))
+                      ) || null
+                    : null;
+                  const rawSegKey =
+                    matchedClient?.segmentId ||
+                    matchedClient?.segment ||
+                    period?.clientSegmentId ||
+                    period?.segmentId ||
+                    null;
+                  const segObj = rawSegKey
+                    ? segmentMap[rawSegKey] ||
+                      (segments.length > 0 ? segments : PRESET_DEFAULT_SEGMENTS).find(
+                        (s) =>
+                          s.id === rawSegKey ||
+                          s.nameAr === rawSegKey ||
+                          s.nameEn === rawSegKey ||
+                          s.code === rawSegKey
+                      )
+                    : null;
+                  const SegIcon = segObj?.icon && SEGMENT_ICON_MAP[segObj.icon] ? SEGMENT_ICON_MAP[segObj.icon] : Building2;
+                  const segColor = segObj?.color || '#64748b';
+                  const isPricedPopoverOpen = activePricedItemsPopover?.periodId === period.id;
 
                   return (
                     <tr key={period.id} className="hover:bg-slate-50/70 transition">
@@ -916,7 +1132,33 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                         {isSpecial ? (
                           <div className="flex flex-col gap-1">
                             <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                              <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                              <span
+                                className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 shadow-2xs overflow-hidden"
+                                style={{
+                                  backgroundColor: matchedClient?.logo ? '#ffffff' : `${segColor}18`,
+                                  color: segColor,
+                                  border: `1px solid ${matchedClient?.logo ? '#e2e8f0' : `${segColor}35`}`,
+                                }}
+                                title={
+                                  matchedClient?.logo
+                                    ? period.clientName || matchedClient.tradeNameAr || ''
+                                    : segObj
+                                      ? isAr
+                                        ? segObj.nameAr
+                                        : segObj.nameEn
+                                      : ''
+                                }
+                              >
+                                {matchedClient?.logo ? (
+                                  <img
+                                    src={matchedClient.logo}
+                                    alt=""
+                                    className="w-full h-full object-contain p-0.5 rounded-md"
+                                  />
+                                ) : (
+                                  <SegIcon className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                              </span>
                               <span>{period.clientName || period.clientId || 'عميل محدد'}</span>
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
@@ -971,12 +1213,31 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                         </div>
                       </td>
 
-                      {/* Priced Items Count */}
+                      {/* Priced Items Count (Clickable Chip -> Non-Zero Priced Items Tooltip) */}
                       <td className="py-3.5 px-4 whitespace-nowrap text-xs">
-                        <span className="inline-flex items-center gap-1 font-bold text-slate-700">
-                          <Boxes className="w-3.5 h-3.5 text-slate-400" />
+                        <button
+                          type="button"
+                          data-priced-items-trigger="true"
+                          aria-expanded={isPricedPopoverOpen}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setActivePricedItemsPopover((prev) =>
+                              prev?.periodId === period.id ? null : { periodId: period.id, rect }
+                            );
+                          }}
+                          title={isAr ? 'انقر لعرض الأصناف المسعرة (> 0)' : 'Click to view non-zero priced items'}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold border transition cursor-pointer ${
+                            isPricedPopoverOpen
+                              ? 'bg-brand-50 text-brand-700 border-brand-300 ring-2 ring-brand-100'
+                              : pricedCount > 0
+                                ? 'bg-slate-50 hover:bg-brand-50 text-slate-700 hover:text-brand-700 border-slate-200 hover:border-brand-200'
+                                : 'bg-slate-50 text-slate-400 border-slate-200/80'
+                          }`}
+                        >
+                          <Boxes className={`w-3.5 h-3.5 shrink-0 ${isPricedPopoverOpen ? 'text-brand-600' : 'text-slate-400'}`} />
                           <span>{pricedCount} {isAr ? 'صنف' : 'items'}</span>
-                        </span>
+                        </button>
                       </td>
 
                       {/* Status */}
@@ -1011,7 +1272,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                             <button
                               type="button"
                               onClick={() => handleActivateDraft(period)}
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
+                              className="px-2.5 py-1 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-2xs"
                               title={isAr ? 'اعتماد وتفعيل المسودة الآن' : 'Activate draft now'}
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1020,6 +1281,12 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
                           )}
 
                           <div className="relative inline-block" data-period-menu>
+                            <RowCommentButton
+                              docId={period.id}
+                              docNumber={period.name || period.id}
+                              tab="price_lists"
+                              module="sales"
+                            />
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1175,6 +1442,101 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
         document.body
       )}
 
+      {/* Priced Items Interactive Tooltip / Popover (Portal) */}
+      {activePricedItemsPopover && (() => {
+        const targetPeriod = priceLists.find((p) => p.id === activePricedItemsPopover.periodId);
+        if (!targetPeriod) return null;
+        const pricedEntries = resolveNonZeroPricedEntries(targetPeriod);
+        const rect = activePricedItemsPopover.rect;
+        const popoverWidth = Math.min(340, window.innerWidth - 24);
+        const estimatedHeight = Math.min(340, 68 + Math.max(1, pricedEntries.length) * 44);
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const openAbove = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+        const top = openAbove
+          ? Math.max(12, rect.top - estimatedHeight - 8)
+          : Math.min(window.innerHeight - estimatedHeight - 12, rect.bottom + 8);
+        const rawLeft = isAr ? rect.right - popoverWidth : rect.left;
+        const left = Math.max(12, Math.min(window.innerWidth - popoverWidth - 12, rawLeft));
+        const serialLabel = resolvePeriodSerial(targetPeriod, priceLists);
+
+        return createPortal(
+          <div
+            data-priced-items-popover="true"
+            dir={isAr ? 'rtl' : 'ltr'}
+            role="dialog"
+            aria-label={isAr ? 'الأصناف المسعرة' : 'Priced Items'}
+            style={{ top, left, width: popoverWidth }}
+            className="fixed z-[95] bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden text-xs"
+          >
+            <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Boxes className="w-4 h-4 text-brand-600 shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-extrabold text-slate-900 truncate">
+                    {isAr ? `الأصناف المسعرة (#${serialLabel})` : `Priced Items (#${serialLabel})`}
+                  </div>
+                  <div className="text-[10px] text-slate-500 font-semibold truncate">
+                    {targetPeriod.clientName || (isAr ? 'السعر للوحدة الكبرى' : 'Price per large unit')}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 font-mono text-[10px] font-black">
+                  {pricedEntries.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActivePricedItemsPopover(null)}
+                  aria-label={isAr ? 'إغلاق' : 'Close'}
+                  className="p-1 rounded-lg hover:bg-slate-200/70 text-slate-500 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {pricedEntries.length === 0 ? (
+              <div className="p-4 text-center text-slate-400 font-semibold">
+                {isAr ? 'لا توجد أصناف بسعر أكبر من صفر' : 'No non-zero priced items'}
+              </div>
+            ) : (
+              <div className="max-h-[260px] overflow-y-auto divide-y divide-slate-100">
+                {pricedEntries.map((entry) => (
+                  <div
+                    key={entry.key}
+                    className="px-3.5 py-2 flex items-center justify-between gap-3 hover:bg-slate-50/70"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-800 truncate">{entry.productName}</div>
+                      {entry.packLabel && (
+                        <span className="inline-flex items-center mt-0.5 px-1.5 py-0.2 rounded bg-brand-50 text-brand-700 border border-brand-100 text-[10px] font-bold">
+                          {entry.packLabel}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-end shrink-0 font-mono">
+                      <div className="font-black text-slate-900">
+                        {entry.price.toLocaleString('en-US', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}{' '}
+                        <span className="text-[10px] font-bold text-brand-600">{isAr ? 'ج.م' : 'EGP'}</span>
+                      </div>
+                      {entry.largeUnitLabel && (
+                        <div className="text-[10px] text-slate-400 font-semibold">
+                          / {entry.largeUnitLabel}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>,
+          document.body
+        );
+      })()}
+
       {/* Strategies Manager Modal */}
       <PricingStrategiesModal
         isOpen={isStratModalOpen}
@@ -1219,7 +1581,7 @@ export default function PriceListsMaster({ currentUser = {}, permissions = null 
 
       {/* Delete Confirmation Alert */}
       {deleteConfirmPeriod && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 text-center space-y-3">
             <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-5 h-5" />
@@ -1297,6 +1659,11 @@ function PriceListEditorModal({
   const [bulkPercentInput, setBulkPercentInput] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [impactPrompt, setImpactPrompt] = useState(null);
+  const isEditingExistingDoc = Boolean(
+    editingPeriod?.id && allPriceLists.some((pl) => pl.id === editingPeriod.id)
+  );
+  const isEditingActive = isEditingExistingDoc && editingPeriod?.status === 'active';
   const fileInputRef = useRef(null);
 
   const selectedStrategy = strategies.find((s) => s.id === formData.strategyId);
@@ -1543,10 +1910,11 @@ function PriceListEditorModal({
 
   const handlePriceChange = (productId, valStr) => {
     const next = { ...formData.items };
-    if (valStr === '' || isNaN(valStr)) {
+    const parsed = parseFloat(valStr);
+    if (valStr === '' || isNaN(parsed) || parsed <= 0) {
       delete next[productId];
     } else {
-      next[productId] = Math.max(0, parseFloat(valStr));
+      next[productId] = parsed;
     }
     setFormData({ ...formData, items: next });
   };
@@ -1627,13 +1995,467 @@ function PriceListEditorModal({
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const commitOverwriteSave = async (targetStatus, { ordersToReprice = [], removedProductIds = [] } = {}) => {
+    const todayStr = formatDateKey(new Date());
+    let effectiveStartDate = formData.startDate;
+    const cleanItems = sanitizePriceListItems(formData.items);
+
+    // When promoting a draft/new period to active, clamp past start dates to today.
+    // When saving edits to an already-active period, preserve its original startDate.
+    if (targetStatus === 'active' && !isEditingActive && effectiveStartDate < todayStr) {
+      effectiveStartDate = todayStr;
+    }
+
+    const batch = writeBatch(db);
+    const periodRef = doc(db, 'price_lists', formData.id);
+    const isExistingDoc = isEditingExistingDoc;
+
+    // Auto-close overlapping active period ONLY when activating a draft/new period
+    let autoClosedId = null;
+    if (targetStatus === 'active' && !isEditingActive && overlappingPeriod) {
+      const startDateObj = new Date(effectiveStartDate);
+      startDateObj.setDate(startDateObj.getDate() - 1);
+      const dayBeforeStart = formatDateKey(startDateObj);
+
+      const oldRef = doc(db, 'price_lists', overlappingPeriod.id);
+      const autoCloseAudit = {
+        id: `audit_${Date.now()}_autoclose`,
+        timestamp: new Date().toISOString(),
+        action: 'auto_closed',
+        actionLabelAr: 'إغلاق تلقائي للتداخل',
+        actionLabelEn: 'Auto Closed by Overlap',
+        performedBy: currentUserName,
+        performedById: currentUserId,
+        summaryAr: `تم إغلاق الفترة تلقائياً بتاريخ (${dayBeforeStart}) نظراً لاعتماد فترة أحدث (${formData.id})`,
+        summaryEn: `Auto-closed on (${dayBeforeStart}) due to activation of overlapping period (${formData.id})`,
+        status: 'expired',
+        changes: {
+          metadata: [
+            { field: 'endDate', labelAr: 'تاريخ الانتهاء', labelEn: 'End Date', oldValue: overlappingPeriod.endDate || null, newValue: dayBeforeStart }
+          ],
+          priceChanges: []
+        }
+      };
+
+      batch.update(oldRef, {
+        endDate: dayBeforeStart,
+        auditTrail: [...(overlappingPeriod.auditTrail || []), autoCloseAudit],
+        updatedBy: currentUserName,
+        updatedById: currentUserId,
+        updatedAt: serverTimestamp()
+      });
+      autoClosedId = overlappingPeriod.id;
+    }
+
+    const serialToSave = formData.serial || resolvePeriodSerial(formData, allPriceLists);
+    const payload = {
+      id: formData.id,
+      serial: serialToSave,
+      strategyId: formData.strategyId,
+      strategyNameAr: selectedStrategy?.nameAr || formData.strategyId,
+      type: formData.type,
+      status: targetStatus,
+      isSpecialPricing,
+      clientId: isSpecialPricing ? formData.clientId : null,
+      clientName: isSpecialPricing ? (selectedClient?.tradeNameAr || selectedClient?.name || '') : null,
+      branchId: isSpecialPricing && !formData.allBranches ? formData.branchId : null,
+      branchName: isSpecialPricing && !formData.allBranches
+        ? selectedClient?.branches?.find((b) => b.id === formData.branchId)?.nameAr || null
+        : null,
+      allBranches: Boolean(formData.allBranches),
+      startDate: effectiveStartDate,
+      endDate: formData.endDate || null,
+      notes: (formData.notes || '').trim(),
+      items: cleanItems,
+      autoClosedPeriodId: autoClosedId,
+      updatedAt: serverTimestamp()
+    };
+
+    if (!isExistingDoc) {
+      payload.createdBy = editingPeriod?.createdBy || currentUserName;
+      payload.createdById = editingPeriod?.createdById || currentUserId;
+      payload.createdAt = serverTimestamp();
+      payload.updatedBy = currentUserName;
+      payload.updatedById = currentUserId;
+
+      const initialPricedItems = Object.entries(cleanItems).map(([pId, price]) => {
+        const prod = products.find((p) => p.id === pId);
+        return {
+          productId: pId,
+          productCode: prod?.code || pId,
+          productNameAr: prod?.nameAr || prod?.name || pId,
+          productNameEn: prod?.nameEn || prod?.name || pId,
+          oldPrice: null,
+          newPrice: Number(price),
+          diff: Number(price),
+          percentDiff: null
+        };
+      });
+
+      const isDuplicate = Boolean(editingPeriod?.duplicatedFromId);
+      const createAuditEntry = {
+        id: `audit_${Date.now()}_create`,
+        timestamp: new Date().toISOString(),
+        action: isDuplicate ? 'duplicate_created' : 'create',
+        actionLabelAr: isDuplicate ? 'حفظ نسخة مكررة' : 'إنشاء فترة جديدة',
+        actionLabelEn: isDuplicate ? 'Saved Duplicate Period' : 'Created New Period',
+        performedBy: currentUserName,
+        performedById: currentUserId,
+        summaryAr: isDuplicate
+          ? `تم حفظ الفترة كنسخة مكررة من (${editingPeriod.duplicatedFromId}) بحالة [${targetStatus === 'draft' ? 'مسودة' : 'سارية'}] مع تسعير (${initialPricedItems.length}) صنف`
+          : `تم إنشاء قائمة أسعار جديدة بحالة [${targetStatus === 'draft' ? 'مسودة' : 'سارية'}] مع تسعير (${initialPricedItems.length}) صنف`,
+        summaryEn: isDuplicate
+          ? `Saved duplicate period from (${editingPeriod.duplicatedFromId}) with status [${targetStatus}] and (${initialPricedItems.length}) priced finished goods`
+          : `Created new price list with status [${targetStatus}] and (${initialPricedItems.length}) priced finished goods`,
+        status: targetStatus,
+        changes: {
+          metadata: [
+            { field: 'strategy', labelAr: 'الاستراتيجية', labelEn: 'Strategy', oldValue: null, newValue: selectedStrategy?.nameAr || formData.strategyId },
+            { field: 'type', labelAr: 'نوع الفترة', labelEn: 'Type', oldValue: null, newValue: formData.type === 'official' ? (isAr ? 'رسمي' : 'Official') : (isAr ? 'عرض ترويجي' : 'Promotional') },
+            { field: 'status', labelAr: 'الحالة', labelEn: 'Status', oldValue: null, newValue: targetStatus === 'draft' ? (isAr ? 'مسودة' : 'Draft') : (isAr ? 'سارية' : 'Active') },
+            { field: 'startDate', labelAr: 'تاريخ البداية', labelEn: 'Start Date', oldValue: null, newValue: effectiveStartDate },
+            { field: 'endDate', labelAr: 'تاريخ الانتهاء', labelEn: 'End Date', oldValue: null, newValue: formData.endDate || (isAr ? 'مستمر / غير محدد' : 'Indefinite') },
+            ...(isSpecialPricing ? [{ field: 'client', labelAr: 'العميل المستهدف', labelEn: 'Target Client', oldValue: null, newValue: selectedClient?.tradeNameAr || selectedClient?.name || formData.clientId }] : []),
+            ...(formData.notes ? [{ field: 'notes', labelAr: 'الملاحظات', labelEn: 'Notes', oldValue: null, newValue: formData.notes }] : [])
+          ],
+          priceChanges: initialPricedItems
+        }
+      };
+
+      payload.auditTrail = editingPeriod?.auditTrail?.length
+        ? [...editingPeriod.auditTrail, createAuditEntry]
+        : [createAuditEntry];
+
+      batch.set(periodRef, payload);
+    } else {
+      payload.createdBy = editingPeriod.createdBy || currentUserName;
+      payload.createdById = editingPeriod.createdById || currentUserId;
+      payload.updatedBy = currentUserName;
+      payload.updatedById = currentUserId;
+
+      const metadataChanges = [];
+      if (editingPeriod.strategyId !== formData.strategyId) {
+        const oldStratName = strategies.find((s) => s.id === editingPeriod.strategyId)?.nameAr || editingPeriod.strategyId;
+        const newStratName = selectedStrategy?.nameAr || formData.strategyId;
+        metadataChanges.push({ field: 'strategy', labelAr: 'الاستراتيجية', labelEn: 'Strategy', oldValue: oldStratName, newValue: newStratName });
+      }
+      if (editingPeriod.type !== formData.type) {
+        metadataChanges.push({
+          field: 'type',
+          labelAr: 'نوع الفترة',
+          labelEn: 'Type',
+          oldValue: editingPeriod.type === 'official' ? (isAr ? 'رسمي' : 'Official') : (isAr ? 'عرض ترويجي' : 'Promotional'),
+          newValue: formData.type === 'official' ? (isAr ? 'رسمي' : 'Official') : (isAr ? 'عرض ترويجي' : 'Promotional')
+        });
+      }
+      if (editingPeriod.status !== targetStatus) {
+        metadataChanges.push({
+          field: 'status',
+          labelAr: 'الحالة',
+          labelEn: 'Status',
+          oldValue: editingPeriod.status === 'draft' ? (isAr ? 'مسودة' : 'Draft') : (isAr ? 'سارية' : 'Active'),
+          newValue: targetStatus === 'draft' ? (isAr ? 'مسودة' : 'Draft') : (isAr ? 'سارية' : 'Active')
+        });
+      }
+      if (editingPeriod.startDate !== effectiveStartDate) {
+        metadataChanges.push({
+          field: 'startDate',
+          labelAr: 'تاريخ البداية',
+          labelEn: 'Start Date',
+          oldValue: editingPeriod.startDate,
+          newValue: effectiveStartDate
+        });
+      }
+      if ((editingPeriod.endDate || '') !== (formData.endDate || '')) {
+        metadataChanges.push({
+          field: 'endDate',
+          labelAr: 'تاريخ الانتهاء',
+          labelEn: 'End Date',
+          oldValue: editingPeriod.endDate || (isAr ? 'مستمر / غير محدد' : 'Indefinite'),
+          newValue: formData.endDate || (isAr ? 'مستمر / غير محدد' : 'Indefinite')
+        });
+      }
+      if ((editingPeriod.clientId || '') !== (formData.clientId || '')) {
+        const oldClient = clients.find((c) => c.id === editingPeriod.clientId)?.tradeNameAr || editingPeriod.clientId || (isAr ? 'عام' : 'None');
+        const newClient = selectedClient?.tradeNameAr || formData.clientId || (isAr ? 'عام' : 'None');
+        metadataChanges.push({
+          field: 'client',
+          labelAr: 'العميل المستهدف',
+          labelEn: 'Target Client',
+          oldValue: oldClient,
+          newValue: newClient
+        });
+      }
+      if (Boolean(editingPeriod.allBranches) !== Boolean(formData.allBranches) || (editingPeriod.branchId || '') !== (formData.branchId || '')) {
+        const oldBranch = editingPeriod.allBranches ? (isAr ? 'كافة الفروع' : 'All Branches') : (editingPeriod.branchName || editingPeriod.branchId);
+        const newBranch = formData.allBranches ? (isAr ? 'كافة الفروع' : 'All Branches') : (selectedClient?.branches?.find((b) => b.id === formData.branchId)?.nameAr || formData.branchId);
+        metadataChanges.push({
+          field: 'branch',
+          labelAr: 'الفروع المستهدفة',
+          labelEn: 'Target Branches',
+          oldValue: oldBranch,
+          newValue: newBranch
+        });
+      }
+      if ((editingPeriod.notes || '').trim() !== (formData.notes || '').trim()) {
+        metadataChanges.push({
+          field: 'notes',
+          labelAr: 'الملاحظات',
+          labelEn: 'Notes',
+          oldValue: editingPeriod.notes || '',
+          newValue: formData.notes || ''
+        });
+      }
+
+      const prevCleanItems = sanitizePriceListItems(editingPeriod.items);
+      const priceChanges = [];
+      const allItemKeys = new Set([
+        ...Object.keys(prevCleanItems),
+        ...Object.keys(cleanItems)
+      ]);
+
+      allItemKeys.forEach((pId) => {
+        const oldVal = prevCleanItems[pId];
+        const newVal = cleanItems[pId];
+        const numOld = oldVal !== undefined ? Number(oldVal) : null;
+        const numNew = newVal !== undefined ? Number(newVal) : null;
+
+        if (numOld !== numNew) {
+          const prod = products.find((p) => p.id === pId);
+          const diffVal = (numNew ?? 0) - (numOld ?? 0);
+          let pctStr = null;
+          if (numOld && numNew !== null) {
+            const pct = ((numNew - numOld) / numOld) * 100;
+            pctStr = `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`;
+          }
+          priceChanges.push({
+            productId: pId,
+            productCode: prod?.code || pId,
+            productNameAr: prod?.nameAr || prod?.name || pId,
+            productNameEn: prod?.nameEn || prod?.name || pId,
+            oldPrice: numOld,
+            newPrice: numNew,
+            diff: Number(diffVal.toFixed(2)),
+            percentDiff: pctStr
+          });
+        }
+      });
+
+      if (metadataChanges.length > 0 || priceChanges.length > 0) {
+        const actionType = editingPeriod.status === 'draft' && targetStatus === 'active' ? 'activate_draft' : 'edit';
+        const repricedCount = ordersToReprice.length;
+        const editAudit = {
+          id: `audit_${Date.now()}_edit`,
+          timestamp: new Date().toISOString(),
+          action: actionType,
+          actionLabelAr: actionType === 'activate_draft' ? 'اعتماد وتفعيل المسودة' : 'تعديل الأسعار والبيانات',
+          actionLabelEn: actionType === 'activate_draft' ? 'Activated Draft Period' : 'Edited Prices & Details',
+          performedBy: currentUserName,
+          performedById: currentUserId,
+          summaryAr: actionType === 'activate_draft'
+            ? `تم اعتماد وتفعيل المسودة رسمياً مع (${priceChanges.length}) تعديل أسعار`
+            : `تم تحديث الفترة: تعديل أسعار (${priceChanges.length}) صنف وتحديث (${metadataChanges.length}) حقول بيانات${repricedCount > 0 ? ` وإعادة تسعير (${repricedCount}) أمر بيع غير منفذ` : ''}`,
+          summaryEn: actionType === 'activate_draft'
+            ? `Activated draft period with (${priceChanges.length}) price updates`
+            : `Updated period: modified prices for (${priceChanges.length}) products and (${metadataChanges.length}) metadata fields${repricedCount > 0 ? ` and repriced (${repricedCount}) unfulfilled order(s)` : ''}`,
+          status: targetStatus,
+          changes: { metadata: metadataChanges, priceChanges }
+        };
+        payload.auditTrail = [...(editingPeriod.auditTrail || []), editAudit];
+      } else {
+        payload.auditTrail = editingPeriod.auditTrail || [];
+      }
+
+      // Use update() so the `items` map is completely replaced in Firestore
+      // (set with merge:true would deep-merge and retain deleted product keys).
+      batch.update(periodRef, payload);
+    }
+
+    // Reprice affected unfulfilled orders when user explicitly selected overwrite & reprice
+    if (ordersToReprice.length > 0) {
+      const nowIso = new Date().toISOString();
+      ordersToReprice.forEach((ord) => {
+        const repriced = repriceOrderLinesForPeriod(ord, cleanItems, removedProductIds);
+        if (!repriced) return;
+        const existingAudit = Array.isArray(ord.auditTrail) ? ord.auditTrail : [];
+        batch.update(doc(db, 'sales_orders', ord.id), {
+          lines: repriced.lines,
+          subtotal: repriced.subtotal,
+          netSubtotal: repriced.netSubtotal,
+          vatTotal: repriced.vatTotal,
+          grandTotal: repriced.grandTotal,
+          updatedAt: serverTimestamp(),
+          updatedBy: currentUserName,
+          auditTrail: [
+            ...existingAudit,
+            {
+              id: `AUD-${Date.now()}-${existingAudit.length + 1}`,
+              action: 'price_list_reprice',
+              performedBy: currentUserName,
+              performedById: currentUserId,
+              timestamp: nowIso,
+              summaryAr: `تم تحديث أسعار البنود تلقائياً بعد تعديل قائمة الأسعار #${serialToSave}`,
+              summaryEn: `Line prices automatically updated from edited price list #${serialToSave}`,
+            },
+          ],
+        });
+      });
+    }
+
+    await batch.commit();
+  };
+
+  const handleConfirmSaveAsNewPeriod = async () => {
+    if (!impactPrompt || isSaving) return;
+    const newStart = String(impactPrompt.newStartDate || '').trim();
+    const oldStart = String(editingPeriod?.startDate || '').slice(0, 10);
+    const latestLocked = impactPrompt.latestLockedOrderDate || '';
+
+    if (!newStart) {
+      setImpactPrompt((p) => (p ? { ...p, error: isAr ? 'يرجى تحديد تاريخ بداية الفترة الجديدة' : 'Please select a start date for the new period' } : null));
+      return;
+    }
+    if (latestLocked && newStart <= latestLocked) {
+      setImpactPrompt((p) => (p ? {
+        ...p,
+        error: isAr
+          ? `يجب أن يكون تاريخ البداية بعد آخر طلب منفّذ (${latestLocked})`
+          : `New start date must be after the latest locked order (${latestLocked})`,
+      } : null));
+      return;
+    }
+    if (oldStart && newStart <= oldStart) {
+      setImpactPrompt((p) => (p ? {
+        ...p,
+        error: isAr
+          ? `يجب أن يكون تاريخ البداية بعد بداية الفترة الحالية (${oldStart})`
+          : `New start date must be after the current period start date (${oldStart})`,
+      } : null));
+      return;
+    }
+
+    setIsSaving(true);
+    setImpactPrompt((p) => (p ? { ...p, error: '' } : null));
+    try {
+      const oldEndDate = shiftIsoDate(newStart, -1);
+      const nextSerial = generateNextPeriodSerial(allPriceLists);
+      const newPeriodId = nextSerial;
+      const cleanItems = sanitizePriceListItems(formData.items);
+      const nowIso = new Date().toISOString();
+
+      const batch = writeBatch(db);
+      const oldRef = doc(db, 'price_lists', editingPeriod.id);
+      batch.update(oldRef, {
+        endDate: oldEndDate,
+        updatedAt: serverTimestamp(),
+        updatedBy: currentUserName,
+        updatedById: currentUserId,
+        auditTrail: [
+          ...(editingPeriod.auditTrail || []),
+          {
+            id: `audit_${Date.now()}_splitclose`,
+            timestamp: nowIso,
+            action: 'auto_closed',
+            actionLabelAr: 'إغلاق لإصدار فترة جديدة',
+            actionLabelEn: 'Closed for New Revision',
+            performedBy: currentUserName,
+            performedById: currentUserId,
+            summaryAr: `تم إغلاق الفترة بتاريخ (${oldEndDate}) لإنشاء قائمة أسعار جديدة (#${nextSerial}) اعتباراً من (${newStart})`,
+            summaryEn: `Closed on (${oldEndDate}) to create new price list revision (#${nextSerial}) starting (${newStart})`,
+            status: 'expired',
+            changes: {
+              metadata: [{ field: 'endDate', labelAr: 'تاريخ الانتهاء', labelEn: 'End Date', oldValue: editingPeriod.endDate || null, newValue: oldEndDate }],
+              priceChanges: [],
+            },
+          },
+        ],
+      });
+
+      const newRef = doc(db, 'price_lists', newPeriodId);
+      const newPayload = {
+        id: newPeriodId,
+        serial: nextSerial,
+        strategyId: formData.strategyId,
+        strategyNameAr: selectedStrategy?.nameAr || formData.strategyId,
+        type: formData.type,
+        status: 'active',
+        isSpecialPricing,
+        clientId: isSpecialPricing ? formData.clientId : null,
+        clientName: isSpecialPricing ? (selectedClient?.tradeNameAr || selectedClient?.name || '') : null,
+        branchId: isSpecialPricing && !formData.allBranches ? formData.branchId : null,
+        branchName: isSpecialPricing && !formData.allBranches
+          ? selectedClient?.branches?.find((b) => b.id === formData.branchId)?.nameAr || null
+          : null,
+        allBranches: Boolean(formData.allBranches),
+        startDate: newStart,
+        endDate: formData.endDate || null,
+        notes: (formData.notes || '').trim(),
+        items: cleanItems,
+        duplicatedFromId: editingPeriod.id,
+        createdBy: currentUserName,
+        createdById: currentUserId,
+        createdAt: serverTimestamp(),
+        updatedBy: currentUserName,
+        updatedById: currentUserId,
+        updatedAt: serverTimestamp(),
+        auditTrail: [
+          {
+            id: `audit_${Date.now()}_revision`,
+            timestamp: nowIso,
+            action: 'duplicate_created',
+            actionLabelAr: 'فترة جديدة معدلة',
+            actionLabelEn: 'Created Revised Period',
+            performedBy: currentUserName,
+            performedById: currentUserId,
+            summaryAr: `تم إنشاء فترة أسعار جديدة من الفترة السابقة (#${editingPeriod.serial || editingPeriod.id}) اعتباراً من (${newStart}) مع تسعير (${Object.keys(cleanItems).length}) صنف`,
+            summaryEn: `Created revised price list from (#${editingPeriod.serial || editingPeriod.id}) starting (${newStart}) with (${Object.keys(cleanItems).length}) priced item(s)`,
+            status: 'active',
+            changes: {
+              metadata: [
+                { field: 'startDate', labelAr: 'تاريخ البداية', labelEn: 'Start Date', oldValue: editingPeriod.startDate, newValue: newStart },
+              ],
+              priceChanges: [],
+            },
+          },
+        ],
+      };
+      batch.set(newRef, newPayload);
+      await batch.commit();
+
+      setImpactPrompt(null);
+      onClose();
+    } catch (err) {
+      console.error('Error creating revised price period:', err);
+      setImpactPrompt((p) => (p ? { ...p, error: isAr ? 'حدث خطأ أثناء حفظ الفترة الجديدة' : 'Failed to create revised period' } : null));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleConfirmOverwriteAndReprice = async () => {
+    if (!impactPrompt || impactPrompt.mode !== 'unfulfilled_only' || isSaving) return;
+    setIsSaving(true);
+    try {
+      await commitOverwriteSave('active', {
+        ordersToReprice: impactPrompt.unfulfilledOrders || [],
+        removedProductIds: impactPrompt.removedProductIds || [],
+      });
+      setImpactPrompt(null);
+      onClose();
+    } catch (err) {
+      console.error('Error overwriting price list & repricing orders:', err);
+      setImpactPrompt((p) => (p ? { ...p, error: isAr ? 'حدث خطأ أثناء التحديث وإعادة التسعير' : 'Failed to update period and reprice orders' } : null));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const handleSaveWithStatus = async (targetStatus = 'active') => {
     if (!formData.startDate) {
       setErrorMsg(isAr ? 'يرجى تحديد تاريخ بداية الفترة' : 'Start date is required');
       return;
     }
 
-    // Promotional periods MUST have an end date
     if (formData.type === 'promotional' && !formData.endDate) {
       setErrorMsg(
         isAr
@@ -1652,7 +2474,6 @@ function PriceListEditorModal({
       return;
     }
 
-    // Promotional price per item cannot be higher than official active price
     if (formData.type === 'promotional') {
       const invalidPromoItems = [];
       Object.entries(formData.items || {}).forEach(([pId, price]) => {
@@ -1683,279 +2504,42 @@ function PriceListEditorModal({
     setErrorMsg('');
 
     try {
-      const todayStr = formatDateKey(new Date());
-      let effectiveStartDate = formData.startDate;
-
-      // When moving to active state, if startDate has passed, auto-update to today
-      if (targetStatus === 'active' && effectiveStartDate < todayStr) {
-        effectiveStartDate = todayStr;
-      }
-
-      const batch = writeBatch(db);
-      const periodRef = doc(db, 'price_lists', formData.id);
-
-      // Check if updating an existing record in Firestore
-      const isExistingDoc = Boolean(editingPeriod?.id && allPriceLists.some((pl) => pl.id === editingPeriod.id));
-
-      // Auto-close overlapping active period ONLY when activating (targetStatus === 'active')
-      let autoClosedId = null;
-      if (targetStatus === 'active' && overlappingPeriod) {
-        const startDateObj = new Date(effectiveStartDate);
-        startDateObj.setDate(startDateObj.getDate() - 1);
-        const dayBeforeStart = formatDateKey(startDateObj);
-
-        const oldRef = doc(db, 'price_lists', overlappingPeriod.id);
-        const autoCloseAudit = {
-          id: `audit_${Date.now()}_autoclose`,
-          timestamp: new Date().toISOString(),
-          action: 'auto_closed',
-          actionLabelAr: 'إغلاق تلقائي للتداخل',
-          actionLabelEn: 'Auto Closed by Overlap',
-          performedBy: currentUserName,
-          performedById: currentUserId,
-          summaryAr: `تم إغلاق الفترة تلقائياً بتاريخ (${dayBeforeStart}) نظراً لاعتماد فترة أحدث (${formData.id})`,
-          summaryEn: `Auto-closed on (${dayBeforeStart}) due to activation of overlapping period (${formData.id})`,
-          status: 'expired',
-          changes: {
-            metadata: [
-              { field: 'endDate', labelAr: 'تاريخ الانتهاء', labelEn: 'End Date', oldValue: overlappingPeriod.endDate || null, newValue: dayBeforeStart }
-            ],
-            priceChanges: []
-          }
-        };
-
-        batch.update(oldRef, {
-          endDate: dayBeforeStart,
-          auditTrail: [...(overlappingPeriod.auditTrail || []), autoCloseAudit],
-          updatedBy: currentUserName,
-          updatedById: currentUserId,
-          updatedAt: serverTimestamp()
-        });
-        autoClosedId = overlappingPeriod.id;
-      }
-
-      const serialToSave = formData.serial || resolvePeriodSerial(formData, allPriceLists);
-      const payload = {
-        id: formData.id,
-        serial: serialToSave,
-        strategyId: formData.strategyId,
-        strategyNameAr: selectedStrategy?.nameAr || formData.strategyId,
-        type: formData.type,
-        status: targetStatus,
-        isSpecialPricing,
-        clientId: isSpecialPricing ? formData.clientId : null,
-        clientName: isSpecialPricing ? (selectedClient?.tradeNameAr || selectedClient?.name || '') : null,
-        branchId: isSpecialPricing && !formData.allBranches ? formData.branchId : null,
-        branchName: isSpecialPricing && !formData.allBranches
-          ? selectedClient?.branches?.find((b) => b.id === formData.branchId)?.nameAr || null
-          : null,
-        allBranches: Boolean(formData.allBranches),
-        startDate: effectiveStartDate,
-        endDate: formData.endDate || null,
-        notes: (formData.notes || '').trim(),
-        items: formData.items,
-        autoClosedPeriodId: autoClosedId,
-        updatedAt: serverTimestamp()
-      };
-
-      if (!isExistingDoc) {
-        // Creation or saving a duplicate copy as new
-        payload.createdBy = editingPeriod?.createdBy || currentUserName;
-        payload.createdById = editingPeriod?.createdById || currentUserId;
-        payload.createdAt = serverTimestamp();
-        payload.updatedBy = currentUserName;
-        payload.updatedById = currentUserId;
-
-        const initialPricedItems = Object.entries(formData.items || {})
-          .filter(([_, price]) => price !== '' && price !== undefined && price !== null && Number(price) > 0)
-          .map(([pId, price]) => {
-            const prod = products.find((p) => p.id === pId);
-            return {
-              productId: pId,
-              productCode: prod?.code || pId,
-              productNameAr: prod?.nameAr || prod?.name || pId,
-              productNameEn: prod?.nameEn || prod?.name || pId,
-              oldPrice: null,
-              newPrice: Number(price),
-              diff: Number(price),
-              percentDiff: null
-            };
+      if (isEditingActive) {
+        const { changedProductIds, removedProductIds } = diffPriceListItems(editingPeriod.items, formData.items);
+        if (changedProductIds.length > 0) {
+          const ordersSnap = await getDocs(collection(db, 'sales_orders'));
+          const allOrders = ordersSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const clientsById = {};
+          (clients || []).forEach((c) => {
+            if (c?.id) clientsById[c.id] = c;
           });
-
-        const isDuplicate = Boolean(editingPeriod?.duplicatedFromId);
-        const createAuditEntry = {
-          id: `audit_${Date.now()}_create`,
-          timestamp: new Date().toISOString(),
-          action: isDuplicate ? 'duplicate_created' : 'create',
-          actionLabelAr: isDuplicate ? 'حفظ نسخة مكررة' : 'إنشاء فترة جديدة',
-          actionLabelEn: isDuplicate ? 'Saved Duplicate Period' : 'Created New Period',
-          performedBy: currentUserName,
-          performedById: currentUserId,
-          summaryAr: isDuplicate
-            ? `تم حفظ الفترة كنسخة مكررة من (${editingPeriod.duplicatedFromId}) بحالة [${targetStatus === 'draft' ? 'مسودة' : 'سارية'}] مع تسعير (${initialPricedItems.length}) صنف`
-            : `تم إنشاء قائمة أسعار جديدة بحالة [${targetStatus === 'draft' ? 'مسودة' : 'سارية'}] مع تسعير (${initialPricedItems.length}) صنف`,
-          summaryEn: isDuplicate
-            ? `Saved duplicate period from (${editingPeriod.duplicatedFromId}) with status [${targetStatus}] and (${initialPricedItems.length}) priced finished goods`
-            : `Created new price list with status [${targetStatus}] and (${initialPricedItems.length}) priced finished goods`,
-          status: targetStatus,
-          changes: {
-            metadata: [
-              { field: 'strategy', labelAr: 'الاستراتيجية', labelEn: 'Strategy', oldValue: null, newValue: selectedStrategy?.nameAr || formData.strategyId },
-              { field: 'type', labelAr: 'نوع الفترة', labelEn: 'Type', oldValue: null, newValue: formData.type === 'official' ? (isAr ? 'رسمي' : 'Official') : (isAr ? 'عرض ترويجي' : 'Promotional') },
-              { field: 'status', labelAr: 'الحالة', labelEn: 'Status', oldValue: null, newValue: targetStatus === 'draft' ? (isAr ? 'مسودة' : 'Draft') : (isAr ? 'سارية' : 'Active') },
-              { field: 'startDate', labelAr: 'تاريخ البداية', labelEn: 'Start Date', oldValue: null, newValue: effectiveStartDate },
-              { field: 'endDate', labelAr: 'تاريخ الانتهاء', labelEn: 'End Date', oldValue: null, newValue: formData.endDate || (isAr ? 'مستمر / غير محدد' : 'Indefinite') },
-              ...(isSpecialPricing ? [{ field: 'client', labelAr: 'العميل المستهدف', labelEn: 'Target Client', oldValue: null, newValue: selectedClient?.tradeNameAr || selectedClient?.name || formData.clientId }] : []),
-              ...(formData.notes ? [{ field: 'notes', labelAr: 'الملاحظات', labelEn: 'Notes', oldValue: null, newValue: formData.notes }] : [])
-            ],
-            priceChanges: initialPricedItems
-          }
-        };
-
-        payload.auditTrail = editingPeriod?.auditTrail?.length
-          ? [...editingPeriod.auditTrail, createAuditEntry]
-          : [createAuditEntry];
-      } else {
-        // Editing existing period in Firestore
-        payload.createdBy = editingPeriod.createdBy || currentUserName;
-        payload.createdById = editingPeriod.createdById || currentUserId;
-        payload.updatedBy = currentUserName;
-        payload.updatedById = currentUserId;
-
-        const metadataChanges = [];
-        if (editingPeriod.strategyId !== formData.strategyId) {
-          const oldStratName = strategies.find((s) => s.id === editingPeriod.strategyId)?.nameAr || editingPeriod.strategyId;
-          const newStratName = selectedStrategy?.nameAr || formData.strategyId;
-          metadataChanges.push({ field: 'strategy', labelAr: 'الاستراتيجية', labelEn: 'Strategy', oldValue: oldStratName, newValue: newStratName });
-        }
-        if (editingPeriod.type !== formData.type) {
-          metadataChanges.push({
-            field: 'type',
-            labelAr: 'نوع الفترة',
-            labelEn: 'Type',
-            oldValue: editingPeriod.type === 'official' ? (isAr ? 'رسمي' : 'Official') : (isAr ? 'عرض ترويجي' : 'Promotional'),
-            newValue: formData.type === 'official' ? (isAr ? 'رسمي' : 'Official') : (isAr ? 'عرض ترويجي' : 'Promotional')
-          });
-        }
-        if (editingPeriod.status !== targetStatus) {
-          metadataChanges.push({
-            field: 'status',
-            labelAr: 'الحالة',
-            labelEn: 'Status',
-            oldValue: editingPeriod.status === 'draft' ? (isAr ? 'مسودة' : 'Draft') : (isAr ? 'سارية' : 'Active'),
-            newValue: targetStatus === 'draft' ? (isAr ? 'مسودة' : 'Draft') : (isAr ? 'سارية' : 'Active')
-          });
-        }
-        if (editingPeriod.startDate !== effectiveStartDate) {
-          metadataChanges.push({
-            field: 'startDate',
-            labelAr: 'تاريخ البداية',
-            labelEn: 'Start Date',
-            oldValue: editingPeriod.startDate,
-            newValue: effectiveStartDate
-          });
-        }
-        if ((editingPeriod.endDate || '') !== (formData.endDate || '')) {
-          metadataChanges.push({
-            field: 'endDate',
-            labelAr: 'تاريخ الانتهاء',
-            labelEn: 'End Date',
-            oldValue: editingPeriod.endDate || (isAr ? 'مستمر / غير محدد' : 'Indefinite'),
-            newValue: formData.endDate || (isAr ? 'مستمر / غير محدد' : 'Indefinite')
-          });
-        }
-        if ((editingPeriod.clientId || '') !== (formData.clientId || '')) {
-          const oldClient = clients.find((c) => c.id === editingPeriod.clientId)?.tradeNameAr || editingPeriod.clientId || (isAr ? 'عام' : 'None');
-          const newClient = selectedClient?.tradeNameAr || formData.clientId || (isAr ? 'عام' : 'None');
-          metadataChanges.push({
-            field: 'client',
-            labelAr: 'العميل المستهدف',
-            labelEn: 'Target Client',
-            oldValue: oldClient,
-            newValue: newClient
-          });
-        }
-        if (Boolean(editingPeriod.allBranches) !== Boolean(formData.allBranches) || (editingPeriod.branchId || '') !== (formData.branchId || '')) {
-          const oldBranch = editingPeriod.allBranches ? (isAr ? 'كافة الفروع' : 'All Branches') : (editingPeriod.branchName || editingPeriod.branchId);
-          const newBranch = formData.allBranches ? (isAr ? 'كافة الفروع' : 'All Branches') : (selectedClient?.branches?.find((b) => b.id === formData.branchId)?.nameAr || formData.branchId);
-          metadataChanges.push({
-            field: 'branch',
-            labelAr: 'الفروع المستهدفة',
-            labelEn: 'Target Branches',
-            oldValue: oldBranch,
-            newValue: newBranch
-          });
-        }
-        if ((editingPeriod.notes || '').trim() !== (formData.notes || '').trim()) {
-          metadataChanges.push({
-            field: 'notes',
-            labelAr: 'الملاحظات',
-            labelEn: 'Notes',
-            oldValue: editingPeriod.notes || '',
-            newValue: formData.notes || ''
-          });
-        }
-
-        // Price changes
-        const priceChanges = [];
-        const allItemKeys = new Set([
-          ...Object.keys(editingPeriod.items || {}),
-          ...Object.keys(formData.items || {})
-        ]);
-
-        allItemKeys.forEach((pId) => {
-          const oldVal = editingPeriod.items?.[pId];
-          const newVal = formData.items?.[pId];
-          const numOld = (oldVal !== undefined && oldVal !== null && oldVal !== '') ? Number(oldVal) : null;
-          const numNew = (newVal !== undefined && newVal !== null && newVal !== '') ? Number(newVal) : null;
-
-          if (numOld !== numNew) {
-            const prod = products.find((p) => p.id === pId);
-            const diffVal = (numNew ?? 0) - (numOld ?? 0);
-            let pctStr = null;
-            if (numOld && numNew !== null) {
-              const pct = ((numNew - numOld) / numOld) * 100;
-              pctStr = `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`;
-            }
-            priceChanges.push({
-              productId: pId,
-              productCode: prod?.code || pId,
-              productNameAr: prod?.nameAr || prod?.name || pId,
-              productNameEn: prod?.nameEn || prod?.name || pId,
-              oldPrice: numOld,
-              newPrice: numNew,
-              diff: Number(diffVal.toFixed(2)),
-              percentDiff: pctStr
+          const analysis = analyzeAffectedOrdersForPriceEdit(
+            allOrders,
+            editingPeriod,
+            changedProductIds,
+            clientsById
+          );
+          if (analysis.mode !== 'none') {
+            const todayStr = formatDateKey(new Date());
+            const { suggestedNewStartDate } = computeSmartRevisionDates({
+              todayStr,
+              oldStartDate: editingPeriod.startDate || '',
+              latestLockedOrderDate: analysis.latestLockedOrderDate,
             });
+            setImpactPrompt({
+              ...analysis,
+              changedProductIds,
+              removedProductIds,
+              newStartDate: suggestedNewStartDate,
+              error: '',
+            });
+            setIsSaving(false);
+            return;
           }
-        });
-
-        if (metadataChanges.length > 0 || priceChanges.length > 0) {
-          const editAudit = {
-            id: `audit_${Date.now()}_edit`,
-            timestamp: new Date().toISOString(),
-            action: 'edit',
-            actionLabelAr: 'تعديل الأسعار والبيانات',
-            actionLabelEn: 'Edited Prices & Details',
-            performedBy: currentUserName,
-            performedById: currentUserId,
-            summaryAr: `تم تحديث الفترة: تعديل أسعار (${priceChanges.length}) صنف وتحديث (${metadataChanges.length}) حقول بيانات`,
-            summaryEn: `Updated period: modified prices for (${priceChanges.length}) products and (${metadataChanges.length}) metadata fields`,
-            status: targetStatus,
-            changes: {
-              metadata: metadataChanges,
-              priceChanges
-            }
-          };
-          payload.auditTrail = [...(editingPeriod.auditTrail || []), editAudit];
-        } else {
-          payload.auditTrail = editingPeriod.auditTrail || [];
         }
       }
 
-      batch.set(periodRef, payload, { merge: true });
-      await batch.commit();
-
+      await commitOverwriteSave(targetStatus);
       onClose();
     } catch (err) {
       console.error('Error saving price list period:', err);
@@ -1966,7 +2550,7 @@ function PriceListEditorModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
       <div className="bg-white rounded-3xl max-w-5xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[95vh] animate__animated animate__fadeInUp animate__faster">
         {/* Modal Header */}
         <div className="px-6 py-4 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between shrink-0">
@@ -2256,6 +2840,7 @@ function PriceListEditorModal({
                 <Percent className="w-3.5 h-3.5 text-slate-500" />
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.5"
                   value={bulkPercentInput}
                   onChange={(e) => setBulkPercentInput(e.target.value)}
@@ -2265,7 +2850,7 @@ function PriceListEditorModal({
                 <button
                   type="button"
                   onClick={handleApplyBulkPercent}
-                  className="px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-xs cursor-pointer"
+                  className="px-2 py-0.5 bg-brand-600 hover:bg-brand-700 text-white rounded font-bold text-xs cursor-pointer"
                 >
                   {isAr ? 'تطبيق %' : 'Apply %'}
                 </button>
@@ -2392,9 +2977,10 @@ function PriceListEditorModal({
                       <td className={`py-2 px-3 text-center border-x ${isPromoExceeding ? 'bg-rose-50/50 border-rose-300' : 'bg-blue-50/30 border-blue-200'}`}>
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.01"
                           min="0"
-                          value={newPrice ?? ''}
+                          value={newPrice === 0 ? '' : (newPrice ?? '')}
                           onChange={(e) => handlePriceChange(p.id, e.target.value)}
                           placeholder="0.00"
                           className={`w-28 px-2 py-1 bg-white border rounded-lg text-center font-mono font-black text-xs focus:outline-none focus:ring-2 shadow-2xs ${
@@ -2404,7 +2990,7 @@ function PriceListEditorModal({
                           }`}
                         />
                         {isPromoExceeding && (
-                          <span className="block text-[9px] text-rose-600 font-black mt-0.5 whitespace-nowrap animate-pulse">
+                          <span className="block text-[10px] text-rose-600 font-black mt-0.5 whitespace-nowrap animate-pulse">
                             {isAr ? '⚠️ أعلى من الرسمي!' : '⚠️ Exceeds official!'}
                           </span>
                         )}
@@ -2451,29 +3037,189 @@ function PriceListEditorModal({
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
 
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => handleSaveWithStatus('draft')}
-                className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-              >
-                <FileText className="w-4 h-4 text-amber-600" />
-                <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ كمسودة' : 'Save as Draft'}</span>
-              </button>
+              {isEditingActive ? (
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => handleSaveWithStatus('active')}
+                  className="px-5 py-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer flex items-center gap-1.5"
+                >
+                  {isSaving ? (
+                    <PeacockLoader size="xxs" inline variant="white" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => handleSaveWithStatus('draft')}
+                    className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-xl text-xs font-bold transition shadow-2xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <FileText className="w-4 h-4 text-amber-600" />
+                    <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : isAr ? 'حفظ كمسودة' : 'Save as Draft'}</span>
+                  </button>
 
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => handleSaveWithStatus('active')}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer flex items-center gap-1.5"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{isSaving ? (isAr ? 'جاري الاعتماد...' : 'Activating...') : isAr ? 'اعتماد وتفعيل الفترة' : 'Activate Period'}</span>
-              </button>
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => handleSaveWithStatus('active')}
+                    className="px-5 py-2 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer flex items-center gap-1.5"
+                  >
+                    {isSaving ? (
+                      <PeacockLoader size="xxs" inline variant="white" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4" />
+                    )}
+                    <span>{isSaving ? (isAr ? 'جاري الاعتماد...' : 'Activating...') : isAr ? 'اعتماد وتفعيل الفترة' : 'Activate Period'}</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </form>
       </div>
+
+      {/* Affected Sales Orders Impact Prompt */}
+      {impactPrompt && (
+        <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            dir={isAr ? 'rtl' : 'ltr'}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden text-xs"
+          >
+            <div className={`px-5 py-3.5 border-b flex items-center gap-2.5 ${
+              impactPrompt.mode === 'has_fulfilled'
+                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}>
+              <AlertTriangle className={`w-5 h-5 shrink-0 ${
+                impactPrompt.mode === 'has_fulfilled' ? 'text-rose-600' : 'text-amber-600'
+              }`} />
+              <div>
+                <h4 className="font-black text-sm">
+                  {impactPrompt.mode === 'has_fulfilled'
+                    ? (isAr ? 'تم العثور على أوامر بيع مشحونة / مُفوترة' : 'Fulfilled / Locked Orders Detected')
+                    : (isAr ? 'تم العثور على أوامر بيع غير منفذة' : 'Unfulfilled Orders Affected')}
+                </h4>
+                <p className="text-[11px] font-semibold opacity-90">
+                  {impactPrompt.mode === 'has_fulfilled'
+                    ? (isAr
+                        ? 'لا يمكن تعديل القائمة الحالية مباشرة؛ يجب حفظ التعديل كفترة جديدة وإغلاق الفترة الحالية.'
+                        : 'Overwriting is blocked to protect locked prices. Saving as a new period is mandatory.')
+                    : (isAr
+                        ? 'اختر ما إذا كنت تريد إنشاء فترة جديدة أو تحديث القائمة وإعادة تسعير الأوامر غير المنفذة.'
+                        : 'Choose to create a new period or overwrite and reprice the affected unfulfilled orders.')}
+                </p>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {impactPrompt.fulfilledOrders?.length > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-bold">
+                    {isAr
+                      ? `${impactPrompt.fulfilledOrders.length} طلب مقفل / منفّذ`
+                      : `${impactPrompt.fulfilledOrders.length} locked order(s)`}
+                  </span>
+                )}
+                {impactPrompt.unfulfilledOrders?.length > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                    {isAr
+                      ? `${impactPrompt.unfulfilledOrders.length} طلب غير منفّذ (قيد الانتظار / التجهيز)`
+                      : `${impactPrompt.unfulfilledOrders.length} unfulfilled order(s)`}
+                  </span>
+                )}
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <div className="font-extrabold text-slate-800">
+                  {isAr ? 'تخصيص التواريخ الذكي للفترة الجديدة' : 'Smart Date Allocation for New Period'}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                      {isAr ? 'تاريخ إغلاق الفترة الحالية:' : 'Close Current Period On:'}
+                    </label>
+                    <div className="px-2.5 py-2 rounded-lg bg-slate-100 border border-slate-200 font-mono font-bold text-slate-700">
+                      {impactPrompt.newStartDate ? shiftIsoDate(impactPrompt.newStartDate, -1) : '—'}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                      {isAr ? 'تاريخ بداية الفترة الجديدة:' : 'New Period Start Date:'}
+                    </label>
+                    <input
+                      type="date"
+                      value={impactPrompt.newStartDate}
+                      onChange={(e) =>
+                        setImpactPrompt((p) => (p ? { ...p, newStartDate: e.target.value, error: '' } : null))
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 font-mono font-bold text-slate-900 focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                {impactPrompt.latestLockedOrderDate && (
+                  <p className="text-[10px] text-slate-500 font-semibold">
+                    {isAr
+                      ? `أحدث طلب منفّذ/مقفل بتاريخ: ${impactPrompt.latestLockedOrderDate}`
+                      : `Latest locked order date: ${impactPrompt.latestLockedOrderDate}`}
+                  </p>
+                )}
+              </div>
+
+              {impactPrompt.error && (
+                <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[11px]">
+                  {impactPrompt.error}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => setImpactPrompt(null)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+
+                {impactPrompt.mode === 'unfulfilled_only' && (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleConfirmOverwriteAndReprice}
+                    className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold cursor-pointer flex items-center gap-1.5"
+                  >
+                    {isSaving && <PeacockLoader size="xxs" inline variant="white" />}
+                    <span>
+                      {isAr
+                        ? `تحديث القائمة وإعادة تسعير (${impactPrompt.unfulfilledOrders.length})`
+                        : `Overwrite & Reprice (${impactPrompt.unfulfilledOrders.length})`}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={handleConfirmSaveAsNewPeriod}
+                  className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-bold cursor-pointer flex items-center gap-1.5"
+                >
+                  {isSaving && <PeacockLoader size="xxs" inline variant="white" />}
+                  <span>
+                    {isAr ? 'حفظ كفترة جديدة وإغلاق الحالية' : 'Save as New Period & Close Current'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
