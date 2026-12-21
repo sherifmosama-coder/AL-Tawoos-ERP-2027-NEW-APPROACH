@@ -620,7 +620,7 @@ export default function StockThresholdsTab({
           <table className="w-full text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-600">
               <tr>
-                <th className="py-2.5 px-3 text-start">{isAr ? 'الصنف / الكود' : 'Item / Code'}</th>
+                <th className="py-2.5 px-3 text-start">{isAr ? 'الصنف / المادة' : 'Item / Material'}</th>
                 <th className="py-2.5 px-2 text-start">{isAr ? 'الرصيد الصالح' : 'Usable Stock'}</th>
                 <th className="py-2.5 px-2 text-center">{isAr ? 'الحالة' : 'Status'}</th>
                 <th className="py-2.5 px-2 text-center">{isAr ? 'التقييم' : 'Scope'}</th>
@@ -660,16 +660,18 @@ export default function StockThresholdsTab({
                           </button>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-mono font-extrabold text-slate-900">{key}</span>
+                              <span className="text-[13px] font-extrabold text-slate-900 break-words">
+                                {isAr ? item.nameAr : item.nameEn || item.nameAr}
+                              </span>
                               {isDirty && <span className="w-1.5 h-1.5 rounded-full bg-brand-600" title={isAr ? 'تعديل غير محفوظ' : 'Unsaved'} />}
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <span className="font-mono text-[10px] font-semibold text-slate-400">{key}</span>
                               {hasMultiVars && (
-                                <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">
+                                <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-500 text-[10px] font-bold">
                                   {vars.length} {isAr ? 'تنوع' : 'vars'}
                                 </span>
                               )}
-                            </div>
-                            <div className="text-[11px] font-semibold text-slate-600 break-words">
-                              {isAr ? item.nameAr : item.nameEn || item.nameAr}
                             </div>
                           </div>
                         </div>
@@ -753,147 +755,192 @@ export default function StockThresholdsTab({
                       </td>
                     </tr>
 
-                    {/* Expanded Variation Rows */}
+                    {/* Expanded Variation Rows (Aligned Under Table Column Headers) */}
                     {isExpanded && (
-                      <tr className="bg-slate-50/60">
-                        <td colSpan={8} className="p-2.5 ps-8">
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between gap-2 pb-1">
-                              <span className="text-[11px] font-extrabold text-slate-600 inline-flex items-center gap-1">
-                                <Layers className="w-3.5 h-3.5 text-brand-600" />
-                                {isAr ? 'حدود التنوعات الفردية' : 'Per-Variation Thresholds'} ({unitLabel})
-                              </span>
-                              {canManage && (
-                                <button
-                                  type="button"
-                                  onClick={() => copyItemThresholdsToVariations(item)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[10px] font-bold cursor-pointer"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                  {isAr ? 'نسخ قيم الصنف لكل التنوعات' : 'Copy item values to all'}
-                                </button>
-                              )}
-                            </div>
+                      <>
+                        <tr className="bg-slate-50/80 border-t border-slate-200/70">
+                          <td colSpan={4} className="py-1.5 ps-9 pe-3">
+                            <span className="text-[11px] font-extrabold text-slate-600 inline-flex items-center gap-1.5">
+                              <Layers className="w-3.5 h-3.5 text-brand-600" />
+                              {isAr ? 'حدود التنوعات الفردية' : 'Per-Variation Thresholds'} ({unitLabel})
+                            </span>
+                          </td>
+                          <td colSpan={4} className="py-1.5 px-3 text-end">
+                            {canManage && (
+                              <button
+                                type="button"
+                                onClick={() => copyItemThresholdsToVariations(item)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[10px] font-bold cursor-pointer"
+                              >
+                                <Copy className="w-3 h-3" />
+                                {isAr ? 'نسخ قيم الصنف لكل التنوعات' : 'Copy item values to all'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
 
-                            {vars.map((v) => {
-                              const vRes = res.variationResults?.find((x) => x.variantCode === v.resolvedCode);
-                              const vRatio = Number(v.packagingRatio || ratio || 1);
-                              const vDraft = draft.variations?.[v.resolvedCode] || { watch: null, reorder: null, critical: null };
-                              return (
-                                <div
-                                  key={v.resolvedCode}
-                                  className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5"
-                                >
-                                  <div className="min-w-[180px]">
-                                    <span className="font-mono font-extrabold text-slate-800">{v.resolvedCode}</span>
-                                    {v.supplierName && (
-                                      <span className="ms-2 text-[10px] font-semibold text-slate-500">{v.supplierName}</span>
-                                    )}
-                                  </div>
-                                  <div className="font-mono text-[11px] font-bold text-slate-700 min-w-[90px]">
-                                    {formatQuantity(vRes?.usableQty || 0, allowFrac)} {item.smallUnit}
-                                  </div>
-                                  <SeverityBadge severity={vRes?.severity || 'healthy'} isAr={isAr} />
-                                  <div className="flex items-center gap-2">
-                                    <ThresholdInput
-                                      tone="sky"
-                                      disabled={!canManage}
-                                      ariaLabel={`${v.resolvedCode} Watch`}
-                                      value={toDisplayThreshold(vDraft.watch, vRatio, useLargeUnit, allowFrac)}
-                                      onChange={(val) => updateVariationThreshold(item, v, 'watch', val)}
-                                    />
-                                    <ThresholdInput
-                                      tone="amber"
-                                      disabled={!canManage}
-                                      ariaLabel={`${v.resolvedCode} Reorder`}
-                                      value={toDisplayThreshold(vDraft.reorder, vRatio, useLargeUnit, allowFrac)}
-                                      onChange={(val) => updateVariationThreshold(item, v, 'reorder', val)}
-                                    />
-                                    <ThresholdInput
-                                      tone="rose"
-                                      disabled={!canManage}
-                                      ariaLabel={`${v.resolvedCode} Critical`}
-                                      value={toDisplayThreshold(vDraft.critical, vRatio, useLargeUnit, allowFrac)}
-                                      onChange={(val) => updateVariationThreshold(item, v, 'critical', val)}
-                                    />
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </td>
-                      </tr>
+                        {vars.map((v) => {
+                          const vRes = res.variationResults?.find((x) => x.variantCode === v.resolvedCode);
+                          const vRatio = Number(v.packagingRatio || ratio || 1);
+                          const vDraft = draft.variations?.[v.resolvedCode] || { watch: null, reorder: null, critical: null };
+                          const vPrimaryName =
+                            v.supplierName ||
+                            v.specs ||
+                            (v.name && v.name !== v.resolvedCode ? v.name : '') ||
+                            (isAr ? item.nameAr : item.nameEn || item.nameAr);
+                          return (
+                            <tr key={v.resolvedCode} className="bg-slate-50/50 hover:bg-slate-100/50 transition">
+                              <td className="py-1.5 ps-9 pe-3 border-s-2 border-brand-200">
+                                <div className="text-xs font-extrabold text-slate-800 break-words">{vPrimaryName}</div>
+                                <div className="font-mono text-[10px] font-semibold text-slate-400 mt-0.5">{v.resolvedCode}</div>
+                              </td>
+
+                              <td className="py-1.5 px-2 whitespace-nowrap">
+                                <span className="font-mono text-[11px] font-bold text-slate-700">
+                                  {formatQuantity(vRes?.usableQty || 0, allowFrac)}{' '}
+                                  <span className="text-[10px] font-semibold text-slate-500">{item.smallUnit}</span>
+                                </span>
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                <SeverityBadge severity={vRes?.severity || 'healthy'} isAr={isAr} />
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                <span className="text-[10px] font-semibold text-slate-400">
+                                  {draft.evalMode === 'per_variation' ? (isAr ? 'مفعّل' : 'Active') : (isAr ? 'مجمّع' : 'Pooled')}
+                                </span>
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                <ThresholdInput
+                                  tone="sky"
+                                  disabled={!canManage}
+                                  ariaLabel={`${v.resolvedCode} Watch`}
+                                  value={toDisplayThreshold(vDraft.watch, vRatio, useLargeUnit, allowFrac)}
+                                  onChange={(val) => updateVariationThreshold(item, v, 'watch', val)}
+                                />
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                <ThresholdInput
+                                  tone="amber"
+                                  disabled={!canManage}
+                                  ariaLabel={`${v.resolvedCode} Reorder`}
+                                  value={toDisplayThreshold(vDraft.reorder, vRatio, useLargeUnit, allowFrac)}
+                                  onChange={(val) => updateVariationThreshold(item, v, 'reorder', val)}
+                                />
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                <ThresholdInput
+                                  tone="rose"
+                                  disabled={!canManage}
+                                  ariaLabel={`${v.resolvedCode} Critical`}
+                                  value={toDisplayThreshold(vDraft.critical, vRatio, useLargeUnit, allowFrac)}
+                                  onChange={(val) => updateVariationThreshold(item, v, 'critical', val)}
+                                />
+                              </td>
+
+                              <td className="py-1.5 px-3" />
+                            </tr>
+                          );
+                        })}
+                      </>
                     )}
 
-                    {/* Expanded Per-Warehouse Overrides Panel (Replenishment Transfer Flow) */}
+                    {/* Expanded Per-Warehouse Overrides Rows (Aligned Under Table Column Headers) */}
                     {isWhExpanded && (
-                      <tr className="bg-indigo-50/40">
-                        <td colSpan={8} className="p-2.5 ps-8">
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between gap-2 pb-1">
-                              <span className="text-[11px] font-extrabold text-indigo-900 inline-flex items-center gap-1">
-                                <Warehouse className="w-3.5 h-3.5 text-indigo-600" />
-                                {isAr
-                                  ? 'حدود مخازن محددة (تنبيه تحويل داخلي منفصل عن الشراء)'
-                                  : 'Warehouse-Specific Thresholds (triggers internal transfer replenishment)'}
-                              </span>
-                            </div>
-                            {usableWarehouses.map((w) => {
-                              const whId = w.id || w.code;
-                              const whDraft = draft.warehouseThresholds?.[whId] || { watch: null, reorder: null, critical: null };
-                              const whAlert = res.warehouseAlerts?.find((a) => a.warehouseId === whId || a.warehouseCode === w.code);
-                              const whQty = res.itemByWarehouse?.[whId] ?? res.itemByWarehouse?.[w.code] ?? 0;
+                      <>
+                        <tr className="bg-indigo-50/70 border-t border-indigo-200/70">
+                          <td colSpan={8} className="py-1.5 ps-9 pe-3">
+                            <span className="text-[11px] font-extrabold text-indigo-900 inline-flex items-center gap-1.5">
+                              <Warehouse className="w-3.5 h-3.5 text-indigo-600" />
+                              {isAr
+                                ? 'حدود مخازن محددة (تنبيه تحويل داخلي منفصل عن الشراء)'
+                                : 'Warehouse-Specific Thresholds (triggers internal transfer replenishment)'}
+                            </span>
+                          </td>
+                        </tr>
+                        {usableWarehouses.map((w) => {
+                          const whId = w.id || w.code;
+                          const whDraft = draft.warehouseThresholds?.[whId] || { watch: null, reorder: null, critical: null };
+                          const whAlert = res.warehouseAlerts?.find((a) => a.warehouseId === whId || a.warehouseCode === w.code);
+                          const whQty = res.itemByWarehouse?.[whId] ?? res.itemByWarehouse?.[w.code] ?? 0;
 
-                              return (
-                                <div
-                                  key={whId}
-                                  className="flex flex-wrap items-center justify-between gap-2 bg-white border border-indigo-100 rounded-xl px-3 py-1.5"
-                                >
-                                  <div className="min-w-[200px]">
-                                    <span className="font-mono font-bold text-indigo-700 me-1.5">{w.code}</span>
-                                    <span className="font-semibold text-slate-800">{isAr ? w.nameAr : w.nameEn || w.nameAr}</span>
-                                  </div>
-                                  <div className="font-mono text-[11px] font-bold text-slate-700 min-w-[90px]">
-                                    {formatQuantity(whQty, allowFrac)} {item.smallUnit}
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <ThresholdInput
-                                      tone="sky"
-                                      disabled={!canManage}
-                                      ariaLabel={`${key} ${w.code} Watch`}
-                                      value={toDisplayThreshold(whDraft.watch, ratio, useLargeUnit, allowFrac)}
-                                      onChange={(val) => updateWarehouseThreshold(item, whId, 'watch', val)}
-                                    />
-                                    <ThresholdInput
-                                      tone="amber"
-                                      disabled={!canManage}
-                                      ariaLabel={`${key} ${w.code} Reorder`}
-                                      value={toDisplayThreshold(whDraft.reorder, ratio, useLargeUnit, allowFrac)}
-                                      onChange={(val) => updateWarehouseThreshold(item, whId, 'reorder', val)}
-                                    />
-                                    <ThresholdInput
-                                      tone="rose"
-                                      disabled={!canManage}
-                                      ariaLabel={`${key} ${w.code} Critical`}
-                                      value={toDisplayThreshold(whDraft.critical, ratio, useLargeUnit, allowFrac)}
-                                      onChange={(val) => updateWarehouseThreshold(item, whId, 'critical', val)}
-                                    />
-                                  </div>
-                                  {whAlert && (
-                                    <a
-                                      href={`#transfers?module=materials&prefillDestWh=${encodeURIComponent(whId)}&prefillItem=${encodeURIComponent(key)}&prefillQty=${encodeURIComponent(String(whAlert.suggestedTransferQty || 0))}`}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600 text-white text-[10px] font-bold hover:bg-indigo-700"
-                                    >
-                                      <ArrowLeftRight className="w-3 h-3" />
-                                      {isAr ? `تحويل (${whAlert.suggestedTransferQty})` : `Transfer (${whAlert.suggestedTransferQty})`}
-                                    </a>
-                                  )}
+                          return (
+                            <tr key={whId} className="bg-indigo-50/30 hover:bg-indigo-50/60 transition">
+                              <td className="py-1.5 ps-9 pe-3 border-s-2 border-indigo-300">
+                                <div className="text-xs font-extrabold text-slate-800 break-words">
+                                  {isAr ? w.nameAr : w.nameEn || w.nameAr}
                                 </div>
-                              );
-                            })}
-                          </div>
-                        </td>
-                      </tr>
+                                <div className="font-mono text-[10px] font-semibold text-indigo-400 mt-0.5">{w.code}</div>
+                              </td>
+
+                              <td className="py-1.5 px-2 whitespace-nowrap">
+                                <span className="font-mono text-[11px] font-bold text-slate-700">
+                                  {formatQuantity(whQty, allowFrac)}{' '}
+                                  <span className="text-[10px] font-semibold text-slate-500">{item.smallUnit}</span>
+                                </span>
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                {whAlert ? (
+                                  <SeverityBadge severity={whAlert.severity} isAr={isAr} />
+                                ) : (
+                                  <span className="text-[10px] font-semibold text-slate-400">—</span>
+                                )}
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                <span className="text-[10px] font-bold text-indigo-600">{isAr ? 'مخزن' : 'WH'}</span>
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                <ThresholdInput
+                                  tone="sky"
+                                  disabled={!canManage}
+                                  ariaLabel={`${key} ${w.code} Watch`}
+                                  value={toDisplayThreshold(whDraft.watch, ratio, useLargeUnit, allowFrac)}
+                                  onChange={(val) => updateWarehouseThreshold(item, whId, 'watch', val)}
+                                />
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                <ThresholdInput
+                                  tone="amber"
+                                  disabled={!canManage}
+                                  ariaLabel={`${key} ${w.code} Reorder`}
+                                  value={toDisplayThreshold(whDraft.reorder, ratio, useLargeUnit, allowFrac)}
+                                  onChange={(val) => updateWarehouseThreshold(item, whId, 'reorder', val)}
+                                />
+                              </td>
+
+                              <td className="py-1.5 px-2 text-center">
+                                <ThresholdInput
+                                  tone="rose"
+                                  disabled={!canManage}
+                                  ariaLabel={`${key} ${w.code} Critical`}
+                                  value={toDisplayThreshold(whDraft.critical, ratio, useLargeUnit, allowFrac)}
+                                  onChange={(val) => updateWarehouseThreshold(item, whId, 'critical', val)}
+                                />
+                              </td>
+
+                              <td className="py-1.5 px-3 text-center">
+                                {whAlert && (
+                                  <a
+                                    href={`#transfers?module=materials&prefillDestWh=${encodeURIComponent(whId)}&prefillItem=${encodeURIComponent(key)}&prefillQty=${encodeURIComponent(String(whAlert.suggestedTransferQty || 0))}`}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600 text-white text-[10px] font-bold hover:bg-indigo-700 whitespace-nowrap"
+                                  >
+                                    <ArrowLeftRight className="w-3 h-3" />
+                                    {isAr ? `تحويل (${whAlert.suggestedTransferQty})` : `Transfer (${whAlert.suggestedTransferQty})`}
+                                  </a>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </>
                     )}
                   </React.Fragment>
                 );
