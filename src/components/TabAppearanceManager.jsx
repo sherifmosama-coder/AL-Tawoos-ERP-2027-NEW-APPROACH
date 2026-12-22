@@ -497,37 +497,83 @@ export default function TabAppearanceManager({
                   </span>
 
                   <div className="space-y-2">
-                    {/* 1. Header Banner Preview */}
-                    <div
-                      className="p-2.5 rounded-xl border transition-all"
-                      style={getAtmosphericWatercolorBannerStyle(color)}
-                    >
-                      <div className="flex items-center gap-2">
+                    {/* 1. Header Banner Preview (matches TabPageHeaderBanner S-curve ribbon style) */}
+                    {(() => {
+                      const darkR = Math.round(r * 0.56);
+                      const darkG = Math.round(g * 0.56);
+                      const darkB = Math.round(b * 0.56);
+                      const lightR = Math.min(255, Math.round(r + (255 - r) * 0.22));
+                      const lightG = Math.min(255, Math.round(g + (255 - g) * 0.22));
+                      const lightB = Math.min(255, Math.round(b + (255 - b) * 0.22));
+                      const darkerFold = `rgb(${darkR}, ${darkG}, ${darkB})`;
+                      const lighterTone = `rgb(${lightR}, ${lightG}, ${lightB})`;
+                      const previewKey = tab.id || tab.tabId || 'prev';
+                      return (
                         <div
-                          className="p-1.5 rounded-lg border shadow-2xs"
+                          className="relative p-2.5 rounded-xl border bg-white overflow-hidden transition-all"
                           style={{
-                            backgroundColor: `rgba(${r}, ${g}, ${b}, 0.16)`,
-                            borderColor: `rgba(${r}, ${g}, ${b}, 0.3)`,
-                            color: color
+                            borderColor: `rgba(${r}, ${g}, ${b}, 0.26)`,
+                            boxShadow: '0 6px 16px -8px rgba(15, 23, 42, 0.22)'
                           }}
                         >
-                          <Icon className="h-4 w-4" />
+                          <svg
+                            aria-hidden="true"
+                            viewBox="0 0 1200 120"
+                            preserveAspectRatio="none"
+                            className={`absolute inset-0 w-full h-full pointer-events-none select-none ${isAr ? 'scale-x-[-1]' : ''}`}
+                          >
+                            <defs>
+                              <linearGradient id={`prevHdrColor-${previewKey}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stopColor={darkerFold} />
+                                <stop offset="55%" stopColor={color} />
+                                <stop offset="100%" stopColor={lighterTone} />
+                              </linearGradient>
+                              <filter id={`prevHdrShadow-${previewKey}`} x="-12%" y="-25%" width="124%" height="155%">
+                                <feDropShadow dx="-5" dy="4" stdDeviation="6" floodColor="#0f172a" floodOpacity="0.18" />
+                              </filter>
+                            </defs>
+                            <path
+                              d="M405,0 C460,26 502,42 542,72 C568,91 592,106 615,120 L1200,120 L1200,0 Z"
+                              fill={`url(#prevHdrColor-${previewKey})`}
+                            />
+                            <path
+                              d="M305,0 C352,28 408,44 456,56 C504,68 542,88 574,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
+                              fill="#ffffff"
+                              filter={`url(#prevHdrShadow-${previewKey})`}
+                            />
+                          </svg>
+                          <img
+                            src="/favicon-inverted.svg"
+                            alt=""
+                            aria-hidden="true"
+                            className={`absolute top-1/2 -translate-y-1/2 w-14 h-14 object-contain pointer-events-none select-none opacity-[0.22] ${
+                              isAr ? 'left-[24%]' : 'right-[24%]'
+                            }`}
+                          />
+                          <div className="relative z-10 flex items-center gap-2">
+                            <div
+                              className="p-1.5 rounded-lg border shrink-0"
+                              style={{
+                                background: `linear-gradient(135deg, rgba(${r}, ${g}, ${b}, 0.16) 0%, rgba(${r}, ${g}, ${b}, 0.06) 100%)`,
+                                borderColor: `rgba(${r}, ${g}, ${b}, 0.3)`,
+                                color: color
+                              }}
+                            >
+                              <Icon className="h-4 w-4" />
+                            </div>
+                            <span
+                              className="text-xs font-black truncate max-w-[44%]"
+                              style={{ color: darkerFold }}
+                            >
+                              {isAr ? tab.labelAr : tab.labelEn}
+                            </span>
+                            <span className="ms-auto text-[9.5px] font-bold px-2 py-0.5 rounded-md border border-white/60 bg-white/95 text-slate-700 shadow-2xs shrink-0">
+                              {isAr ? 'بنر الرأس' : 'Header Banner'}
+                            </span>
+                          </div>
                         </div>
-                        <span className="text-xs font-black text-slate-900 truncate">
-                          {isAr ? tab.labelAr : tab.labelEn}
-                        </span>
-                        <span
-                          className="ms-auto text-[10px] font-bold px-1.5 py-0.5 rounded border"
-                          style={{
-                            backgroundColor: `rgba(${r}, ${g}, ${b}, 0.08)`,
-                            borderColor: `rgba(${r}, ${g}, ${b}, 0.2)`,
-                            color: color
-                          }}
-                        >
-                          {isAr ? 'بنر مائي' : 'Atmospheric Glow'}
-                        </span>
-                      </div>
-                    </div>
+                      );
+                    })()}
 
                     {/* 2. Sidebar Tab Preview (Active & Inactive) */}
                     <div className="flex items-center gap-2">

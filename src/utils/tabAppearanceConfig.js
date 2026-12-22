@@ -1975,16 +1975,17 @@ export function hexToRgba(hex, alpha = 1) {
 export function getAtmosphericWatercolorBannerStyle(hexColor) {
   const color = hexColor || '#059669';
   const { r, g, b } = hexToRgb(color);
+  const darkR = Math.round(r * 0.72);
+  const darkG = Math.round(g * 0.72);
+  const darkB = Math.round(b * 0.72);
+  const lightR = Math.min(255, Math.round(r + (255 - r) * 0.2));
+  const lightG = Math.min(255, Math.round(g + (255 - g) * 0.2));
+  const lightB = Math.min(255, Math.round(b + (255 - b) * 0.2));
 
   return {
-    background: `
-      radial-gradient(ellipse 70% 80% at 10% 20%, rgba(${r}, ${g}, ${b}, 0.14) 0%, transparent 60%),
-      radial-gradient(ellipse 60% 70% at 90% 85%, rgba(${r}, ${g}, ${b}, 0.10) 0%, transparent 65%),
-      radial-gradient(circle at 50% 50%, rgba(${r}, ${g}, ${b}, 0.04) 0%, transparent 80%),
-      linear-gradient(135deg, rgba(${r}, ${g}, ${b}, 0.05) 0%, #ffffff 50%, rgba(${r}, ${g}, ${b}, 0.06) 100%)
-    `,
-    borderColor: `rgba(${r}, ${g}, ${b}, 0.22)`,
-    boxShadow: `0 4px 20px -3px rgba(${r}, ${g}, ${b}, 0.08), 0 1px 3px 0 rgba(${r}, ${g}, ${b}, 0.04)`
+    background: `linear-gradient(100deg, rgb(${darkR}, ${darkG}, ${darkB}) 0%, ${color} 52%, rgb(${lightR}, ${lightG}, ${lightB}) 100%)`,
+    borderColor: `rgba(${darkR}, ${darkG}, ${darkB}, 0.28)`,
+    boxShadow: `0 10px 24px -10px rgba(15, 23, 42, 0.30), 0 3px 8px -3px rgba(${darkR}, ${darkG}, ${darkB}, 0.24)`
   };
 }
 
