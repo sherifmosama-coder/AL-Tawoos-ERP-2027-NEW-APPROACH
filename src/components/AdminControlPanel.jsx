@@ -1995,25 +1995,11 @@ export default function AdminControlPanel({ currentUser = {}, initialSubTab = nu
           text={isAr ? 'جاري معالجة وحفظ البيانات المستوردة...' : 'Processing and Saving Import Batch...'}
         />
       )}
-      {isSavingPerms && (
-        <PeacockLoader
-          fullScreen
-          size="xl"
-          text={isAr ? 'جاري حفظ وتحديث مصفوفة الصلاحيات سحابياً...' : 'Saving Permissions Matrix to Cloud...'}
-        />
-      )}
       {isSavingUser && (
         <PeacockLoader
           fullScreen
           size="lg"
           text={isAr ? 'جاري حفظ بيانات المستخدم...' : 'Saving User Profile...'}
-        />
-      )}
-      {isSavingWarehouse && (
-        <PeacockLoader
-          fullScreen
-          size="lg"
-          text={isAr ? 'جاري حفظ وتحديث بيانات المستودع...' : 'Saving Warehouse Information...'}
         />
       )}
 

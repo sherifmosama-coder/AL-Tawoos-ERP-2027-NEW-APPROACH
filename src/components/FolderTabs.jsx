@@ -36,10 +36,10 @@ export default function FolderTabs({
         const stateCls = isActive
           ? isSmall
             ? "bg-white text-blue-700 border border-b-0 border-slate-200 px-4 py-2 -mb-px z-20 shadow-[0_-2px_8px_rgba(15,23,42,0.04)] after:content-[''] after:absolute after:-bottom-[1px] after:inset-x-0 after:h-[2px] after:bg-white"
-            : "bg-white text-blue-700 border border-b-0 border-slate-200 px-5 py-3 -mb-px z-20 shadow-[0_-2px_10px_rgba(15,23,42,0.04)] after:content-[''] after:absolute after:-bottom-[1px] after:inset-x-0 after:h-[2px] after:bg-white"
+            : "bg-white text-blue-700 border border-b-0 border-slate-300/90 px-5 py-3 -mb-px z-20 shadow-[0_-2px_10px_rgba(15,23,42,0.06)] after:content-[''] after:absolute after:-bottom-[1px] after:inset-x-0 after:h-[2px] after:bg-white"
           : isSmall
           ? 'bg-slate-100 hover:bg-slate-200/80 text-slate-500 hover:text-slate-700 border border-b-0 border-slate-200/90 px-3.5 py-1.5 translate-y-[1px] z-0'
-          : 'bg-slate-200/75 hover:bg-slate-200 text-slate-500 hover:text-slate-700 border border-b-0 border-slate-300/70 px-4 py-2.5 translate-y-[1px] z-0';
+          : 'bg-slate-300/65 hover:bg-slate-300/90 text-slate-600 hover:text-slate-900 border border-b-0 border-slate-400/40 px-4 py-2.5 translate-y-[1px] z-0';
 
         const countCls = isActive
           ? 'px-2 py-0.5 rounded-full text-[10px] font-mono bg-blue-50 text-blue-700 border border-blue-200'

@@ -1278,7 +1278,7 @@ export default function App() {
     >
       <div 
         style={{ fontFamily: "'Cairo', sans-serif" }} 
-        className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans"
+        className="min-h-screen bg-slate-100 text-slate-800 flex flex-col font-sans"
       >
         {/* 1. Global Navigation Bar */}
         <TopNavbar
@@ -1879,8 +1879,8 @@ export default function App() {
         )}
 
         {/* Viewport */}
-        <main className="flex-1 p-2.5 sm:p-4 md:p-8 overflow-x-clip min-w-0">
-          <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-3 sm:p-5 md:p-6 min-h-[500px] flex flex-col justify-start relative overflow-hidden">
+        <main className="flex-1 p-0 overflow-x-clip min-w-0">
+          <div className="bg-[#d0dbda] rounded-none border-0 p-2 sm:p-3 md:p-3.5 min-h-[calc(100vh-4rem)] flex flex-col justify-start relative overflow-hidden">
             {isBooting ? (
               <div className="relative flex-1 min-h-[460px] flex flex-col">
                 <ErpWorkspaceContentSkeleton />
