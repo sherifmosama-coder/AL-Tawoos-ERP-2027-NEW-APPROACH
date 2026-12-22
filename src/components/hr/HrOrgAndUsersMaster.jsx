@@ -11,6 +11,8 @@ import {
   X,
   Network,
   Layers,
+  Copy,
+  ClipboardPaste,
 } from 'lucide-react';
 import { db } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
@@ -41,6 +43,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isMatrixOpen, setIsMatrixOpen] = useState(false);
   const [isChartOpen, setIsChartOpen] = useState(false);
+  const [copiedManagers, setCopiedManagers] = useState(null); // { sourceEmpId, sourceName, managerIds: string[] }
 
   useEffect(() => {
     const unsubEmp = onSnapshot(collection(db, 'employees'), (snap) => {
@@ -153,6 +156,25 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
     );
   };
 
+  const handleCopyManagers = (emp) => {
+    const ids = getEmployeeManagerIds(emp);
+    if (ids.length === 0) return;
+    const sourceName = isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr;
+    setCopiedManagers({ sourceEmpId: emp.id, sourceName, managerIds: ids });
+    toast.info(
+      isAr
+        ? `تم نسخ ${ids.length} مدير من ${sourceName}`
+        : `Copied ${ids.length} manager(s) from ${sourceName}`
+    );
+  };
+
+  const handlePasteManagers = (emp) => {
+    if (!copiedManagers?.managerIds?.length) return;
+    const filtered = copiedManagers.managerIds.filter((id) => id && id !== emp.id);
+    if (filtered.length === 0) return;
+    persistManagerIds(emp.id, filtered);
+  };
+
   const activeFilterCount = (searchTerm.trim() ? 1 : 0) + (deptFilter !== 'all' ? 1 : 0);
 
   return (
@@ -192,6 +214,24 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {canManageHierarchy && subTab === 'org_chart' && copiedManagers && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-bold">
+                  <Copy className="w-3 h-3 text-indigo-600" />
+                  <span>
+                    {isAr
+                      ? `منسوخ (${copiedManagers.managerIds.length}) من ${copiedManagers.sourceName}`
+                      : `Copied (${copiedManagers.managerIds.length}) from ${copiedManagers.sourceName}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCopiedManagers(null)}
+                    className="ms-0.5 text-indigo-400 hover:text-rose-600 cursor-pointer"
+                    title={isAr ? 'مسح' : 'Clear'}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
               <FilterToggleButton
                 size="sm"
                 isOpen={isFiltersOpen}
@@ -344,14 +384,42 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                             )}
 
                             {canManageHierarchy && availableOptions.length > 0 && (
-                              <div className="w-48">
+                              <div className="w-52">
                                 <SearchableSelect
                                   value=""
                                   onChange={(val) => handleAddManager(emp, val)}
                                   options={availableOptions}
                                   placeholder={isAr ? '+ إضافة مدير...' : '+ Add manager...'}
                                   isAr={isAr}
+                                  allowWrap={true}
                                 />
+                              </div>
+                            )}
+
+                            {canManageHierarchy && (
+                              <div className="inline-flex items-center gap-1 ms-auto">
+                                {assignedIds.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyManagers(emp)}
+                                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 hover:text-brand-700 cursor-pointer transition"
+                                    title={isAr ? 'نسخ المديرين' : 'Copy managers'}
+                                    aria-label={isAr ? 'نسخ المديرين' : 'Copy managers'}
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {copiedManagers && copiedManagers.sourceEmpId !== emp.id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePasteManagers(emp)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-extrabold cursor-pointer transition"
+                                    title={isAr ? `لصق (${copiedManagers.managerIds.length}) مدير` : `Paste ${copiedManagers.managerIds.length} manager(s)`}
+                                  >
+                                    <ClipboardPaste className="w-3 h-3" />
+                                    <span>{isAr ? 'لصق' : 'Paste'}</span>
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>

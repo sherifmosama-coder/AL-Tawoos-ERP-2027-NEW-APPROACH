@@ -106,9 +106,9 @@ export default function SearchableSelect({
 
     const openUpward = spaceBelow < popoverEstimatedHeight && spaceAbove > spaceBelow;
 
-    const minWidth = 220;
+    const minWidth = allowWrap ? 320 : 260;
     const desiredWidth = Math.max(rect.width, minWidth);
-    const maxWidth = Math.min(desiredWidth, Math.max(window.innerWidth - 20, 240));
+    const maxWidth = Math.min(desiredWidth, Math.max(window.innerWidth - 20, 260));
 
     let left = isAr ? rect.right - maxWidth : rect.left;
     if (left + maxWidth > window.innerWidth - 10) {
@@ -359,7 +359,7 @@ export default function SearchableSelect({
                             : 'hover:bg-slate-100 text-slate-800 cursor-pointer'
                         }`}
                       >
-                        <div className="truncate flex-1 text-start flex items-center gap-2 min-w-0">
+                        <div className={allowWrap ? 'flex-1 text-start flex items-start gap-2 min-w-0' : 'truncate flex-1 text-start flex items-center gap-2 min-w-0'}>
                           {(() => {
                             const iconEl = renderOptionIcon(opt.icon, 'w-3.5 h-3.5 shrink-0');
                             if (!iconEl) return null;
@@ -380,12 +380,27 @@ export default function SearchableSelect({
                               </span>
                             );
                           })()}
-                          {opt.sublabel && (
-                            <span className="font-mono text-[11px] text-slate-500 font-semibold shrink-0">
-                              [{opt.sublabel}]
-                            </span>
+                          {allowWrap ? (
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="font-bold text-slate-900 whitespace-normal break-words leading-snug">
+                                {opt.label}
+                              </div>
+                              {opt.sublabel && (
+                                <div className="text-[10px] text-slate-500 font-semibold whitespace-normal break-words leading-snug">
+                                  {opt.sublabel}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <>
+                              {opt.sublabel && (
+                                <span className="font-mono text-[11px] text-slate-500 font-semibold shrink-0">
+                                  [{opt.sublabel}]
+                                </span>
+                              )}
+                              <span className="truncate">{opt.label}</span>
+                            </>
                           )}
-                          <span className="truncate">{opt.label}</span>
                           {(opt.badgeText || opt.isLinked) && (
                             <span
                               className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ms-auto ${
