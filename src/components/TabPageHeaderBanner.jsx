@@ -42,13 +42,13 @@ export default function TabPageHeaderBanner({
 
   return (
     <div
-      className="relative w-full rounded-xl border bg-white px-4 sm:px-6 py-3.5 sm:py-4 mb-3.5 transition-all duration-300 overflow-hidden"
+      className="relative w-full rounded-xl border bg-white px-4 sm:px-6 py-3.5 sm:py-4 mb-3.5 overflow-hidden"
       style={{
         borderColor: `rgba(${r}, ${g}, ${b}, 0.24)`,
         boxShadow: `0 10px 24px -10px rgba(15, 23, 42, 0.26), 0 3px 8px -3px rgba(15, 23, 42, 0.12)`
       }}
     >
-      {/* Tactile layered white S-curve ribbon transitioning into the colored gradient (mirrors in RTL/LTR) */}
+      {/* Tactile layered white S-curve ribbon transitioning into the colored gradient (GPU-friendly vector shadow, no blur filter) */}
       <svg
         aria-hidden="true"
         viewBox="0 0 1200 120"
@@ -61,28 +61,35 @@ export default function TabPageHeaderBanner({
             <stop offset="55%" stopColor={tabColor} />
             <stop offset="100%" stopColor={lighterColor} />
           </linearGradient>
-          <filter id={`hdrRibbonShadow-${activeTab}`} x="-12%" y="-25%" width="124%" height="155%">
-            <feDropShadow
-              dx="-5"
-              dy="4"
-              stdDeviation="6"
-              floodColor="#0f172a"
-              floodOpacity="0.18"
-            />
-          </filter>
         </defs>
 
-        {/* Solid colored gradient wing on the trailing side (wider with bold steep slope) */}
+        {/* Solid colored gradient wing on the trailing side */}
         <path
           d="M405,0 C460,26 502,42 542,72 C568,91 592,106 615,120 L1200,120 L1200,0 Z"
           fill={`url(#hdrColorFill-${activeTab})`}
         />
 
-        {/* Elevated white S-curve ribbon casting a soft shadow onto the white start side */}
+        {/* Fast layered vector shadow beneath the white S-curve ribbon (replaces expensive feDropShadow blur) */}
+        <path
+          d="M276,0 C324,32 384,50 434,63 C484,76 524,95 556,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
+          fill="#0f172a"
+          fillOpacity="0.035"
+        />
+        <path
+          d="M289,0 C336,30 395,47 444,60 C493,72 532,91 564,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
+          fill="#0f172a"
+          fillOpacity="0.055"
+        />
+        <path
+          d="M298,0 C345,29 402,45 450,58 C499,70 537,89 569,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
+          fill="#0f172a"
+          fillOpacity="0.075"
+        />
+
+        {/* Elevated white S-curve ribbon */}
         <path
           d="M305,0 C352,28 408,44 456,56 C504,68 542,88 574,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
           fill="#ffffff"
-          filter={`url(#hdrRibbonShadow-${activeTab})`}
         />
       </svg>
 
@@ -94,9 +101,6 @@ export default function TabPageHeaderBanner({
         className={`absolute top-1/2 -translate-y-1/2 w-28 sm:w-36 h-28 sm:h-36 object-contain pointer-events-none select-none opacity-[0.20] ${
           isAr ? 'left-[22%] sm:left-[28%]' : 'right-[22%] sm:right-[28%]'
         }`}
-        style={{
-          filter: 'drop-shadow(0 2px 8px rgba(0, 0, 0, 0.14))'
-        }}
       />
 
       <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
