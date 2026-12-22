@@ -1773,10 +1773,10 @@ export default function PartnerStatementsMaster({ currentUser }) {
                             {tx.typeLabel}
                           </span>
                         </td>
-                        <td className="py-2.5 px-2.5 font-mono text-slate-700 whitespace-nowrap">
-                          <div className="font-bold text-slate-900 text-[11px]">{tx.docNo}</div>
+                        <td className="py-2.5 px-2.5 font-mono text-slate-500 whitespace-nowrap">
+                          <div className="font-medium text-slate-500 text-[10px]">{tx.docNo}</div>
                           {tx.reference && tx.reference !== '—' && tx.reference !== tx.docNo && (
-                            <div className="text-[10px] text-slate-400">{tx.reference}</div>
+                            <div className="text-[9.5px] text-slate-400">{tx.reference}</div>
                           )}
                         </td>
                         <td className={`py-2.5 px-2.5 text-slate-800 break-words ${isRev ? 'line-through text-slate-400' : ''}`}>
