@@ -515,6 +515,8 @@ export default function TopNavbar({
         const modApp = moduleAppearance[mod.id] || defApp;
         return {
           ...mod,
+          labelAr: modApp.labelAr || mod.labelAr,
+          labelEn: modApp.labelEn || mod.labelEn,
           color: modApp.color || defApp.color,
           iconName: modApp.iconName || defApp.iconName,
           icon: modApp.iconName ? getIconComponent(modApp.iconName) : mod.icon,
