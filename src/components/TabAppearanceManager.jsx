@@ -510,7 +510,7 @@ export default function TabAppearanceManager({
                       const previewKey = tab.id || tab.tabId || 'prev';
                       return (
                         <div
-                          className="relative p-2.5 rounded-xl border bg-white overflow-hidden transition-all"
+                          className="relative p-2.5 rounded-xl border bg-white overflow-hidden"
                           style={{
                             borderColor: `rgba(${r}, ${g}, ${b}, 0.26)`,
                             boxShadow: '0 6px 16px -8px rgba(15, 23, 42, 0.22)'
@@ -528,18 +528,24 @@ export default function TabAppearanceManager({
                                 <stop offset="55%" stopColor={color} />
                                 <stop offset="100%" stopColor={lighterTone} />
                               </linearGradient>
-                              <filter id={`prevHdrShadow-${previewKey}`} x="-12%" y="-25%" width="124%" height="155%">
-                                <feDropShadow dx="-5" dy="4" stdDeviation="6" floodColor="#0f172a" floodOpacity="0.18" />
-                              </filter>
                             </defs>
                             <path
                               d="M405,0 C460,26 502,42 542,72 C568,91 592,106 615,120 L1200,120 L1200,0 Z"
                               fill={`url(#prevHdrColor-${previewKey})`}
                             />
                             <path
+                              d="M282,0 C330,31 389,48 438,61 C488,74 528,93 560,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
+                              fill="#0f172a"
+                              fillOpacity="0.06"
+                            />
+                            <path
+                              d="M296,0 C343,29 400,45 449,58 C498,70 536,89 568,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
+                              fill="#0f172a"
+                              fillOpacity="0.08"
+                            />
+                            <path
                               d="M305,0 C352,28 408,44 456,56 C504,68 542,88 574,120 L620,120 C596,88 558,60 508,38 C468,21 436,12 410,0 Z"
                               fill="#ffffff"
-                              filter={`url(#prevHdrShadow-${previewKey})`}
                             />
                           </svg>
                           <img
