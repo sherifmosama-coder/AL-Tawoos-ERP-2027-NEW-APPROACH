@@ -158,21 +158,20 @@ export default function PartnerStatementPrintSlip({
             background: #ffffff !important;
             margin: 0 !important;
             padding: 0 !important;
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
           }
-          body * {
-            visibility: hidden !important;
-          }
-          #isolated-partner-statement-print-portal,
-          #isolated-partner-statement-print-portal * {
-            visibility: visible !important;
+          body > *:not(#isolated-partner-statement-print-portal) {
+            display: none !important;
           }
           #isolated-partner-statement-print-portal {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
+            position: static !important;
             width: 100% !important;
+            height: auto !important;
+            min-height: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
             background: transparent !important;
@@ -188,6 +187,7 @@ export default function PartnerStatementPrintSlip({
             width: 100% !important;
             max-width: 100% !important;
             min-height: 0 !important;
+            height: auto !important;
           }
           .a4-statement-table thead {
             display: table-header-group;
