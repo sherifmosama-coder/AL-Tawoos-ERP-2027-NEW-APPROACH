@@ -1394,6 +1394,25 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     }
   };
 
+  // Fast direct handler for already-compressed mobile QR uploads (zero double compression)
+  const handleMobileAttachmentsReceived = (items = []) => {
+    const processed = items
+      .filter((res) => res?.url)
+      .map((res) => ({
+        id: res.id || `att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        fileName: res.name || 'mobile-capture.jpg',
+        fileSize: res.size || '—',
+        fileType: res.type || 'image/jpeg',
+        dataUrl: res.url,
+        label: String(res.name || 'mobile-capture').replace(/\.[^/.]+$/, ''),
+        uploadedAt: res.uploadedAt || new Date().toISOString(),
+        uploadedBy: currentUserName,
+      }));
+    if (processed.length > 0) {
+      setStagedAttachments((prev) => [...prev, ...processed]);
+    }
+  };
+
   const handleUpdateAttachmentLabel = (index, newLabel) => {
     setStagedAttachments((prev) => {
       const updated = [...prev];
@@ -3695,6 +3714,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                     sessionLabel={isAr ? 'مرفقات إذن الاستلام (GRN)' : 'GRN Attachments'}
                     currentUser={currentUser}
                     onFilesSelect={(files) => handleFilesSelected({ target: { files, value: '' } })}
+                    onMobileDataReceived={(items) => handleMobileAttachmentsReceived(items)}
                     className="min-w-[180px]"
                   />
                 </div>
@@ -3967,6 +3987,7 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
                 sessionLabel={isAr ? 'مرفقات إذن الاستلام (GRN)' : 'GRN Attachments'}
                 currentUser={currentUser}
                 onFilesSelect={(files) => handleFilesSelected({ target: { files, value: '' } })}
+                onMobileDataReceived={(items) => handleMobileAttachmentsReceived(items)}
                 className="min-w-[225px]"
               />
             </div>
