@@ -315,7 +315,7 @@ export default function PartnerStatementPrintSlip({
             <tr className="bg-slate-100 text-slate-900 font-bold border-y-2 border-slate-900">
               <th className="py-2 px-1.5 text-center w-7">#</th>
               <th className="py-2 px-1.5 text-start w-20">{isAr ? 'التاريخ' : 'Date'}</th>
-              <th className="py-2 px-1.5 text-start min-w-[130px]">{isAr ? 'الفاتورة / الإشعار' : 'Invoice / Note'}</th>
+              <th className="py-2 px-1.5 text-start min-w-[130px]">{isAr ? 'المستند / الفاتورة' : 'Document / Invoice'}</th>
               <th className="py-2 px-1.5 text-start w-24">{isAr ? 'النوع' : 'Type'}</th>
               <th className="py-2 px-1.5 text-start w-24">{isAr ? 'المرجع' : 'Ref'}</th>
               <th className="py-2 px-1.5 text-start">{isAr ? 'البيان' : 'Description'}</th>
@@ -390,8 +390,38 @@ export default function PartnerStatementPrintSlip({
                             </div>
                           )}
                         </div>
+                      ) : tx.isPaymentDoc ? (
+                        <div className="font-sans">
+                          <div className="font-bold text-[10px] text-slate-800">
+                            {tx.paymentVoucherType || tx.typeLabel}
+                          </div>
+                          {tx.paymentVoucherNo && (
+                            <div className="font-mono font-bold text-[10px] text-slate-600">
+                              #{tx.paymentVoucherNo}
+                            </div>
+                          )}
+                        </div>
+                      ) : tx.sourceDocType === 'grn' && tx.isTaxOfficial ? (
+                        <span className="text-amber-800 text-[10px] font-bold font-sans">
+                          {tx.isReturn
+                            ? (isAr ? 'بانتظار إشعار الدائن' : 'Credit Note Pending')
+                            : (isAr ? 'بانتظار رقم الفاتورة' : 'Invoice Pending')}
+                        </span>
+                      ) : tx.sourceDocType === 'grn' ? (
+                        <div className="font-sans">
+                          <span className="text-slate-600 text-[10px] font-bold">
+                            {isAr ? 'إذن استلام / إيصال' : 'Receipt / D/N'}
+                          </span>
+                          {tx.supplierDeliveryNote && (
+                            <div className="font-mono font-bold text-[10px] text-slate-700">
+                              #{tx.supplierDeliveryNote}
+                            </div>
+                          )}
+                        </div>
                       ) : (
-                        <span className="text-slate-400 text-[10px]">—</span>
+                        <span className="text-slate-500 text-[10px] font-sans">
+                          {tx.typeLabel}
+                        </span>
                       )}
                     </td>
                     <td className="py-1.5 px-1.5 font-bold whitespace-nowrap">
