@@ -63,7 +63,7 @@ export function applyModuleFavicon({
       return;
     }
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${bgColor}"/><g transform="translate(6.5, 6.5) scale(0.791667)" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${innerContent}</g></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="${bgColor}"/><g transform="translate(2.5, 2.5) scale(1.125)" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${innerContent}</g></svg>`;
     const dataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
     removeExistingIconLinks();
