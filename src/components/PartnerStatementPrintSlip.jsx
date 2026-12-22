@@ -25,6 +25,8 @@ export default function PartnerStatementPrintSlip({
   const isAr = i18n.language === 'ar';
   const { companyProfile } = useCompanyProfile();
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [orientation, setOrientation] = useState('landscape');
+  const isLandscape = orientation === 'landscape';
 
   useEffect(() => {
     const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://al-tawoos-erp.web.app';
@@ -127,27 +129,30 @@ export default function PartnerStatementPrintSlip({
             background-color: rgba(15, 23, 42, 0.75);
             backdrop-filter: blur(4px);
             display: flex;
+            flex-direction: column;
             align-items: center;
-            justify-content: center;
-            padding: 1rem;
+            justify-content: flex-start;
+            padding: 4.5rem 1.25rem 2.5rem;
             overflow-y: auto;
           }
           .a4-statement-canvas {
             background-color: #ffffff;
             width: 100%;
-            max-width: 210mm;
-            min-height: 297mm;
-            padding: 12mm 14mm;
+            max-width: ${isLandscape ? '297mm' : '210mm'};
+            min-height: ${isLandscape ? '210mm' : '297mm'};
+            padding: ${isLandscape ? '10mm 12mm' : '10mm 10mm'};
             box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
-            border-radius: 8px;
+            border-radius: 10px;
             box-sizing: border-box;
+            flex-shrink: 0;
+            transition: max-width 0.2s ease;
           }
         }
 
         @media print {
           @page {
-            size: A4 portrait;
-            margin: 10mm 12mm;
+            size: A4 ${orientation};
+            margin: 8mm 10mm;
           }
           html, body {
             background: #ffffff !important;
@@ -172,14 +177,28 @@ export default function PartnerStatementPrintSlip({
             padding: 0 !important;
             background: transparent !important;
             overflow: visible !important;
+            display: block !important;
           }
           .a4-statement-canvas {
             box-shadow: none !important;
             border: none !important;
+            border-radius: 0 !important;
             padding: 0 !important;
             margin: 0 auto !important;
             width: 100% !important;
             max-width: 100% !important;
+            min-height: 0 !important;
+          }
+          .a4-statement-table thead {
+            display: table-header-group;
+          }
+          .a4-statement-table tr {
+            break-inside: avoid;
+            page-break-inside: avoid;
+          }
+          .avoid-break {
+            break-inside: avoid;
+            page-break-inside: avoid;
           }
           .no-print {
             display: none !important;
@@ -190,17 +209,42 @@ export default function PartnerStatementPrintSlip({
       />
 
       {/* Screen Floating Action Bar */}
-      <div className="fixed top-4 right-4 left-4 z-50 flex items-center justify-between max-w-4xl mx-auto px-4 py-2.5 bg-slate-900/90 text-white rounded-2xl shadow-xl backdrop-blur-md no-print">
+      <div
+        className={`fixed top-3 right-4 left-4 z-50 flex flex-wrap items-center justify-between gap-2 mx-auto px-4 py-2 bg-slate-900/95 text-white rounded-2xl shadow-xl backdrop-blur-md no-print transition-all ${
+          isLandscape ? 'max-w-[297mm]' : 'max-w-[210mm]'
+        }`}
+      >
         <div className="flex items-center gap-2">
-          <FileText className="h-5 w-5 text-indigo-400" />
+          <FileText className="h-5 w-5 text-indigo-400 shrink-0" />
           <span className="font-extrabold text-xs sm:text-sm">
-            {isAr ? 'معاينة كشف الحساب المعتمد للطباعة (A4)' : 'Official Partner Statement Print Preview (A4)'}
+            {isAr ? 'معاينة كشف الحساب للطباعة (A4)' : 'Partner Statement Print Preview (A4)'}
           </span>
           <span className="text-[10px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded-full font-mono">
             {transactions.length} {isAr ? 'حركة' : 'txs'}
           </span>
         </div>
         <div className="flex items-center gap-2">
+          {/* Orientation Toggle */}
+          <div className="flex items-center bg-slate-800 p-0.5 rounded-xl border border-slate-700 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setOrientation('portrait')}
+              className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                !isLandscape ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {isAr ? 'عمودي' : 'Portrait'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrientation('landscape')}
+              className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                isLandscape ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {isAr ? 'أفقي' : 'Landscape'}
+            </button>
+          </div>
           <button
             type="button"
             onClick={handlePrint}
@@ -310,18 +354,22 @@ export default function PartnerStatementPrintSlip({
         )}
 
         {/* 3. Statement Ledger Table */}
-        <table className="w-full text-start border-collapse text-[10px] mb-3">
+        <table
+          className={`a4-statement-table w-full table-fixed text-start border-collapse mb-3 ${
+            isLandscape ? 'text-[10px]' : 'text-[9px]'
+          }`}
+        >
           <thead>
             <tr className="bg-slate-100 text-slate-900 font-bold border-y-2 border-slate-900">
-              <th className="py-2 px-1.5 text-center w-7">#</th>
-              <th className="py-2 px-1.5 text-start w-20">{isAr ? 'التاريخ' : 'Date'}</th>
-              <th className="py-2 px-1.5 text-start min-w-[130px]">{isAr ? 'المستند / الفاتورة' : 'Document / Invoice'}</th>
-              <th className="py-2 px-1.5 text-start w-24">{isAr ? 'النوع' : 'Type'}</th>
-              <th className="py-2 px-1.5 text-start w-24">{isAr ? 'المرجع' : 'Ref'}</th>
-              <th className="py-2 px-1.5 text-start">{isAr ? 'البيان' : 'Description'}</th>
-              <th className="py-2 px-1.5 text-end w-20">{isAr ? 'مدين' : 'Debit'}</th>
-              <th className="py-2 px-1.5 text-end w-20">{isAr ? 'دائن' : 'Credit'}</th>
-              <th className="py-2 px-1.5 text-end w-24">{isAr ? 'الرصيد' : 'Balance'}</th>
+              <th className="py-1.5 px-1 text-center w-[3%]">#</th>
+              <th className="py-1.5 px-1 text-start w-[9%]">{isAr ? 'التاريخ' : 'Date'}</th>
+              <th className="py-1.5 px-1 text-start w-[18%]">{isAr ? 'المستند / الفاتورة' : 'Document / Invoice'}</th>
+              <th className="py-1.5 px-1 text-start w-[11%]">{isAr ? 'النوع' : 'Type'}</th>
+              <th className="py-1.5 px-1 text-start w-[11%]">{isAr ? 'المرجع' : 'Ref'}</th>
+              <th className="py-1.5 px-1 text-start w-[21%]">{isAr ? 'البيان' : 'Description'}</th>
+              <th className="py-1.5 px-1 text-end w-[9%]">{isAr ? 'مدين' : 'Debit'}</th>
+              <th className="py-1.5 px-1 text-end w-[9%]">{isAr ? 'دائن' : 'Credit'}</th>
+              <th className="py-1.5 px-1 text-end w-[9%]">{isAr ? 'الرصيد' : 'Balance'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
@@ -360,9 +408,9 @@ export default function PartnerStatementPrintSlip({
                         : 'bg-slate-50/50'
                     }`}
                   >
-                    <td className="py-1.5 px-1.5 text-center font-mono text-slate-400">{idx + 1}</td>
-                    <td className="py-1.5 px-1.5 font-mono whitespace-nowrap">{tx.date}</td>
-                    <td className="py-1.5 px-1.5 whitespace-nowrap">
+                    <td className="py-1.5 px-1 text-center font-mono text-slate-400 align-top">{idx + 1}</td>
+                    <td className="py-1.5 px-1 font-mono whitespace-nowrap tabular-nums align-top">{tx.date}</td>
+                    <td className="py-1.5 px-1 break-words align-top">
                       {tx.taxDocNumber ? (
                         <div>
                           <div className={`font-mono font-black text-[10px] ${
@@ -424,26 +472,26 @@ export default function PartnerStatementPrintSlip({
                         </span>
                       )}
                     </td>
-                    <td className="py-1.5 px-1.5 font-bold whitespace-nowrap">
+                    <td className="py-1.5 px-1 font-bold break-words align-top">
                       {tx.typeLabel}
-                      {isRev && <span className="text-[10px] text-rose-600 font-bold ms-1 no-underline">({isAr ? 'ملغي' : 'Void'})</span>}
+                      {isRev && <span className="text-[9px] text-rose-600 font-bold ms-1 no-underline">({isAr ? 'ملغي' : 'Void'})</span>}
                     </td>
-                    <td className="py-1.5 px-1.5 font-mono text-slate-700 whitespace-nowrap">
-                      <div className="font-bold text-[10px]">{tx.docNo}</div>
+                    <td className="py-1.5 px-1 font-mono text-slate-500 align-top">
+                      <div className="text-[8px] leading-tight font-normal text-slate-500 break-all">{tx.docNo}</div>
                       {tx.reference && tx.reference !== '—' && tx.reference !== tx.docNo && (
-                        <div className="text-[10px] text-slate-400">{tx.reference}</div>
+                        <div className="text-[7.5px] leading-tight text-slate-400 break-all">{tx.reference}</div>
                       )}
                     </td>
-                    <td className="py-1.5 px-1.5 text-slate-800 break-words max-w-[200px]">
+                    <td className="py-1.5 px-1 text-slate-800 break-words align-top">
                       {tx.description}
                     </td>
-                    <td className="py-1.5 px-1.5 text-end font-mono">
+                    <td className="py-1.5 px-1 text-end font-mono whitespace-nowrap tabular-nums align-top">
                       {Number(tx.debit) > 0 ? formatEGP(tx.debit) : '—'}
                     </td>
-                    <td className="py-1.5 px-1.5 text-end font-mono">
+                    <td className="py-1.5 px-1 text-end font-mono whitespace-nowrap tabular-nums align-top">
                       {Number(tx.credit) > 0 ? formatEGP(tx.credit) : '—'}
                     </td>
-                    <td className={`py-1.5 px-1.5 text-end font-mono font-bold ${
+                    <td className={`py-1.5 px-1 text-end font-mono font-bold whitespace-nowrap tabular-nums align-top ${
                       tx.runningBalance >= 0 ? 'text-slate-900' : 'text-rose-700'
                     }`}>
                       {formatEGP(tx.runningBalance)}
@@ -472,7 +520,7 @@ export default function PartnerStatementPrintSlip({
         </table>
 
         {/* 4. Arabic Tafqeet & Account Position Banner */}
-        <div className="bg-slate-50 border border-slate-300 rounded-xl p-3 mb-4 space-y-1">
+        <div className="avoid-break bg-slate-50 border border-slate-300 rounded-xl p-3 mb-4 space-y-1">
           <div className="flex items-center justify-between text-[11px]">
             <span className="font-bold text-slate-600">{isAr ? 'كتابة:' : 'In Words:'}</span>
             <span className="font-bold text-indigo-900 font-sans">{getPositionText()}</span>
@@ -483,7 +531,7 @@ export default function PartnerStatementPrintSlip({
         </div>
 
         {/* 5. Official Signatures Block */}
-        <div className="pt-3 border-t border-slate-300 grid grid-cols-4 gap-4 text-center text-[10px]">
+        <div className="avoid-break pt-3 border-t border-slate-300 grid grid-cols-4 gap-4 text-center text-[10px]">
           <div>
             <span className="text-slate-500 block mb-6">{isAr ? 'المحاسب' : 'Accountant'}</span>
             <div className="border-b border-dotted border-slate-400 w-3/4 mx-auto" />
