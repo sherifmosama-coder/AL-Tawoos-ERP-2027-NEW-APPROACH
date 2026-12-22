@@ -34,6 +34,7 @@ export default function SplitUploadQrButton({
   buttonTitle,
 }) {
   const [internalUploading, setInternalUploading] = useState(false);
+  const [mobileUploading, setMobileUploading] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [sessionId, setSessionId] = useState('');
   const [qrDataUrl, setQrDataUrl] = useState('');
@@ -43,8 +44,14 @@ export default function SplitUploadQrButton({
   const containerRef = useRef(null);
   const popoverRef = useRef(null);
   const processedKeysRef = useRef(new Set());
+  const sessionIdRef = useRef('');
+  const callbacksRef = useRef({ onFileSelect, onFilesSelect, onMobileDataReceived });
 
-  const busy = Boolean(isUploading || internalUploading);
+  // Keep latest callbacks in a ref so the persistent onSnapshot listener never hits stale closures
+  callbacksRef.current = { onFileSelect, onFilesSelect, onMobileDataReceived };
+  sessionIdRef.current = sessionId;
+
+  const busy = Boolean(isUploading || internalUploading || mobileUploading);
 
   const buildMobileUrl = (sid) => {
     if (typeof window === 'undefined' || !sid) return '';
@@ -119,7 +126,7 @@ export default function SplitUploadQrButton({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qrOpen]);
 
-  // Create session & subscribe via onSnapshot when QR popover opens
+  // Generate QR data URL whenever the popover opens for the active session
   useEffect(() => {
     if (!qrOpen || !sessionId) return undefined;
     let cancelled = false;
@@ -129,11 +136,24 @@ export default function SplitUploadQrButton({
       if (!cancelled) setQrDataUrl(d || '');
     });
 
+    return () => {
+      cancelled = true;
+    };
+  }, [qrOpen, sessionId]);
+
+  // Persistent session listener: stays alive even if the user clicks outside / minimizes the QR popover
+  // so mobile uploads ALWAYS sync back onto desktop without silent drops.
+  useEffect(() => {
+    if (!sessionId) return undefined;
+    let cancelled = false;
+
     const unsub = onSnapshot(
       doc(db, 'mobile_upload_sessions', sessionId),
       async (snap) => {
         if (cancelled || !snap.exists()) return;
         const data = snap.data() || {};
+        setMobileUploading(data.status === 'uploading');
+
         const incoming = Array.isArray(data.files) ? data.files : [];
         const fresh = incoming.filter((item) => {
           const key = item.id || `${item.name}_${item.uploadedAt}`;
@@ -146,16 +166,17 @@ export default function SplitUploadQrButton({
         setReceivedCount((prev) => prev + fresh.length);
         setInternalUploading(true);
         try {
-          if (typeof onMobileDataReceived === 'function') {
-            await onMobileDataReceived(fresh);
+          const cbs = callbacksRef.current;
+          if (typeof cbs.onMobileDataReceived === 'function') {
+            await cbs.onMobileDataReceived(fresh);
           } else {
             const convertedFiles = fresh.map(dataUrlToFile).filter(Boolean);
             if (convertedFiles.length > 0) {
-              if (typeof onFilesSelect === 'function') {
-                await onFilesSelect(convertedFiles);
-              } else if (typeof onFileSelect === 'function') {
+              if (typeof cbs.onFilesSelect === 'function') {
+                await cbs.onFilesSelect(convertedFiles);
+              } else if (typeof cbs.onFileSelect === 'function') {
                 for (const f of convertedFiles) {
-                  await onFileSelect(f);
+                  await cbs.onFileSelect(f);
                 }
               }
             }
@@ -176,7 +197,17 @@ export default function SplitUploadQrButton({
       unsub();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [qrOpen, sessionId]);
+  }, [sessionId]);
+
+  // Clean up ephemeral relay session document only when this component unmounts
+  useEffect(() => {
+    return () => {
+      const sidToClean = sessionIdRef.current;
+      if (sidToClean) {
+        deleteDoc(doc(db, 'mobile_upload_sessions', sidToClean)).catch(() => {});
+      }
+    };
+  }, []);
 
   const handleToggleQr = async (e) => {
     e.stopPropagation();
@@ -186,9 +217,16 @@ export default function SplitUploadQrButton({
       return;
     }
 
+    // Reuse an already-active session if the user just re-opens the popover before closing the modal
+    if (sessionId) {
+      setQrOpen(true);
+      return;
+    }
+
     const sid = `mob_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     processedKeysRef.current = new Set();
     setReceivedCount(0);
+    setMobileUploading(false);
     setQrDataUrl('');
     setSessionId(sid);
     setQrOpen(true);
@@ -199,6 +237,7 @@ export default function SplitUploadQrButton({
         label: String(sessionLabel || label || (isAr ? 'رفع مرفق' : 'Upload Attachment')).slice(0, 140),
         accept,
         multiple: Boolean(multiple),
+        status: 'idle',
         files: [],
         createdBy: String(currentUser?.id || currentUser?.uid || 'user'),
         createdAt: serverTimestamp(),
@@ -210,11 +249,8 @@ export default function SplitUploadQrButton({
   };
 
   const handleCloseQr = () => {
-    const sidToClean = sessionId;
     setQrOpen(false);
-    if (sidToClean) {
-      deleteDoc(doc(db, 'mobile_upload_sessions', sidToClean)).catch(() => {});
-    }
+    // Keep session listener alive while modal stays open so in-flight phone uploads still arrive
   };
 
   const handleDesktopFileChange = async (e) => {
@@ -292,7 +328,11 @@ export default function SplitUploadQrButton({
             <Upload className="w-3.5 h-3.5 shrink-0" />
           )}
           <span className="whitespace-nowrap">
-            {busy ? (isAr ? 'جاري الرفع...' : 'Uploading...') : resolvedLabel}
+            {mobileUploading
+              ? (isAr ? 'جاري الاستلام من الهاتف...' : 'Receiving from phone...')
+              : busy
+                ? (isAr ? 'جاري الرفع...' : 'Uploading...')
+                : resolvedLabel}
           </span>
           <input
             type="file"
@@ -310,11 +350,19 @@ export default function SplitUploadQrButton({
           onClick={handleToggleQr}
           title={isAr ? 'تصوير ورفع من الموبايل عبر QR' : 'Capture / Upload from Mobile QR'}
           aria-label={isAr ? 'رمز QR للموبايل' : 'Mobile QR Code'}
-          className={`flex-[1] min-w-[38px] max-w-[46px] inline-flex items-center justify-center border-s transition cursor-pointer ${
+          className={`relative flex-[1] min-w-[38px] max-w-[46px] inline-flex items-center justify-center border-s transition cursor-pointer ${
             theme.qr
           } ${qrOpen ? 'bg-blue-600 text-white border-blue-600' : ''}`}
         >
           <QrCode className="w-4 h-4 shrink-0" />
+          {!qrOpen && sessionId && (
+            <span
+              className={`absolute top-1.5 end-1.5 w-2 h-2 rounded-full ${
+                mobileUploading ? 'bg-amber-400 animate-ping' : 'bg-emerald-500'
+              }`}
+              title={isAr ? 'جلسة الهاتف نشطة وتستقبل الصور تلقائياً' : 'Mobile session active'}
+            />
+          )}
         </button>
       </div>
 
@@ -358,7 +406,7 @@ export default function SplitUploadQrButton({
               </button>
             </div>
 
-            <div className="flex items-center justify-center py-1">
+            <div className="relative flex items-center justify-center py-1">
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
@@ -368,6 +416,14 @@ export default function SplitUploadQrButton({
               ) : (
                 <div className="w-40 h-40 rounded-xl border border-dashed border-slate-200 bg-slate-50 flex items-center justify-center">
                   <PeacockLoader size="sm" />
+                </div>
+              )}
+              {(mobileUploading || internalUploading) && (
+                <div className="absolute inset-0 bg-white/90 backdrop-blur-[1px] rounded-xl flex flex-col items-center justify-center gap-2">
+                  <PeacockLoader size="md" />
+                  <p className="text-[11px] font-black text-brand-700 text-center px-2">
+                    {isAr ? 'جاري استلام المرفق من الهاتف...' : 'Receiving attachment from phone...'}
+                  </p>
                 </div>
               )}
             </div>
