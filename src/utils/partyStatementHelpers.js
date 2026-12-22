@@ -166,6 +166,32 @@ export function buildPartnerStatementData({
 
   const items = [];
   const pendingItems = [];
+  const bankTxById = new Map((bankTransactions || []).map((b) => [b.id, b]));
+
+  const formatPaymentVoucherLabel = (je, fallbackLabel) => {
+    const linkedBankTx = bankTxById.get(je.sourceDocId);
+    const dueDate = String(
+      linkedBankTx?.chequeDueDate ||
+        linkedBankTx?.expectedValueDate ||
+        linkedBankTx?.valueDate ||
+        je.chequeDueDate ||
+        ''
+    ).trim();
+    let label = (isAr ? je.docLabelAr : (je.docLabelEn || je.docLabelAr)) || fallbackLabel || '';
+    if (label.includes('(أوراق دفع)') || label.includes('(أوراق قبض)')) {
+      label = label
+        .replace(/\(أوراق دفع\)|\(أوراق قبض\)/g, dueDate ? `(استحقاق ${dueDate})` : '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+    if (label.includes('(Notes Payable)') || label.includes('(Notes Receivable)')) {
+      label = label
+        .replace(/\(Notes Payable\)|\(Notes Receivable\)/g, dueDate ? `(Due ${dueDate})` : '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+    return label;
+  };
 
   if (partyType === 'supplier') {
     const grnById = new Map((goodsReceipts || []).map((g) => [g.id, g]));
@@ -438,7 +464,7 @@ export function buildPartnerStatementData({
         supplierDeliveryNote,
         isPaymentDoc: isBankJe,
         paymentVoucherType: isBankJe
-          ? ((isAr ? je.docLabelAr : (je.docLabelEn || je.docLabelAr)) || typeLabel)
+          ? formatPaymentVoucherLabel(je, typeLabel)
           : '',
         paymentVoucherNo: isBankJe
           ? String(je.referenceNumber || je.chequeNumber || je.sourceDocId || je.entryNumber || je.id || '').trim()
@@ -692,7 +718,7 @@ export function buildPartnerStatementData({
         isTaxOfficial: Boolean(je.isTaxOfficial || taxDocNumber),
         isPaymentDoc: isClientBankJe,
         paymentVoucherType: isClientBankJe
-          ? ((isAr ? je.docLabelAr : (je.docLabelEn || je.docLabelAr)) || resolvedTypeLabel)
+          ? formatPaymentVoucherLabel(je, resolvedTypeLabel)
           : '',
         paymentVoucherNo: isClientBankJe
           ? String(je.referenceNumber || je.chequeNumber || je.sourceDocId || je.entryNumber || je.id || '').trim()
