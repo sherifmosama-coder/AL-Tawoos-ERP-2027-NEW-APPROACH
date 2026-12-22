@@ -1938,7 +1938,7 @@ export default function BankStatementsWorkspace({
           account={activeAccount}
           reviewMode={reviewMode}
           waterfall={activeWaterfall}
-          currency={currency}
+          currency={activeAccount.currency || 'EGP'}
           onClose={() => setShowPrintSlip(false)}
         />
       )}
