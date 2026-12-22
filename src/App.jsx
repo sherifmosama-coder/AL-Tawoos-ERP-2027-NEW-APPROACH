@@ -1103,9 +1103,9 @@ export default function App() {
     }));
 
   const handleSelectModule = (moduleId, targetTab) => {
-    const resolved = resolveModuleAndTab(moduleId, targetTab);
+    const resolved = targetTab ? resolveModuleAndTab(moduleId, targetTab) : { module: moduleId, tab: '' };
     const resolvedModule = resolved.module || moduleId;
-    const resolvedTargetTab = resolved.tab || targetTab;
+    const resolvedTargetTab = resolved.tab || targetTab || '';
 
     setActiveModule(resolvedModule);
     if (resolvedModule === 'landing') {

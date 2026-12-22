@@ -183,7 +183,7 @@ export function resolveModuleAndTab(targetModule, targetTab) {
   } else if (tab === 'dues_tracking' || tab === 'dues') {
     mod = 'finance';
     tab = 'dues_tracking';
-  } else if (tab === 'opening_balances' || tab.startsWith('ob_') || mod === 'opening_balances') {
+  } else if (tab === 'opening_balances' || (tab && tab.startsWith('ob_')) || mod === 'opening_balances') {
     mod = 'opening_balances';
     tab = tab && tab.startsWith('ob_') ? tab : 'opening_balances';
   } else if (tab === 'sales_orders' || (tab === 'orders' && targetModule === 'sales')) {
@@ -234,7 +234,7 @@ export function resolveModuleAndTab(targetModule, targetTab) {
     if (tab === 'contracts') tab = 'client_contracts';
   }
 
-  return { module: mod || 'purchases', tab: tab || 'orders' };
+  return { module: mod || 'purchases', tab: tab || (mod ? '' : 'orders') };
 }
 
 // =========================================================================
