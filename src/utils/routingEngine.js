@@ -23,6 +23,7 @@ export const WORKFLOW_MODULE_GROUPS = [
   { id: 'production', labelAr: 'الإنتاج والمنتج التام', labelEn: 'Production & FG' },
   { id: 'purchases', labelAr: 'المشتريات والمخازن', labelEn: 'Purchases & Inventory' },
   { id: 'finance', labelAr: 'المالية والخزائن', labelEn: 'Finance & Safes' },
+  { id: 'hr', labelAr: 'الموارد البشرية', labelEn: 'Human Resources (HR)' },
 ];
 
 export const WORKFLOW_EVENT_CATALOG = [
@@ -247,6 +248,15 @@ export const WORKFLOW_EVENT_CATALOG = [
     labelAr: 'فروقات جرد يومي للمنتج التام بانتظار الاعتماد',
     labelEn: 'FG Daily Stocktake Variance Review',
     requiredPermission: { tabId: 'fg_balances', actionKey: 'canApproveDailyStocktake' },
+    defaultIncludeGeneralAdmins: true,
+  },
+  {
+    key: 'hr_document_expiring',
+    module: 'hr',
+    kind: 'action_required',
+    labelAr: 'مستندات موظفين منتهية أو قريبة الانتهاء (تحتاج تجديد)',
+    labelEn: 'Employee Documents Expired / Expiring Soon',
+    requiredPermission: { tabId: 'employees', actionKey: 'canCheckDocExpiry' },
     defaultIncludeGeneralAdmins: true,
   },
 

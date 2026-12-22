@@ -421,27 +421,6 @@ export const APP_ARCHITECTURE = {
             isActive: { labelAr: "نشط", labelEn: "Active", type: "boolean", sample: true },
           }
         },
-        employees: {
-          id: "employees",
-          collection: "employees",
-          labelAr: "سجل الموظفين والعمالة الموحد",
-          labelEn: "Staff & Workers Directory",
-          icon: "Users",
-          actions: [
-            { key: "canCreate", labelAr: "إضافة موظف / عامل جديد", labelEn: "Create Staff Member" },
-            { key: "canEdit", labelAr: "تعديل بيانات الموظف / العامل", labelEn: "Edit Staff Member" },
-            { key: "canDelete", labelAr: "حذف سجل موظف", labelEn: "Delete Staff Member" },
-            { key: "canManageSystemAccess", labelAr: "تفعيل / إيقاف حساب النظام للموظف", labelEn: "Manage System User Access" },
-          ],
-          fields: {
-            employeeCode: { labelAr: "الكود الوظيفي", labelEn: "Employee Code", type: "string", required: true, sample: "EMP-001" },
-            nameAr: { labelAr: "الاسم (عربي)", labelEn: "Name (Ar)", type: "string", required: true, sample: "أحمد محمود" },
-            departmentId: { labelAr: "القسم / الإدارة", labelEn: "Department", type: "string", sample: "DEPT-WH" },
-            isSystemUser: { labelAr: "مستخدم للنظام", labelEn: "System User", type: "boolean", sample: true },
-            phone: { labelAr: "رقم الهاتف", labelEn: "Phone", type: "string", sample: "01001234567" },
-            nationalId: { labelAr: "الرقم القومي (HR)", labelEn: "National ID (HR)", type: "string", isSensitive: true, sample: "29001011234567" },
-          }
-        },
         system_config: {
           id: "system_config",
           collection: "system_config",
@@ -1139,6 +1118,45 @@ export const APP_ARCHITECTURE = {
           }
         }
       }
+    },
+    hr: {
+      id: "hr",
+      labelAr: "الموارد البشرية",
+      labelEn: "Human Resources",
+      icon: "Users",
+      tabs: {
+        employees: {
+          id: "employees",
+          collection: "employees",
+          isMasterData: true,
+          labelAr: "الموظفون والملفات الوظيفية",
+          labelEn: "Employees & Profiles",
+          icon: "Users",
+          actions: [
+            { key: "canCreate", labelAr: "إضافة موظف / عامل جديد", labelEn: "Create Staff Member" },
+            { key: "canEdit", labelAr: "تعديل بيانات الموظف / العامل", labelEn: "Edit Staff Member" },
+            { key: "canDelete", labelAr: "حذف سجل موظف", labelEn: "Delete Staff Member" },
+            { key: "canManageSystemAccess", labelAr: "تفعيل / إيقاف حساب النظام للموظف", labelEn: "Manage System User Access" },
+            { key: "canManageDocuments", labelAr: "إدارة ومرفقات المستندات والترقيات", labelEn: "Manage Documents & Promotions" },
+            { key: "canCheckDocExpiry", labelAr: "فحص وإرسال تنبيهات انتهاء المستندات", labelEn: "Check & Notify Expiring Documents" },
+            { key: "canViewBankDetails", labelAr: "الاطلاع على بيانات الحساب البنكي للموظف", labelEn: "View Employee Bank Details" },
+            { key: "canEditBankDetails", labelAr: "تعديل بيانات الحساب البنكي للموظف", labelEn: "Edit Employee Bank Details" },
+            { key: "canViewMedicalInsurance", labelAr: "الاطلاع على بيانات التأمين الطبي", labelEn: "View Medical Insurance" },
+            { key: "canEditMedicalInsurance", labelAr: "تعديل بيانات التأمين الطبي", labelEn: "Edit Medical Insurance" },
+          ],
+          fields: {
+            employeeCode: { labelAr: "الكود الوظيفي", labelEn: "Employee Code", type: "string", required: true, sample: "EMP-001" },
+            nameAr: { labelAr: "الاسم (عربي)", labelEn: "Name (Ar)", type: "string", required: true, sample: "أحمد محمود" },
+            departmentId: { labelAr: "القسم / الإدارة", labelEn: "Department", type: "string", sample: "DEPT-WH" },
+            isSystemUser: { labelAr: "مستخدم للنظام", labelEn: "System User", type: "boolean", sample: true },
+            phone: { labelAr: "رقم الهاتف", labelEn: "Phone", type: "string", sample: "01001234567" },
+            nationalId: { labelAr: "الرقم القومي (HR)", labelEn: "National ID (HR)", type: "string", isSensitive: true, sample: "29001011234567" },
+            bankAccountNumber: { labelAr: "رقم الحساب البنكي للموظف", labelEn: "Employee Bank Account Number", type: "string", isSensitive: true },
+            bankIban: { labelAr: "آيبان الموظف (IBAN)", labelEn: "Employee IBAN", type: "string", isSensitive: true },
+            bankCustomerId: { labelAr: "رقم العميل بالبنك (Customer ID)", labelEn: "Bank Customer ID", type: "string", isSensitive: true },
+          }
+        }
+      }
     }
   },
 
@@ -1205,6 +1223,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       sales_invoicing: true,
       price_lists: true,
       client_contracts: true,
+      hr: true,
       admin_panel: true
     },
     actions: {
@@ -1354,6 +1373,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       sales_invoicing: true,
       price_lists: true,
       client_contracts: true,
+      hr: true,
       admin_panel: false
     },
     actions: {
@@ -1908,6 +1928,7 @@ export function getMasterCollectionsRegistry(architecture = APP_ARCHITECTURE) {
   const masterTabs = architecture?.modules?.master_data?.tabs || {};
   const collections = new Set([
     'users',
+    'employees',
     'user_overrides',
     'system_config',
     'chart_of_accounts',
@@ -1925,6 +1946,14 @@ export function getMasterCollectionsRegistry(architecture = APP_ARCHITECTURE) {
     if (tab && tab.collection) {
       collections.add(tab.collection);
     }
+  });
+  // Also preserve any tab explicitly tagged `isMasterData: true` in other modules (e.g. HR -> employees)
+  Object.values(architecture?.modules || {}).forEach((mod) => {
+    Object.values(mod?.tabs || {}).forEach((tab) => {
+      if (tab && tab.isMasterData === true && tab.collection) {
+        collections.add(tab.collection);
+      }
+    });
   });
   return Array.from(collections);
 }

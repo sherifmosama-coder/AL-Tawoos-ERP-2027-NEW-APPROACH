@@ -130,7 +130,6 @@ export default function LandingPage({
         { id: 'bank_accounts', moduleKey: 'bank_accounts', labelAr: 'سجل الحسابات والودائع البنكية', labelEn: 'Bank Accounts Master', icon: Landmark },
         { id: 'vehicles', moduleKey: 'vehicles', labelAr: 'سجل أسطول الشاحنات والسيارات', labelEn: 'Vehicles & Fleet Master', icon: Truck },
         { id: 'departments', moduleKey: 'departments', labelAr: 'الأقسام وصلاحياتها', labelEn: 'Departments & Permissions', icon: Building2 },
-        { id: 'employees', moduleKey: 'employees', labelAr: 'الموظفون والعمالة والمستخدمون', labelEn: 'Staff, Workers & Users', icon: Users },
         { id: 'system_config', moduleKey: 'system_config', labelAr: 'إعدادات وتهيئة النظام', labelEn: 'System Configuration', icon: Settings },
       ]
     },
@@ -214,9 +213,10 @@ export default function LandingPage({
       titleEn: 'Human Resources (HR)',
       icon: Users,
       color: 'rose',
-      status: 'upcoming',
       permissionModuleKey: 'hr',
-      tabs: []
+      tabs: [
+        { id: 'employees', moduleKey: 'employees', labelAr: 'الموظفون والملفات الوظيفية', labelEn: 'Employees & Profiles', icon: Users },
+      ]
     },
     ...(canSeeOpeningBalances
       ? (() => {

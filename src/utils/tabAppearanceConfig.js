@@ -969,14 +969,14 @@ export const DEFAULT_TABS_CONFIG = {
   },
   employees: {
     id: 'employees',
-    moduleKey: 'master_data',
-    order: 14,
-    labelAr: 'الموظفون والعمالة والمستخدمون',
-    labelEn: 'Staff, Workers & Users',
+    moduleKey: 'hr',
+    order: 1,
+    labelAr: 'الموظفون والملفات الوظيفية',
+    labelEn: 'Employees & Profiles',
     iconName: 'Users',
     color: '#0d9488',
-    categoryAr: 'البيانات الأساسية',
-    categoryEn: 'Master Data'
+    categoryAr: 'الموارد البشرية',
+    categoryEn: 'Human Resources'
   },
   production_workers: {
     id: 'production_workers',

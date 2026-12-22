@@ -124,6 +124,7 @@
 53. [Finance Module `FolderTabs` UI & Multi-Level URL Routing Standardization (2026-12-15)](#53-finance-module-foldertabs-ui--multi-level-url-routing-standardization-2026-12-15)
 54. [Sequential ID Architecture, Mobile Upload QR & System Hardening (2026-12-21)](#54-sequential-id-architecture-mobile-upload-qr--system-hardening-2026-12-21)
 55. [Batch Minimum Stock Thresholds, Multi-Level Low-Stock Alerts & Warehouse Exclusion (2026-12-21)](#55-batch-minimum-stock-thresholds-multi-level-low-stock-alerts--warehouse-exclusion-2026-12-21)
+56. [HR Module Activation (Phase 1): SSOT Employees, Full Profiles, Document Renewals & Confidential Bank RBAC (2026-12-22)](#56-hr-module-activation-phase-1-ssot-employees-full-profiles-document-renewals--confidential-bank-rbac-2026-12-22)
 
 ---
 
@@ -2059,3 +2060,16 @@ Implemented centrally in `src/utils/fgStockEngine.js` (`buildFgStockMatrix`, `bu
 - **Batch Editor UI & Configurable Routing (`src/components/StockThresholdsTab.jsx`, `src/utils/routingEngine.js`, `src/config/appArchitecture.js`)**:
   - New `FolderTabs` subtab `#stock?subTab=thresholds` with live usable stock, inline `Watch` / `Reorder` / `Critical` inputs (`value=""` + `placeholder="0"`), `Small / Large Unit` entry toggle, expandable variation & warehouse override panels, and atomic batch save gated by `stock.canManageThresholds`.
   - Added shortcut link from `ItemMaster.jsx` (`reorderLevel` field) and registered 5 configurable events in `WORKFLOW_EVENT_CATALOG` (`stock_level_watch`, `stock_level_reorder`, `stock_level_critical`, `stock_level_out_of_stock`, and `warehouse_replenishment_needed` deep-linking to `#transfers` with prefilled destination & qty).
+
+---
+
+## 56. HR Module Activation (Phase 1): SSOT Employees, Full Profiles, Document Renewals & Confidential Bank RBAC (2026-12-22)
+
+- **HR Module as SSOT (`src/config/appArchitecture.js`, `LandingPage.jsx`, `TopNavbar.jsx`, `App.jsx`, `tabAppearanceConfig.js`)**:
+  - Activated the `hr` module across all navigation surfaces (removed `status: 'upcoming'`) and moved `employees` from `master_data` into `hr` (avoiding redundancy).
+  - Tagged `employees` with `isMasterData: true` and updated `getMasterCollectionsRegistry()` so it scans `isMasterData: true` across **all** modules, guaranteeing `employees` survives operational wipes / factory resets.
+- **Full Employee Profile Sections (`src/components/hr/EmployeeProfileSections.jsx`, `src/utils/hrHelpers.js`, `EmployeesDirectoryMaster.jsx`)**:
+  - **Job & Promotions**: `jobTitle`, `jobDescription`, `joinDate`, `contractType`, `shiftType`, `nationalId`, `notes`, and inline **Promotions History** timeline.
+  - **Documents & Periodic Renewals**: Seeded default document types (`national_id`, `driving_license`, `health_certificate`, `work_contract`, `criminal_record`, `military_status`, `other`) with `SplitUploadQrButton` mobile QR capture, `requiresRenewal` toggle, configurable `alertDaysBefore`, inline status badges, and manual **"Check Docs"** trigger firing `hr_document_expiring` via `WORKFLOW_EVENT_CATALOG` (`NotificationControlCenter`).
+  - **Payment Method & Confidential Bank Account**: `cash` / `bank_transfer` plus `bankName`, `branch`, `accountNumber`, `iban`, `accountHolderName`, `customerId`, strictly gated by `employees.canViewBankDetails` / `employees.canEditBankDetails` and sensitive field flags.
+  - **Medical Insurance (Basic Stub)**: Enrolled toggle, `provider`, `policyNumber`, `cardNumber`, `expiryDate`, and `notes`, gated by `employees.canViewMedicalInsurance` / `employees.canEditMedicalInsurance`.

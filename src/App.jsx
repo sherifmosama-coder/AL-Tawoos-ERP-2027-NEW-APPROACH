@@ -1010,7 +1010,6 @@ export default function App() {
       { id: 'bank_accounts', labelAr: 'سجل الحسابات والودائع البنكية', labelEn: 'Bank Accounts Master', icon: Landmark, moduleKey: 'bank_accounts' },
       { id: 'vehicles', labelAr: 'سجل أسطول الشاحنات والسيارات', labelEn: 'Vehicles & Fleet Master', icon: Truck, moduleKey: 'vehicles' },
       { id: 'departments', labelAr: 'الأقسام وصلاحياتها', labelEn: 'Departments & Permissions', icon: Building2, moduleKey: 'departments' },
-      { id: 'employees', labelAr: 'الموظفون والعمالة والمستخدمون', labelEn: 'Staff, Workers & Users', icon: Users, moduleKey: 'employees' },
       { id: 'system_config', labelAr: 'إعدادات وتهيئة النظام', labelEn: 'System Configuration', icon: Settings, moduleKey: 'system_config' },
     ],
     purchases: [
@@ -1047,7 +1046,7 @@ export default function App() {
       { id: 'client_contracts', labelAr: 'عقود وخصومات العملاء', labelEn: 'Client Contracts', icon: Handshake, moduleKey: 'client_contracts' },
     ],
     hr: [
-      { id: 'employees', labelAr: 'سجل العاملين', labelEn: 'Employees Directory', icon: Users, moduleKey: 'employees' },
+      { id: 'employees', labelAr: 'الموظفون والملفات الوظيفية', labelEn: 'Employees & Profiles', icon: Users, moduleKey: 'employees' },
     ],
     opening_balances: [
       { id: 'ob_safes', labelAr: 'الخزائن', labelEn: 'Safes', icon: Coins, moduleKey: 'ob_safes' },

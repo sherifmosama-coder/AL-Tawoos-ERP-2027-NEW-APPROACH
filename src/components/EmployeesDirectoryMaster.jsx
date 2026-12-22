@@ -49,6 +49,12 @@ import {
 import PeacockLoader from './PeacockLoader.jsx';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
+import EmployeeProfileSections from './hr/EmployeeProfileSections.jsx';
+import {
+  normalizeHrProfile,
+  evaluateAllEmployeesExpiringDocuments,
+} from '../utils/hrHelpers.js';
+import { createActionRequired } from '../utils/notificationEngine.js';
 import { useNotification } from '../context/NotificationContext';
 
 const TAG_META_BY_ID = Object.fromEntries(OPERATIONAL_TAGS.map((t) => [t.id, t]));
@@ -113,14 +119,77 @@ export default function EmployeesDirectoryMaster({
     status: 'active',
     initialPassword: '',
     passwordTargetEmail: '',
-    hrProfile: {
-      nationalId: '',
-      hireDate: '',
-      contractType: 'full_time',
-      shiftType: '',
-      notes: '',
-    },
+    hrProfile: normalizeHrProfile({}),
   });
+  const [isCheckingDocs, setIsCheckingDocs] = useState(false);
+
+  const canCheckDocExpiry =
+    isGeneralAdmin ||
+    (permissions?.actions?.['employees.canCheckDocExpiry'] !== undefined
+      ? permissions.actions['employees.canCheckDocExpiry'] === true
+      : true);
+
+  const docExpirySummary = useMemo(
+    () => evaluateAllEmployeesExpiringDocuments(employees),
+    [employees]
+  );
+
+  const handleCheckExpiringDocs = async () => {
+    setIsCheckingDocs(true);
+    try {
+      const res = evaluateAllEmployeesExpiringDocuments(employees);
+      if (res.totalFlagged === 0) {
+        showAlert({
+          variant: 'success',
+          title: isAr ? 'جميع المستندات سارية' : 'All Documents Valid',
+          message: isAr
+            ? 'لا توجد مستندات منتهية أو قريبة الانتهاء حالياً.'
+            : 'No expired or expiring renewable documents found.',
+        });
+        return;
+      }
+
+      const previewLines = [...res.expired, ...res.expiringSoon]
+        .slice(0, 8)
+        .map((d) =>
+          isAr
+            ? `• ${d.employeeNameAr} — ${d.docLabelAr}: ${d.status === 'expired' ? `منتهي منذ ${Math.abs(d.daysRemaining)} يوم` : `ينتهي خلال ${d.daysRemaining} يوم`}`
+            : `• ${d.employeeNameEn} — ${d.docLabelEn}: ${d.status === 'expired' ? `expired ${Math.abs(d.daysRemaining)}d ago` : `expires in ${d.daysRemaining}d`}`
+        )
+        .join('\n');
+
+      await createActionRequired({
+        id: `hr_doc_expiry_${new Date().toISOString().slice(0, 10)}`,
+        eventKey: 'hr_document_expiring',
+        type: 'hr_document_expiring',
+        targetModule: 'hr',
+        targetTab: 'employees',
+        referenceId: 'hr_doc_expiry',
+        titleAr: `مستندات موظفين تحتاج تجديد (${res.expired.length} منتهي | ${res.expiringSoon.length} قريب الانتهاء)`,
+        titleEn: `Employee Documents Need Renewal (${res.expired.length} expired | ${res.expiringSoon.length} expiring)`,
+        descriptionAr: previewLines,
+        descriptionEn: previewLines,
+        priority: res.expired.length > 0 ? 'high' : 'normal',
+        createdBy: currentUser?.id || 'system',
+      });
+
+      showAlert({
+        variant: res.expired.length > 0 ? 'warning' : 'info',
+        title: isAr
+          ? `تم إرسال تنبيه تجديد المستندات (${res.totalFlagged})`
+          : `Renewal Alert Sent (${res.totalFlagged})`,
+        message: previewLines,
+      });
+    } catch (err) {
+      console.error('HR doc expiry check failed:', err);
+      showAlert({
+        variant: 'error',
+        message: isAr ? 'تعذر فحص صلاحية المستندات.' : 'Failed to check document expiries.',
+      });
+    } finally {
+      setIsCheckingDocs(false);
+    }
+  };
 
   const showToast = (message, type = 'success') => {
     setToastMsg({ message, type });
@@ -255,13 +324,7 @@ export default function EmployeesDirectoryMaster({
       status: emp.status === 'inactive' ? 'inactive' : 'active',
       initialPassword: '',
       passwordTargetEmail: getDefaultPasswordProvisionEmail({ email: email1, secondaryEmail: email2 }),
-      hrProfile: {
-        nationalId: emp.hrProfile?.nationalId || '',
-        hireDate: emp.hrProfile?.hireDate || '',
-        contractType: emp.hrProfile?.contractType || 'full_time',
-        shiftType: emp.hrProfile?.shiftType || '',
-        notes: emp.hrProfile?.notes || '',
-      },
+      hrProfile: normalizeHrProfile(emp),
     });
     setIsModalOpen(true);
   };
@@ -372,7 +435,7 @@ export default function EmployeesDirectoryMaster({
         departmentId: primaryDept?.id || '',
         departmentIds: selectedDeptIds,
         departmentNameAr: joinedDeptNamesAr,
-        jobTitle: formData.jobTitle.trim(),
+        jobTitle: formData.hrProfile?.jobTitle?.trim() || formData.jobTitle.trim(),
         operationalTags: formData.operationalTags,
         isSystemUser: isSys,
         linkedUserId: linkedUid,
@@ -380,11 +443,8 @@ export default function EmployeesDirectoryMaster({
         isGeneralAdmin: isSys && isAdminRole,
         status: formData.status,
         hrProfile: {
-          nationalId: formData.hrProfile.nationalId.trim(),
-          hireDate: formData.hrProfile.hireDate || '',
-          contractType: formData.hrProfile.contractType || 'full_time',
-          shiftType: formData.hrProfile.shiftType.trim(),
-          notes: formData.hrProfile.notes.trim(),
+          ...normalizeHrProfile({ hrProfile: formData.hrProfile }),
+          jobTitle: formData.hrProfile?.jobTitle?.trim() || formData.jobTitle.trim(),
         },
         updatedAt: serverTimestamp(),
         ...(editingEmpId ? {} : { createdAt: serverTimestamp() }),
@@ -585,6 +645,28 @@ export default function EmployeesDirectoryMaster({
             size="sm"
           />
 
+          {canCheckDocExpiry && (
+            <button
+              type="button"
+              disabled={isCheckingDocs}
+              onClick={handleCheckExpiringDocs}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60 ${
+                docExpirySummary.expired.length > 0
+                  ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-800'
+                  : docExpirySummary.expiringSoon.length > 0
+                    ? 'bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-900'
+                    : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
+              }`}
+            >
+              {isCheckingDocs ? <PeacockLoader size="xxs" inline /> : <Briefcase className="w-3.5 h-3.5" />}
+              <span>
+                {isAr
+                  ? `فحص المستندات${docExpirySummary.totalFlagged > 0 ? ` (${docExpirySummary.totalFlagged})` : ''}`
+                  : `Check Docs${docExpirySummary.totalFlagged > 0 ? ` (${docExpirySummary.totalFlagged})` : ''}`}
+              </span>
+            </button>
+          )}
+
           {isGeneralAdmin && (
             <button
               type="button"
@@ -702,10 +784,24 @@ export default function EmployeesDirectoryMaster({
                     <td className="py-3 px-4">
                       <div className="font-black text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="font-mono text-[10px] font-bold text-slate-500">{emp.employeeCode || emp.id}</span>
+                        <span className="font-mono text-[10px] font-bold text-slate-400">{emp.employeeCode || emp.id}</span>
                         {isInactive && (
                           <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
                             {isAr ? 'موقوف' : 'Inactive'}
+                          </span>
+                        )}
+                        {docExpirySummary.byEmployeeId[emp.id]?.expiredCount > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold">
+                            {isAr
+                              ? `${docExpirySummary.byEmployeeId[emp.id].expiredCount} مستند منتهي`
+                              : `${docExpirySummary.byEmployeeId[emp.id].expiredCount} expired`}
+                          </span>
+                        )}
+                        {docExpirySummary.byEmployeeId[emp.id]?.expiringCount > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold">
+                            {isAr
+                              ? `${docExpirySummary.byEmployeeId[emp.id].expiringCount} قرب الانتهاء`
+                              : `${docExpirySummary.byEmployeeId[emp.id].expiringCount} expiring`}
                           </span>
                         )}
                       </div>
@@ -1192,85 +1288,21 @@ export default function EmployeesDirectoryMaster({
                 )}
               </div>
 
-              {/* Collapsible Future HR Profile */}
-              <div className="border border-slate-200 rounded-2xl overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setShowHrSection((s) => !s)}
-                  className="w-full px-4 py-2.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-xs font-black text-slate-700 cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <Briefcase className="w-3.5 h-3.5 text-slate-500" />
-                    <span>{isAr ? 'بيانات الموارد البشرية (لربط وحدة HR مستقبلاً)' : 'HR Profile Fields (Future HR Module Ready)'}</span>
-                  </span>
-                  {showHrSection ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </button>
-                {showHrSection && (
-                  <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-white">
-                    <div>
-                      <label className="block font-bold text-slate-600 mb-1">{isAr ? 'الرقم القومي' : 'National ID'}</label>
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={formData.hrProfile.nationalId}
-                        onChange={(e) =>
-                          setFormData({ ...formData, hrProfile: { ...formData.hrProfile, nationalId: e.target.value } })
-                        }
-                        className="w-full px-3 py-1.5 border border-slate-300 rounded-xl font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-600 mb-1">{isAr ? 'تاريخ التعيين' : 'Hire Date'}</label>
-                      <input
-                        type="date"
-                        value={formData.hrProfile.hireDate}
-                        onChange={(e) =>
-                          setFormData({ ...formData, hrProfile: { ...formData.hrProfile, hireDate: e.target.value } })
-                        }
-                        className="w-full px-3 py-1.5 border border-slate-300 rounded-xl font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-600 mb-1">{isAr ? 'نوع التعاقد' : 'Contract Type'}</label>
-                      <select
-                        value={formData.hrProfile.contractType}
-                        onChange={(e) =>
-                          setFormData({ ...formData, hrProfile: { ...formData.hrProfile, contractType: e.target.value } })
-                        }
-                        className="w-full px-3 py-1.5 border border-slate-300 rounded-xl bg-white font-bold"
-                      >
-                        <option value="full_time">{isAr ? 'دوام كامل' : 'Full-Time'}</option>
-                        <option value="part_time">{isAr ? 'دوام جزئي' : 'Part-Time'}</option>
-                        <option value="daily">{isAr ? 'يومية / عمالة مؤقتة' : 'Daily / Casual'}</option>
-                        <option value="contractor">{isAr ? 'متعاقد خارجي' : 'Contractor'}</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-600 mb-1">{isAr ? 'الوردية' : 'Shift'}</label>
-                      <input
-                        type="text"
-                        value={formData.hrProfile.shiftType}
-                        onChange={(e) =>
-                          setFormData({ ...formData, hrProfile: { ...formData.hrProfile, shiftType: e.target.value } })
-                        }
-                        placeholder={isAr ? 'الوردية الصباحية / المسائية' : 'Morning / Night Shift'}
-                        className="w-full px-3 py-1.5 border border-slate-300 rounded-xl"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block font-bold text-slate-600 mb-1">{isAr ? 'ملاحظات HR' : 'HR Notes'}</label>
-                      <textarea
-                        rows={2}
-                        value={formData.hrProfile.notes}
-                        onChange={(e) =>
-                          setFormData({ ...formData, hrProfile: { ...formData.hrProfile, notes: e.target.value } })
-                        }
-                        className="w-full px-3 py-1.5 border border-slate-300 rounded-xl resize-none"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
+              {/* Full HR Profile Sections (Job & Promotions, Documents & Renewals, Bank Account, Medical Insurance) */}
+              <EmployeeProfileSections
+                hrProfile={normalizeHrProfile({ hrProfile: formData.hrProfile })}
+                onChangeHrProfile={(nextHr) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    jobTitle: nextHr.jobTitle || prev.jobTitle,
+                    hrProfile: nextHr,
+                  }))
+                }
+                isAr={isAr}
+                currentUser={currentUser}
+                permissions={permissions}
+                employeeId={editingEmpId || formData.employeeCode || ''}
+              />
             </div>
 
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">

@@ -1,0 +1,251 @@
+/**
+ * Al-Tawoos ERP — HR Module Core Helpers & Document Renewal Engine (Phase 1)
+ *
+ * Pure utility module (no React/Firebase imports) serving as the Single Source
+ * of Truth for:
+ *  - Default renewable document type catalog
+ *  - Employee HR profile normalization (job info, promotions, documents,
+ *    payment method / bank account details, basic medical insurance)
+ *  - Document expiry evaluation & manual check aggregation
+ *  - Safe placeholders for upcoming HR phases (Social Insurance, Salary, Leaves)
+ */
+
+export const HR_DOCUMENT_TYPES = [
+  {
+    id: 'national_id',
+    labelAr: 'البطاقة الشخصية (الرقم القومي)',
+    labelEn: 'National ID Card',
+    defaultRequiresRenewal: true,
+    defaultAlertDays: 60,
+  },
+  {
+    id: 'driving_license',
+    labelAr: 'رخصة القيادة',
+    labelEn: 'Driving License',
+    defaultRequiresRenewal: true,
+    defaultAlertDays: 60,
+  },
+  {
+    id: 'health_certificate',
+    labelAr: 'الشهادة الصحية',
+    labelEn: 'Health Certificate',
+    defaultRequiresRenewal: true,
+    defaultAlertDays: 30,
+  },
+  {
+    id: 'work_contract',
+    labelAr: 'عقد العمل',
+    labelEn: 'Employment Contract',
+    defaultRequiresRenewal: true,
+    defaultAlertDays: 60,
+  },
+  {
+    id: 'criminal_record',
+    labelAr: 'فيش وتشبيه (صحيفة حالة جنائية)',
+    labelEn: 'Criminal Record Certificate',
+    defaultRequiresRenewal: false,
+    defaultAlertDays: 30,
+  },
+  {
+    id: 'military_status',
+    labelAr: 'شهادة الموقف التجنيدي',
+    labelEn: 'Military Status Certificate',
+    defaultRequiresRenewal: false,
+    defaultAlertDays: 30,
+  },
+  {
+    id: 'other',
+    labelAr: 'مستند آخر',
+    labelEn: 'Other Document',
+    defaultRequiresRenewal: false,
+    defaultAlertDays: 30,
+  },
+];
+
+export const HR_DOCUMENT_TYPES_MAP = Object.fromEntries(
+  HR_DOCUMENT_TYPES.map((t) => [t.id, t])
+);
+
+export const HR_PAYMENT_METHODS = [
+  { value: 'cash', labelAr: 'نقدي (خزينة)', labelEn: 'Cash' },
+  { value: 'bank_transfer', labelAr: 'تحويل بنكي', labelEn: 'Bank Transfer' },
+];
+
+export const DEFAULT_BANK_ACCOUNT = {
+  bankName: '',
+  branch: '',
+  accountNumber: '',
+  iban: '',
+  accountHolderName: '',
+  customerId: '',
+};
+
+export const DEFAULT_MEDICAL_INSURANCE = {
+  enrolled: false,
+  provider: '',
+  policyNumber: '',
+  cardNumber: '',
+  expiryDate: '',
+  notes: '',
+};
+
+/**
+ * Returns today's ISO date (YYYY-MM-DD) in local/Cairo-friendly format.
+ */
+export function getTodayIsoDate() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback below
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * Normalizes an employee's full HR profile cleanly without breaking legacy fields.
+ */
+export function normalizeHrProfile(employee = {}) {
+  const raw = employee?.hrProfile && typeof employee.hrProfile === 'object' ? employee.hrProfile : {};
+  const joinDate = String(raw.joinDate || raw.hireDate || employee?.hireDate || '').trim();
+  const jobTitle = String(raw.jobTitle || employee?.jobTitle || '').trim();
+
+  const bankRaw = raw.bankAccount && typeof raw.bankAccount === 'object' ? raw.bankAccount : {};
+  const medRaw = raw.medicalInsurance && typeof raw.medicalInsurance === 'object' ? raw.medicalInsurance : {};
+
+  return {
+    nationalId: String(raw.nationalId || '').trim(),
+    hireDate: joinDate,
+    joinDate,
+    contractType: String(raw.contractType || '').trim(),
+    shiftType: String(raw.shiftType || '').trim(),
+    notes: String(raw.notes || '').trim(),
+    jobTitle,
+    jobDescription: String(raw.jobDescription || '').trim(),
+    promotions: Array.isArray(raw.promotions) ? raw.promotions : [],
+    documents: Array.isArray(raw.documents) ? raw.documents : [],
+    paymentMethod: raw.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash',
+    bankAccount: {
+      bankName: String(bankRaw.bankName || '').trim(),
+      branch: String(bankRaw.branch || '').trim(),
+      accountNumber: String(bankRaw.accountNumber || '').trim(),
+      iban: String(bankRaw.iban || '').trim(),
+      accountHolderName: String(bankRaw.accountHolderName || '').trim(),
+      customerId: String(bankRaw.customerId || '').trim(),
+    },
+    medicalInsurance: {
+      enrolled: Boolean(medRaw.enrolled),
+      provider: String(medRaw.provider || '').trim(),
+      policyNumber: String(medRaw.policyNumber || '').trim(),
+      cardNumber: String(medRaw.cardNumber || '').trim(),
+      expiryDate: String(medRaw.expiryDate || '').trim(),
+      notes: String(medRaw.notes || '').trim(),
+    },
+  };
+}
+
+/**
+ * Evaluates a single document's renewal status against `todayIso`.
+ * Returns `{ status: 'no_expiry' | 'valid' | 'expiring_soon' | 'expired', daysRemaining }`.
+ */
+export function evaluateDocumentExpiry(docItem, todayIso = getTodayIsoDate(), defaultAlertDays = 30) {
+  if (!docItem || !docItem.expiryDate) {
+    return { status: 'no_expiry', daysRemaining: null };
+  }
+  const expiryStr = String(docItem.expiryDate).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryStr)) {
+    return { status: 'no_expiry', daysRemaining: null };
+  }
+  const todayMs = new Date(`${todayIso}T00:00:00Z`).getTime();
+  const expiryMs = new Date(`${expiryStr}T00:00:00Z`).getTime();
+  const daysRemaining = Math.round((expiryMs - todayMs) / 86400000);
+
+  if (daysRemaining < 0) {
+    return { status: 'expired', daysRemaining };
+  }
+
+  const typeMeta = HR_DOCUMENT_TYPES_MAP[docItem.type];
+  const alertWindow = Number(docItem.alertDaysBefore) > 0
+    ? Number(docItem.alertDaysBefore)
+    : Number(typeMeta?.defaultAlertDays) > 0
+      ? Number(typeMeta.defaultAlertDays)
+      : Number(defaultAlertDays) || 30;
+
+  if (daysRemaining <= alertWindow) {
+    return { status: 'expiring_soon', daysRemaining };
+  }
+  return { status: 'valid', daysRemaining };
+}
+
+/**
+ * Scans all active employees' renewable documents and groups expiring/expired items.
+ */
+export function evaluateAllEmployeesExpiringDocuments(employees = [], { todayIso = getTodayIsoDate(), includeNonRenewable = false } = {}) {
+  const expired = [];
+  const expiringSoon = [];
+  const byEmployeeId = {};
+
+  for (const emp of employees || []) {
+    if (!emp || emp.status === 'inactive' || emp.isActive === false) continue;
+    const empId = emp.id || emp.employeeCode || '';
+    const profile = normalizeHrProfile(emp);
+    const empExpired = [];
+    const empExpiring = [];
+
+    for (const d of profile.documents) {
+      if (!d || (!includeNonRenewable && d.requiresRenewal === false)) continue;
+      const res = evaluateDocumentExpiry(d, todayIso);
+      if (res.status === 'expired' || res.status === 'expiring_soon') {
+        const typeMeta = HR_DOCUMENT_TYPES_MAP[d.type] || HR_DOCUMENT_TYPES_MAP.other;
+        const entry = {
+          employeeId: empId,
+          employeeCode: emp.employeeCode || empId,
+          employeeNameAr: emp.nameAr || emp.nameEn || empId,
+          employeeNameEn: emp.nameEn || emp.nameAr || empId,
+          docId: d.id || '',
+          docType: d.type || 'other',
+          docLabelAr: d.labelAr || typeMeta.labelAr,
+          docLabelEn: d.labelEn || typeMeta.labelEn,
+          docNumber: d.docNumber || '',
+          expiryDate: d.expiryDate,
+          daysRemaining: res.daysRemaining,
+          status: res.status,
+        };
+        if (res.status === 'expired') {
+          expired.push(entry);
+          empExpired.push(entry);
+        } else {
+          expiringSoon.push(entry);
+          empExpiring.push(entry);
+        }
+      }
+    }
+
+    if (empExpired.length > 0 || empExpiring.length > 0) {
+      byEmployeeId[empId] = {
+        expired: empExpired,
+        expiringSoon: empExpiring,
+        expiredCount: empExpired.length,
+        expiringCount: empExpiring.length,
+      };
+    }
+  }
+
+  expired.sort((a, b) => a.daysRemaining - b.daysRemaining);
+  expiringSoon.sort((a, b) => a.daysRemaining - b.daysRemaining);
+
+  return {
+    expired,
+    expiringSoon,
+    totalFlagged: expired.length + expiringSoon.length,
+    byEmployeeId,
+  };
+}
