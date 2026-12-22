@@ -127,7 +127,7 @@ export default function TopNavbar({
   useEffect(() => {
     const handleOutsideClick = (e) => {
       if (headerRef.current && !headerRef.current.contains(e.target)) {
-        closeAllMenus();
+        setOpenDropdown(null);
       }
     };
     const handleKeyDown = (e) => {
@@ -140,6 +140,12 @@ export default function TopNavbar({
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
+
+  useEffect(() => {
+    if (activeModule === 'landing' || activeTab === 'landing') {
+      setExpandedModuleId(null);
+    }
+  }, [activeModule, activeTab]);
 
   // Publish live header height (topbar + module bar + optional tabs strip) as a CSS variable
   useEffect(() => {
@@ -1070,7 +1076,15 @@ export default function TopNavbar({
                   disabled={isUpcoming}
                   onClick={() => {
                     setOpenDropdown(null);
-                    setExpandedModuleId((prev) => (prev === mod.id ? null : mod.id));
+                    const isSameActiveModule = mod.id === activeModule && activeTab !== 'landing';
+                    if (isSameActiveModule) {
+                      setExpandedModuleId((prev) => (prev === mod.id ? null : mod.id));
+                    } else {
+                      setExpandedModuleId(mod.id);
+                      if (onSelectModule) {
+                        onSelectModule(mod.id);
+                      }
+                    }
                   }}
                   aria-expanded={isUpcoming ? undefined : isExpanded}
                   aria-controls={isUpcoming ? undefined : 'erp-module-tabs-strip'}
@@ -1173,7 +1187,7 @@ export default function TopNavbar({
                       type="button"
                       onClick={() => {
                         const targetModule = expandedModule.id;
-                        closeAllMenus();
+                        setOpenDropdown(null);
                         onSelectModule(targetModule, tab.id);
                       }}
                       aria-current={isTabActive ? 'page' : undefined}
