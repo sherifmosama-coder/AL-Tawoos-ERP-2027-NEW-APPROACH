@@ -683,10 +683,24 @@ export default function PartnerStatementsMaster({ currentUser }) {
     ];
 
     const getTaxDocTypeExportLabel = (tx) => {
-      if (!tx.taxDocNumber) return isAr ? 'مستند داخلي' : 'Internal';
+      if (!tx.taxDocNumber) {
+        if (tx.isPaymentDoc) {
+          return `${tx.paymentVoucherType || tx.typeLabel}${tx.paymentVoucherNo ? ` #${tx.paymentVoucherNo}` : ''}`;
+        }
+        if (tx.sourceDocType === 'grn' && tx.isTaxOfficial) {
+          return tx.isReturn
+            ? (isAr ? 'بانتظار إشعار الدائن' : 'Credit Note Pending')
+            : (isAr ? 'بانتظار رقم الفاتورة' : 'Invoice Pending');
+        }
+        if (tx.sourceDocType === 'grn') {
+          const base = isAr ? 'إذن استلام / إيصال' : 'Receipt / D/N';
+          return tx.supplierDeliveryNote ? `${base} #${tx.supplierDeliveryNote}` : base;
+        }
+        return tx.typeLabel || (isAr ? 'قيد' : 'Entry');
+      }
       if (tx.taxDocType === 'credit_note') return isAr ? 'إشعار دائن (خصم)' : 'Credit Note';
       if (tx.taxDocType === 'debit_note') return isAr ? 'إشعار مدين (إضافة)' : 'Debit Note';
-      return isAr ? 'فاتورة ضريبية رسمية' : 'Tax Invoice';
+      return isAr ? 'فاتورة' : 'Invoice';
     };
 
     const rows = [
@@ -1559,7 +1573,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
                 <tr className="bg-slate-900 text-white font-bold text-[11px]">
                   <th className="py-3 px-2.5 text-center w-10">#</th>
                   <th className="py-3 px-2.5 text-start w-24">{isAr ? 'التاريخ' : 'Date'}</th>
-                  <th className="py-3 px-2.5 text-start min-w-[200px]">{isAr ? 'المستند الضريبي (فاتورة / إشعار دائن أو مدين)' : 'Taxable Doc (Inv / CN / DN)'}</th>
+                  <th className="py-3 px-2.5 text-start min-w-[200px]">{isAr ? 'المستند / الفاتورة' : 'Document / Invoice'}</th>
                   <th className="py-3 px-2.5 text-start w-28">{isAr ? 'نوع الحركة الداخلي' : 'Internal Type'}</th>
                   <th className="py-3 px-2.5 text-start w-28">{isAr ? 'رقم الإذن / المرجع' : 'Internal Ref'}</th>
                   <th className="py-3 px-2.5 text-start min-w-[200px]">{isAr ? 'البيان والشرح' : 'Description'}</th>
@@ -1705,10 +1719,45 @@ export default function PartnerStatementsMaster({ currentUser }) {
                                 </div>
                               )}
                             </div>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-medium">
-                              {isAr ? 'إذن استلام / إيصال' : 'Receipt / D/N'}
+                          ) : tx.isPaymentDoc ? (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
+                                {tx.paymentVoucherType || tx.typeLabel}
+                              </span>
+                              {tx.paymentVoucherNo && (
+                                <div className="font-mono font-bold text-[11px] text-slate-800 tracking-tight">
+                                  #{tx.paymentVoucherNo}
+                                </div>
+                              )}
+                            </div>
+                          ) : tx.sourceDocType === 'grn' && tx.isTaxOfficial ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-bold">
+                              {tx.isReturn
+                                ? (isAr ? 'بانتظار إشعار الدائن' : 'Credit Note Pending')
+                                : (isAr ? 'بانتظار رقم الفاتورة' : 'Invoice Pending')}
                             </span>
+                          ) : tx.sourceDocType === 'grn' ? (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
+                                {isAr ? 'إذن استلام / إيصال' : 'Receipt / D/N'}
+                              </span>
+                              {tx.supplierDeliveryNote && (
+                                <div className="font-mono font-bold text-[11px] text-slate-700 tracking-tight">
+                                  #{tx.supplierDeliveryNote}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-medium">
+                                {tx.typeLabel}
+                              </span>
+                              {tx.docNo && (
+                                <div className="font-mono text-[10px] text-slate-500">
+                                  #{tx.docNo}
+                                </div>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td className="py-2.5 px-2.5 font-bold whitespace-nowrap">
