@@ -51,8 +51,10 @@ import {
   Receipt,
   LogOut,
   Handshake,
-  Globe
+  Globe,
+  ExternalLink,
 } from 'lucide-react';
+import { applyModuleFavicon, resetDefaultFavicon } from '../utils/dynamicFavicon';
 import { HeaderPresencePill } from './UIUXComponents';
 import PeacockLoader from './PeacockLoader';
 import { useRecordComments } from '../context/CommentContext';
@@ -532,6 +534,54 @@ export default function TopNavbar({
   const expandedModule = ERP_NAV_STRUCTURE.find(
     (m) => m.id === expandedModuleId && m.status !== 'upcoming'
   ) || null;
+
+  const getModuleDefaultTabId = (mod) => {
+    if (!mod || !Array.isArray(mod.tabs) || mod.tabs.length === 0) return '';
+    const userDefault = currentUser?.defaultModuleTabs?.[mod.id];
+    if (userDefault && mod.tabs.some((t) => t.id === userDefault)) return userDefault;
+    const fallback =
+      mod.id === 'master_data'
+        ? 'items'
+        : mod.id === 'production'
+        ? 'work_orders'
+        : mod.id === 'purchases'
+        ? 'orders'
+        : mod.id === 'finance'
+        ? 'cash_safes'
+        : mod.id === 'opening_balances'
+        ? mod.tabs[0]?.id || 'ob_safes'
+        : 'dashboard';
+    if (mod.tabs.some((t) => t.id === fallback)) return fallback;
+    return mod.tabs[0]?.id || '';
+  };
+
+  // Sync browser tab favicon & title with the active module
+  useEffect(() => {
+    if (!activeModule || activeModule === 'landing' || activeTab === 'landing') {
+      resetDefaultFavicon();
+      return;
+    }
+    const mod = ERP_NAV_STRUCTURE.find((m) => m.id === activeModule);
+    if (!mod) {
+      resetDefaultFavicon();
+      return;
+    }
+    const activeTabObj = mod.tabs?.find((t) => t.id === activeTab);
+    const badgeColor =
+      mod.id === 'opening_balances'
+        ? '#d97706'
+        : activeTabObj?.color || mod.tabs?.[0]?.color || '#014EA8';
+    const modTitle = isAr ? mod.labelAr : mod.labelEn;
+    const tabTitle = activeTabObj ? (isAr ? activeTabObj.labelAr : activeTabObj.labelEn) : '';
+    const fullTitle = tabTitle
+      ? `${tabTitle} · ${modTitle} — ${isAr ? 'الطاووس ERP' : 'Al Tawoos ERP'}`
+      : `${modTitle} — ${isAr ? 'الطاووس ERP' : 'Al Tawoos ERP'}`;
+    applyModuleFavicon({
+      IconComponent: mod.icon,
+      bgColor: badgeColor,
+      title: fullTitle,
+    });
+  }, [activeModule, activeTab, isAr, tabConfigs, moduleOrder]);
 
   const chipBase =
     'inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] [@media(pointer:coarse)]:min-h-[38px] rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500';
@@ -1069,76 +1119,128 @@ export default function TopNavbar({
             const isCurrent = mod.id === activeModule && activeTab !== 'landing';
             const isExpanded = expandedModuleId === mod.id;
             const isTempModule = mod.id === 'opening_balances';
-            return (
-              <li key={mod.id} className="shrink-0 snap-start">
-                <button
-                  type="button"
-                  disabled={isUpcoming}
-                  onClick={() => {
-                    setOpenDropdown(null);
-                    const isSameActiveModule = mod.id === activeModule && activeTab !== 'landing';
-                    if (isSameActiveModule) {
-                      setExpandedModuleId((prev) => (prev === mod.id ? null : mod.id));
-                    } else {
-                      setExpandedModuleId(mod.id);
-                      if (onSelectModule) {
-                        onSelectModule(mod.id);
-                      }
-                    }
-                  }}
-                  aria-expanded={isUpcoming ? undefined : isExpanded}
-                  aria-controls={isUpcoming ? undefined : 'erp-module-tabs-strip'}
-                  aria-current={isCurrent ? 'true' : undefined}
-                  title={
-                    isUpcoming
-                      ? isAr ? 'قريباً' : 'Coming soon'
-                      : isTempModule
-                      ? isAr ? 'وحدة مؤقتة لتجهيز الأرصدة الافتتاحية' : 'Temporary cutover setup module'
-                      : undefined
-                  }
-                  className={`${chipBase} ${
-                    isUpcoming
-                      ? 'bg-white text-slate-400 border-dashed border-slate-200 cursor-not-allowed opacity-70'
-                      : isTempModule
-                      ? isCurrent
-                        ? `bg-amber-600 text-white border-dashed border-amber-700 shadow-xs ${isExpanded ? 'ring-2 ring-amber-400/50' : ''}`
-                        : isExpanded
-                        ? 'bg-amber-100 text-amber-950 border-dashed border-amber-500 ring-2 ring-amber-400/30'
-                        : 'bg-amber-50/70 text-amber-900 border-dashed border-amber-400 hover:bg-amber-100/70'
-                      : isCurrent
-                      ? `bg-brand-600 text-white border-brand-600 shadow-xs ${isExpanded ? 'ring-2 ring-brand-400/50' : ''}`
-                      : isExpanded
-                      ? 'bg-brand-50 text-brand-800 border-brand-300 ring-2 ring-brand-500/25'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <ModIcon
-                    className={`h-3.5 w-3.5 shrink-0 ${
-                      isCurrent
-                        ? 'text-white'
-                        : isUpcoming
-                        ? 'text-slate-300'
-                        : isTempModule
-                        ? 'text-amber-700'
-                        : 'text-brand-600'
-                    }`}
-                  />
-                  <span>{isAr ? mod.labelAr : mod.labelEn}</span>
-                  {isTempModule && (
-                    <span
-                      className={`text-[10px] font-black px-1.5 py-0.5 rounded-full leading-none ${
-                        isCurrent ? 'bg-white/25 text-white' : 'bg-amber-200/80 text-amber-950'
-                      }`}
-                    >
-                      {isAr ? 'مؤقت' : 'Temp'}
-                    </span>
-                  )}
-                  {isUpcoming && (
+            if (isUpcoming) {
+              return (
+                <li key={mod.id} className="shrink-0 snap-start">
+                  <button
+                    type="button"
+                    disabled
+                    title={isAr ? 'قريباً' : 'Coming soon'}
+                    className={`${chipBase} bg-white text-slate-400 border-dashed border-slate-200 cursor-not-allowed opacity-70`}
+                  >
+                    <ModIcon className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                    <span>{isAr ? mod.labelAr : mod.labelEn}</span>
                     <span className="text-[10px] font-semibold opacity-75">
                       ({isAr ? 'قريباً' : 'Soon'})
                     </span>
-                  )}
-                </button>
+                  </button>
+                </li>
+              );
+            }
+
+            const defaultTabId = getModuleDefaultTabId(mod);
+            const newTabHref = defaultTabId
+              ? `/#${encodeURIComponent(defaultTabId)}?module=${encodeURIComponent(mod.id)}`
+              : `/#landing`;
+
+            const pillContainerClass = isTempModule
+              ? isCurrent
+                ? `bg-amber-600 text-white border-dashed border-amber-700 shadow-xs ${isExpanded ? 'ring-2 ring-amber-400/50' : ''}`
+                : isExpanded
+                ? 'bg-amber-100 text-amber-950 border-dashed border-amber-500 ring-2 ring-amber-400/30'
+                : 'bg-amber-50/70 text-amber-900 border-dashed border-amber-400'
+              : isCurrent
+              ? `bg-brand-600 text-white border-brand-600 shadow-xs ${isExpanded ? 'ring-2 ring-brand-400/50' : ''}`
+              : isExpanded
+              ? 'bg-brand-50 text-brand-800 border-brand-300 ring-2 ring-brand-500/25'
+              : 'bg-white text-slate-700 border-slate-200';
+
+            const dividerClass = isCurrent
+              ? isTempModule
+                ? 'border-amber-500/70 hover:bg-amber-700/70 text-amber-100 hover:text-white'
+                : 'border-brand-400/60 hover:bg-brand-700/70 text-brand-100 hover:text-white'
+              : isTempModule
+              ? 'border-amber-300 hover:bg-amber-200/70 text-amber-700 hover:text-amber-950'
+              : 'border-slate-200 hover:bg-slate-200/70 text-slate-400 hover:text-brand-700';
+
+            const mainHoverClass = isCurrent
+              ? isTempModule
+                ? 'hover:bg-amber-700/60'
+                : 'hover:bg-brand-700/60'
+              : isTempModule
+              ? 'hover:bg-amber-100/80'
+              : 'hover:bg-slate-100';
+
+            return (
+              <li key={mod.id} className="shrink-0 snap-start">
+                <div
+                  className={`inline-flex items-stretch min-h-[32px] [@media(pointer:coarse)]:min-h-[38px] rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap transition overflow-hidden ${pillContainerClass}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenDropdown(null);
+                      const isSameActiveModule = mod.id === activeModule && activeTab !== 'landing';
+                      if (isSameActiveModule) {
+                        setExpandedModuleId((prev) => (prev === mod.id ? null : mod.id));
+                      } else {
+                        setExpandedModuleId(mod.id);
+                        if (onSelectModule) {
+                          onSelectModule(mod.id);
+                        }
+                      }
+                    }}
+                    aria-expanded={isExpanded}
+                    aria-controls="erp-module-tabs-strip"
+                    aria-current={isCurrent ? 'true' : undefined}
+                    title={
+                      isTempModule
+                        ? isAr ? 'وحدة مؤقتة لتجهيز الأرصدة الافتتاحية' : 'Temporary cutover setup module'
+                        : undefined
+                    }
+                    className={`inline-flex items-center gap-1.5 ps-2.5 pe-2 py-1 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brand-500 ${mainHoverClass}`}
+                  >
+                    <ModIcon
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        isCurrent
+                          ? 'text-white'
+                          : isTempModule
+                          ? 'text-amber-700'
+                          : 'text-brand-600'
+                      }`}
+                    />
+                    <span>{isAr ? mod.labelAr : mod.labelEn}</span>
+                    {isTempModule && (
+                      <span
+                        className={`text-[10px] font-black px-1.5 py-0.5 rounded-full leading-none ${
+                          isCurrent ? 'bg-white/25 text-white' : 'bg-amber-200/80 text-amber-950'
+                        }`}
+                      >
+                        {isAr ? 'مؤقت' : 'Temp'}
+                      </span>
+                    )}
+                  </button>
+
+                  <a
+                    href={newTabHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    aria-label={
+                      isAr
+                        ? `فتح ${mod.labelAr} في تبويب جديد`
+                        : `Open ${mod.labelEn} in new tab`
+                    }
+                    title={
+                      isAr
+                        ? `فتح ${mod.labelAr} في تبويب جديد`
+                        : `Open ${mod.labelEn} in new tab`
+                    }
+                    className={`inline-flex items-center justify-center ps-1.5 pe-2 border-s transition cursor-pointer focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brand-500 ${dividerClass}`}
+                  >
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                  </a>
+                </div>
               </li>
             );
           })}
