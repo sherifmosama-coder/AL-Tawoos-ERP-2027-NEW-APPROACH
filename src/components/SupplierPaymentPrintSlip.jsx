@@ -58,7 +58,7 @@ export default function SupplierPaymentPrintSlip({
 
   // In-modal language & A4 split controls
   const [modalIsAr, setModalIsAr] = useState(Boolean(isAr));
-  const [splitRatio, setSplitRatio] = useState('1:1'); // '2:1' | '1:1'
+  const [splitRatio, setSplitRatio] = useState('1:1'); // '2:1' | '1:1' | 'full'
   const [hasManualSplitChoice, setHasManualSplitChoice] = useState(false);
 
   const [selectedImageUrl, setSelectedImageUrl] = useState('');
@@ -277,6 +277,11 @@ export default function SupplierPaymentPrintSlip({
 
   const slipIsAr = modalIsAr;
   const isTwoToOne = splitRatio === '2:1';
+  const isFullPage = splitRatio === 'full';
+  const printerUserName =
+    (slipIsAr
+      ? currentUser?.nameAr || currentUser?.name || currentUser?.displayName
+      : currentUser?.name || currentUser?.nameAr || currentUser?.displayName) || '';
   const activeSupplier = supplier || fetchedSupplier || {};
   const amount = Math.max(
     0,
@@ -478,9 +483,11 @@ export default function SupplierPaymentPrintSlip({
   const renderHalfVoucher = (halfType) => {
     const isOriginal = halfType === 'original';
     const isCompactSupplierCopy = !isOriginal && isTwoToOne;
-    const isExpandedCompanyCopy = isOriginal && isTwoToOne;
+    const isExpandedCompanyCopy = isOriginal && (isTwoToOne || isFullPage);
 
-    const halfHeightClass = isOriginal
+    const halfHeightClass = isFullPage
+      ? 'sp-full-page-sheet min-h-[268mm]'
+      : isOriginal
       ? isTwoToOne
         ? 'h-[184mm]'
         : 'h-[132mm]'
@@ -488,7 +495,11 @@ export default function SupplierPaymentPrintSlip({
       ? 'h-[80mm]'
       : 'h-[132mm]';
 
-    const maxRows = isOriginal
+    const maxRows = isFullPage
+      ? isOriginal
+        ? 12
+        : 14
+      : isOriginal
       ? isTwoToOne
         ? 6
         : 4
@@ -817,9 +828,24 @@ export default function SupplierPaymentPrintSlip({
                 </div>
                 <div className="col-span-5 px-2 py-1">
                   <span className="block font-bold text-[10px] text-slate-700 text-center">
-                    {slipIsAr ? 'توقيع المُسلِّم:' : 'Hander Signature:'}
+                    {slipIsAr ? 'توقيع المُسلِّم:' : 'Handed By:'}
                   </span>
-                  <div className={`border-b border-dashed border-slate-400 ${isExpandedCompanyCopy ? 'mt-6' : 'mt-4'}`} />
+                  {printerUserName && (
+                    <span className="block text-[9.5px] font-bold text-slate-900 text-center truncate mt-0.5">
+                      {printerUserName}
+                    </span>
+                  )}
+                  <div
+                    className={`border-b border-dashed border-slate-400 ${
+                      printerUserName
+                        ? isExpandedCompanyCopy
+                          ? 'mt-3'
+                          : 'mt-1.5'
+                        : isExpandedCompanyCopy
+                        ? 'mt-6'
+                        : 'mt-4'
+                    }`}
+                  />
                 </div>
               </div>
             </div>
@@ -928,17 +954,45 @@ export default function SupplierPaymentPrintSlip({
           #supplier-payment-a4-print-container {
             position: static !important;
             width: 210mm !important;
-            height: 286mm !important;
-            max-height: 286mm !important;
             margin: 0 auto !important;
             padding: 5mm 7mm !important;
             background: white !important;
             box-shadow: none !important;
             border: none !important;
+            ${
+              isFullPage
+                ? `
+            display: block !important;
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+            `
+                : `
+            height: 286mm !important;
+            max-height: 286mm !important;
             page-break-inside: avoid !important;
             page-break-after: avoid !important;
             break-inside: avoid !important;
             break-after: avoid !important;
+            `
+            }
+          }
+          ${
+            isFullPage
+              ? `
+          #supplier-payment-a4-print-container .sp-full-page-sheet {
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+          #supplier-payment-a4-print-container .sp-page-break-copy {
+            break-before: page !important;
+            page-break-before: always !important;
+          }
+          `
+              : ''
           }
         }
       `}</style>
@@ -961,7 +1015,11 @@ export default function SupplierPaymentPrintSlip({
                   : `Supplier Payment Voucher Printout (${docNumber})`}
               </h3>
               <p className="text-[11px] text-slate-300 truncate">
-                {slipIsAr
+                {isFullPage
+                  ? slipIsAr
+                    ? 'صفحتان A4 مستقلتان: أصل الشركة (لتوقيع المستلم + الصور) + صورة المورد'
+                    : 'Two separate A4 pages: Company Copy (Signature + Media) & Supplier Copy'
+                  : slipIsAr
                   ? 'نصفين على ورقة A4: أصل الشركة (لتوقيع المستلم + الصور) + صورة المورد'
                   : 'Single-sheet A4 two-up: Company Copy (Signature + Media) & Supplier Copy'}
               </p>
@@ -1139,7 +1197,7 @@ export default function SupplierPaymentPrintSlip({
           <div className="flex items-center gap-2.5">
             <div
               className="inline-flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5 text-[11px] font-bold"
-              title={slipIsAr ? 'نسبة تقسيم الورقة (أصل الشركة : صورة المورد)' : 'Page Split Ratio (Company : Supplier)'}
+              title={slipIsAr ? 'تخطيط الطباعة (2:1 / 1:1 / صفحتان)' : 'Print Layout (2:1 / 1:1 / Full Page)'}
             >
               <Columns2 className="h-3.5 w-3.5 text-slate-500 mx-1.5" />
               <button
@@ -1161,10 +1219,22 @@ export default function SupplierPaymentPrintSlip({
                   setHasManualSplitChoice(true);
                 }}
                 className={`px-2 py-1 rounded-md transition cursor-pointer ${
-                  !isTwoToOne ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                  splitRatio === '1:1' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 1:1
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSplitRatio('full');
+                  setHasManualSplitChoice(true);
+                }}
+                className={`px-2 py-1 rounded-md transition cursor-pointer whitespace-nowrap ${
+                  isFullPage ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {slipIsAr ? 'صفحتان' : 'Full Page'}
               </button>
             </div>
 
@@ -1244,20 +1314,32 @@ export default function SupplierPaymentPrintSlip({
           <div
             ref={printContainerRef}
             id="supplier-payment-a4-print-container"
-            className="bg-white shadow-lg border border-slate-300 w-[210mm] min-w-[210mm] shrink-0 h-[286mm] p-[5mm_7mm] flex flex-col justify-between box-border"
+            className={
+              isFullPage
+                ? 'bg-white shadow-lg border border-slate-300 w-[210mm] min-w-[210mm] shrink-0 p-[5mm_7mm] flex flex-col gap-5 box-border'
+                : 'bg-white shadow-lg border border-slate-300 w-[210mm] min-w-[210mm] shrink-0 h-[286mm] p-[5mm_7mm] flex flex-col justify-between box-border'
+            }
           >
-            {/* Top Portion: Company Copy (Rep Acknowledgment + Media) */}
+            {/* Top Portion / Page 1: Company Copy (Rep Acknowledgment + Media) */}
             {renderHalfVoucher('original')}
 
-            {/* Dashed Scissors Cut Line */}
-            <div className="flex items-center gap-2.5 py-0.5 my-0.5 text-slate-400">
-              <div className="flex-1 border-b border-dashed border-slate-400" />
-              <Scissors className="h-3.5 w-3.5 shrink-0" />
-              <div className="flex-1 border-b border-dashed border-slate-400" />
-            </div>
+            {/* Dashed Scissors Cut Line (Split modes only) */}
+            {!isFullPage && (
+              <div className="flex items-center gap-2.5 py-0.5 my-0.5 text-slate-400">
+                <div className="flex-1 border-b border-dashed border-slate-400" />
+                <Scissors className="h-3.5 w-3.5 shrink-0" />
+                <div className="flex-1 border-b border-dashed border-slate-400" />
+              </div>
+            )}
 
-            {/* Bottom Portion: Supplier Copy (No Media) */}
-            {renderHalfVoucher('copy')}
+            {/* Bottom Portion / Page 2: Supplier Copy (No Media) */}
+            {isFullPage ? (
+              <div className="sp-page-break-copy">
+                {renderHalfVoucher('copy')}
+              </div>
+            ) : (
+              renderHalfVoucher('copy')
+            )}
           </div>
         </div>
       </div>

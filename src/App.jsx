@@ -631,27 +631,34 @@ export default function App() {
         const clientId = getParam('clientId');
         const printVoucher = getParam('printVoucher');
         const printSrc = getParam('printSrc');
-        if (subTab || subSubTab || clientId || recordId || printVoucher) {
+        const printConsolidatedGrn = getParam('printConsolidatedGrn');
+        const printConsolidatedDate = getParam('printConsolidatedDate');
+        if (subTab || subSubTab || clientId || recordId || printVoucher || printConsolidatedGrn) {
+          const resolvedSubTab = subTab || (printVoucher || printConsolidatedGrn ? 'suppliers' : '');
           if (typeof window !== 'undefined') {
             window.__appFocusDuesTracking = {
-              subTab: subTab || (printVoucher ? 'suppliers' : ''),
+              subTab: resolvedSubTab,
               subSubTab,
               clientId,
               recordId,
               printVoucher,
               printSrc,
+              printConsolidatedGrn,
+              printConsolidatedDate,
             };
           }
           setTimeout(() => {
             window.dispatchEvent(
               new CustomEvent('app_focus_dues_tracking', {
                 detail: {
-                  subTab: subTab || (printVoucher ? 'suppliers' : ''),
+                  subTab: resolvedSubTab,
                   subSubTab,
                   clientId,
                   recordId,
                   printVoucher,
                   printSrc,
+                  printConsolidatedGrn,
+                  printConsolidatedDate,
                 },
               })
             );

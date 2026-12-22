@@ -239,6 +239,18 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     const pv = hp.get('printVoucher');
     return pv ? { id: pv, src: hp.get('printSrc') || '' } : null;
   });
+  const [pendingConsolidatedRequest, setPendingConsolidatedRequest] = useState(() => {
+    const pre = typeof window !== 'undefined' ? window.__appFocusDuesTracking : null;
+    if (pre?.printConsolidatedGrn) {
+      const req = { grnId: pre.printConsolidatedGrn, date: pre.printConsolidatedDate || '' };
+      delete pre.printConsolidatedGrn;
+      delete pre.printConsolidatedDate;
+      return req;
+    }
+    const hp = getScopedHashParams(['dues_tracking', 'dues']);
+    const grnId = hp.get('printConsolidatedGrn');
+    return grnId ? { grnId, date: hp.get('printConsolidatedDate') || '' } : null;
+  });
 
   // Payment History Drawer/Modal for a specific Tranche
   const [historyModalTranche, setHistoryModalTranche] = useState(null);
@@ -333,6 +345,13 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       if (d.printVoucher) {
         setActiveSubTab('suppliers');
         setPendingPrintRequest({ id: d.printVoucher, src: d.printSrc || '' });
+      }
+      if (d.printConsolidatedGrn) {
+        setActiveSubTab('suppliers');
+        setPendingConsolidatedRequest({
+          grnId: d.printConsolidatedGrn,
+          date: d.printConsolidatedDate || '',
+        });
       }
     };
     window.addEventListener('app_focus_dues_tracking', handleFocusEvent);
@@ -804,9 +823,11 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
     return records;
   }, [goodsReceipts, purchaseOrders, suppliersById, settlementsMap, isAr]);
 
-  // Build & open 2-Page Consolidated GRN Payment Voucher strictly grouped by paymentDate
-  const handleOpenConsolidatedGrnVoucher = (rec) => {
-    const grnTranches = allDuesRecords.filter((r) => r.docId === rec.docId);
+  // Build & open Consolidated GRN Payment Voucher strictly grouped by paymentDate
+  const openConsolidatedGrnVoucherById = (grnId, initialDate = '') => {
+    const grnTranches = allDuesRecords.filter((r) => r.docId === grnId);
+    if (grnTranches.length === 0) return false;
+    const primaryRec = grnTranches[0];
     const byBatch = new Map();
 
     grnTranches.forEach((tr) => {
@@ -881,20 +902,47 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
       }))
       .sort((a, b) => String(b.paymentDate).localeCompare(String(a.paymentDate)));
 
-    if (dateGroups.length === 0) return;
+    if (dateGroups.length === 0) return false;
 
     const grnTotalAmount = round2(grnTranches.reduce((s, r) => s + (Number(r.originalDueAmount) || 0), 0));
     const grnRemainingAmount = round2(grnTranches.reduce((s, r) => s + (Number(r.remainingAmount) || 0), 0));
 
     setActiveConsolidatedGrnSlip({
-      grnId: rec.docId,
-      invoiceNumber: rec.invoiceNumber || '',
-      supplier: suppliersById[rec.supplierId] || { id: rec.supplierId, name: rec.supplierName },
+      grnId: primaryRec.docId,
+      invoiceNumber: primaryRec.invoiceNumber || '',
+      supplier: suppliersById[primaryRec.supplierId] || { id: primaryRec.supplierId, name: primaryRec.supplierName },
       grnTotalAmount,
       grnRemainingAmount,
       dateGroups,
+      initialDate: initialDate || '',
     });
+    return true;
   };
+
+  const handleOpenConsolidatedGrnVoucher = (rec) => {
+    openConsolidatedGrnVoucherById(rec.docId, '');
+  };
+
+  // Deep-link auto-open for Consolidated GRN Payment Voucher (from Mobile QR Scan)
+  useEffect(() => {
+    if (!pendingConsolidatedRequest?.grnId) return undefined;
+    const { grnId, date } = pendingConsolidatedRequest;
+    const opened = openConsolidatedGrnVoucherById(grnId, date);
+    if (opened) {
+      setActiveSubTab('suppliers');
+      setPendingConsolidatedRequest(null);
+      return undefined;
+    }
+    if (loading) return undefined;
+    // Wait briefly in case settlements/batches snapshots are still arriving
+    const timer = setTimeout(() => {
+      const retryOpened = openConsolidatedGrnVoucherById(grnId, date);
+      if (retryOpened) setActiveSubTab('suppliers');
+      setPendingConsolidatedRequest(null);
+    }, 800);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingConsolidatedRequest, allDuesRecords, paymentBatches, bankTransactions, cashTransactions, bankAccounts, suppliersById, loading]);
 
   // Visible Table Records (Applying Filters)
   const filteredRecords = useMemo(() => {
@@ -3605,17 +3653,24 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
         />
       )}
 
-      {/* A4 2-PAGE CONSOLIDATED GRN PAYMENT VOUCHER (Strictly Grouped by Payment Date) */}
+      {/* A4 CONSOLIDATED GRN PAYMENT VOUCHER (Strictly Grouped by Payment Date) */}
       {activeConsolidatedGrnSlip && (
         <ConsolidatedGrnPaymentPrintSlip
           isOpen={Boolean(activeConsolidatedGrnSlip)}
-          onClose={() => setActiveConsolidatedGrnSlip(null)}
+          onClose={() => {
+            setActiveConsolidatedGrnSlip(null);
+            syncTabHashParams(['dues_tracking', 'dues'], 'finance', (params) => {
+              params.delete('printConsolidatedGrn');
+              params.delete('printConsolidatedDate');
+            });
+          }}
           grnId={activeConsolidatedGrnSlip.grnId}
           invoiceNumber={activeConsolidatedGrnSlip.invoiceNumber}
           supplier={activeConsolidatedGrnSlip.supplier}
           grnTotalAmount={activeConsolidatedGrnSlip.grnTotalAmount}
           grnRemainingAmount={activeConsolidatedGrnSlip.grnRemainingAmount}
           dateGroups={activeConsolidatedGrnSlip.dateGroups}
+          initialDate={activeConsolidatedGrnSlip.initialDate || ''}
           currentUser={currentUser}
           isAr={isAr}
         />
