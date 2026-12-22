@@ -53,6 +53,7 @@ import {
 import AdaptiveSelect from './AdaptiveSelect';
 import FolderTabs from '../FolderTabs';
 import BankGroupAvatar from './BankGroupAvatar';
+import BankStatementPrintSlip from './BankStatementPrintSlip';
 import BankStatementUploadModal from './BankStatementUploadModal';
 import BankTransactionsJournal from './BankTransactionsJournal';
 import { canAccessAction } from '../../config/appArchitecture';
@@ -198,6 +199,7 @@ export default function BankStatementsWorkspace({
   const [actionError, setActionError] = useState('');
   const [signOffBusyId, setSignOffBusyId] = useState('');
   const [toastMsg, setToastMsg] = useState('');
+  const [showPrintSlip, setShowPrintSlip] = useState(false);
 
   // 4-Mode Account Review & Forecast Switcher
   const [localReviewMode, setLocalReviewMode] = useState('DONE'); // 'DONE' | 'UPCOMING' | 'ALL' | 'FORECAST'
@@ -478,24 +480,6 @@ export default function BankStatementsWorkspace({
 
   return (
     <div className="space-y-4">
-      <style>{`
-        @media print {
-          @page { size: A4 landscape; margin: 10mm; }
-          body * { visibility: hidden !important; }
-          .statement-print-area,
-          .statement-print-area * { visibility: visible !important; }
-          .statement-print-area {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: 100% !important;
-            box-shadow: none !important;
-            border: none !important;
-          }
-          .no-print { display: none !important; }
-        }
-      `}</style>
-
       {/* Top 4-Mode Level-2 Folder Tabs (BANKS 25-26 Review Pattern + Forecast Tab) */}
       <div>
         {!lockedAccountId && (
@@ -525,7 +509,7 @@ export default function BankStatementsWorkspace({
             <div className="no-print flex items-center justify-end pb-2 border-b border-slate-100">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => setShowPrintSlip(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-extrabold cursor-pointer"
               >
                 <Printer className="h-3.5 w-3.5" />
@@ -1468,13 +1452,25 @@ export default function BankStatementsWorkspace({
                         </button>
                       </td>
                       <td className="p-2.5 font-mono whitespace-nowrap">{r.effDate || '—'}</td>
-                      <td className="p-2.5 max-w-[240px] truncate font-medium text-slate-800">
-                        {r.tx.description || r.tx.partnerName || '—'}
-                        {r.isShortfall && (
-                          <span className="ms-2 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-black">
-                            -{formatMoney(r.deficitAmount)}
+                      <td className="p-2.5 max-w-[280px] font-medium text-slate-800">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            dir="auto"
+                            className="truncate flex-1 min-w-0"
+                            title={r.tx.description || r.tx.partnerName || ''}
+                          >
+                            {r.tx.description || r.tx.partnerName || '—'}
                           </span>
-                        )}
+                          {r.isShortfall && (
+                            <span
+                              dir="ltr"
+                              className="shrink-0 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-mono font-black tabular-nums whitespace-nowrap"
+                              title={isAr ? 'قيمة العجز المتوقع' : 'Projected Deficit'}
+                            >
+                              -{formatMoney(r.deficitAmount)}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="p-2.5 text-center">
                         <span
@@ -1935,6 +1931,17 @@ export default function BankStatementsWorkspace({
         }}
         isAr={isAr}
       />
+
+      {showPrintSlip && activeAccount && activeWaterfall && (
+        <BankStatementPrintSlip
+          isAr={isAr}
+          account={activeAccount}
+          reviewMode={reviewMode}
+          waterfall={activeWaterfall}
+          currency={currency}
+          onClose={() => setShowPrintSlip(false)}
+        />
+      )}
     </div>
   );
 }
