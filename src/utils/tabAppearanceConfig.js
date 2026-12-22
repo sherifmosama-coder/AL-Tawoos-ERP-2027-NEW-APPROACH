@@ -978,6 +978,61 @@ export const DEFAULT_TABS_CONFIG = {
     categoryAr: 'الموارد البشرية',
     categoryEn: 'Human Resources'
   },
+  hr_org: {
+    id: 'hr_org',
+    moduleKey: 'hr',
+    order: 2,
+    labelAr: 'الهيكل الإداري والمستخدمون',
+    labelEn: 'Org & Users',
+    iconName: 'Building2',
+    color: '#4f46e5',
+    categoryAr: 'الموارد البشرية',
+    categoryEn: 'Human Resources'
+  },
+  hr_insurance: {
+    id: 'hr_insurance',
+    moduleKey: 'hr',
+    order: 3,
+    labelAr: 'التأمينات الاجتماعية والطبية',
+    labelEn: 'Insurance',
+    iconName: 'ShieldCheck',
+    color: '#0284c7',
+    categoryAr: 'الموارد البشرية',
+    categoryEn: 'Human Resources'
+  },
+  hr_attendance: {
+    id: 'hr_attendance',
+    moduleKey: 'hr',
+    order: 4,
+    labelAr: 'الحضور والإجازات والأداء',
+    labelEn: 'Attendance & Leaves',
+    iconName: 'Clock',
+    color: '#d97706',
+    categoryAr: 'الموارد البشرية',
+    categoryEn: 'Human Resources'
+  },
+  hr_payroll: {
+    id: 'hr_payroll',
+    moduleKey: 'hr',
+    order: 5,
+    labelAr: 'الرواتب والأجور',
+    labelEn: 'Salaries & Payroll',
+    iconName: 'BadgeDollarSign',
+    color: '#059669',
+    categoryAr: 'الموارد البشرية',
+    categoryEn: 'Human Resources'
+  },
+  hr_config: {
+    id: 'hr_config',
+    moduleKey: 'hr',
+    order: 6,
+    labelAr: 'سياسات وإعدادات الموارد البشرية',
+    labelEn: 'HR Policies & Config',
+    iconName: 'Settings',
+    color: '#475569',
+    categoryAr: 'الموارد البشرية',
+    categoryEn: 'Human Resources'
+  },
   production_workers: {
     id: 'production_workers',
     moduleKey: 'master_data',

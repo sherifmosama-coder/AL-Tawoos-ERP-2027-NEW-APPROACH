@@ -22,6 +22,7 @@ import {
   TrendingUp,
   BadgeDollarSign,
   Users,
+  Clock,
   Wrench,
   Cog,
   Sparkles,
@@ -91,6 +92,8 @@ import BankAccountsMaster from './components/BankAccountsMaster';
 import VehiclesMaster from './components/VehiclesMaster';
 import DepartmentsMaster from './components/DepartmentsMaster';
 import EmployeesDirectoryMaster from './components/EmployeesDirectoryMaster';
+import HrOrgAndUsersMaster from './components/hr/HrOrgAndUsersMaster';
+import HrModuleStub from './components/hr/HrModuleStub';
 import SystemConfigMaster from './components/SystemConfigMaster';
 import LiquidTanksMaster from './components/LiquidTanksMaster';
 import FloorLiquidStorage from './components/FloorLiquidStorage';
@@ -1047,6 +1050,11 @@ export default function App() {
     ],
     hr: [
       { id: 'employees', labelAr: 'الموظفون والملفات الوظيفية', labelEn: 'Employees & Profiles', icon: Users, moduleKey: 'employees' },
+      { id: 'hr_org', labelAr: 'الهيكل الإداري والمستخدمون', labelEn: 'Org & Users', icon: Building2, moduleKey: 'hr_org' },
+      { id: 'hr_insurance', labelAr: 'التأمينات', labelEn: 'Insurance', icon: ShieldCheck, moduleKey: 'hr_insurance' },
+      { id: 'hr_attendance', labelAr: 'الحضور والإجازات', labelEn: 'Attendance & Leaves', icon: Clock, moduleKey: 'hr_attendance' },
+      { id: 'hr_payroll', labelAr: 'الرواتب والأجور', labelEn: 'Salaries & Payroll', icon: BadgeDollarSign, moduleKey: 'hr_payroll' },
+      { id: 'hr_config', labelAr: 'السياسات والإعدادات', labelEn: 'HR Policies & Config', icon: Settings, moduleKey: 'hr_config' },
     ],
     opening_balances: [
       { id: 'ob_safes', labelAr: 'الخزائن', labelEn: 'Safes', icon: Coins, moduleKey: 'ob_safes' },
@@ -2045,6 +2053,18 @@ export default function App() {
                     : 'all'
                 }
               />
+            )}
+            {activeTab === 'hr_org' && (
+              <HrOrgAndUsersMaster
+                currentUser={currentUser}
+                permissions={effectivePermissions}
+              />
+            )}
+            {(activeTab === 'hr_insurance' ||
+              activeTab === 'hr_attendance' ||
+              activeTab === 'hr_payroll' ||
+              activeTab === 'hr_config') && (
+              <HrModuleStub tabId={activeTab} />
             )}
             {activeTab === 'system_config' && (
               <SystemConfigMaster 

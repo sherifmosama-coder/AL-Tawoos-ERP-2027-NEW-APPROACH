@@ -49,7 +49,7 @@ import {
 import PeacockLoader from './PeacockLoader.jsx';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
-import EmployeeProfileSections from './hr/EmployeeProfileSections.jsx';
+import EmployeeProfileView, { formatTenure } from './hr/EmployeeProfileView.jsx';
 import {
   normalizeHrProfile,
   evaluateAllEmployeesExpiringDocuments,
@@ -122,6 +122,14 @@ export default function EmployeesDirectoryMaster({
     hrProfile: normalizeHrProfile({}),
   });
   const [isCheckingDocs, setIsCheckingDocs] = useState(false);
+  const [selectedProfileEmpId, setSelectedProfileEmpId] = useState('');
+
+  const empById = useMemo(
+    () => Object.fromEntries(employees.map((e) => [e.id, e])),
+    [employees]
+  );
+
+  const selectedProfileEmp = selectedProfileEmpId ? empById[selectedProfileEmpId] || null : null;
 
   const canCheckDocExpiry =
     isGeneralAdmin ||
@@ -587,6 +595,23 @@ export default function EmployeesDirectoryMaster({
     }
   };
 
+  if (selectedProfileEmp && !isModalOpen) {
+    return (
+      <EmployeeProfileView
+        employee={selectedProfileEmp}
+        allEmployees={employees}
+        departments={departments}
+        deptById={deptById}
+        onBack={() => setSelectedProfileEmpId('')}
+        onEditBasic={(emp) => handleOpenEdit(emp)}
+        currentUser={currentUser}
+        permissions={permissions}
+        isAr={isAr}
+        canEdit={canEdit}
+      />
+    );
+  }
+
   return (
     <div className="w-full p-4 sm:p-6 max-w-7xl mx-auto space-y-5" dir={isAr ? 'rtl' : 'ltr'}>
       {toastMsg && (
@@ -758,18 +783,19 @@ export default function EmployeesDirectoryMaster({
         <table className="w-full text-xs text-start border-collapse">
           <thead>
             <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-black">
-              <th className="py-3 px-4 text-start">{isAr ? 'الموظف / الكود' : 'Staff / Code'}</th>
+              <th className="py-3 px-4 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
               <th className="py-3 px-3 text-start">{isAr ? 'القسم والمسمى' : 'Department & Title'}</th>
-              <th className="py-3 px-3 text-start">{isAr ? 'التصنيف التشغيلي' : 'Operational Tags'}</th>
-              <th className="py-3 px-3 text-center">{isAr ? 'حساب النظام' : 'System Access'}</th>
-              <th className="py-3 px-3 text-start">{isAr ? 'التواصل' : 'Contact'}</th>
+              <th className="py-3 px-3 text-start">{isAr ? 'المدير المباشر' : 'Direct Manager'}</th>
+              <th className="py-3 px-3 text-start">{isAr ? 'تاريخ الالتحاق والمدة' : 'Join Date & Tenure'}</th>
+              <th className="py-3 px-3 text-start">{isAr ? 'التعاقد والوردية' : 'Contract & Shift'}</th>
+              <th className="py-3 px-3 text-center">{isAr ? 'الحالة والتنبيهات' : 'Status & Alerts'}</th>
               <th className="py-3 px-4 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredEmployees.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-10 text-center text-slate-400 font-bold">
+                <td colSpan={7} className="py-10 text-center text-slate-400 font-bold">
                   {isAr ? 'لا توجد سجلات مطابقة لمعايير البحث.' : 'No matching personnel records.'}
                 </td>
               </tr>
@@ -778,32 +804,30 @@ export default function EmployeesDirectoryMaster({
                 const empDeptIds = getRecordDepartmentIds(emp, departments);
                 const empDepts = empDeptIds.map((id) => deptById[id]).filter(Boolean);
                 const isInactive = emp.status === 'inactive' || emp.isActive === false;
+                const empHr = normalizeHrProfile(emp);
+                const managerObj = emp.managerId ? empById[emp.managerId] : null;
+                const contractLabels = {
+                  full_time: isAr ? 'دوام كامل' : 'Full Time',
+                  part_time: isAr ? 'دوام جزئي' : 'Part Time',
+                  contract: isAr ? 'عقد محدد' : 'Contract',
+                  daily: isAr ? 'يومية' : 'Daily',
+                  contractor: isAr ? 'متعاقد' : 'Contractor',
+                };
+                const joinDate = empHr.joinDate || empHr.hireDate || '';
+                const docAlert = docExpirySummary.byEmployeeId[emp.id];
 
                 return (
-                  <tr key={emp.id} className={`hover:bg-slate-50/70 transition ${isInactive ? 'opacity-60' : ''}`}>
+                  <tr
+                    key={emp.id}
+                    onClick={() => setSelectedProfileEmpId(emp.id)}
+                    className={`hover:bg-brand-50/40 cursor-pointer transition ${isInactive ? 'opacity-60' : ''}`}
+                  >
                     <td className="py-3 px-4">
-                      <div className="font-black text-slate-900">{isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}</div>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="font-mono text-[10px] font-bold text-slate-400">{emp.employeeCode || emp.id}</span>
-                        {isInactive && (
-                          <span className="px-1.5 py-0.2 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
-                            {isAr ? 'موقوف' : 'Inactive'}
-                          </span>
-                        )}
-                        {docExpirySummary.byEmployeeId[emp.id]?.expiredCount > 0 && (
-                          <span className="px-1.5 py-0.2 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold">
-                            {isAr
-                              ? `${docExpirySummary.byEmployeeId[emp.id].expiredCount} مستند منتهي`
-                              : `${docExpirySummary.byEmployeeId[emp.id].expiredCount} expired`}
-                          </span>
-                        )}
-                        {docExpirySummary.byEmployeeId[emp.id]?.expiringCount > 0 && (
-                          <span className="px-1.5 py-0.2 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold">
-                            {isAr
-                              ? `${docExpirySummary.byEmployeeId[emp.id].expiringCount} قرب الانتهاء`
-                              : `${docExpirySummary.byEmployeeId[emp.id].expiringCount} expiring`}
-                          </span>
-                        )}
+                      <div className="font-black text-slate-900 text-[13px]">
+                        {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
+                      </div>
+                      <div className="font-mono text-[10px] font-semibold text-slate-400 mt-0.5">
+                        {emp.employeeCode || emp.id}
                       </div>
                     </td>
 
@@ -828,75 +852,56 @@ export default function EmployeesDirectoryMaster({
                           {emp.departmentNameAr || (isAr ? '— بدون قسم —' : '— Unassigned —')}
                         </span>
                       )}
-                      {emp.jobTitle && <div className="text-[11px] text-slate-600 font-medium mt-0.5">{emp.jobTitle}</div>}
+                      {empHr.jobTitle && <div className="text-[11px] text-slate-600 font-semibold mt-0.5">{empHr.jobTitle}</div>}
                     </td>
 
-                    <td className="py-3 px-3">
-                      <div className="flex flex-wrap gap-1">
-                        {(emp.operationalTags || []).length === 0 ? (
-                          <span className="text-slate-300">—</span>
-                        ) : (
-                          (emp.operationalTags || []).map((tid) => {
-                            const meta = TAG_META_BY_ID[tid];
-                            return (
-                              <span
-                                key={tid}
-                                className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${meta?.cls || 'bg-slate-100 text-slate-700 border-slate-200'}`}
-                              >
-                                {meta ? (isAr ? meta.labelAr : meta.labelEn) : tid}
-                              </span>
-                            );
-                          })
+                    <td className="py-3 px-3 text-[11px] font-semibold text-slate-700">
+                      {managerObj ? (isAr ? managerObj.nameAr || managerObj.nameEn : managerObj.nameEn || managerObj.nameAr) : <span className="text-slate-300">—</span>}
+                    </td>
+
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      {joinDate ? (
+                        <>
+                          <div className="font-mono text-[11px] font-bold text-slate-800">{joinDate}</div>
+                          <div className="text-[10px] font-semibold text-slate-500">{formatTenure(joinDate, isAr)}</div>
+                        </>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-3 text-[11px]">
+                      <div className="font-bold text-slate-700">
+                        {contractLabels[empHr.contractType] || (isAr ? 'دوام كامل' : 'Full Time')}
+                      </div>
+                      {empHr.shiftType && <div className="text-[10px] text-slate-500 font-medium">{empHr.shiftType}</div>}
+                    </td>
+
+                    <td className="py-3 px-3 text-center">
+                      <div className="flex flex-col items-center gap-1">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                            isInactive
+                              ? 'bg-slate-100 text-slate-600 border-slate-200'
+                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          }`}
+                        >
+                          {isInactive ? (isAr ? 'موقوف' : 'Inactive') : (isAr ? 'نشط' : 'Active')}
+                        </span>
+                        {docAlert?.expiredCount > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold whitespace-nowrap">
+                            {isAr ? `${docAlert.expiredCount} منتهي` : `${docAlert.expiredCount} expired`}
+                          </span>
+                        )}
+                        {docAlert?.expiringCount > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold whitespace-nowrap">
+                            {isAr ? `${docAlert.expiringCount} للتجديد` : `${docAlert.expiringCount} expiring`}
+                          </span>
                         )}
                       </div>
                     </td>
 
-                    <td className="py-3 px-3 text-center">
-                      {emp.isSystemUser ? (
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black border ${
-                            emp.isGeneralAdmin || emp.role === 'general_admin'
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          }`}
-                        >
-                          <UserCheck className="w-3 h-3" />
-                          <span>
-                            {emp.isGeneralAdmin || emp.role === 'general_admin'
-                              ? (isAr ? 'مدير عام' : 'General Admin')
-                              : (isAr ? 'مستخدم نظام' : 'System User')}
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-[10px] font-bold">
-                          <HardHat className="w-3 h-3" />
-                          <span>{isAr ? 'غير مستخدم' : 'Worker Only'}</span>
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="py-3 px-3 text-[11px] text-slate-600 space-y-0.5">
-                      {emp.phone && (
-                        <div className="flex items-center gap-1 font-mono" dir="ltr">
-                          <Phone className="w-3 h-3 text-slate-400" />
-                          <span>{emp.phone}</span>
-                        </div>
-                      )}
-                      {emp.email && (
-                        <div className="flex items-center gap-1 font-mono text-[10px]" dir="ltr">
-                          <Mail className="w-3 h-3 text-slate-400" />
-                          <span className="truncate max-w-[160px]">{emp.email}</span>
-                        </div>
-                      )}
-                      {emp.secondaryEmail && (
-                        <div className="flex items-center gap-1 font-mono text-[10px] text-indigo-700" dir="ltr">
-                          <Mail className="w-3 h-3 text-indigo-400" />
-                          <span className="truncate max-w-[160px]">{emp.secondaryEmail}</span>
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
                         <RowActionMenu
                           isAr={isAr}
@@ -1288,21 +1293,12 @@ export default function EmployeesDirectoryMaster({
                 )}
               </div>
 
-              {/* Full HR Profile Sections (Job & Promotions, Documents & Renewals, Bank Account, Medical Insurance) */}
-              <EmployeeProfileSections
-                hrProfile={normalizeHrProfile({ hrProfile: formData.hrProfile })}
-                onChangeHrProfile={(nextHr) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    jobTitle: nextHr.jobTitle || prev.jobTitle,
-                    hrProfile: nextHr,
-                  }))
-                }
-                isAr={isAr}
-                currentUser={currentUser}
-                permissions={permissions}
-                employeeId={editingEmpId || formData.employeeCode || ''}
-              />
+              {/* Lean modal hint: full documents, bank, insurance & promotions live inside the Employee Profile view */}
+              <div className="px-3.5 py-2.5 rounded-xl bg-brand-50/60 border border-brand-100 text-[11px] font-semibold text-brand-900">
+                {isAr
+                  ? 'لإدارة المستندات والتجديدات والترقيات والبيانات البنكية والتأمين الطبي، اضغط على صف الموظف لفتح ملفه الكامل.'
+                  : 'Click any employee row to open the full profile for documents, renewals, promotions, bank account, and insurance.'}
+              </div>
             </div>
 
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">

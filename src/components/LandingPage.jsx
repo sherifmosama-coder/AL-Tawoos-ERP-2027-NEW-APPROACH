@@ -6,6 +6,7 @@ import {
   TrendingUp,
   BadgeDollarSign,
   Users,
+  Clock,
   ShieldAlert,
   ShieldCheck,
   Globe,
@@ -216,6 +217,11 @@ export default function LandingPage({
       permissionModuleKey: 'hr',
       tabs: [
         { id: 'employees', moduleKey: 'employees', labelAr: 'الموظفون والملفات الوظيفية', labelEn: 'Employees & Profiles', icon: Users },
+        { id: 'hr_org', moduleKey: 'hr_org', labelAr: 'الهيكل الإداري والمستخدمون', labelEn: 'Org & Users', icon: Building2 },
+        { id: 'hr_insurance', moduleKey: 'hr_insurance', labelAr: 'التأمينات', labelEn: 'Insurance', icon: ShieldCheck },
+        { id: 'hr_attendance', moduleKey: 'hr_attendance', labelAr: 'الحضور والإجازات', labelEn: 'Attendance & Leaves', icon: Clock },
+        { id: 'hr_payroll', moduleKey: 'hr_payroll', labelAr: 'الرواتب والأجور', labelEn: 'Salaries & Payroll', icon: BadgeDollarSign },
+        { id: 'hr_config', moduleKey: 'hr_config', labelAr: 'السياسات والإعدادات', labelEn: 'HR Policies & Config', icon: Settings },
       ]
     },
     ...(canSeeOpeningBalances

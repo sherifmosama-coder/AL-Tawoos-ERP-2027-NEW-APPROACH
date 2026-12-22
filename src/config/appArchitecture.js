@@ -1155,6 +1155,67 @@ export const APP_ARCHITECTURE = {
             bankIban: { labelAr: "آيبان الموظف (IBAN)", labelEn: "Employee IBAN", type: "string", isSensitive: true },
             bankCustomerId: { labelAr: "رقم العميل بالبنك (Customer ID)", labelEn: "Bank Customer ID", type: "string", isSensitive: true },
           }
+        },
+        hr_org: {
+          id: "hr_org",
+          collection: "employees",
+          isMasterData: true,
+          labelAr: "الهيكل الإداري والمستخدمون",
+          labelEn: "Org & Users",
+          icon: "Building2",
+          actions: [
+            { key: "canManageHierarchy", labelAr: "تعديل الهيكل الإداري والمديرين", labelEn: "Manage Reporting Hierarchy" },
+            { key: "canManageAppUsers", labelAr: "إدارة حسابات النظام والصلاحيات", labelEn: "Manage App Users & Access" },
+          ],
+          fields: {}
+        },
+        hr_insurance: {
+          id: "hr_insurance",
+          collection: "hr_insurance_records",
+          labelAr: "التأمينات الاجتماعية والطبية",
+          labelEn: "Insurance",
+          icon: "ShieldCheck",
+          actions: [
+            { key: "canManageSocialInsurance", labelAr: "إدارة التأمينات الاجتماعية", labelEn: "Manage Social Insurance" },
+            { key: "canManageMedicalInsurance", labelAr: "إدارة التأمين الطبي", labelEn: "Manage Medical Insurance" },
+          ],
+          fields: {}
+        },
+        hr_attendance: {
+          id: "hr_attendance",
+          collection: "hr_attendance_logs",
+          labelAr: "الحضور والإجازات والأداء",
+          labelEn: "Attendance & Leaves",
+          icon: "Clock",
+          actions: [
+            { key: "canManageAttendance", labelAr: "إدارة الحضور والغياب والإضافي", labelEn: "Manage Attendance & Overtime" },
+            { key: "canManageLeaves", labelAr: "إدارة الإجازات والعطلات الرسمية", labelEn: "Manage Leaves & Holidays" },
+            { key: "canManageKpis", labelAr: "إدارة مؤشرات الأداء (KPIs)", labelEn: "Manage KPIs" },
+          ],
+          fields: {}
+        },
+        hr_payroll: {
+          id: "hr_payroll",
+          collection: "hr_payroll_runs",
+          labelAr: "الرواتب والأجور",
+          labelEn: "Salaries & Payroll",
+          icon: "BadgeDollarSign",
+          actions: [
+            { key: "canManageSalaries", labelAr: "تعديل هياكل الرواتب والمكافآت", labelEn: "Manage Salary Structures" },
+            { key: "canRunPayroll", labelAr: "إعداد واعتماد مسير الرواتب", labelEn: "Run Monthly Payroll" },
+          ],
+          fields: {}
+        },
+        hr_config: {
+          id: "hr_config",
+          collection: "system_config",
+          labelAr: "سياسات وإعدادات الموارد البشرية",
+          labelEn: "HR Policies & Config",
+          icon: "Settings",
+          actions: [
+            { key: "canConfigureHr", labelAr: "تعديل سياسات وإعدادات الموارد البشرية", labelEn: "Configure HR Policies & Rates" },
+          ],
+          fields: {}
         }
       }
     }
@@ -1224,6 +1285,11 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       price_lists: true,
       client_contracts: true,
       hr: true,
+      hr_org: true,
+      hr_insurance: true,
+      hr_attendance: true,
+      hr_payroll: true,
+      hr_config: true,
       admin_panel: true
     },
     actions: {
@@ -1374,6 +1440,11 @@ export const DEFAULT_ROLE_PERMISSIONS = {
       price_lists: true,
       client_contracts: true,
       hr: true,
+      hr_org: true,
+      hr_insurance: true,
+      hr_attendance: true,
+      hr_payroll: true,
+      hr_config: true,
       admin_panel: false
     },
     actions: {

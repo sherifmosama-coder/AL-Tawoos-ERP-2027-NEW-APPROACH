@@ -435,13 +435,12 @@ export default function TopNavbar({
       icon: Users,
       defaultTab: 'employees',
       tabs: [
-        {
-          id: 'employees',
-          moduleKey: 'employees',
-          labelAr: 'الموظفون والملفات الوظيفية',
-          labelEn: 'Employees & Profiles',
-          icon: Users,
-        },
+        { id: 'employees', moduleKey: 'employees', labelAr: 'الموظفون والملفات الوظيفية', labelEn: 'Employees & Profiles', icon: Users },
+        { id: 'hr_org', moduleKey: 'hr_org', labelAr: 'الهيكل والمستخدمون', labelEn: 'Org & Users', icon: Building2 },
+        { id: 'hr_insurance', moduleKey: 'hr_insurance', labelAr: 'التأمينات', labelEn: 'Insurance', icon: ShieldCheck },
+        { id: 'hr_attendance', moduleKey: 'hr_attendance', labelAr: 'الحضور والإجازات', labelEn: 'Attendance & Leaves', icon: Clock },
+        { id: 'hr_payroll', moduleKey: 'hr_payroll', labelAr: 'الرواتب', labelEn: 'Salaries & Payroll', icon: BadgeDollarSign },
+        { id: 'hr_config', moduleKey: 'hr_config', labelAr: 'السياسات', labelEn: 'HR Policies & Config', icon: Settings },
       ]
     },
     ...(canSeeOpeningBalances
