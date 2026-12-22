@@ -374,13 +374,13 @@ export default function VoucherAuditLogModal({
               </div>
 
               <div>
-                <span className="text-slate-400 block">{isAr ? 'المستند الضريبي:' : 'Tax Document:'}</span>
+                <span className="text-slate-400 block">{isAr ? 'المستند المؤيد:' : 'Supporting Document:'}</span>
                 <span className="font-bold text-slate-800">
                   {voucher.taxDocumentType === 'taxable'
-                    ? (isAr ? 'فاتورة ضريبية رسمية' : 'Tax Invoice')
+                    ? (isAr ? 'فاتورة' : 'Invoice')
                     : voucher.taxDocumentType === 'non_taxable'
-                    ? (isAr ? 'إيصال عرفي' : 'Informal Receipt')
-                    : (isAr ? 'بدون مستند ضريبي' : 'No Document')}
+                    ? (isAr ? 'إيصال استلام' : 'Receipt')
+                    : (isAr ? 'بدون مستند' : 'No Document')}
                 </span>
                 {voucher.taxDetails?.invoiceNumber && (
                   <span className="block text-[10px] text-purple-700 font-mono mt-0.5">

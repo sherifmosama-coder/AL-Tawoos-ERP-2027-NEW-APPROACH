@@ -454,12 +454,12 @@ export default function EditCashVoucherModal({
             {/* Tax Document Type */}
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-3">
               <label className="block font-bold text-slate-800">
-                {isAr ? 'نوع المستند الضريبي:' : 'Tax Document Type:'}
+                {isAr ? 'المستند المؤيد:' : 'Supporting Document:'}
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'taxable', labelAr: 'ضريبي رسمي', labelEn: 'Tax Invoice' },
-                  { id: 'non_taxable', labelAr: 'إيصال عرفي', labelEn: 'Informal' },
+                  { id: 'taxable', labelAr: 'فاتورة', labelEn: 'Invoice' },
+                  { id: 'non_taxable', labelAr: 'إيصال استلام', labelEn: 'Receipt' },
                   { id: 'no_document', labelAr: 'بدون مستند', labelEn: 'No Document' }
                 ].map((t) => (
                   <button

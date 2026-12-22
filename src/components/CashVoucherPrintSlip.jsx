@@ -669,7 +669,7 @@ export default function CashVoucherPrintSlip({
             <div className="border border-purple-200 bg-purple-50/30 p-2 rounded-xl mb-2 flex items-center justify-between text-[11px] text-purple-950">
               <div className="flex items-center gap-1.5">
                 <Receipt className="h-3.5 w-3.5 text-purple-700 shrink-0" />
-                <span className="font-bold">{isAr ? 'مستند ضريبي' : 'Tax Invoice'}</span>
+                <span className="font-bold">{isAr ? 'فاتورة' : 'Invoice'}</span>
                 {liveVoucher.taxDetails.invoiceNumber && (
                   <span className="font-mono text-slate-700 ms-1">(#{liveVoucher.taxDetails.invoiceNumber})</span>
                 )}

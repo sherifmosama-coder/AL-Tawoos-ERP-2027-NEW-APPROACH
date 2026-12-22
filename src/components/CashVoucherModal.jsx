@@ -2054,13 +2054,13 @@ export default function CashVoucherModal({
           {/* 5. Tax Document Classification */}
           <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50 space-y-3">
             <span className="font-extrabold text-slate-800 text-xs block">
-              {isAr ? 'التصنيف الضريبي للمستند:' : 'Tax Document Classification:'}
+              {isAr ? 'المستند المؤيد:' : 'Supporting Document:'}
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {[
-                { id: 'taxable', labelAr: 'مستند ضريبي رسمي', labelEn: 'Official Tax Invoice' },
-                { id: 'non_taxable', labelAr: 'مستند غير ضريبي / إيصال', labelEn: 'Informal / Internal Receipt' },
-                { id: 'no_document', labelAr: 'بدون مستند مؤيد', labelEn: 'No Supporting Document' }
+                { id: 'taxable', labelAr: 'فاتورة', labelEn: 'Invoice' },
+                { id: 'non_taxable', labelAr: 'إيصال استلام', labelEn: 'Receipt' },
+                { id: 'no_document', labelAr: 'بدون مستند', labelEn: 'No Document' }
               ].map((opt) => (
                 <button
                   key={opt.id}

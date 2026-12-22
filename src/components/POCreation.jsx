@@ -1677,7 +1677,7 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
                       />
                     </button>
                     <span className="text-xs font-semibold text-slate-700">
-                      {isTaxOfficial ? (isAr ? 'فاتورة رسمية (14%)' : 'Official VAT (14%)') : (isAr ? 'بدون ضريبة' : 'No VAT')}
+                      {isTaxOfficial ? (isAr ? 'فاتورة (14%)' : 'Invoice (14%)') : (isAr ? 'إذن استلام' : 'Receipt / D/N')}
                     </span>
                   </div>
                 </div>

@@ -255,11 +255,7 @@ export default function GoodsReceiptPrintSlip({
                       {isAr ? 'بانتظار إشعار الخصم' : 'Credit Note Pending'}
                     </span>
                   )
-                ) : (
-                  <span className="text-slate-500 italic block text-[11px]">
-                    {isAr ? 'غير ضريبي' : 'Non-Taxable'}
-                  </span>
-                )
+                ) : null
               ) : (
                 grn.isTaxOfficial ? (
                   grn.taxInvoiceNumber ? (
@@ -278,11 +274,7 @@ export default function GoodsReceiptPrintSlip({
                       {isAr ? 'بانتظار الفاتورة' : 'Invoice Pending'}
                     </span>
                   )
-                ) : (
-                  <span className="text-slate-500 italic block text-[11px]">
-                    {isAr ? 'غير ضريبي' : 'Non-Taxable'}
-                  </span>
-                )
+                ) : null
               )}
               <span className="text-slate-600 block pt-0.5 text-[11px]">
                 {isPrintReturn
