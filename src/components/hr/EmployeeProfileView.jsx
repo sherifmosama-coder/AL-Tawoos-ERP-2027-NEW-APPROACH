@@ -84,10 +84,7 @@ export default function EmployeeProfileView({
         { merge: true }
       );
       setDirty(false);
-      toast({
-        variant: 'success',
-        message: isAr ? 'تم حفظ الملف الوظيفي بنجاح' : 'Employee profile saved',
-      });
+      toast.success(isAr ? 'تم حفظ الملف الوظيفي بنجاح' : 'Employee profile saved');
     } catch (err) {
       console.error('Error saving employee profile:', err);
       showAlert({

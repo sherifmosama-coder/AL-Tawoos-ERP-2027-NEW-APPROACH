@@ -6,16 +6,21 @@ import {
   UserCheck,
   ShieldCheck,
   Building2,
-  Users,
   Search,
   Mail,
+  X,
+  Network,
+  Layers,
 } from 'lucide-react';
 import { db } from '../../firebase';
 import { useNotification } from '../../context/NotificationContext';
 import FolderTabs from '../FolderTabs';
 import FilterToggleButton from '../FilterToggleButton';
+import SearchableSelect from '../SearchableSelect';
 import ScopedPermissionMatrixModal from '../ScopedPermissionMatrixModal';
+import SmartOrgChartModal from './SmartOrgChartModal';
 import { getRecordDepartmentIds, DEPARTMENT_COLOR_MAP } from '../../utils/personnelDirectory';
+import { getEmployeeManagerIds } from '../../utils/hrHelpers';
 
 export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = null }) {
   const { i18n } = useTranslation();
@@ -23,6 +28,9 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
   const { toast, showAlert } = useNotification();
   const isGeneralAdmin =
     currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin' || currentUser?.role === 'admin';
+
+  const canManageHierarchy =
+    isGeneralAdmin || permissions?.actions?.['hr_org.canManageHierarchy'] === true;
 
   const [subTab, setSubTab] = useState('org_chart'); // 'org_chart' | 'app_users'
   const [employees, setEmployees] = useState([]);
@@ -32,6 +40,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
   const [deptFilter, setDeptFilter] = useState('all');
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   const [isMatrixOpen, setIsMatrixOpen] = useState(false);
+  const [isChartOpen, setIsChartOpen] = useState(false);
 
   useEffect(() => {
     const unsubEmp = onSnapshot(collection(db, 'employees'), (snap) => {
@@ -60,6 +69,11 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
     [employees]
   );
 
+  const empById = useMemo(
+    () => Object.fromEntries(activeEmployees.map((e) => [e.id, e])),
+    [activeEmployees]
+  );
+
   const filteredEmployees = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return activeEmployees.filter((emp) => {
@@ -75,14 +89,15 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
     });
   }, [activeEmployees, departments, deptFilter, searchTerm]);
 
-  const directReportsMap = useMemo(() => {
-    const map = {};
+  const directReportsCountMap = useMemo(() => {
+    const counts = {};
     activeEmployees.forEach((emp) => {
-      const mid = emp.managerId || '__root__';
-      if (!map[mid]) map[mid] = [];
-      map[mid].push(emp);
+      const mIds = getEmployeeManagerIds(emp);
+      mIds.forEach((mid) => {
+        counts[mid] = (counts[mid] || 0) + 1;
+      });
     });
-    return map;
+    return counts;
   }, [activeEmployees]);
 
   const systemUsersList = useMemo(() => {
@@ -100,97 +115,41 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
     });
   }, [activeEmployees, departments, deptFilter, searchTerm]);
 
-  const handleAssignManager = async (empId, nextManagerId) => {
-    if (!isGeneralAdmin && permissions?.actions?.['employees.canEdit'] === false) return;
-    if (empId === nextManagerId) return;
+  const persistManagerIds = async (empId, nextManagerIds) => {
+    if (!canManageHierarchy) return;
+    const clean = Array.from(new Set(nextManagerIds.filter((id) => id && id !== empId)));
     try {
       await setDoc(
         doc(db, 'employees', empId),
-        { managerId: nextManagerId || '', updatedAt: serverTimestamp() },
+        {
+          managerIds: clean,
+          managerId: clean[0] || '',
+          updatedAt: serverTimestamp(),
+        },
         { merge: true }
       );
-      toast({
-        variant: 'success',
-        message: isAr ? 'تم تحديث المدير المباشر' : 'Direct manager updated',
-      });
+      toast.success(isAr ? 'تم تحديث المديرين المباشرين بنجاح' : 'Direct managers updated');
     } catch (err) {
-      console.error('Failed to assign manager:', err);
+      console.error('Failed to update managers:', err);
       showAlert({
         variant: 'error',
-        message: isAr ? 'تعذر تحديث المدير المباشر.' : 'Failed to update direct manager.',
+        message: err?.message || (isAr ? 'تعذر تحديث المدير المباشر.' : 'Failed to update direct manager.'),
       });
     }
   };
 
-  const renderTreeNodes = (parentId, depth = 0) => {
-    const nodes = (directReportsMap[parentId] || []).filter((n) =>
-      filteredEmployees.some((f) => f.id === n.id)
-    );
-    if (nodes.length === 0 || depth > 5) return null;
+  const handleAddManager = (emp, managerIdToAdd) => {
+    if (!managerIdToAdd || managerIdToAdd === emp.id) return;
+    const current = getEmployeeManagerIds(emp);
+    if (current.includes(managerIdToAdd)) return;
+    persistManagerIds(emp.id, [...current, managerIdToAdd]);
+  };
 
-    return (
-      <div className={depth > 0 ? 'ms-6 ps-3 border-s-2 border-slate-200 space-y-2 mt-2' : 'space-y-2'}>
-        {nodes.map((emp) => {
-          const childrenCount = (directReportsMap[emp.id] || []).length;
-          const empDepts = getRecordDepartmentIds(emp, departments)
-            .map((id) => deptById[id])
-            .filter(Boolean);
-
-          return (
-            <div key={emp.id}>
-              <div className="bg-white border border-slate-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 hover:border-brand-200 transition">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-black text-slate-900">
-                      {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
-                    </span>
-                    <span className="font-mono text-[10px] font-semibold text-slate-400">
-                      {emp.employeeCode || emp.id}
-                    </span>
-                    {childrenCount > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-brand-50 text-brand-700 border border-brand-100 text-[10px] font-extrabold">
-                        {childrenCount} {isAr ? 'مرؤوس' : 'reports'}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-slate-600 font-semibold">
-                    {emp.jobTitle && <span>{emp.jobTitle}</span>}
-                    {empDepts.map((dept) => {
-                      const theme = DEPARTMENT_COLOR_MAP[dept.color] || DEPARTMENT_COLOR_MAP.slate;
-                      return (
-                        <span
-                          key={dept.id}
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded border text-[10px] font-bold ${theme.badge}`}
-                        >
-                          <Building2 className="w-2.5 h-2.5" />
-                          {isAr ? dept.nameAr : dept.nameEn || dept.nameAr}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <select
-                  value={emp.managerId || ''}
-                  onChange={(e) => handleAssignManager(emp.id, e.target.value)}
-                  className="px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-700 cursor-pointer"
-                  aria-label={isAr ? 'المدير المباشر' : 'Direct Manager'}
-                >
-                  <option value="">{isAr ? 'مستوى قيادي / بدون مدير' : 'Top Level / No Manager'}</option>
-                  {activeEmployees
-                    .filter((m) => m.id !== emp.id)
-                    .map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {isAr ? m.nameAr || m.nameEn : m.nameEn || m.nameAr}
-                      </option>
-                    ))}
-                </select>
-              </div>
-              {renderTreeNodes(emp.id, depth + 1)}
-            </div>
-          );
-        })}
-      </div>
+  const handleRemoveManager = (emp, managerIdToRemove) => {
+    const current = getEmployeeManagerIds(emp);
+    persistManagerIds(
+      emp.id,
+      current.filter((id) => id !== managerIdToRemove)
     );
   };
 
@@ -232,7 +191,7 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <FilterToggleButton
                 size="sm"
                 isOpen={isFiltersOpen}
@@ -240,6 +199,16 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                 activeCount={activeFilterCount}
                 isAr={isAr}
               />
+              {subTab === 'org_chart' && (
+                <button
+                  type="button"
+                  onClick={() => setIsChartOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  <Network className="w-3.5 h-3.5" />
+                  <span>{isAr ? 'الهيكل المرئي' : 'Visual Org Chart'}</span>
+                </button>
+              )}
               {isGeneralAdmin && subTab === 'app_users' && (
                 <button
                   type="button"
@@ -270,16 +239,135 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
             </div>
           )}
 
-          {/* Subtab 1: Managerial Hierarchy */}
+          {/* Subtab 1: Managerial Hierarchy Assignment Table */}
           {subTab === 'org_chart' && (
-            <div className="space-y-2">
-              {filteredEmployees.length === 0 ? (
-                <div className="py-10 text-center text-slate-400 font-bold text-xs">
-                  {isAr ? 'لا يوجد موظفون مطابقون.' : 'No matching employees.'}
-                </div>
-              ) : (
-                renderTreeNodes('__root__', 0)
-              )}
+            <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+              <table className="w-full text-xs text-start border-collapse">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-extrabold">
+                  <tr>
+                    <th className="py-2.5 px-4 text-start">{isAr ? 'الموظف' : 'Employee'}</th>
+                    <th className="py-2.5 px-3 text-start">{isAr ? 'القسم والمسمى' : 'Department & Title'}</th>
+                    <th className="py-2.5 px-3 text-center">{isAr ? 'المرؤوسون' : 'Reports'}</th>
+                    <th className="py-2.5 px-4 text-start min-w-[300px]">
+                      {isAr ? 'المديرون المباشرون' : 'Direct Manager(s)'}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredEmployees.map((emp) => {
+                    const empDepts = getRecordDepartmentIds(emp, departments)
+                      .map((id) => deptById[id])
+                      .filter(Boolean);
+                    const assignedIds = getEmployeeManagerIds(emp);
+                    const reportsCount = directReportsCountMap[emp.id] || 0;
+                    const availableOptions = activeEmployees
+                      .filter((m) => m.id !== emp.id && !assignedIds.includes(m.id))
+                      .map((m) => ({
+                        value: m.id,
+                        label: isAr ? m.nameAr || m.nameEn : m.nameEn || m.nameAr,
+                        sublabel: [m.jobTitle, m.employeeCode].filter(Boolean).join(' · '),
+                      }));
+
+                    return (
+                      <tr key={emp.id} className="hover:bg-slate-50/70 transition">
+                        <td className="py-2.5 px-4">
+                          <div className="font-black text-slate-900">
+                            {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {emp.employeeCode || emp.id}
+                          </div>
+                        </td>
+
+                        <td className="py-2.5 px-3">
+                          <div className="flex flex-wrap gap-1">
+                            {empDepts.map((dept) => {
+                              const theme = DEPARTMENT_COLOR_MAP[dept.color] || DEPARTMENT_COLOR_MAP.slate;
+                              return (
+                                <span
+                                  key={dept.id}
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded border text-[10px] font-bold ${theme.badge}`}
+                                >
+                                  <Building2 className="w-2.5 h-2.5" />
+                                  {isAr ? dept.nameAr : dept.nameEn || dept.nameAr}
+                                </span>
+                              );
+                            })}
+                          </div>
+                          {emp.jobTitle && (
+                            <div className="text-[11px] text-slate-600 font-semibold mt-0.5">{emp.jobTitle}</div>
+                          )}
+                        </td>
+
+                        <td className="py-2.5 px-3 text-center">
+                          {reportsCount > 0 ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-100 text-[10px] font-extrabold">
+                              {reportsCount}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </td>
+
+                        <td className="py-2.5 px-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {assignedIds.length === 0 ? (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold">
+                                {isAr ? 'مستوى قيادي / بدون مدير' : 'Top Level'}
+                              </span>
+                            ) : (
+                              assignedIds.map((mid) => {
+                                const mObj = empById[mid];
+                                const label = mObj
+                                  ? (isAr ? mObj.nameAr || mObj.nameEn : mObj.nameEn || mObj.nameAr)
+                                  : mid;
+                                return (
+                                  <span
+                                    key={mid}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-bold"
+                                  >
+                                    {assignedIds.length > 1 && <Layers className="w-3 h-3 text-indigo-500" />}
+                                    <span>{label}</span>
+                                    {canManageHierarchy && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveManager(emp, mid)}
+                                        className="ms-0.5 text-indigo-400 hover:text-rose-600 cursor-pointer"
+                                        title={isAr ? 'إزالة المدير' : 'Remove manager'}
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </span>
+                                );
+                              })
+                            )}
+
+                            {canManageHierarchy && availableOptions.length > 0 && (
+                              <div className="w-48">
+                                <SearchableSelect
+                                  value=""
+                                  onChange={(val) => handleAddManager(emp, val)}
+                                  options={availableOptions}
+                                  placeholder={isAr ? '+ إضافة مدير...' : '+ Add manager...'}
+                                  isAr={isAr}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredEmployees.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-10 text-center text-slate-400 font-bold text-xs">
+                        {isAr ? 'لا يوجد موظفون مطابقون.' : 'No matching employees.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           )}
 
@@ -360,6 +448,15 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
           )}
         </div>
       </div>
+
+      <SmartOrgChartModal
+        isOpen={isChartOpen}
+        onClose={() => setIsChartOpen(false)}
+        employees={activeEmployees}
+        departments={departments}
+        deptById={deptById}
+        isAr={isAr}
+      />
 
       {isMatrixOpen && (
         <ScopedPermissionMatrixModal

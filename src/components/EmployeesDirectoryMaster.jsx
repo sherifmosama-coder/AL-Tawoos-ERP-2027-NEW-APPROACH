@@ -53,6 +53,7 @@ import EmployeeProfileView, { formatTenure } from './hr/EmployeeProfileView.jsx'
 import {
   normalizeHrProfile,
   evaluateAllEmployeesExpiringDocuments,
+  getEmployeeManagerIds,
 } from '../utils/hrHelpers.js';
 import { createActionRequired } from '../utils/notificationEngine.js';
 import { useNotification } from '../context/NotificationContext';
@@ -805,7 +806,9 @@ export default function EmployeesDirectoryMaster({
                 const empDepts = empDeptIds.map((id) => deptById[id]).filter(Boolean);
                 const isInactive = emp.status === 'inactive' || emp.isActive === false;
                 const empHr = normalizeHrProfile(emp);
-                const managerObj = emp.managerId ? empById[emp.managerId] : null;
+                const managerObjs = getEmployeeManagerIds(emp)
+                  .map((mid) => empById[mid])
+                  .filter(Boolean);
                 const contractLabels = {
                   full_time: isAr ? 'دوام كامل' : 'Full Time',
                   part_time: isAr ? 'دوام جزئي' : 'Part Time',
@@ -856,7 +859,20 @@ export default function EmployeesDirectoryMaster({
                     </td>
 
                     <td className="py-3 px-3 text-[11px] font-semibold text-slate-700">
-                      {managerObj ? (isAr ? managerObj.nameAr || managerObj.nameEn : managerObj.nameEn || managerObj.nameAr) : <span className="text-slate-300">—</span>}
+                      {managerObjs.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {managerObjs.map((m) => (
+                            <span
+                              key={m.id}
+                              className="px-1.5 py-0.2 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold"
+                            >
+                              {isAr ? m.nameAr || m.nameEn : m.nameEn || m.nameAr}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      )}
                     </td>
 
                     <td className="py-3 px-3 whitespace-nowrap">

@@ -249,3 +249,19 @@ export function evaluateAllEmployeesExpiringDocuments(employees = [], { todayIso
     byEmployeeId,
   };
 }
+
+/**
+ * Returns deduplicated list of direct manager IDs for an employee,
+ * preserving backward compatibility with legacy single `managerId`.
+ */
+export function getEmployeeManagerIds(emp = {}) {
+  if (!emp) return [];
+  const rawList = Array.isArray(emp.managerIds) ? emp.managerIds : [];
+  const combined = [
+    ...rawList,
+    ...(emp.managerId ? [emp.managerId] : []),
+  ]
+    .map((id) => String(id || '').trim())
+    .filter((id) => id && id !== emp.id);
+  return Array.from(new Set(combined));
+}

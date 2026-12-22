@@ -358,12 +358,11 @@ export default function StockThresholdsTab({
       const freshEval = evaluateAllItemsLowStock(updatedItemsForAlert, { varMap, warehouses });
       const alertRes = await syncLowStockAlertsToFirestore(freshEval, { triggeredBy: currentUser });
 
-      toast({
-        variant: 'success',
-        message: isAr
+      toast.success(
+        isAr
           ? `تم حفظ ${dirtyCount} صنف بنجاح${alertRes.triggered || alertRes.resolved ? ` (تنبيهات جديدة: ${alertRes.triggered} | تم حلها: ${alertRes.resolved})` : ''}`
-          : `Saved ${dirtyCount} item(s)${alertRes.triggered || alertRes.resolved ? ` (triggered: ${alertRes.triggered}, resolved: ${alertRes.resolved})` : ''}`,
-      });
+          : `Saved ${dirtyCount} item(s)${alertRes.triggered || alertRes.resolved ? ` (triggered: ${alertRes.triggered}, resolved: ${alertRes.resolved})` : ''}`
+      );
     } catch (err) {
       console.error('Error saving batch thresholds:', err);
       showAlert({
@@ -379,12 +378,11 @@ export default function StockThresholdsTab({
     setIsSyncingAlerts(true);
     try {
       const res = await syncLowStockAlertsToFirestore(evaluation, { triggeredBy: currentUser });
-      toast({
-        variant: 'info',
-        message: isAr
+      toast.info(
+        isAr
           ? `تم فحص التنبيهات: ${res.triggered} جديد | ${res.resolved} تم حله تلقائياً`
-          : `Alerts checked: ${res.triggered} triggered, ${res.resolved} auto-resolved`,
-      });
+          : `Alerts checked: ${res.triggered} triggered, ${res.resolved} auto-resolved`
+      );
     } catch (err) {
       console.error('Alert sync error:', err);
       showAlert({
