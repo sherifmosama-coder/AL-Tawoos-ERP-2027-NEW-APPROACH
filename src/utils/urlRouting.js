@@ -12,7 +12,7 @@ export const TAB_ALLOWED_PARAMS = {
   cash_safes_hub: ['subTab', 'subSubTab', 'view', 'safeId', 'voucherId', 'recordId', 'id', 'highlight', 'printVoucher'],
   custodies_advances: ['subTab', 'subSubTab', 'view', 'safeId', 'voucherId', 'recordId', 'id', 'highlight', 'printVoucher'],
   banks: ['subTab', 'subSubTab', 'view', 'recordId', 'id', 'highlight', 'printVoucher', 'mobileUpload'],
-  dues_tracking: ['subTab', 'subSubTab', 'view', 'clientId', 'recordId', 'id', 'highlight', 'printVoucher', 'printSrc'],
+  dues_tracking: ['subTab', 'subSubTab', 'view', 'clientId', 'recordId', 'id', 'highlight', 'printVoucher', 'printSrc', 'printConsolidatedGrn', 'printConsolidatedDate'],
   accounts: ['subTab', 'subSubTab', 'view', 'highlight'],
   party_statements: ['subTab', 'subSubTab', 'view', 'partyId', 'id', 'highlight'],
   financial_statements: ['subTab', 'subSubTab', 'view', 'highlight'],

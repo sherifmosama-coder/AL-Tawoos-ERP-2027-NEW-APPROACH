@@ -1,12 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Printer, X, Camera, FileText, CreditCard, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  Printer,
+  X,
+  Camera,
+  FileText,
+  CreditCard,
+  CheckCircle2,
+  AlertCircle,
+  Scissors,
+  Columns2,
+} from 'lucide-react';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { functions } from '../firebase';
+import { db, functions } from '../firebase';
 import { useCompanyProfile } from '../hooks/useCompanyProfile';
 import { tafqeetArabic } from '../utils/tafqeet';
 import { generateQRCodeDataURL } from '../utils/qrCodeGenerator';
 import ChequeFrameCaptureModal from './banks/ChequeFrameCaptureModal';
+import MobileDeepLinkQrButton from './MobileDeepLinkQrButton';
 
 function formatMoney(n) {
   return (Number(n) || 0).toLocaleString(undefined, {
@@ -28,12 +40,19 @@ export default function ConsolidatedGrnPaymentPrintSlip({
   grnTotalAmount = 0,
   grnRemainingAmount = 0,
   dateGroups = [],
+  initialDate = '',
   currentUser = null,
   isAr = true,
 }) {
   const { companyProfile } = useCompanyProfile();
-  const [selectedDate, setSelectedDate] = useState(() => dateGroups[0]?.paymentDate || '');
+  const [selectedDate, setSelectedDate] = useState(() => {
+    if (initialDate && dateGroups.some((g) => g.paymentDate === initialDate)) {
+      return initialDate;
+    }
+    return dateGroups[0]?.paymentDate || '';
+  });
   const [slipLang, setSlipLang] = useState(isAr ? 'ar' : 'en');
+  const [layoutMode, setLayoutMode] = useState('full'); // 'full' | '2:1' | '1:1'
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [captureTarget, setCaptureTarget] = useState(null); // { kind, bankTxId, batchId, cashVoucherId, label }
   const [isAttaching, setIsAttaching] = useState(false);
@@ -41,32 +60,153 @@ export default function ConsolidatedGrnPaymentPrintSlip({
   const [localChequeImages, setLocalChequeImages] = useState({}); // { [paymentKey]: dataUrl }
   const [localIdFrontUrl, setLocalIdFrontUrl] = useState('');
   const [localIdBackUrl, setLocalIdBackUrl] = useState('');
+  const [liveBankDocs, setLiveBankDocs] = useState({});
+  const [liveCashDocs, setLiveCashDocs] = useState({});
+  const [liveBatchDocs, setLiveBatchDocs] = useState({});
 
   const slipIsAr = slipLang === 'ar';
+  const isFullPage = layoutMode === 'full';
+  const isTwoToOne = layoutMode === '2:1';
+  const printerUserName =
+    (slipIsAr
+      ? currentUser?.nameAr || currentUser?.name || currentUser?.displayName
+      : currentUser?.name || currentUser?.nameAr || currentUser?.displayName) || '';
 
   useEffect(() => {
     setSlipLang(isAr ? 'ar' : 'en');
   }, [isAr]);
 
   useEffect(() => {
-    if (dateGroups.length > 0 && !dateGroups.some((g) => g.paymentDate === selectedDate)) {
-      setSelectedDate(dateGroups[0].paymentDate);
+    if (initialDate && dateGroups.some((g) => g.paymentDate === initialDate)) {
+      setSelectedDate(initialDate);
     }
-  }, [dateGroups, selectedDate]);
+  }, [initialDate, dateGroups]);
 
   useEffect(() => {
-    if (!isOpen || !grnId) return;
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://al-tawoos-erp.web.app';
-    const url = `${origin}/#dues_tracking?module=finance&subTab=suppliers`;
-    generateQRCodeDataURL(url, { width: 120, margin: 1, errorCorrectionLevel: 'M' }).then(setQrDataUrl);
-  }, [isOpen, grnId]);
+    if (dateGroups.length > 0 && !dateGroups.some((g) => g.paymentDate === selectedDate)) {
+      setSelectedDate(
+        initialDate && dateGroups.some((g) => g.paymentDate === initialDate)
+          ? initialDate
+          : dateGroups[0].paymentDate
+      );
+    }
+  }, [dateGroups, selectedDate, initialDate]);
 
   const activeGroup = useMemo(
     () => dateGroups.find((g) => g.paymentDate === selectedDate) || dateGroups[0] || { paymentDate: '', payments: [] },
     [dateGroups, selectedDate]
   );
 
-  const payments = activeGroup.payments || [];
+  // Live Firestore listeners so photos uploaded from mobile sync immediately onto desktop
+  const bankTxIdsKey = useMemo(
+    () => Array.from(new Set((activeGroup.payments || []).map((p) => p.bankTxId).filter(Boolean))).sort().join(','),
+    [activeGroup.payments]
+  );
+  const cashVoucherIdsKey = useMemo(
+    () => Array.from(new Set((activeGroup.payments || []).map((p) => p.cashVoucherId).filter(Boolean))).sort().join(','),
+    [activeGroup.payments]
+  );
+  const batchIdsKey = useMemo(
+    () => Array.from(new Set((activeGroup.payments || []).map((p) => p.batchId).filter(Boolean))).sort().join(','),
+    [activeGroup.payments]
+  );
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const unsubs = [];
+
+    if (bankTxIdsKey) {
+      bankTxIdsKey.split(',').forEach((id) => {
+        unsubs.push(
+          onSnapshot(
+            doc(db, 'bank_transactions', id),
+            (snap) => {
+              if (snap.exists()) {
+                setLiveBankDocs((prev) => ({ ...prev, [id]: { ...snap.data(), id: snap.id } }));
+              }
+            },
+            () => {}
+          )
+        );
+      });
+    }
+
+    if (cashVoucherIdsKey) {
+      cashVoucherIdsKey.split(',').forEach((id) => {
+        unsubs.push(
+          onSnapshot(
+            doc(db, 'cash_transactions', id),
+            (snap) => {
+              if (snap.exists()) {
+                setLiveCashDocs((prev) => ({ ...prev, [id]: { ...snap.data(), id: snap.id } }));
+              }
+            },
+            () => {}
+          )
+        );
+      });
+    }
+
+    if (batchIdsKey) {
+      batchIdsKey.split(',').forEach((id) => {
+        unsubs.push(
+          onSnapshot(
+            doc(db, 'dues_batches', id),
+            (snap) => {
+              if (snap.exists()) {
+                setLiveBatchDocs((prev) => ({ ...prev, [id]: { ...snap.data(), id: snap.id } }));
+              }
+            },
+            () => {}
+          )
+        );
+      });
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [isOpen, bankTxIdsKey, cashVoucherIdsKey, batchIdsKey]);
+
+  const mobileQrTargetUrl = useMemo(() => {
+    if (!grnId) return '';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://al-tawoos-erp.web.app';
+    const datePart =
+      activeGroup?.paymentDate && activeGroup.paymentDate !== '—'
+        ? `&printConsolidatedDate=${encodeURIComponent(activeGroup.paymentDate)}`
+        : '';
+    return `${origin}/#dues_tracking?module=finance&subTab=suppliers&printConsolidatedGrn=${encodeURIComponent(grnId)}${datePart}`;
+  }, [grnId, activeGroup?.paymentDate]);
+
+  useEffect(() => {
+    if (!isOpen || !mobileQrTargetUrl) return;
+    generateQRCodeDataURL(mobileQrTargetUrl, { width: 120, margin: 1, errorCorrectionLevel: 'M' }).then(setQrDataUrl);
+  }, [isOpen, mobileQrTargetUrl]);
+
+  const payments = useMemo(() => {
+    return (activeGroup.payments || []).map((p) => {
+      const liveBank = p.bankTxId ? liveBankDocs[p.bankTxId] : null;
+      const liveCash = p.cashVoucherId ? liveCashDocs[p.cashVoucherId] : null;
+      const liveBatch = p.batchId ? liveBatchDocs[p.batchId] : null;
+      const mergedAtts = [
+        ...(Array.isArray(liveBank?.attachments) ? liveBank.attachments : []),
+        ...(Array.isArray(liveCash?.attachments) ? liveCash.attachments : []),
+        ...(Array.isArray(liveBatch?.attachments) ? liveBatch.attachments : []),
+        ...(Array.isArray(p.attachments) ? p.attachments : []),
+      ];
+      const chequeAtt = mergedAtts.find(
+        (a) =>
+          a?.kind === 'cheque_copy' ||
+          (String(a?.fileType || a?.type || '').startsWith('image/') &&
+            !String(a?.kind || '').startsWith('recipient_id'))
+      );
+      return {
+        ...p,
+        attachments: mergedAtts,
+        chequeImageUrl: getAttachmentDataUrl(chequeAtt) || p.chequeImageUrl || '',
+      };
+    });
+  }, [activeGroup.payments, liveBankDocs, liveCashDocs, liveBatchDocs]);
   const totalAmount = useMemo(
     () => payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
     [payments]
@@ -323,12 +463,26 @@ export default function ConsolidatedGrnPaymentPrintSlip({
             box-sizing: border-box;
             flex-shrink: 0;
           }
+          .consolidated-split-sheet {
+            background-color: #ffffff;
+            width: 210mm;
+            min-width: 210mm;
+            height: 286mm;
+            padding: 5mm 7mm;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            box-sizing: border-box;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+          }
         }
 
         @media print {
           @page {
             size: A4 portrait;
-            margin: 8mm 10mm;
+            margin: ${isFullPage ? '8mm 10mm' : '0'};
           }
           html, body {
             background: #ffffff !important;
@@ -365,6 +519,21 @@ export default function ConsolidatedGrnPaymentPrintSlip({
             min-height: 0 !important;
             height: auto !important;
           }
+          .consolidated-split-sheet {
+            box-shadow: none !important;
+            border: none !important;
+            border-radius: 0 !important;
+            width: 210mm !important;
+            height: 286mm !important;
+            max-height: 286mm !important;
+            padding: 5mm 7mm !important;
+            margin: 0 auto !important;
+            overflow: hidden !important;
+            page-break-inside: avoid !important;
+            page-break-after: avoid !important;
+            break-inside: avoid !important;
+            break-after: avoid !important;
+          }
           .consolidated-page-2 {
             break-before: page !important;
             page-break-before: always !important;
@@ -382,7 +551,7 @@ export default function ConsolidatedGrnPaymentPrintSlip({
       />
 
       {/* Floating Preview Toolbar */}
-      <div className="fixed top-3 right-4 left-4 z-50 max-w-[210mm] mx-auto px-3.5 py-2 bg-slate-900/95 text-white rounded-2xl shadow-xl backdrop-blur-md no-print flex flex-wrap items-center justify-between gap-2">
+      <div className="fixed top-3 right-4 left-4 z-50 max-w-[230mm] mx-auto px-3.5 py-2 bg-slate-900/95 text-white rounded-2xl shadow-xl backdrop-blur-md no-print flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <FileText className="h-4 w-4 text-emerald-400 shrink-0" />
           <span className="font-extrabold text-xs truncate">
@@ -454,13 +623,62 @@ export default function ConsolidatedGrnPaymentPrintSlip({
             <span>{slipIsAr ? 'ظهر البطاقة' : 'ID Back'}</span>
           </button>
 
+          <MobileDeepLinkQrButton
+            targetUrl={mobileQrTargetUrl}
+            isAr={slipIsAr}
+            variant="dark"
+            buttonClassName="!px-2.5 !py-1 !text-[10px]"
+          />
+
+          <div
+            className="inline-flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5 text-[10px] font-bold"
+            title={slipIsAr ? 'تخطيط الطباعة (2:1 / 1:1 / صفحتان)' : 'Print Layout (2:1 / 1:1 / Full Page)'}
+          >
+            <Columns2 className="h-3 w-3 text-slate-400 mx-1" />
+            <button
+              type="button"
+              onClick={() => setLayoutMode('2:1')}
+              className={`px-2 py-0.5 rounded transition cursor-pointer ${
+                isTwoToOne ? 'bg-white text-slate-900 font-black' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              2:1
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutMode('1:1')}
+              className={`px-2 py-0.5 rounded transition cursor-pointer ${
+                layoutMode === '1:1' ? 'bg-white text-slate-900 font-black' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              1:1
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayoutMode('full')}
+              className={`px-2 py-0.5 rounded transition cursor-pointer whitespace-nowrap ${
+                isFullPage ? 'bg-white text-slate-900 font-black' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {slipIsAr ? 'صفحتان' : 'Full Page'}
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer"
           >
             <Printer className="h-3.5 w-3.5" />
-            <span>{slipIsAr ? 'طباعة (صفحتان)' : 'Print (2 Pages)'}</span>
+            <span>
+              {isFullPage
+                ? slipIsAr
+                  ? 'طباعة (صفحتان)'
+                  : 'Print (2 Pages)'
+                : slipIsAr
+                ? 'طباعة (ورقة A4)'
+                : 'Print (1 A4)'}
+            </span>
           </button>
 
           <button
@@ -492,169 +710,334 @@ export default function ConsolidatedGrnPaymentPrintSlip({
         </div>
       )}
 
-      {/* PAGE 1: SUPPLIER COPY (Full A4) */}
-      <div
-        dir={slipIsAr ? 'rtl' : 'ltr'}
-        className={`consolidated-a4-page text-slate-900 font-sans flex flex-col justify-between ${slipIsAr ? 'text-right' : 'text-left'}`}
-      >
-        <div>
-          {renderHeader(slipIsAr ? 'نسخة المورد' : 'Supplier Copy', false)}
-          {renderMetaStrip()}
-          {renderPaymentsTable(false)}
+      {isFullPage ? (
+        <>
+          {/* PAGE 1: SUPPLIER COPY (Full A4) */}
+          <div
+            dir={slipIsAr ? 'rtl' : 'ltr'}
+            className={`consolidated-a4-page text-slate-900 font-sans flex flex-col justify-between ${slipIsAr ? 'text-right' : 'text-left'}`}
+          >
+            <div>
+              {renderHeader(slipIsAr ? 'نسخة المورد' : 'Supplier Copy', false)}
+              {renderMetaStrip()}
+              {renderPaymentsTable(false)}
 
-          {/* Tafqeet + GRN Balance Summary */}
-          <div className="avoid-break bg-slate-50 border border-slate-300 rounded-xl p-3 mb-4 space-y-1.5">
-            <div className="flex items-center justify-between text-[10.5px]">
-              <span className="font-bold text-slate-600">{slipIsAr ? 'المبلغ كتابة:' : 'Amount in Words:'}</span>
-              {grnTotalAmount > 0 && (
-                <span className="font-mono text-[10px] text-slate-600">
-                  {slipIsAr ? 'قيمة الإذن:' : 'GRN Total:'}{' '}
-                  <strong className="text-slate-900">{formatMoney(grnTotalAmount)}</strong>
-                  {grnRemainingAmount > 0.01 && (
-                    <>
-                      {' '}• {slipIsAr ? 'المتبقي:' : 'Remaining:'}{' '}
-                      <strong className="text-amber-800">{formatMoney(grnRemainingAmount)}</strong>
-                    </>
+              {/* Tafqeet + GRN Balance Summary */}
+              <div className="avoid-break bg-slate-50 border border-slate-300 rounded-xl p-3 mb-4 space-y-1.5">
+                <div className="flex items-center justify-between text-[10.5px]">
+                  <span className="font-bold text-slate-600">{slipIsAr ? 'المبلغ كتابة:' : 'Amount in Words:'}</span>
+                  {grnTotalAmount > 0 && (
+                    <span className="font-mono text-[10px] text-slate-600">
+                      {slipIsAr ? 'قيمة الإذن:' : 'GRN Total:'}{' '}
+                      <strong className="text-slate-900">{formatMoney(grnTotalAmount)}</strong>
+                      {grnRemainingAmount > 0.01 && (
+                        <>
+                          {' '}• {slipIsAr ? 'المتبقي:' : 'Remaining:'}{' '}
+                          <strong className="text-amber-800">{formatMoney(grnRemainingAmount)}</strong>
+                        </>
+                      )}
+                    </span>
                   )}
-                </span>
+                </div>
+                <p className="text-xs font-black text-slate-950">
+                  {slipIsAr ? `فقط وقدره ${tafqeetText} لا غير.` : `${formatMoney(totalAmount)} EGP Only.`}
+                </p>
+              </div>
+            </div>
+
+            {/* Supplier Copy Signatures */}
+            <div className="avoid-break pt-6 border-t border-slate-300 grid grid-cols-2 gap-12 text-center text-[11px]">
+              <div>
+                <span className="text-slate-600 font-bold block mb-10">{slipIsAr ? 'المحاسب' : 'Accountant'}</span>
+                <div className="border-b border-dotted border-slate-400 w-3/4 mx-auto" />
+              </div>
+              <div>
+                <span className="text-slate-600 font-bold block mb-10">{slipIsAr ? 'الاعتماد' : 'Approved By'}</span>
+                <div className="border-b border-dotted border-slate-400 w-3/4 mx-auto" />
+              </div>
+            </div>
+          </div>
+
+          {/* PAGE 2: COMPANY ARCHIVE COPY (Full A4) */}
+          <div
+            dir={slipIsAr ? 'rtl' : 'ltr'}
+            className={`consolidated-a4-page consolidated-page-2 text-slate-900 font-sans flex flex-col justify-between ${slipIsAr ? 'text-right' : 'text-left'}`}
+          >
+            <div>
+              {renderHeader(slipIsAr ? 'نسخة الشركة للأرشيف' : 'Company Archive Copy', true)}
+              {renderMetaStrip()}
+              {renderPaymentsTable(true)}
+
+              {/* Cheque Photos Grid (2 per row) */}
+              {chequePayments.length > 0 && (
+                <div className="mb-3">
+                  <div className="text-[10px] font-black text-slate-800 mb-1.5 border-b border-slate-200 pb-1">
+                    {slipIsAr ? 'صور الشيكات المرفقة:' : 'Attached Cheque Copies:'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {chequePayments.map((p, idx) => {
+                      const key = p.paymentKey || p.bankTxId || p.batchId || String(idx);
+                      const imgSrc = localChequeImages[key] || p.chequeImageUrl || '';
+                      return (
+                        <div
+                          key={key}
+                          className="avoid-break border border-slate-300 rounded-xl p-2 bg-slate-50/40 flex flex-col gap-1.5"
+                        >
+                          <div className="flex items-center justify-between text-[9px] font-mono font-bold text-slate-700 gap-1">
+                            <span dir="ltr">#{p.chequeSerial || p.bankTxId || p.batchId}</span>
+                            <span dir="ltr">{p.chequeDueDate || p.paymentDate}</span>
+                            <span dir="ltr" className="text-slate-950">{formatMoney(p.amount)}</span>
+                          </div>
+                          {imgSrc ? (
+                            <div className="relative bg-white border border-slate-200 rounded-lg overflow-hidden flex items-center justify-center">
+                              <img
+                                src={imgSrc}
+                                alt={`Cheque ${p.chequeSerial || ''}`}
+                                className="w-full h-36 object-contain"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCaptureTarget({
+                                    kind: 'cheque',
+                                    paymentKey: key,
+                                    bankTxId: p.bankTxId,
+                                    cashVoucherId: p.cashVoucherId,
+                                    batchId: p.batchId,
+                                  })
+                                }
+                                className="no-print absolute bottom-1.5 end-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[9px] font-bold cursor-pointer hover:bg-slate-900"
+                              >
+                                <Camera className="h-3 w-3" />
+                                <span>{slipIsAr ? 'إعادة تصوير' : 'Retake'}</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="h-24 rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center gap-1.5 no-print">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCaptureTarget({
+                                    kind: 'cheque',
+                                    paymentKey: key,
+                                    bankTxId: p.bankTxId,
+                                    cashVoucherId: p.cashVoucherId,
+                                    batchId: p.batchId,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold cursor-pointer"
+                              >
+                                <Camera className="h-3.5 w-3.5" />
+                                <span>{slipIsAr ? 'تصوير الشيك' : 'Capture Cheque'}</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Recipient National ID (Front & Back) */}
+              {(resolvedIdFrontUrl || resolvedIdBackUrl) && (
+                <div className="avoid-break mb-3">
+                  <div className="text-[10px] font-black text-slate-800 mb-1.5 border-b border-slate-200 pb-1">
+                    {slipIsAr ? 'إثبات هوية المستلم:' : 'Recipient National ID:'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {resolvedIdFrontUrl && (
+                      <div className="border border-slate-300 rounded-xl p-1.5 bg-white text-center">
+                        <img src={resolvedIdFrontUrl} alt="ID Front" className="w-full h-28 object-contain" />
+                        <span className="text-[9px] text-slate-500 font-bold">{slipIsAr ? 'الوجه' : 'Front'}</span>
+                      </div>
+                    )}
+                    {resolvedIdBackUrl && (
+                      <div className="border border-slate-300 rounded-xl p-1.5 bg-white text-center">
+                        <img src={resolvedIdBackUrl} alt="ID Back" className="w-full h-28 object-contain" />
+                        <span className="text-[9px] text-slate-500 font-bold">{slipIsAr ? 'الظهر' : 'Back'}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
-            <p className="text-xs font-black text-slate-950">
-              {slipIsAr ? `فقط وقدره ${tafqeetText} لا غير.` : `${formatMoney(totalAmount)} EGP Only.`}
-            </p>
-          </div>
-        </div>
 
-        {/* Supplier Copy Signatures */}
-        <div className="avoid-break pt-6 border-t border-slate-300 grid grid-cols-2 gap-12 text-center text-[11px]">
-          <div>
-            <span className="text-slate-600 font-bold block mb-10">{slipIsAr ? 'المحاسب' : 'Accountant'}</span>
-            <div className="border-b border-dotted border-slate-400 w-3/4 mx-auto" />
-          </div>
-          <div>
-            <span className="text-slate-600 font-bold block mb-10">{slipIsAr ? 'الاعتماد' : 'Approved By'}</span>
-            <div className="border-b border-dotted border-slate-400 w-3/4 mx-auto" />
-          </div>
-        </div>
-      </div>
-
-      {/* PAGE 2: COMPANY ARCHIVE COPY (Full A4) */}
-      <div
-        dir={slipIsAr ? 'rtl' : 'ltr'}
-        className={`consolidated-a4-page consolidated-page-2 text-slate-900 font-sans flex flex-col justify-between ${slipIsAr ? 'text-right' : 'text-left'}`}
-      >
-        <div>
-          {renderHeader(slipIsAr ? 'نسخة الشركة للأرشيف' : 'Company Archive Copy', true)}
-          {renderMetaStrip()}
-          {renderPaymentsTable(true)}
-
-          {/* Cheque Photos Grid (2 per row) */}
-          {chequePayments.length > 0 && (
-            <div className="mb-3">
-              <div className="text-[10px] font-black text-slate-800 mb-1.5 border-b border-slate-200 pb-1">
-                {slipIsAr ? 'صور الشيكات المرفقة:' : 'Attached Cheque Copies:'}
+            {/* Company Archive Copy Signatures */}
+            <div className="avoid-break pt-5 border-t border-slate-300 grid grid-cols-2 gap-12 text-center text-[11px]">
+              <div>
+                <span className="text-slate-900 font-black block mb-10">{slipIsAr ? 'توقيع المستلم' : 'Recipient Signature'}</span>
+                <div className="border-b border-dotted border-slate-500 w-3/4 mx-auto" />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {chequePayments.map((p, idx) => {
-                  const key = p.paymentKey || p.bankTxId || p.batchId || String(idx);
-                  const imgSrc = localChequeImages[key] || p.chequeImageUrl || '';
-                  return (
-                    <div
-                      key={key}
-                      className="avoid-break border border-slate-300 rounded-xl p-2 bg-slate-50/40 flex flex-col gap-1.5"
-                    >
-                      <div className="flex items-center justify-between text-[9px] font-mono font-bold text-slate-700 gap-1">
-                        <span dir="ltr">#{p.chequeSerial || p.bankTxId || p.batchId}</span>
-                        <span dir="ltr">{p.chequeDueDate || p.paymentDate}</span>
-                        <span dir="ltr" className="text-slate-950">{formatMoney(p.amount)}</span>
+              <div>
+                <span className="text-slate-600 font-bold block">{slipIsAr ? 'المُسَلِّم' : 'Handed By'}</span>
+                {printerUserName && (
+                  <span className="block text-[10.5px] font-bold text-slate-900 mt-1 truncate">{printerUserName}</span>
+                )}
+                <div className={`border-b border-dotted border-slate-400 w-3/4 mx-auto ${printerUserName ? 'mt-5' : 'mt-10'}`} />
+              </div>
+            </div>
+          </div>
+        </>
+      ) : (
+        /* SINGLE-SHEET SPLIT LAYOUT (2:1 or 1:1) */
+        <div
+          dir={slipIsAr ? 'rtl' : 'ltr'}
+          className={`consolidated-split-sheet text-slate-900 font-sans ${slipIsAr ? 'text-right' : 'text-left'}`}
+        >
+          {/* TOP: COMPANY ARCHIVE COPY (flex: 2 or flex: 1) */}
+          <div
+            style={{ flex: isTwoToOne ? 2 : 1 }}
+            className="min-h-0 flex flex-col justify-between border-2 border-slate-800 rounded-xl px-3.5 py-2 overflow-hidden"
+          >
+            <div className="min-h-0 overflow-hidden space-y-1.5">
+              {renderHeader(slipIsAr ? 'نسخة الشركة للأرشيف' : 'Company Archive Copy', true)}
+              {renderMetaStrip()}
+              {renderPaymentsTable(true)}
+
+              {/* Compact Cheque Photos Grid */}
+              {chequePayments.length > 0 && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {chequePayments.map((p, idx) => {
+                    const key = p.paymentKey || p.bankTxId || p.batchId || String(idx);
+                    const imgSrc = localChequeImages[key] || p.chequeImageUrl || '';
+                    return (
+                      <div
+                        key={key}
+                        className="border border-slate-300 rounded-lg p-1 bg-slate-50/40 flex flex-col gap-0.5"
+                      >
+                        <div className="flex items-center justify-between text-[8px] font-mono font-bold text-slate-700 gap-1">
+                          <span dir="ltr">#{p.chequeSerial || p.bankTxId || p.batchId}</span>
+                          <span dir="ltr" className="text-slate-950">{formatMoney(p.amount)}</span>
+                        </div>
+                        {imgSrc ? (
+                          <div className="relative bg-white border border-slate-200 rounded overflow-hidden flex items-center justify-center">
+                            <img
+                              src={imgSrc}
+                              alt={`Cheque ${p.chequeSerial || ''}`}
+                              className={`w-full ${isTwoToOne ? 'h-24' : 'h-14'} object-contain`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCaptureTarget({
+                                  kind: 'cheque',
+                                  paymentKey: key,
+                                  bankTxId: p.bankTxId,
+                                  cashVoucherId: p.cashVoucherId,
+                                  batchId: p.batchId,
+                                })
+                              }
+                              className="no-print absolute bottom-0.5 end-0.5 p-1 rounded bg-slate-900/80 text-white cursor-pointer hover:bg-slate-900"
+                              title={slipIsAr ? 'إعادة تصوير' : 'Retake'}
+                            >
+                              <Camera className="h-2.5 w-2.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className={`${isTwoToOne ? 'h-16' : 'h-10'} rounded border border-dashed border-slate-300 bg-white flex items-center justify-center no-print`}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCaptureTarget({
+                                  kind: 'cheque',
+                                  paymentKey: key,
+                                  bankTxId: p.bankTxId,
+                                  cashVoucherId: p.cashVoucherId,
+                                  batchId: p.batchId,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[9px] font-bold cursor-pointer"
+                            >
+                              <Camera className="h-3 w-3" />
+                              <span>{slipIsAr ? 'تصوير' : 'Capture'}</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      {imgSrc ? (
-                        <div className="relative bg-white border border-slate-200 rounded-lg overflow-hidden flex items-center justify-center">
-                          <img
-                            src={imgSrc}
-                            alt={`Cheque ${p.chequeSerial || ''}`}
-                            className="w-full h-36 object-contain"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCaptureTarget({
-                                kind: 'cheque',
-                                paymentKey: key,
-                                bankTxId: p.bankTxId,
-                                cashVoucherId: p.cashVoucherId,
-                                batchId: p.batchId,
-                              })
-                            }
-                            className="no-print absolute bottom-1.5 end-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900/80 text-white text-[9px] font-bold cursor-pointer hover:bg-slate-900"
-                          >
-                            <Camera className="h-3 w-3" />
-                            <span>{slipIsAr ? 'إعادة تصوير' : 'Retake'}</span>
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="h-24 rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center gap-1.5 no-print">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCaptureTarget({
-                                kind: 'cheque',
-                                paymentKey: key,
-                                bankTxId: p.bankTxId,
-                                cashVoucherId: p.cashVoucherId,
-                                batchId: p.batchId,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold cursor-pointer"
-                          >
-                            <Camera className="h-3.5 w-3.5" />
-                            <span>{slipIsAr ? 'تصوير الشيك' : 'Capture Cheque'}</span>
-                          </button>
-                        </div>
-                      )}
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Compact Recipient National ID */}
+              {(resolvedIdFrontUrl || resolvedIdBackUrl) && (
+                <div className="flex items-center justify-end gap-2 pt-0.5">
+                  {resolvedIdFrontUrl && (
+                    <div className="border border-slate-300 rounded p-0.5 bg-white text-center">
+                      <img
+                        src={resolvedIdFrontUrl}
+                        alt="ID Front"
+                        className={`${isTwoToOne ? 'h-16' : 'h-11'} w-auto object-contain`}
+                      />
                     </div>
-                  );
-                })}
+                  )}
+                  {resolvedIdBackUrl && (
+                    <div className="border border-slate-300 rounded p-0.5 bg-white text-center">
+                      <img
+                        src={resolvedIdBackUrl}
+                        alt="ID Back"
+                        className={`${isTwoToOne ? 'h-16' : 'h-11'} w-auto object-contain`}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-1.5 border-t border-slate-300 grid grid-cols-2 gap-8 text-center text-[10px] shrink-0">
+              <div>
+                <span className="text-slate-900 font-black block">{slipIsAr ? 'توقيع المستلم' : 'Recipient Signature'}</span>
+                <div className="border-b border-dotted border-slate-500 w-3/4 mx-auto mt-4" />
+              </div>
+              <div>
+                <span className="text-slate-600 font-bold block">{slipIsAr ? 'المُسَلِّم' : 'Handed By'}</span>
+                {printerUserName && (
+                  <span className="block text-[9.5px] font-bold text-slate-900 truncate">{printerUserName}</span>
+                )}
+                <div className={`border-b border-dotted border-slate-400 w-3/4 mx-auto ${printerUserName ? 'mt-1.5' : 'mt-4'}`} />
               </div>
             </div>
-          )}
+          </div>
 
-          {/* Recipient National ID (Front & Back) */}
-          {(resolvedIdFrontUrl || resolvedIdBackUrl) && (
-            <div className="avoid-break mb-3">
-              <div className="text-[10px] font-black text-slate-800 mb-1.5 border-b border-slate-200 pb-1">
-                {slipIsAr ? 'إثبات هوية المستلم:' : 'Recipient National ID:'}
+          {/* Dashed Scissors Cut Line */}
+          <div className="flex items-center gap-2.5 py-0.5 my-0.5 text-slate-400 shrink-0">
+            <div className="flex-1 border-b border-dashed border-slate-400" />
+            <Scissors className="h-3.5 w-3.5 shrink-0" />
+            <div className="flex-1 border-b border-dashed border-slate-400" />
+          </div>
+
+          {/* BOTTOM: SUPPLIER COPY (flex: 1) */}
+          <div
+            style={{ flex: 1 }}
+            className="min-h-0 flex flex-col justify-between border-2 border-slate-800 rounded-xl px-3.5 py-2 overflow-hidden"
+          >
+            <div className="min-h-0 overflow-hidden space-y-1">
+              {renderHeader(slipIsAr ? 'نسخة المورد' : 'Supplier Copy', true)}
+              {renderMetaStrip()}
+              {renderPaymentsTable(true)}
+              {!isTwoToOne && (
+                <div className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-[9.5px] truncate">
+                  <span className="font-black text-slate-900">
+                    {slipIsAr ? `فقط وقدره ${tafqeetText} لا غير.` : `${formatMoney(totalAmount)} EGP Only.`}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="pt-1 border-t border-slate-300 grid grid-cols-2 gap-8 text-center text-[10px] shrink-0">
+              <div>
+                <span className="text-slate-600 font-bold block">{slipIsAr ? 'المحاسب' : 'Accountant'}</span>
+                <div className="border-b border-dotted border-slate-400 w-3/4 mx-auto mt-3.5" />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {resolvedIdFrontUrl && (
-                  <div className="border border-slate-300 rounded-xl p-1.5 bg-white text-center">
-                    <img src={resolvedIdFrontUrl} alt="ID Front" className="w-full h-28 object-contain" />
-                    <span className="text-[9px] text-slate-500 font-bold">{slipIsAr ? 'الوجه' : 'Front'}</span>
-                  </div>
-                )}
-                {resolvedIdBackUrl && (
-                  <div className="border border-slate-300 rounded-xl p-1.5 bg-white text-center">
-                    <img src={resolvedIdBackUrl} alt="ID Back" className="w-full h-28 object-contain" />
-                    <span className="text-[9px] text-slate-500 font-bold">{slipIsAr ? 'الظهر' : 'Back'}</span>
-                  </div>
-                )}
+              <div>
+                <span className="text-slate-600 font-bold block">{slipIsAr ? 'الاعتماد' : 'Approved By'}</span>
+                <div className="border-b border-dotted border-slate-400 w-3/4 mx-auto mt-3.5" />
               </div>
             </div>
-          )}
-        </div>
-
-        {/* Company Archive Copy Signatures */}
-        <div className="avoid-break pt-5 border-t border-slate-300 grid grid-cols-2 gap-12 text-center text-[11px]">
-          <div>
-            <span className="text-slate-900 font-black block mb-10">{slipIsAr ? 'توقيع المستلم' : 'Recipient Signature'}</span>
-            <div className="border-b border-dotted border-slate-500 w-3/4 mx-auto" />
-          </div>
-          <div>
-            <span className="text-slate-600 font-bold block mb-10">{slipIsAr ? 'المُسَلِّم' : 'Handed By'}</span>
-            <div className="border-b border-dotted border-slate-400 w-3/4 mx-auto" />
           </div>
         </div>
-      </div>
+      )}
 
       <ChequeFrameCaptureModal
         isOpen={Boolean(captureTarget)}
