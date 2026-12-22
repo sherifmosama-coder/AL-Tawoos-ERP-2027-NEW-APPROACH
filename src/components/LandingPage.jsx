@@ -557,6 +557,8 @@ export default function LandingPage({
           const modApp = moduleAppearance[card.id] || defApp;
           const modColorHex = modApp.color || defApp.color;
           const modIconName = modApp.iconName || defApp.iconName;
+          const modTitleAr = modApp.labelAr || card.titleAr;
+          const modTitleEn = modApp.labelEn || card.titleEn;
           const Icon = modIconName ? getIconComponent(modIconName) : card.icon;
           const { r: modR, g: modG, b: modB } = hexToRgb(modColorHex);
           const styling = getColorClasses(card.color);
@@ -701,8 +703,8 @@ export default function LandingPage({
                         onClick={() =>
                           setEditingModuleMeta({
                             id: card.id,
-                            titleAr: card.titleAr,
-                            titleEn: card.titleEn,
+                            titleAr: modTitleAr,
+                            titleEn: modTitleEn,
                             color: modColorHex,
                             iconName: modIconName,
                           })
@@ -755,7 +757,7 @@ export default function LandingPage({
 
                 {/* Module Title */}
                 <h3 className="text-base font-bold text-slate-900 group-hover:text-brand-700 transition">
-                  {isAr ? card.titleAr : card.titleEn}
+                  {isAr ? modTitleAr : modTitleEn}
                 </h3>
 
                 {/* Tab Chips with Dedicated Preview Header (Option 2) */}

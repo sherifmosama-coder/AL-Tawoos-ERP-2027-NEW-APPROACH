@@ -23,16 +23,20 @@ export default function ModuleAppearanceModal({
   const [selectedColor, setSelectedColor] = useState('#014EA8');
   const [hexInput, setHexInput] = useState('#014EA8');
   const [selectedIconName, setSelectedIconName] = useState('Package');
+  const [labelAr, setLabelAr] = useState('');
+  const [labelEn, setLabelEn] = useState('');
   const [iconSearch, setIconSearch] = useState('');
   const [activeGroup, setActiveGroup] = useState('all');
 
   useEffect(() => {
     if (!isOpen || !moduleMeta) return;
-    const def = DEFAULT_MODULE_APPEARANCE[moduleMeta.id] || { color: '#014EA8', iconName: 'Package' };
+    const def = DEFAULT_MODULE_APPEARANCE[moduleMeta.id] || { color: '#014EA8', iconName: 'Package', labelAr: '', labelEn: '' };
     const col = moduleMeta.color || def.color;
     setSelectedColor(col);
     setHexInput(col);
     setSelectedIconName(moduleMeta.iconName || def.iconName);
+    setLabelAr(moduleMeta.titleAr || def.labelAr || '');
+    setLabelEn(moduleMeta.titleEn || def.labelEn || '');
     setIconSearch('');
     setActiveGroup('all');
   }, [isOpen, moduleMeta]);
@@ -92,8 +96,8 @@ export default function ModuleAppearanceModal({
             <div className="min-w-0">
               <h3 className="text-sm font-black truncate">
                 {isAr
-                  ? `تخصيص مظهر وحدة: ${moduleMeta.titleAr}`
-                  : `Customize Module: ${moduleMeta.titleEn}`}
+                  ? `تخصيص مظهر وحدة: ${labelAr || moduleMeta.titleAr}`
+                  : `Customize Module: ${labelEn || moduleMeta.titleEn}`}
               </h3>
               <p className="text-[11px] text-slate-300 truncate">
                 {isAr
@@ -143,7 +147,7 @@ export default function ModuleAppearanceModal({
               >
                 <span className="inline-flex items-center gap-1.5 ps-3 pe-2 py-1">
                   <PreviewIcon className="h-3.5 w-3.5 text-white" />
-                  <span>{isAr ? moduleMeta.titleAr : moduleMeta.titleEn}</span>
+                  <span>{isAr ? (labelAr || moduleMeta.titleAr) : (labelEn || moduleMeta.titleEn)}</span>
                 </span>
                 <span className="inline-flex items-center justify-center ps-1.5 pe-2 border-s border-white/30">
                   <ExternalLink className="h-3 w-3 text-white/90" />
@@ -160,6 +164,36 @@ export default function ModuleAppearanceModal({
                 </div>
                 <span className="text-[10px] font-bold text-slate-500">Favicon</span>
               </div>
+            </div>
+          </div>
+
+          {/* Module Names (Arabic & English) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-black text-slate-800 block">
+                {isAr ? 'اسم الوحدة (عربي)' : 'Module Name (Arabic)'}
+              </label>
+              <input
+                type="text"
+                dir="rtl"
+                value={labelAr}
+                onChange={(e) => setLabelAr(e.target.value)}
+                placeholder={def.labelAr || moduleMeta.titleAr}
+                className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-black text-slate-800 block">
+                {isAr ? 'اسم الوحدة (إنجليزي)' : 'Module Name (English)'}
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                value={labelEn}
+                onChange={(e) => setLabelEn(e.target.value)}
+                placeholder={def.labelEn || moduleMeta.titleEn}
+                className="w-full px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
             </div>
           </div>
 
@@ -316,6 +350,8 @@ export default function ModuleAppearanceModal({
               setSelectedColor(def.color);
               setHexInput(def.color);
               setSelectedIconName(def.iconName);
+              setLabelAr(def.labelAr || moduleMeta.titleAr || '');
+              setLabelEn(def.labelEn || moduleMeta.titleEn || '');
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold transition cursor-pointer"
           >
@@ -337,6 +373,8 @@ export default function ModuleAppearanceModal({
                 onSave(moduleMeta.id, {
                   color: selectedColor,
                   iconName: selectedIconName,
+                  labelAr: labelAr.trim() || def.labelAr || moduleMeta.titleAr,
+                  labelEn: labelEn.trim() || def.labelEn || moduleMeta.titleEn,
                 });
                 onClose();
               }}

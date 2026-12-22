@@ -1452,13 +1452,13 @@ export const DEFAULT_MODULE_ORDER = [
 ];
 
 export const DEFAULT_MODULE_APPEARANCE = {
-  master_data: { color: '#4f46e5', iconName: 'Database' },
-  purchases: { color: '#059669', iconName: 'ShoppingCart' },
-  production: { color: '#2563eb', iconName: 'Factory' },
-  finance: { color: '#0d9488', iconName: 'BadgeDollarSign' },
-  sales: { color: '#d97706', iconName: 'TrendingUp' },
-  hr: { color: '#e11d48', iconName: 'Users' },
-  opening_balances: { color: '#d97706', iconName: 'Scale' },
+  master_data: { color: '#4f46e5', iconName: 'Database', labelAr: 'قاعدة البيانات الأساسية', labelEn: 'Master Database' },
+  purchases: { color: '#059669', iconName: 'ShoppingCart', labelAr: 'الخامات والمشتريات', labelEn: 'Materials & Procurement' },
+  production: { color: '#2563eb', iconName: 'Factory', labelAr: 'الإنتاج والتشغيل', labelEn: 'Production & Manufacturing' },
+  finance: { color: '#0d9488', iconName: 'BadgeDollarSign', labelAr: 'المالية والحسابات والسيولة', labelEn: 'Finance, Accounts & Treasury' },
+  sales: { color: '#d97706', iconName: 'TrendingUp', labelAr: 'المبيعات والتوزيع', labelEn: 'Sales & Distribution' },
+  hr: { color: '#e11d48', iconName: 'Users', labelAr: 'الموارد البشرية', labelEn: 'Human Resources (HR)' },
+  opening_balances: { color: '#d97706', iconName: 'Scale', labelAr: 'الأرصدة الافتتاحية', labelEn: 'Opening Balances' },
 };
 
 let inMemoryTabConfigs = null;
@@ -1849,6 +1849,14 @@ export function mergeModuleAppearanceWithDefaults(incomingMap) {
         inc && typeof inc.iconName === 'string' && inc.iconName.trim()
           ? inc.iconName.trim()
           : def.iconName,
+      labelAr:
+        inc && typeof inc.labelAr === 'string' && inc.labelAr.trim()
+          ? inc.labelAr.trim()
+          : def.labelAr,
+      labelEn:
+        inc && typeof inc.labelEn === 'string' && inc.labelEn.trim()
+          ? inc.labelEn.trim()
+          : def.labelEn,
     };
   });
   return merged;
@@ -1902,7 +1910,7 @@ export function saveModuleAppearance(nextMap) {
 export function updateModuleAppearance(moduleId, patch = {}) {
   const current = getStoredModuleAppearance();
   const id = normalizeModuleIdForOrder(moduleId);
-  const base = current[id] || DEFAULT_MODULE_APPEARANCE[id] || { color: '#014EA8', iconName: 'Package' };
+  const base = current[id] || DEFAULT_MODULE_APPEARANCE[id] || { color: '#014EA8', iconName: 'Package', labelAr: '', labelEn: '' };
   const next = {
     ...current,
     [id]: {
@@ -1914,6 +1922,14 @@ export function updateModuleAppearance(moduleId, patch = {}) {
         typeof patch.iconName === 'string' && patch.iconName.trim()
           ? patch.iconName.trim()
           : base.iconName,
+      labelAr:
+        typeof patch.labelAr === 'string' && patch.labelAr.trim()
+          ? patch.labelAr.trim()
+          : base.labelAr,
+      labelEn:
+        typeof patch.labelEn === 'string' && patch.labelEn.trim()
+          ? patch.labelEn.trim()
+          : base.labelEn,
     },
   };
   return saveModuleAppearance(next);
