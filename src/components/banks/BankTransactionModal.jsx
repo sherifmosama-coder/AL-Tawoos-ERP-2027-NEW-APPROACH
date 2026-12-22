@@ -80,6 +80,7 @@ export default function BankTransactionModal({
   cashSafesList = [],
   costCentersList = [],
   accountingLinks = {},
+  currentUser = null,
   isSaving = false,
   onSave = () => {},
   onClose = () => {},
