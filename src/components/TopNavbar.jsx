@@ -61,6 +61,8 @@ import { useRecordComments } from '../context/CommentContext';
 import {
   getStoredTabConfigs,
   getStoredModuleOrder,
+  getStoredModuleAppearance,
+  DEFAULT_MODULE_APPEARANCE,
   sortModulesByOrder,
   getIconComponent,
   hexToRgb
@@ -103,6 +105,7 @@ export default function TopNavbar({
   const [expandedModuleId, setExpandedModuleId] = useState(null);
   const [tabConfigs, setTabConfigs] = useState(() => getStoredTabConfigs());
   const [moduleOrder, setModuleOrder] = useState(() => getStoredModuleOrder());
+  const [moduleAppearance, setModuleAppearance] = useState(() => getStoredModuleAppearance());
   const [showIosGuideModal, setShowIosGuideModal] = useState(false);
   const [permissionNoticeModal, setPermissionNoticeModal] = useState(null);
   const [isLinkingDevice, setIsLinkingDevice] = useState(false);
@@ -121,6 +124,7 @@ export default function TopNavbar({
     const handleTabConfigUpdated = () => {
       setTabConfigs(getStoredTabConfigs());
       setModuleOrder(getStoredModuleOrder());
+      setModuleAppearance(getStoredModuleAppearance());
     };
     window.addEventListener('app_tab_config_updated', handleTabConfigUpdated);
     return () => window.removeEventListener('app_tab_config_updated', handleTabConfigUpdated);
@@ -506,26 +510,33 @@ export default function TopNavbar({
   const ERP_NAV_STRUCTURE = sortModulesByOrder(
     RAW_ERP_STRUCTURE
       .filter(isModulePermitted)
-      .map((mod) => ({
-        ...mod,
-        tabs: (mod.tabs || [])
-          .map((tab) => {
-            const customConfig = tabConfigs[tab.id];
-            if (customConfig) {
-              return {
-                ...tab,
-                labelAr: customConfig.labelAr || tab.labelAr,
-                labelEn: customConfig.labelEn || tab.labelEn,
-                icon: customConfig.iconName ? getIconComponent(customConfig.iconName) : tab.icon,
-                color: customConfig.color || '#059669',
-                order: typeof customConfig.order === 'number' ? customConfig.order : 99,
-              };
-            }
-            return { ...tab, color: '#059669', order: 99 };
-          })
-          .filter(isTabPermitted)
-          .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99)),
-      }))
+      .map((mod) => {
+        const defApp = DEFAULT_MODULE_APPEARANCE[mod.id] || { color: '#014EA8', iconName: 'Package' };
+        const modApp = moduleAppearance[mod.id] || defApp;
+        return {
+          ...mod,
+          color: modApp.color || defApp.color,
+          iconName: modApp.iconName || defApp.iconName,
+          icon: modApp.iconName ? getIconComponent(modApp.iconName) : mod.icon,
+          tabs: (mod.tabs || [])
+            .map((tab) => {
+              const customConfig = tabConfigs[tab.id];
+              if (customConfig) {
+                return {
+                  ...tab,
+                  labelAr: customConfig.labelAr || tab.labelAr,
+                  labelEn: customConfig.labelEn || tab.labelEn,
+                  icon: customConfig.iconName ? getIconComponent(customConfig.iconName) : tab.icon,
+                  color: customConfig.color || '#059669',
+                  order: typeof customConfig.order === 'number' ? customConfig.order : 99,
+                };
+              }
+              return { ...tab, color: '#059669', order: 99 };
+            })
+            .filter(isTabPermitted)
+            .sort((a, b) => (Number(a.order) || 99) - (Number(b.order) || 99)),
+        };
+      })
       .filter((mod) => isGeneralAdmin || mod.status === 'upcoming' || mod.tabs.length > 0),
     (mod) => mod.id,
     moduleOrder
@@ -567,10 +578,7 @@ export default function TopNavbar({
       return;
     }
     const activeTabObj = mod.tabs?.find((t) => t.id === activeTab);
-    const badgeColor =
-      mod.id === 'opening_balances'
-        ? '#d97706'
-        : activeTabObj?.color || mod.tabs?.[0]?.color || '#014EA8';
+    const badgeColor = mod.color || '#014EA8';
     const modTitle = isAr ? mod.labelAr : mod.labelEn;
     const tabTitle = activeTabObj ? (isAr ? activeTabObj.labelAr : activeTabObj.labelEn) : '';
     const fullTitle = tabTitle
@@ -581,7 +589,7 @@ export default function TopNavbar({
       bgColor: badgeColor,
       title: fullTitle,
     });
-  }, [activeModule, activeTab, isAr, tabConfigs, moduleOrder]);
+  }, [activeModule, activeTab, isAr, tabConfigs, moduleOrder, moduleAppearance]);
 
   const chipBase =
     'inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] [@media(pointer:coarse)]:min-h-[38px] rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap transition cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500';
@@ -1143,37 +1151,47 @@ export default function TopNavbar({
               ? `/#${encodeURIComponent(defaultTabId)}?module=${encodeURIComponent(mod.id)}`
               : `/#landing`;
 
-            const pillContainerClass = isTempModule
-              ? isCurrent
-                ? `bg-amber-600 text-white border-dashed border-amber-700 shadow-xs ${isExpanded ? 'ring-2 ring-amber-400/50' : ''}`
-                : isExpanded
-                ? 'bg-amber-100 text-amber-950 border-dashed border-amber-500 ring-2 ring-amber-400/30'
-                : 'bg-amber-50/70 text-amber-900 border-dashed border-amber-400'
-              : isCurrent
-              ? `bg-brand-600 text-white border-brand-600 shadow-xs ${isExpanded ? 'ring-2 ring-brand-400/50' : ''}`
+            const modColor = mod.color || '#014EA8';
+            const { r: mr, g: mg, b: mb } = hexToRgb(modColor);
+
+            const pillContainerStyle = isCurrent
+              ? {
+                  backgroundColor: modColor,
+                  borderColor: modColor,
+                  color: '#ffffff',
+                  ...(isExpanded ? { boxShadow: `0 0 0 2px rgba(${mr}, ${mg}, ${mb}, 0.35)` } : {}),
+                }
               : isExpanded
-              ? 'bg-brand-50 text-brand-800 border-brand-300 ring-2 ring-brand-500/25'
-              : 'bg-white text-slate-700 border-slate-200';
+              ? {
+                  backgroundColor: `rgba(${mr}, ${mg}, ${mb}, 0.12)`,
+                  borderColor: `rgba(${mr}, ${mg}, ${mb}, 0.55)`,
+                  color: modColor,
+                  boxShadow: `0 0 0 2px rgba(${mr}, ${mg}, ${mb}, 0.2)`,
+                }
+              : {
+                  backgroundColor: isTempModule ? 'rgba(255, 251, 235, 0.7)' : '#ffffff',
+                  borderColor: isTempModule ? 'rgba(251, 191, 36, 0.9)' : `rgba(${mr}, ${mg}, ${mb}, 0.28)`,
+                  color: isTempModule ? '#78350f' : '#334155',
+                };
+
+            const pillContainerClass = `${isTempModule ? 'border-dashed' : ''} ${isCurrent ? 'shadow-xs' : ''}`;
+
+            const dividerStyle = isCurrent
+              ? { borderInlineStartColor: 'rgba(255, 255, 255, 0.32)' }
+              : { borderInlineStartColor: `rgba(${mr}, ${mg}, ${mb}, 0.25)` };
 
             const dividerClass = isCurrent
-              ? isTempModule
-                ? 'border-amber-500/70 hover:bg-amber-700/70 text-amber-100 hover:text-white'
-                : 'border-brand-400/60 hover:bg-brand-700/70 text-brand-100 hover:text-white'
-              : isTempModule
-              ? 'border-amber-300 hover:bg-amber-200/70 text-amber-700 hover:text-amber-950'
-              : 'border-slate-200 hover:bg-slate-200/70 text-slate-400 hover:text-brand-700';
+              ? 'text-white/85 hover:text-white hover:bg-black/15'
+              : 'hover:bg-slate-200/70 text-slate-400 hover:text-slate-700';
 
             const mainHoverClass = isCurrent
-              ? isTempModule
-                ? 'hover:bg-amber-700/60'
-                : 'hover:bg-brand-700/60'
-              : isTempModule
-              ? 'hover:bg-amber-100/80'
-              : 'hover:bg-slate-100';
+              ? 'hover:bg-black/10'
+              : 'hover:bg-slate-100/80';
 
             return (
               <li key={mod.id} className="shrink-0 snap-start">
                 <div
+                  style={pillContainerStyle}
                   className={`inline-flex items-stretch min-h-[32px] [@media(pointer:coarse)]:min-h-[38px] rounded-full border text-[11px] sm:text-xs font-bold whitespace-nowrap transition overflow-hidden ${pillContainerClass}`}
                 >
                   <button
@@ -1201,13 +1219,8 @@ export default function TopNavbar({
                     className={`inline-flex items-center gap-1.5 ps-2.5 pe-2 py-1 transition cursor-pointer focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brand-500 ${mainHoverClass}`}
                   >
                     <ModIcon
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        isCurrent
-                          ? 'text-white'
-                          : isTempModule
-                          ? 'text-amber-700'
-                          : 'text-brand-600'
-                      }`}
+                      className="h-3.5 w-3.5 shrink-0"
+                      style={{ color: isCurrent ? '#ffffff' : modColor }}
                     />
                     <span>{isAr ? mod.labelAr : mod.labelEn}</span>
                     {isTempModule && (
@@ -1236,6 +1249,7 @@ export default function TopNavbar({
                         ? `فتح ${mod.labelAr} في تبويب جديد`
                         : `Open ${mod.labelEn} in new tab`
                     }
+                    style={dividerStyle}
                     className={`inline-flex items-center justify-center ps-1.5 pe-2 border-s transition cursor-pointer focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brand-500 ${dividerClass}`}
                   >
                     <ExternalLink className="h-3 w-3 shrink-0" />
@@ -1248,27 +1262,30 @@ export default function TopNavbar({
       </nav>
 
       {/* Row 3: Expandable Tabs Strip for the clicked module chip */}
-      {expandedModule && (
+      {expandedModule && (() => {
+        const expColor = expandedModule.color || '#014EA8';
+        const { r: er, g: eg, b: eb } = hexToRgb(expColor);
+        return (
         <div
           id="erp-module-tabs-strip"
           role="region"
           aria-label={isAr ? `تبويبات ${expandedModule.labelAr}` : `${expandedModule.labelEn} tabs`}
+          style={{
+            backgroundColor: `rgba(${er}, ${eg}, ${eb}, 0.08)`,
+            borderTopColor: `rgba(${er}, ${eg}, ${eb}, 0.25)`,
+          }}
           className={`border-t animate-in fade-in duration-150 ${
-            expandedModule.id === 'opening_balances'
-              ? 'border-amber-200 border-dashed bg-amber-50/60'
-              : 'border-brand-100 bg-brand-50/60'
+            expandedModule.id === 'opening_balances' ? 'border-dashed' : ''
           }`}
         >
           <div className="px-2.5 sm:px-3 md:px-5 py-1.5 flex items-center gap-2">
             <span
-              className={`hidden lg:inline-flex items-center gap-1.5 text-[11px] font-extrabold shrink-0 ${
-                expandedModule.id === 'opening_balances' ? 'text-amber-900' : 'text-brand-800'
-              }`}
+              style={{ color: expColor }}
+              className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-extrabold shrink-0"
             >
               <expandedModule.icon
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  expandedModule.id === 'opening_balances' ? 'text-amber-700' : 'text-brand-600'
-                }`}
+                style={{ color: expColor }}
+                className="h-3.5 w-3.5 shrink-0"
               />
               {isAr ? expandedModule.labelAr : expandedModule.labelEn}
             </span>
@@ -1324,7 +1341,8 @@ export default function TopNavbar({
             </button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* iOS Safari Home Screen PWA Guide Modal */}
       {showIosGuideModal && (
