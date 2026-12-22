@@ -1944,7 +1944,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                       >
                         <option value="all">{isAr ? 'كل المعاملات الضريبية' : 'All Tax Types'}</option>
                         <option value="taxable_wht">{isAr ? 'خاضع لإشعار خصم 1% (WHT)' : 'Subject to 1% WHT Note'}</option>
-                        <option value="non_taxable">{isAr ? 'غير ضريبي' : 'Non-Taxable'}</option>
+                        <option value="non_taxable">{isAr ? 'أذون استلام' : 'Receipts'}</option>
                       </select>
 
                       {(activeSupplierFiltersCount > 0 || searchTerm) && (
@@ -2408,7 +2408,7 @@ export default function DuesTrackingMaster({ currentUser = {}, permissions = nul
                               </div>
                             ) : (
                               <span className="text-[11px] text-slate-400">
-                                {isAr ? 'غير ضريبي' : 'Non-Taxable'}
+                                {isAr ? 'إذن استلام' : 'Receipt'}
                               </span>
                             )}
                           </td>

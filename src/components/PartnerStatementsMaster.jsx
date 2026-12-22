@@ -1081,10 +1081,10 @@ export default function PartnerStatementsMaster({ currentUser }) {
                       >
                         <option value="all">{isAr ? 'الكل (جميع الحركات والمستندات)' : 'All (All Transactions)'}</option>
                         <option value="tax_all">{isAr ? 'كافة المستندات الضريبية (فواتير وإشعارات)' : 'All Taxable (Invoices, CN, DN)'}</option>
-                        <option value="invoices">{isAr ? 'فواتير ضريبية رسمية فقط' : 'Tax Invoices Only'}</option>
+                        <option value="invoices">{isAr ? 'فواتير فقط' : 'Invoices Only'}</option>
                         <option value="credit_notes">{isAr ? 'إشعارات دائنة / خصم فقط (Credit Notes)' : 'Credit Notes Only (CN)'}</option>
                         <option value="debit_notes">{isAr ? 'إشعارات مدينة / إضافة فقط (Debit Notes)' : 'Debit Notes Only (DN)'}</option>
-                        <option value="non_tax">{isAr ? 'مستندات وإيصالات داخلية غير ضريبية' : 'Internal / Non-Tax Only'}</option>
+                        <option value="non_tax">{isAr ? 'أذون وإيصالات فقط' : 'Receipts & D/Ns Only'}</option>
                       </select>
                     </div>
 
@@ -1200,12 +1200,12 @@ export default function PartnerStatementsMaster({ currentUser }) {
             </div>
             <div>
               <span className="text-xs font-black text-white block">
-                {isAr ? 'ملخص المستندات الضريبية المعتمدة خلال الفترة' : 'Official Tax Documents Period Audit'}
+                {isAr ? 'ملخص الفواتير والإشعارات خلال الفترة' : 'Invoices & Notes Period Summary'}
               </span>
               <span className="text-[10px] text-indigo-200/80 font-medium">
                 {isAr
-                  ? `إجمالي المستندات الضريبية: ${taxStats.totalTaxDocsCount} مستند ضريبي قانوني مسجل ومطابق`
-                  : `Total Taxable Documents: ${taxStats.totalTaxDocsCount} fiscal records matched`}
+                  ? `إجمالي الفواتير والإشعارات: ${taxStats.totalTaxDocsCount} فاتورة ومستند مطابق`
+                  : `Total Invoices & Notes: ${taxStats.totalTaxDocsCount} matched records`}
               </span>
             </div>
           </div>
@@ -1707,7 +1707,7 @@ export default function PartnerStatementsMaster({ currentUser }) {
                             </div>
                           ) : (
                             <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-medium">
-                              {isAr ? 'مستند داخلي غير ضريبي' : 'Internal Movement'}
+                              {isAr ? 'إذن استلام / إيصال' : 'Receipt / D/N'}
                             </span>
                           )}
                         </td>

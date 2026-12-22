@@ -1777,11 +1777,11 @@ export function SalesOrderEditorModal({
       }));
     }
 
-    // Confirmation if private label is unofficial
+    // Confirmation if private label is delivery note only
     if (isInvoiceOrSales && hasPrivateLabelLines && formData.vatMode === 'none' && !acknowledgedPlWarning) {
       const confirmProceed = await showConfirm({ message: isAr
-          ? 'تنبيه: يحتوي الطلب على أصناف علامة خاصة (Private Label) تتطلب عادة فاتورة ضريبية رسمية.\nهل ترغب في المتابعة كأمر غير رسمي (عينات / هدايا)؟'
-          : 'Warning: This order contains Private Label products which typically require a Tax Invoice. Proceed anyway as sample/gift?', variant: 'warning' });
+          ? 'تنبيه: يحتوي الطلب على أصناف علامة خاصة (Private Label) تصدر عادةً بفاتورة.\nهل ترغب في المتابعة كإذن تسليم (عينات / هدايا)؟'
+          : 'Warning: This order contains Private Label products which typically require an Invoice. Proceed anyway as delivery note (sample/gift)?', variant: 'warning' });
       if (!confirmProceed) return;
     }
 
@@ -2048,8 +2048,8 @@ export function SalesOrderEditorModal({
               <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
               <span>
                 {isAr
-                  ? '⚠️ أصناف العلامة الخاصة تتطلب في الأصل فاتورة ضريبية رسمية. يمكنك التبديل الآن إلى ضريبي أو المتابعة بدون ضريبة (عينات / هدايا).'
-                  : '⚠️ Private Label products require an official tax invoice. Switch to taxable or proceed as delivery note (sample/gift).'}
+                  ? '⚠️ أصناف العلامة الخاصة تصدر عادةً بفاتورة. يمكنك التبديل الآن إلى فاتورة أو المتابعة كإذن تسليم (عينات / هدايا).'
+                  : '⚠️ Private Label products typically require an Invoice. Switch to Invoice or proceed as delivery note (sample/gift).'}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -2902,11 +2902,11 @@ export function SalesOrderEditorModal({
                 </h4>
                 {formData.vatMode === 'none' ? (
                   <span className="text-[10px] text-slate-700 font-bold bg-slate-200/80 px-2.5 py-0.5 rounded-lg border border-slate-300">
-                    {isAr ? 'إذن تسليم داخلي (غير خاضع للضريبة)' : 'Unofficial Delivery Note'}
+                    {isAr ? 'إذن تسليم' : 'Delivery Note'}
                   </span>
                 ) : (
                   <span className="text-[10px] text-emerald-800 font-bold bg-emerald-100/90 px-2.5 py-0.5 rounded-lg border border-emerald-300">
-                    {isAr ? 'فاتورة ضريبية رسمية (14% VAT)' : 'Official Tax Invoice (14% VAT)'}
+                    {isAr ? 'فاتورة (14% VAT)' : 'Invoice (14% VAT)'}
                   </span>
                 )}
               </div>

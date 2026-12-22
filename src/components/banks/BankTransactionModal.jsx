@@ -1664,7 +1664,7 @@ export default function BankTransactionModal({
                   />
                   <ShieldCheck className="h-4 w-4 text-emerald-600" />
                   <span className="text-[11px] font-bold text-slate-800">
-                    {isAr ? 'مدرج بالدفاتر الضريبية الرسمية (Official)' : 'Official Tax Ledger (Default)'}
+                    {isAr ? 'قيد قياسي (Standard)' : 'Standard Ledger Entry'}
                   </span>
                 </label>
               </div>

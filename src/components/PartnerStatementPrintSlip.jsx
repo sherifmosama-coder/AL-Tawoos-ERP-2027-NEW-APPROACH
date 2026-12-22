@@ -291,7 +291,7 @@ export default function PartnerStatementPrintSlip({
           <div className="bg-slate-100 border border-slate-300 rounded-lg px-3 py-1.5 mb-2.5 flex items-center justify-between text-[10px] flex-wrap gap-2">
             <div className="flex items-center gap-1.5 font-bold text-slate-900">
               <FileText className="h-3.5 w-3.5 text-indigo-700" />
-              <span>{isAr ? 'المستندات الضريبية:' : 'Tax Docs:'}</span>
+              <span>{isAr ? 'الفواتير والإشعارات:' : 'Invoices & Notes:'}</span>
             </div>
             <div className="flex items-center gap-2.5 font-mono text-[10px]">
               <span className="bg-white px-2 py-0.5 rounded border border-slate-300 text-slate-900">
@@ -315,7 +315,7 @@ export default function PartnerStatementPrintSlip({
             <tr className="bg-slate-100 text-slate-900 font-bold border-y-2 border-slate-900">
               <th className="py-2 px-1.5 text-center w-7">#</th>
               <th className="py-2 px-1.5 text-start w-20">{isAr ? 'التاريخ' : 'Date'}</th>
-              <th className="py-2 px-1.5 text-start min-w-[130px]">{isAr ? 'المستند الضريبي' : 'Tax Doc'}</th>
+              <th className="py-2 px-1.5 text-start min-w-[130px]">{isAr ? 'الفاتورة / الإشعار' : 'Invoice / Note'}</th>
               <th className="py-2 px-1.5 text-start w-24">{isAr ? 'النوع' : 'Type'}</th>
               <th className="py-2 px-1.5 text-start w-24">{isAr ? 'المرجع' : 'Ref'}</th>
               <th className="py-2 px-1.5 text-start">{isAr ? 'البيان' : 'Description'}</th>
@@ -379,7 +379,7 @@ export default function PartnerStatementPrintSlip({
                               ? (isAr ? 'إشعار دائن (خصم)' : 'Credit Note')
                               : tx.taxDocType === 'debit_note'
                               ? (isAr ? 'إشعار مدين (إضافة)' : 'Debit Note')
-                              : (isAr ? 'فاتورة ضريبية' : 'Tax Invoice')}
+                              : (isAr ? 'فاتورة' : 'Invoice')}
                             {tx.etaPortalRegistered && (
                               <span className="ms-1 text-emerald-700 font-bold">✓ ETA</span>
                             )}
@@ -391,9 +391,7 @@ export default function PartnerStatementPrintSlip({
                           )}
                         </div>
                       ) : (
-                        <span className="text-slate-400 text-[10px] italic font-sans">
-                          {isAr ? 'مستند داخلي' : 'Internal'}
-                        </span>
+                        <span className="text-slate-400 text-[10px]">—</span>
                       )}
                     </td>
                     <td className="py-1.5 px-1.5 font-bold whitespace-nowrap">
