@@ -539,14 +539,17 @@ export function buildBankJournalEntryPayload({
       txDoc.tranxType === "cheque_in" ? "أوراق القبض" : "أوراق الدفع";
     const counterGl = resolveDefaultCounterGlCode(txDoc, accountingLinks);
     const counterName = txDoc.counterAccountNameAr || txDoc.partnerName || counterGl;
+    const dueDateStr = String(
+      txDoc.chequeDueDate || txDoc.expectedValueDate || txDoc.valueDate || ""
+    ).trim();
     docLabelAr =
       txDoc.tranxType === "cheque_in"
-        ? "استلام شيك تحت التحصيل (أوراق قبض)"
-        : "إصدار شيك آجل (أوراق دفع)";
+        ? (dueDateStr ? `استلام شيك تحت التحصيل (استحقاق ${dueDateStr})` : "استلام شيك تحت التحصيل")
+        : (dueDateStr ? `إصدار شيك آجل (استحقاق ${dueDateStr})` : "إصدار شيك آجل");
     docLabelEn =
       txDoc.tranxType === "cheque_in"
-        ? "Post-Dated Cheque Received (Notes Receivable)"
-        : "Post-Dated Cheque Issued (Notes Payable)";
+        ? (dueDateStr ? `Post-Dated Cheque Received (Due ${dueDateStr})` : "Post-Dated Cheque Received")
+        : (dueDateStr ? `Post-Dated Cheque Issued (Due ${dueDateStr})` : "Post-Dated Cheque Issued");
 
     const transitRefId = String(txDoc.chequeSerial || txDoc.refNumber || txDoc.id || "").trim();
     const transitSubType = txDoc.tranxType === "cheque_in" ? "notes_receivable" : "notes_payable";
