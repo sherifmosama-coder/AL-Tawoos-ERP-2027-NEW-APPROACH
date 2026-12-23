@@ -250,7 +250,6 @@ export default function CreateEmployeeWizard({
       const isAdminRole = form.role === 'general_admin';
       const cleanHr = normalizeHrProfile({ hrProfile: form.hrProfile });
 
-      const batch = writeBatch(db);
       const empPayload = {
         id: empId,
         employeeCode: empId,
@@ -274,36 +273,35 @@ export default function CreateEmployeeWizard({
         isGeneralAdmin: isSys && isAdminRole,
         status: form.status,
         hrProfile: cleanHr,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
       };
 
-      batch.set(doc(db, 'employees', empId), empPayload);
+      const userPayload = isSys && linkedUid ? {
+        id: linkedUid,
+        employeeId: empId,
+        nameAr: empPayload.nameAr,
+        name: empPayload.nameEn,
+        email: normalizedEmails.primaryEmail,
+        secondaryEmail: normalizedEmails.secondaryEmail,
+        loginEmails: normalizedEmails.loginEmails,
+        phone: empPayload.phone,
+        departmentId: empPayload.departmentId,
+        departmentIds: empPayload.departmentIds,
+        department: empPayload.departmentNameAr,
+        jobTitle: empPayload.jobTitle,
+        role: isAdminRole ? 'general_admin' : 'standard',
+        isGeneralAdmin: isAdminRole,
+        status: 'active',
+        isActive: true,
+      } : null;
 
-      if (isSys && linkedUid) {
-        batch.set(doc(db, 'users', linkedUid), {
-          id: linkedUid,
-          employeeId: empId,
-          nameAr: empPayload.nameAr,
-          name: empPayload.nameEn,
-          email: normalizedEmails.primaryEmail,
-          secondaryEmail: normalizedEmails.secondaryEmail,
-          loginEmails: normalizedEmails.loginEmails,
-          phone: empPayload.phone,
-          departmentId: empPayload.departmentId,
-          departmentIds: empPayload.departmentIds,
-          department: empPayload.departmentNameAr,
-          jobTitle: empPayload.jobTitle,
-          role: isAdminRole ? 'general_admin' : 'standard',
-          isGeneralAdmin: isAdminRole,
-          status: 'active',
-          isActive: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      await batch.commit();
+      const upsertEmpFn = httpsCallable(functions, 'hrUpsertEmployeeAndUser');
+      await upsertEmpFn({
+        empId,
+        isNew: true,
+        empPayload,
+        userPayload,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       if (isSys && linkedUid && trimmedInitPwd.length >= 6 && isGeneralAdmin) {
         const defaultTarget = getDefaultPasswordProvisionEmail({

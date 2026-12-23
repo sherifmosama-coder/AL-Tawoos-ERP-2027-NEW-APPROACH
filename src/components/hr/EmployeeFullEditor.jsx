@@ -361,7 +361,6 @@ export default function EmployeeFullEditor({
       const isAdminRole = form.role === 'general_admin';
       const cleanHr = normalizeHrProfile({ hrProfile: form.hrProfile });
 
-      const batch = writeBatch(db);
       const empPayload = {
         id: employee.id,
         employeeCode: displayCode,
@@ -385,44 +384,36 @@ export default function EmployeeFullEditor({
         isGeneralAdmin: isSys && isAdminRole,
         status: derivedStatus.status,
         hrProfile: cleanHr,
-        updatedAt: serverTimestamp(),
       };
 
-      batch.set(doc(db, 'employees', employee.id), empPayload, { merge: true });
+      const userPayload = isSys && linkedUid ? {
+        id: linkedUid,
+        employeeId: employee.id,
+        nameAr: empPayload.nameAr,
+        name: empPayload.nameEn,
+        email: normalizedEmails.primaryEmail,
+        secondaryEmail: normalizedEmails.secondaryEmail,
+        loginEmails: normalizedEmails.loginEmails,
+        phone: empPayload.phone,
+        departmentId: empPayload.departmentId,
+        departmentIds: empPayload.departmentIds,
+        department: empPayload.departmentNameAr,
+        jobTitle: empPayload.jobTitle,
+        role: isAdminRole ? 'general_admin' : 'standard',
+        isGeneralAdmin: isAdminRole,
+        status: derivedStatus.status,
+        isActive: derivedStatus.status === 'active',
+      } : null;
 
-      if (isSys && linkedUid) {
-        batch.set(
-          doc(db, 'users', linkedUid),
-          {
-            id: linkedUid,
-            employeeId: employee.id,
-            nameAr: empPayload.nameAr,
-            name: empPayload.nameEn,
-            email: normalizedEmails.primaryEmail,
-            secondaryEmail: normalizedEmails.secondaryEmail,
-            loginEmails: normalizedEmails.loginEmails,
-            phone: empPayload.phone,
-            departmentId: empPayload.departmentId,
-            departmentIds: empPayload.departmentIds,
-            department: empPayload.departmentNameAr,
-            jobTitle: empPayload.jobTitle,
-            role: isAdminRole ? 'general_admin' : 'standard',
-            isGeneralAdmin: isAdminRole,
-            status: derivedStatus.status,
-            isActive: derivedStatus.status === 'active',
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-      } else if (!isSys && linkedUid) {
-        batch.set(
-          doc(db, 'users', linkedUid),
-          { status: 'inactive', isActive: false, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
-      }
-
-      await batch.commit();
+      const upsertEmpFn = httpsCallable(functions, 'hrUpsertEmployeeAndUser');
+      await upsertEmpFn({
+        empId: employee.id,
+        isNew: false,
+        empPayload,
+        userPayload,
+        deactivateLinkedUserId: !isSys && linkedUid ? linkedUid : null,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       const trimmedPwd = String(form.initialPassword || '').trim();
       if (isSys && linkedUid && trimmedPwd.length >= 6 && isGeneralAdmin) {

@@ -752,7 +752,14 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
         poPayload.createdAt = serverTimestamp();
       }
 
-      await setDoc(doc(db, 'purchase_orders', poId), poPayload, { merge: true });
+      const { createdAt: _cPo, updatedAt: _uPo, ...serializablePo } = poPayload;
+      const poFn = httpsCallable(functions, 'purchasingUpsertOrder');
+      await poFn({
+        poId,
+        mode: 'upsert',
+        payload: serializablePo,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       // --- Real-time Actions Required & Notifications Hub Dispatches ---
       if (finalStatus === 'pending') {
@@ -975,17 +982,18 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
         noteEn: 'PO Cancelled (Soft Cancel)',
       };
 
-      await setDoc(
-        doc(db, 'purchase_orders', po.id),
-        {
+      const poFn = httpsCallable(functions, 'purchasingUpsertOrder');
+      await poFn({
+        poId: po.id,
+        mode: 'upsert',
+        payload: {
           status: 'cancelled',
           cancelledBy: currentUserName,
           cancelledAt: new Date().toISOString(),
           auditTrail: [...currentAudit, cancelEntry],
-          updatedAt: serverTimestamp(),
         },
-        { merge: true }
-      );
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       await cancelActionRequired({ actionType: 'po_approval', docId: po.id, cancelledBy: currentUser?.id });
       toast.success(
         isAr ? `تم إلغاء أمر الشراء (${po.id}) بنجاح.` : `PO (${po.id}) cancelled successfully.`
@@ -1052,16 +1060,13 @@ export default function POCreation({ currentUser = {}, permissions = null }) {
   const handleTriggerPrint = async (po) => {
     const printTimestamp = new Date().toISOString();
     try {
-      await setDoc(
-        doc(db, 'purchase_orders', po.id),
-        {
-          lastPrintedAt: printTimestamp,
-          lastPrintedBy: currentUserName,
-          lastPrintedVersion: po.version || '1.0',
-          printCount: (po.printCount || 0) + 1,
-        },
-        { merge: true }
-      );
+      const poFn = httpsCallable(functions, 'purchasingUpsertOrder');
+      await poFn({
+        poId: po.id,
+        mode: 'print',
+        printTimestamp,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
     } catch (e) {
       console.error('Error updating print timestamp:', e);
     }

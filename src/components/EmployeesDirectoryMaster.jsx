@@ -456,8 +456,6 @@ export default function EmployeesDirectoryMaster({
       const joinedDeptNamesAr = selectedDepts.map((d) => d.nameAr).filter(Boolean).join(' + ');
       const isAdminRole = formData.role === 'general_admin';
 
-      const batch = writeBatch(db);
-
       const empPayload = {
         id: empId,
         employeeCode: formData.employeeCode.trim() || empId,
@@ -486,51 +484,36 @@ export default function EmployeesDirectoryMaster({
           ...normalizeHrProfile({ hrProfile: formData.hrProfile }),
           jobTitle: formData.hrProfile?.jobTitle?.trim() || formData.jobTitle.trim(),
         },
-        updatedAt: serverTimestamp(),
-        ...(editingEmpId ? {} : { createdAt: serverTimestamp() }),
       };
 
-      batch.set(doc(db, 'employees', empId), empPayload, { merge: true });
+      const userPayload = isSys && linkedUid ? {
+        id: linkedUid,
+        employeeId: empId,
+        nameAr: empPayload.nameAr,
+        name: empPayload.nameEn,
+        email: normalizedEmails.primaryEmail,
+        secondaryEmail: normalizedEmails.secondaryEmail,
+        loginEmails: normalizedEmails.loginEmails,
+        phone: empPayload.phone,
+        departmentId: empPayload.departmentId,
+        departmentIds: selectedDeptIds,
+        department: empPayload.departmentNameAr,
+        jobTitle: empPayload.jobTitle,
+        role: isAdminRole ? 'general_admin' : 'standard',
+        isGeneralAdmin: isAdminRole,
+        status: formData.status,
+        isActive: formData.status === 'active',
+      } : null;
 
-      // Sync with `users` collection automatically for active/revoked system accounts
-      if (isSys && linkedUid) {
-        batch.set(
-          doc(db, 'users', linkedUid),
-          {
-            id: linkedUid,
-            employeeId: empId,
-            nameAr: empPayload.nameAr,
-            name: empPayload.nameEn,
-            email: normalizedEmails.primaryEmail,
-            secondaryEmail: normalizedEmails.secondaryEmail,
-            loginEmails: normalizedEmails.loginEmails,
-            phone: empPayload.phone,
-            departmentId: empPayload.departmentId,
-            departmentIds: selectedDeptIds,
-            department: empPayload.departmentNameAr,
-            jobTitle: empPayload.jobTitle,
-            role: isAdminRole ? 'general_admin' : 'standard',
-            isGeneralAdmin: isAdminRole,
-            status: formData.status,
-            isActive: formData.status === 'active',
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-      } else if (!isSys && linkedUid) {
-        // Deactivate linked login account without deleting historical references
-        batch.set(
-          doc(db, 'users', linkedUid),
-          {
-            status: 'inactive',
-            isActive: false,
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
-      }
-
-      await batch.commit();
+      const upsertEmpFn = httpsCallable(functions, 'hrUpsertEmployeeAndUser');
+      await upsertEmpFn({
+        empId,
+        isNew: !editingEmpId,
+        empPayload,
+        userPayload,
+        deactivateLinkedUserId: !isSys && linkedUid ? linkedUid : null,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       if (linkedUid) {
         if (isSys && trimmedInitPwd.length >= 6 && isGeneralAdmin) {
           const resolvedPwdEmail =
@@ -585,7 +568,11 @@ export default function EmployeesDirectoryMaster({
       return;
     }
     try {
-      await deleteDoc(doc(db, 'employees', emp.id));
+      const delEmpFn = httpsCallable(functions, 'hrDeleteEmployee');
+      await delEmpFn({
+        empId: emp.id,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       showToast(isAr ? 'تم حذف السجل' : 'Record deleted');
     } catch (err) {
       console.error('Failed deleting employee:', err);

@@ -3975,7 +3975,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     };
 
     try {
-      await setDoc(doc(db, 'employees', newWorkerId), workerObj);
+      const upsertEmpFn = httpsCallable(functions, 'hrUpsertEmployeeAndUser');
+      await upsertEmpFn({
+        empId: newWorkerId,
+        isNew: true,
+        empPayload: workerObj,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       // Auto-assign to triggered context if available
       if (quickWorkerTargetContext) {
         if (quickWorkerTargetContext.type === 'plan') {

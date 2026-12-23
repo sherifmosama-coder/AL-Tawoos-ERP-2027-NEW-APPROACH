@@ -10,7 +10,8 @@ import {
   Phone,
   Mail,
 } from 'lucide-react';
-import { db } from '../../firebase';
+import { db, functions } from '../../firebase';
+import { httpsCallable } from 'firebase/functions';
 import { useNotification } from '../../context/NotificationContext';
 import { normalizeHrProfile } from '../../utils/hrHelpers';
 import { getRecordDepartmentIds, DEPARTMENT_COLOR_MAP } from '../../utils/personnelDirectory';
@@ -70,19 +71,21 @@ export default function EmployeeProfileView({
   const handleSaveProfile = async () => {
     setIsSaving(true);
     try {
-      await setDoc(
-        doc(db, 'employees', employee.id),
-        {
+      const upsertEmpFn = httpsCallable(functions, 'hrUpsertEmployeeAndUser');
+      await upsertEmpFn({
+        empId: employee.id,
+        isNew: false,
+        empPayload: {
           managerId: managerId || '',
+          managerIds: managerId ? [managerId] : [],
           jobTitle: hrProfile.jobTitle?.trim() || employee.jobTitle || '',
           hrProfile: {
             ...normalizeHrProfile({ hrProfile }),
             jobTitle: hrProfile.jobTitle?.trim() || employee.jobTitle || '',
           },
-          updatedAt: serverTimestamp(),
         },
-        { merge: true }
-      );
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       setDirty(false);
       toast.success(isAr ? 'تم حفظ الملف الوظيفي بنجاح' : 'Employee profile saved');
     } catch (err) {

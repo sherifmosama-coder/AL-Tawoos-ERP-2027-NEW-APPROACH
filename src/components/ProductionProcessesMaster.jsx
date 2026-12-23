@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import { getNextSequentialId } from '../utils/sequentialId';
 import {
   collection,
@@ -575,24 +576,29 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
     if (!newWorkerName.trim()) return;
     try {
       const workerId = getNextSequentialId(manualWorkers, { prefix: 'EMP-', field: ['employeeCode', 'id'], minNumber: 0 });
-      await setDoc(doc(db, 'employees', workerId), {
-        id: workerId,
-        employeeCode: workerId,
-        name: newWorkerName.trim(),
-        nameAr: newWorkerName.trim(),
-        nameEn: newWorkerName.trim(),
-        jobTitle: newWorkerRole.trim(),
-        role: 'standard',
-        departmentId: 'DEPT-PROD',
-        departmentIds: ['DEPT-PROD'],
-        departmentNameAr: 'إدارة الإنتاج والتصنيع',
-        operationalTags: ['operator'],
-        isSystemUser: false,
-        linkedUserId: null,
-        status: 'active',
-        isActive: true,
-        createdAt: serverTimestamp(),
-        createdBy: currentUser?.id || 'admin'
+      const upsertEmpFn = httpsCallable(functions, 'hrUpsertEmployeeAndUser');
+      await upsertEmpFn({
+        empId: workerId,
+        isNew: true,
+        empPayload: {
+          id: workerId,
+          employeeCode: workerId,
+          name: newWorkerName.trim(),
+          nameAr: newWorkerName.trim(),
+          nameEn: newWorkerName.trim(),
+          jobTitle: newWorkerRole.trim(),
+          role: 'standard',
+          departmentId: 'DEPT-PROD',
+          departmentIds: ['DEPT-PROD'],
+          departmentNameAr: 'إدارة الإنتاج والتصنيع',
+          operationalTags: ['operator'],
+          isSystemUser: false,
+          linkedUserId: null,
+          status: 'active',
+          isActive: true,
+          createdBy: currentUser?.id || 'admin'
+        },
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
       });
       setNewWorkerName('');
       showToast(isAr ? 'تمت إضافة العامل إلى طاقم الإنتاج' : 'Worker added to production roster');
@@ -604,7 +610,11 @@ export default function ProductionProcessesMaster({ currentUser = {}, permission
   // Handle Delete Manual Worker
   const handleDeleteWorker = async (wId) => {
     try {
-      await deleteDoc(doc(db, 'employees', wId));
+      const deleteEmpFn = httpsCallable(functions, 'hrDeleteEmployee');
+      await deleteEmpFn({
+        empId: wId,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null
+      });
       showToast(isAr ? 'تم حذف العامل من القائمة' : 'Worker removed from roster');
     } catch (err) {
       console.error('Failed to remove worker:', err);

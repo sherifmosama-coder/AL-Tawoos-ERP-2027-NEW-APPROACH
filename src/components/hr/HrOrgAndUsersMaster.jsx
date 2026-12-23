@@ -14,7 +14,8 @@ import {
   Copy,
   ClipboardPaste,
 } from 'lucide-react';
-import { db } from '../../firebase';
+import { db, functions } from '../../firebase';
+import { httpsCallable } from 'firebase/functions';
 import { useNotification } from '../../context/NotificationContext';
 import FolderTabs from '../FolderTabs';
 import FilterToggleButton from '../FilterToggleButton';
@@ -122,15 +123,12 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
     if (!canManageHierarchy) return;
     const clean = Array.from(new Set(nextManagerIds.filter((id) => id && id !== empId)));
     try {
-      await setDoc(
-        doc(db, 'employees', empId),
-        {
-          managerIds: clean,
-          managerId: clean[0] || '',
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const updateOrgFn = httpsCallable(functions, 'hrUpdateOrgHierarchy');
+      await updateOrgFn({
+        empId,
+        managerIds: clean,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       toast.success(isAr ? 'تم تحديث المديرين المباشرين بنجاح' : 'Direct managers updated');
     } catch (err) {
       console.error('Failed to update managers:', err);

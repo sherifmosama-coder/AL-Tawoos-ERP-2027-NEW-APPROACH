@@ -109,6 +109,14 @@ import {
   productionExecuteFloorOps,
 } from "./inventory/productionFloorEngine.js";
 import {
+  hrUpsertEmployeeAndUser,
+  hrUpdateOrgHierarchy,
+  hrDeleteEmployee,
+} from "./hr/hrEmployeeEngine.js";
+import {
+  purchasingUpsertOrder,
+} from "./inventory/purchasingEngine.js";
+import {
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
 } from "./inventory/productionInventoryEngine.js";
@@ -247,6 +255,10 @@ export {
   inventoryLogShiftHandover,
   inventoryMutateFloorLiquidVessel,
   productionExecuteFloorOps,
+  hrUpsertEmployeeAndUser,
+  hrUpdateOrgHierarchy,
+  hrDeleteEmployee,
+  purchasingUpsertOrder,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
   inventorySaveFgDailyStocktake,
