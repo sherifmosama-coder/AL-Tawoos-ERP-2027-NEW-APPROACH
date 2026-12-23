@@ -249,16 +249,6 @@ export default function HrOrgAndUsersMaster({ currentUser = {}, permissions = nu
                   <span>{isAr ? 'الهيكل المرئي' : 'Visual Org Chart'}</span>
                 </button>
               )}
-              {isGeneralAdmin && subTab === 'app_users' && (
-                <button
-                  type="button"
-                  onClick={() => setIsMatrixOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold cursor-pointer"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'مصفوفة الصلاحيات' : 'Permissions Matrix'}</span>
-                </button>
-              )}
             </div>
           </div>
 

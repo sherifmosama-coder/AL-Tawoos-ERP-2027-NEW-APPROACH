@@ -713,17 +713,6 @@ export default function EmployeesDirectoryMaster({
             </button>
           )}
 
-          {isGeneralAdmin && (
-            <button
-              type="button"
-              onClick={() => setIsFullMatrixOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-              <span>{isAr ? 'مصفوفة الصلاحيات' : 'Permissions Matrix'}</span>
-            </button>
-          )}
-
           {canCreate && (
             <button
               type="button"
