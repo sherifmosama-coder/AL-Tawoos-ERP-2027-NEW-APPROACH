@@ -888,16 +888,32 @@ export default function LandingPage({
         moduleMeta={editingModuleMeta}
         isAr={isAr}
         onClose={() => setEditingModuleMeta(null)}
-        onSave={(moduleId, patch) => {
+        onSave={async (moduleId, patch) => {
           const next = updateModuleAppearance(moduleId, patch);
           setModuleAppearance(next);
           setOrderSyncFeedback({
-            type: 'saved',
+            type: 'saving',
             text: isAr
-              ? 'تم تحديث لون وأيقونة الوحدة وتطبيقها على الرئيسية وشريط التنقل وأيقونة التبويب ✓'
-              : 'Module color & icon updated across Home, Top Navbar, and Tab Favicon ✓',
+              ? 'جاري حفظ ومزامنة مظهر الوحدة سحابياً...'
+              : 'Saving & syncing module appearance to cloud...',
           });
-          setTimeout(() => setOrderSyncFeedback(null), 3500);
+          const res = await flushModuleAppearanceToFirestore(next);
+          if (res?.ok) {
+            setOrderSyncFeedback({
+              type: 'saved',
+              text: isAr
+                ? 'تم حفظ لون وأيقونة واسم الوحدة وتطبيقها عبر النظام ✓'
+                : 'Module color, icon & name saved & synced across the app ✓',
+            });
+            setTimeout(() => setOrderSyncFeedback(null), 3500);
+          } else {
+            setOrderSyncFeedback({
+              type: 'error',
+              text: isAr
+                ? `تعذر حفظ إعدادات الوحدة: ${res?.error || 'خطأ غير معروف'}`
+                : `Failed saving module appearance: ${res?.error || 'Unknown error'}`,
+            });
+          }
         }}
       />
     </div>

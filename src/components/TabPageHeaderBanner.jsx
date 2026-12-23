@@ -1,11 +1,23 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Palette, ShieldAlert } from 'lucide-react';
 import {
   getTabConfig,
+  getStoredModuleAppearance,
   getIconComponent,
   hexToRgb
 } from '../utils/tabAppearanceConfig';
+
+function resolveModuleIdFromKey(moduleKey) {
+  if (!moduleKey) return '';
+  if (['safes', 'bank_accounts', 'vehicles', 'settings', 'master_data'].includes(moduleKey)) {
+    return 'master_data';
+  }
+  if (['purchases', 'production', 'finance', 'sales', 'hr', 'opening_balances'].includes(moduleKey)) {
+    return moduleKey;
+  }
+  return '';
+}
 
 export default function TabPageHeaderBanner({
   activeTab,
@@ -17,6 +29,14 @@ export default function TabPageHeaderBanner({
 }) {
   const { i18n } = useTranslation();
   const isAr = i18n.language === 'ar';
+
+  const [moduleAppearance, setModuleAppearance] = useState(() => getStoredModuleAppearance());
+
+  useEffect(() => {
+    const handleUpdate = () => setModuleAppearance(getStoredModuleAppearance());
+    window.addEventListener('app_tab_config_updated', handleUpdate);
+    return () => window.removeEventListener('app_tab_config_updated', handleUpdate);
+  }, []);
 
   const tabConfig = getTabConfig(activeTab);
   const IconComponent = getIconComponent(tabConfig.iconName);
@@ -35,8 +55,12 @@ export default function TabPageHeaderBanner({
     b: Math.min(255, Math.round(b + (255 - b) * 0.22))
   };
   const lighterColor = `rgb(${lightRgb.r}, ${lightRgb.g}, ${lightRgb.b})`;
+  const resolvedModuleId = resolveModuleIdFromKey(tabConfig.moduleKey);
+  const modApp = resolvedModuleId ? moduleAppearance[resolvedModuleId] : null;
   const title = customTitle || (isAr ? tabConfig.labelAr : tabConfig.labelEn);
-  const category = isAr ? tabConfig.categoryAr : tabConfig.categoryEn;
+  const category = isAr
+    ? (modApp?.labelAr || tabConfig.categoryAr)
+    : (modApp?.labelEn || tabConfig.categoryEn);
 
   const isGeneralAdmin = Boolean(currentUser.isGeneralAdmin || currentUser.role === 'general_admin');
 
