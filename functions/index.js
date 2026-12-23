@@ -91,6 +91,13 @@ import {
   inventoryResolveFaultyFgReturn,
 } from "./inventory/stockControlEngine.js";
 import {
+  inventorySyncItemOpeningStock,
+  inventoryUpdateGrnMetadata,
+  inventoryReverseStockTransfer,
+  inventoryManageStockCountSession,
+  inventoryManageFaultyFgReturn,
+} from "./inventory/inventoryOpsEngine.js";
+import {
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
 } from "./inventory/productionInventoryEngine.js";
@@ -211,6 +218,11 @@ export {
   inventoryCancelSparePartsConsumption,
   inventoryAcceptFgTransfer,
   inventoryResolveFaultyFgReturn,
+  inventorySyncItemOpeningStock,
+  inventoryUpdateGrnMetadata,
+  inventoryReverseStockTransfer,
+  inventoryManageStockCountSession,
+  inventoryManageFaultyFgReturn,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
   inventorySaveFgDailyStocktake,

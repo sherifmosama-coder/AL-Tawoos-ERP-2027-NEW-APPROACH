@@ -1192,34 +1192,12 @@ export default function StockTransfers({ currentUser = {}, permissions = null })
 
     setAdminReversalModal((prev) => ({ ...prev, isSubmitting: true }));
     try {
-      const nowIso = new Date().toISOString();
-      const trnRef = doc(db, 'stock_transfers', transfer.id);
-      const existingAudit = Array.isArray(transfer.auditTrail) ? transfer.auditTrail : [];
-
-      const newAudit = {
-        version: '1.2',
-        action: 'admin_transfer_reversed',
-        status: 'reversed',
-        performedBy: currentUserName,
-        timestamp: nowIso,
-        noteAr: `تم الإلغاء الإداري للتحويل واسترجاع الرصيد للمخزن الصارف: ${reason.trim()}`,
-        noteEn: `Admin reversal: ${reason.trim()}`,
-      };
-
-      await setDoc(
-        trnRef,
-        {
-          status: 'reversed',
-          isReversed: true,
-          reversedBy: currentUserName,
-          reversedById: currentUserId,
-          reversedAt: nowIso,
-          reversalReason: reason.trim(),
-          auditTrail: [newAudit, ...existingAudit].slice(0, 40),
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const reverseTrnFn = httpsCallable(functions, 'inventoryReverseStockTransfer');
+      await reverseTrnFn({
+        transferId: transfer.id,
+        reason: reason.trim(),
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       setAdminReversalModal({ open: false, transfer: null, reason: '', isSubmitting: false, linesToRollback: [] });
       toast.success(

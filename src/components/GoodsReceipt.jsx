@@ -1445,27 +1445,15 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         noteEn: `Attachments updated for ${docLabel} (${stagedAttachments.length} files)`,
       };
 
-      await setDoc(
-        grnRef,
-        {
-          attachments: stagedAttachments,
-          version: nextVer,
-          auditTrail: [...(attachmentModalGrn.auditTrail || []), newAudit],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-
-      // Synchronously mirror attachments to the linked General Ledger Journal Entry if it exists
-      try {
-        const jeRef = doc(db, 'journal_entries', `JE-${attachmentModalGrn.id}`);
-        await setDoc(jeRef, {
-          attachments: stagedAttachments,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-      } catch (jeAttErr) {
-        console.warn('Silent note: Journal Entry attachments sync skipped or non-existent:', jeAttErr);
-      }
+      const updateGrnMetaFn = httpsCallable(functions, 'inventoryUpdateGrnMetadata');
+      await updateGrnMetaFn({
+        grnId: attachmentModalGrn.id,
+        mode: 'attachments',
+        attachments: stagedAttachments,
+        version: nextVer,
+        auditEntry: newAudit,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       setAttachmentModalGrn(null);
       setStagedAttachments([]);
@@ -1492,16 +1480,13 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
     setPrintLang('ar');
 
     try {
-      await setDoc(
-        doc(db, 'goods_receipts', grn.id),
-        {
-          lastPrintedAt: new Date().toISOString(),
-          lastPrintedBy: currentUserName,
-          lastPrintedVersion: grn.version || '1.0',
-          printCount: (grn.printCount || 0) + 1,
-        },
-        { merge: true }
-      );
+      const updateGrnMetaFn = httpsCallable(functions, 'inventoryUpdateGrnMetadata');
+      await updateGrnMetaFn({
+        grnId: grn.id,
+        mode: 'print',
+        version: grn.version || '1.0',
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
     } catch (e) {
       console.error('Error logging print status:', e);
     }
@@ -1832,8 +1817,6 @@ export default function GoodsReceipt({ currentUser = {}, permissions = null }) {
         noteAr: docActionLabelAr,
         noteEn: docActionLabelEn,
       };
-
-      const batch = writeBatch(db);
 
       const getParentItemId = (line) => {
         if (line.itemId && line.itemId.trim()) return line.itemId.trim();

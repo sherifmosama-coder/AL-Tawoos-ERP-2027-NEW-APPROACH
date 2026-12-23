@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import { 
   collection, 
   onSnapshot, 
@@ -1021,8 +1022,9 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
         batch.set(doc(db, 'items', targetCode), itemPayload, { merge: true });
       }
 
-      // Phase 2: Decouple Opening Balances from goods_receipts into stock_ledger directly
+      // Phase 2: Decouple Opening Balances from goods_receipts into stock_ledger via Cloud Function
       const todayStr = new Date().toISOString().split('T')[0];
+      const openingEntries = [];
 
       variationsListToSave.forEach((v) => {
         const vCode = `${targetCode}-${v.suffix}`;
@@ -1043,19 +1045,13 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
           }
         });
 
-        // Always purge from goods_receipts so procurement tab stays 100% vendor-only
-        if (legacyObDocId) {
-          batch.delete(doc(db, 'goods_receipts', legacyObDocId));
-        }
-
         if (openQty > 0) {
           const sup = suppliersList.find((s) => s.id === v.supplierId);
-          const ledgerRef = doc(db, 'stock_ledger', ledgerDocId);
-
-          // Write directly to stock_ledger with idempotent key
-          batch.set(
-            ledgerRef,
-            {
+          openingEntries.push({
+            ledgerDocId,
+            legacyObDocId,
+            openQty,
+            payload: {
               id: ledgerDocId,
               lotNumber: obLotNo,
               action: 'opening_balance_initial',
@@ -1077,18 +1073,28 @@ export default function ItemMaster({ currentUser = {}, permissions = null }) {
               currency: 'EGP',
               totalValue: openQty * (Number(v.openingUnitCost) || 0),
               receivedBy: currentUser?.nameAr || currentUser?.name || 'General Admin',
-              timestamp: serverTimestamp(),
-              updatedAt: serverTimestamp(),
             },
-            { merge: true }
-          );
+          });
         } else {
-          // If opening balance was zeroed out, remove from stock_ledger
-          batch.delete(doc(db, 'stock_ledger', ledgerDocId));
+          openingEntries.push({
+            ledgerDocId,
+            legacyObDocId,
+            openQty: 0,
+            payload: null,
+          });
         }
       });
 
       await batch.commit();
+
+      if (openingEntries.length > 0) {
+        const syncObFn = httpsCallable(functions, 'inventorySyncItemOpeningStock');
+        await syncObFn({
+          targetCode,
+          openingEntries,
+          currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        });
+      }
       setShowModal(false);
     } catch (error) {
       console.error('Error saving item to Firestore:', error);

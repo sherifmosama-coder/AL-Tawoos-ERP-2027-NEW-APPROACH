@@ -812,7 +812,14 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
           updatePayload.confirmedByProduction = null;
         }
 
-        await updateDoc(doc(db, 'faulty_fg_returns', voucherId), updatePayload);
+        const { updatedAt: _upd, ...serializableUpdate } = updatePayload;
+        const manageFaultyFn = httpsCallable(functions, 'inventoryManageFaultyFgReturn');
+        await manageFaultyFn({
+          action: 'update',
+          voucherId,
+          updatePayload: serializableUpdate,
+          currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        });
 
         if (wasReceivedOnFloor) {
           await createActionRequired({
@@ -890,7 +897,14 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
           updatedAt: serverTimestamp(),
         };
 
-        await setDoc(doc(db, 'faulty_fg_returns', voucherId), payload);
+        const { createdAt: _c, updatedAt: _u, ...serializablePayload } = payload;
+        const manageFaultyFn = httpsCallable(functions, 'inventoryManageFaultyFgReturn');
+        await manageFaultyFn({
+          action: 'create',
+          voucherId,
+          payload: serializablePayload,
+          currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        });
 
         await createActionRequired({
           actionType: 'faulty_fg_floor_confirm',
@@ -925,17 +939,12 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
     if (!activeVoucher) return;
     setIsConfirming(true);
     try {
-      const voucherRef = doc(db, 'faulty_fg_returns', activeVoucher.id);
-      await updateDoc(voucherRef, {
-        status: 'received_on_floor',
-        reconfirmationRequired: false,
-        confirmedByProduction: {
-          userId: currentUserId || 'unknown',
-          userName: currentUser?.nameAr || currentUser?.name || 'مسؤول صالة الإنتاج',
-          confirmedAt: new Date().toISOString(),
-          notes: confirmNotes.trim(),
-        },
-        updatedAt: serverTimestamp(),
+      const manageFaultyFn = httpsCallable(functions, 'inventoryManageFaultyFgReturn');
+      await manageFaultyFn({
+        action: 'confirm_floor_receipt',
+        voucherId: activeVoucher.id,
+        notes: confirmNotes.trim(),
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
 
       // Complete Action Required & Notify Submitter
@@ -1169,37 +1178,16 @@ export default function FaultyFGReturnMaster({ currentUser = {}, permissions = n
         updatesByVoucher.get(voucherId).add(itemIndex);
       });
 
-      const batch = writeBatch(db);
-      updatesByVoucher.forEach((itemIndexes, voucherId) => {
-        const vDoc = returnsList.find((r) => r.id === voucherId);
-        if (!vDoc) return;
-
-        const currentItems = Array.isArray(vDoc.items) && vDoc.items.length > 0 ? [...vDoc.items] : [{ ...vDoc }];
-        itemIndexes.forEach((idx) => {
-          if (currentItems[idx]) {
-            currentItems[idx] = {
-              ...currentItems[idx],
-              isPrinted: true,
-              printCount: (currentItems[idx].printCount || 0) + 1,
-              printedAt: new Date().toISOString(),
-              printedBy: {
-                userId: currentUserId || 'unknown',
-                userName: currentUser?.nameAr || currentUser?.name || 'مستخدم النظام',
-              },
-            };
-          }
-        });
-
-        const allPrinted = currentItems.every((i) => i.isPrinted === true);
-        const ref = doc(db, 'faulty_fg_returns', voucherId);
-        batch.update(ref, {
-          items: currentItems,
-          isPrintedAll: allPrinted,
-          updatedAt: serverTimestamp(),
-        });
+      const voucherUpdates = Array.from(updatesByVoucher.entries()).map(([voucherId, set]) => ({
+        voucherId,
+        itemIndexes: Array.from(set),
+      }));
+      const manageFaultyFn = httpsCallable(functions, 'inventoryManageFaultyFgReturn');
+      await manageFaultyFn({
+        action: 'mark_printed',
+        voucherUpdates,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
-
-      await batch.commit();
       setShowPrintModal(false);
     } catch (err) {
       console.error('Error during printing or print log update:', err);

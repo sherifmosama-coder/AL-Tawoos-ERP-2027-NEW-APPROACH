@@ -740,9 +740,16 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     };
 
     try {
-      await setDoc(doc(db, 'stock_counts', sessionId), newSession);
+      const manageCountFn = httpsCallable(functions, 'inventoryManageStockCountSession');
+      const { createdAt: _c, updatedAt: _u, ...serializableSession } = newSession;
+      await manageCountFn({
+        action: 'create',
+        sessionId,
+        session: serializableSession,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       setShowCreateModal(false);
-      setActiveSession(newSession);
+      setActiveSession({ ...serializableSession, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     } catch (err) {
       console.error('Error creating stock count session:', err);
       showAlert({ message: isAr ? 'حدث خطأ أثناء بدء دورة الجرد.' : 'Error creating stock count session.', variant: 'error' });
@@ -829,16 +836,13 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     );
 
     try {
-      await setDoc(
-        doc(db, 'stock_counts', session.id),
-        {
-          hasDownloadedXlsx: true,
-          status: newStatus,
-          auditLogs: [...(session.auditLogs || []), exportLog],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const manageCountFn = httpsCallable(functions, 'inventoryManageStockCountSession');
+      await manageCountFn({
+        action: 'mark_exported',
+        sessionId: session.id,
+        auditLog: exportLog,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
     } catch (err) {
       console.error('Error updating session flags:', err);
     }
@@ -855,16 +859,13 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     );
 
     try {
-      await setDoc(
-        doc(db, 'stock_counts', session.id),
-        {
-          hasPrintedSheet: true,
-          status: newStatus,
-          auditLogs: [...(session.auditLogs || []), printLog],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const manageCountFn = httpsCallable(functions, 'inventoryManageStockCountSession');
+      await manageCountFn({
+        action: 'mark_printed',
+        sessionId: session.id,
+        auditLog: printLog,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
     } catch (err) {
       console.error('Error updating print flag:', err);
     }
@@ -972,15 +973,14 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         { fileName: file.name, rowsImported: importedRows.length }
       );
 
-      await setDoc(
-        doc(db, 'stock_counts', session.id),
-        {
-          lines: updatedLines,
-          auditLogs: [...(session.auditLogs || []), importLog],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const manageCountFn = httpsCallable(functions, 'inventoryManageStockCountSession');
+      await manageCountFn({
+        action: 'import_lines',
+        sessionId: session.id,
+        lines: updatedLines,
+        auditLog: importLog,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       showAlert({ message: isAr ? 'تم استيراد وتحديث الكميات الفعلية من ملف Excel بنجاح!' : 'Actual counts imported from Excel successfully!', variant: 'success' });
     } catch (err) {
@@ -1030,15 +1030,14 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
         { fileNames: newAttachments.map((a) => a.name).join(', ') }
       );
 
-      await setDoc(
-        doc(db, 'stock_counts', session.id),
-        {
-          attachments: updatedList,
-          auditLogs: [...(session.auditLogs || []), attachLog],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const manageCountFn = httpsCallable(functions, 'inventoryManageStockCountSession');
+      await manageCountFn({
+        action: 'update_attachments',
+        sessionId: session.id,
+        attachments: updatedList,
+        auditLog: attachLog,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
     } catch (err) {
       console.error('Error saving attachments:', err);
       showAlert({ message: isAr ? 'حدث خطأ أثناء حفظ المرفقات.' : 'Error uploading attachments.', variant: 'error' });
@@ -1056,15 +1055,14 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
 
     try {
       const updated = (session.attachments || []).filter((a) => a.id !== attId);
-      await setDoc(
-        doc(db, 'stock_counts', session.id),
-        {
-          attachments: updated,
-          auditLogs: [...(session.auditLogs || []), deleteLog],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const manageCountFn = httpsCallable(functions, 'inventoryManageStockCountSession');
+      await manageCountFn({
+        action: 'update_attachments',
+        sessionId: session.id,
+        attachments: updated,
+        auditLog: deleteLog,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
     } catch (err) {
       console.error('Error deleting attachment:', err);
     }
@@ -1148,15 +1146,14 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     );
 
     try {
-      await setDoc(
-        doc(db, 'stock_counts', session.id),
-        {
-          lines: updatedLines,
-          auditLogs: [...(session.auditLogs || []), editLineLog],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const manageCountFn = httpsCallable(functions, 'inventoryManageStockCountSession');
+      await manageCountFn({
+        action: 'update_lines',
+        sessionId: session.id,
+        lines: updatedLines,
+        auditLog: editLineLog,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       setShowEditLineModal(null);
     } catch (err) {
       console.error('Error updating line count:', err);
@@ -1179,15 +1176,13 @@ export default function StockCount({ currentUser = {}, permissions = null }) {
     );
 
     try {
-      await setDoc(
-        doc(db, 'stock_counts', session.id),
-        {
-          status: 'submitted',
-          auditLogs: [...(session.auditLogs || []), submitLog],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const manageCountFn = httpsCallable(functions, 'inventoryManageStockCountSession');
+      await manageCountFn({
+        action: 'submit',
+        sessionId: session.id,
+        auditLog: submitLog,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       showAlert({ message: isAr ? 'تم تسليم نتائج الجرد بنجاح! بانتظار مراجعة واعتماد المسؤول العام.' : 'Findings submitted for Admin Review.', variant: 'success' });
     } catch (err) {
       console.error('Error submitting findings:', err);

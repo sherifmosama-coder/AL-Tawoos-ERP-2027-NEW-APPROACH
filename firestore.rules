@@ -607,19 +607,6 @@ service cloud.firestore {
         isValidOptionalStringOrNull(data, 'updatedBy', 0, 128);
     }
 
-    function isValidWhtNoteDeliveryUpdate(data) {
-      return data is map &&
-        data.keys().size() <= 200 &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'isDeliveredToSupplier',
-          'deliveredAt',
-          'deliveredBy'
-        ]) &&
-        isValidOptionalBool(data, 'isDeliveredToSupplier') &&
-        isValidOptionalTimestampOrIso(data, 'deliveredAt') &&
-        isValidOptionalStringOrNull(data, 'deliveredBy', 0, 200);
-    }
-
     function isValidJournalEntryMetadataUpdate(data) {
       return data is map &&
         data.keys().size() <= 200 &&
@@ -1019,7 +1006,7 @@ service cloud.firestore {
     }
     match /goods_receipts/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow create, update: if false;
       allow delete: if false;
     }
     match /stock_transfers/{docId} {
@@ -1034,12 +1021,12 @@ service cloud.firestore {
     }
     match /stock_ledger/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow create, update: if false;
       allow delete: if isGeneralAdmin();
     }
     match /stock_counts/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow create, update: if false;
       allow delete: if isGeneralAdmin();
     }
     match /fg_daily_stocktakes/{docId} {
