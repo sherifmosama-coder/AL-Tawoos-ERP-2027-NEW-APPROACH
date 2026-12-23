@@ -31,7 +31,7 @@ export function extractUserLoginEmails(user = {}) {
   ];
   return Array.from(
     new Set(raw.map((v) => normalizeEmailAddr(v)).filter(Boolean))
-  ).slice(0, 2);
+  ).slice(0, 10);
 }
 
 export function isUserRecordActive(user = {}) {

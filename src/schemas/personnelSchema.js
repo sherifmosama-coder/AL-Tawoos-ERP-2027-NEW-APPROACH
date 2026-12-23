@@ -18,7 +18,7 @@ export function normalizeUserEmails({ email = '', secondaryEmail = '', loginEmai
     .map((v) => String(v || '').trim().toLowerCase())
     .filter(Boolean);
 
-  const unique = Array.from(new Set(candidates)).slice(0, 2);
+  const unique = Array.from(new Set(candidates)).slice(0, 10);
   unique.forEach((addr) => {
     const parsed = emailFormatSchema.safeParse(addr);
     if (!parsed.success) {
@@ -62,7 +62,7 @@ export function detectNonGoogleEmails({ email = '', secondaryEmail = '', loginEm
 
   return Array.from(new Set(rawList))
     .filter((addr) => emailFormatSchema.safeParse(addr).success && !isGoogleEmailAddress(addr))
-    .slice(0, 2);
+    .slice(0, 10);
 }
 
 /**
@@ -134,7 +134,7 @@ export const userAccountSchema = z
     name: z.string().optional(),
     email: z.string().trim().toLowerCase().email().or(z.literal('')).optional(),
     secondaryEmail: z.string().trim().toLowerCase().email().or(z.literal('')).optional(),
-    loginEmails: z.array(z.string().trim().toLowerCase().email()).max(2).optional(),
+    loginEmails: z.array(z.string().trim().toLowerCase().email()).max(10).optional(),
     departmentIds: z.array(z.string()).optional(),
     role: z.enum(['general_admin', 'admin', 'standard']).default('standard'),
     isGeneralAdmin: z.boolean().optional(),
@@ -151,7 +151,7 @@ export const employeeRecordSchema = z
     nameEn: z.string().optional(),
     email: z.string().trim().toLowerCase().email().or(z.literal('')).optional(),
     secondaryEmail: z.string().trim().toLowerCase().email().or(z.literal('')).optional(),
-    loginEmails: z.array(z.string().trim().toLowerCase().email()).max(2).optional(),
+    loginEmails: z.array(z.string().trim().toLowerCase().email()).max(10).optional(),
     departmentIds: z.array(z.string()).default([]),
     operationalTags: z.array(z.string()).default([]),
     isSystemUser: z.boolean().default(false),

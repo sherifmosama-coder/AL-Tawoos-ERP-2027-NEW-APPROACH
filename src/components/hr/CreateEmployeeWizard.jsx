@@ -35,6 +35,7 @@ import { normalizeHrProfile } from '../../utils/hrHelpers';
 import SearchableSelect from '../SearchableSelect';
 import PeacockLoader from '../PeacockLoader';
 import EmployeeProfileSections from './EmployeeProfileSections';
+import MultiLoginEmailsEditor from './MultiLoginEmailsEditor';
 
 const STEPS = [
   { id: 1, icon: User, labelAr: 'البيانات الأساسية والوظيفية', labelEn: 'Identity & Employment' },
@@ -81,6 +82,7 @@ export default function CreateEmployeeWizard({
     isSystemUser: false,
     email: '',
     secondaryEmail: '',
+    loginEmails: [],
     role: 'standard',
     initialPassword: '',
     passwordTargetEmail: '',
@@ -106,8 +108,13 @@ export default function CreateEmployeeWizard({
   );
 
   const detectedNonGoogleEmails = useMemo(
-    () => detectNonGoogleEmails({ email: form.email, secondaryEmail: form.secondaryEmail }),
-    [form.email, form.secondaryEmail]
+    () =>
+      detectNonGoogleEmails({
+        email: form.email,
+        secondaryEmail: form.secondaryEmail,
+        loginEmails: form.loginEmails,
+      }),
+    [form.email, form.secondaryEmail, form.loginEmails]
   );
 
   // Strictly required Step 1 validation
@@ -167,6 +174,7 @@ export default function CreateEmployeeWizard({
       normalizedEmails = normalizeUserEmails({
         email: form.email,
         secondaryEmail: form.secondaryEmail,
+        loginEmails: form.loginEmails,
       });
     } catch (emailErr) {
       showAlert({ variant: 'error', message: emailErr.message });
@@ -688,32 +696,20 @@ export default function CreateEmployeeWizard({
               </label>
 
               {form.isSystemUser && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-4 rounded-2xl border border-emerald-200 bg-emerald-50/40">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'البريد الإلكتروني الأساسي' : 'Primary Login Email'} <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="email"
-                      dir="ltr"
-                      value={form.email}
-                      onChange={(e) => setForm({ ...form, email: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      {isAr ? 'بريد إلكتروني ثانوي (اختياري)' : 'Secondary Email (optional)'}
-                    </label>
-                    <input
-                      type="email"
-                      dir="ltr"
-                      value={form.secondaryEmail}
-                      onChange={(e) => setForm({ ...form, secondaryEmail: e.target.value })}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-mono"
-                    />
-                  </div>
-                  <div>
+                <div className="space-y-3 p-4 rounded-2xl border border-emerald-200 bg-emerald-50/40">
+                  <MultiLoginEmailsEditor
+                    emails={form.loginEmails}
+                    onChange={(nextList) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        loginEmails: nextList,
+                        email: nextList[0] || '',
+                        secondaryEmail: nextList[1] || '',
+                      }))
+                    }
+                    isAr={isAr}
+                  />
+                  <div className="max-w-xs">
                     <label className="block font-bold text-slate-700 mb-1">{isAr ? 'نوع الحساب' : 'Role'}</label>
                     <select
                       value={form.role}
@@ -762,6 +758,8 @@ export default function CreateEmployeeWizard({
             currentUser={currentUser}
             permissions={permissions}
             employeeId={form.employeeCode || suggestedCode}
+            showPromotionEntry={false}
+            initialSection="personal"
           />
         )}
 

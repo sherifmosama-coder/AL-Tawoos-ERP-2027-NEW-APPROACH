@@ -12,7 +12,9 @@ import {
   normalizeHrProfile,
   evaluateDocumentExpiry,
   evaluateAllEmployeesExpiringDocuments,
+  deriveEmploymentStatus,
 } from '../src/utils/hrHelpers.js';
+import { normalizeUserEmails } from '../src/schemas/personnelSchema.js';
 
 const READ = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 
@@ -111,4 +113,22 @@ test('evaluateDocumentExpiry and evaluateAllEmployeesExpiringDocuments classify 
   assert.equal(summary.byEmployeeId['EMP-1'].expiredCount, 1);
   assert.equal(summary.byEmployeeId['EMP-1'].expiringCount, 1);
   assert.equal(summary.byEmployeeId['EMP-2'], undefined);
+});
+
+test('deriveEmploymentStatus evaluates joinDate, terminationDate, and manual overrides', () => {
+  assert.equal(deriveEmploymentStatus({ joinDate: '2025-01-01', todayIso: '2026-12-23' }).status, 'active');
+  assert.equal(deriveEmploymentStatus({ joinDate: '2025-01-01', terminationDate: '2026-12-01', todayIso: '2026-12-23' }).status, 'inactive');
+  assert.equal(deriveEmploymentStatus({ joinDate: '2025-01-01', terminationDate: '2026-12-30', todayIso: '2026-12-23' }).status, 'active');
+  assert.equal(deriveEmploymentStatus({ joinDate: '2027-01-01', todayIso: '2026-12-23' }).status, 'inactive');
+  assert.equal(deriveEmploymentStatus({ joinDate: '2025-01-01', terminationDate: '2026-12-01', statusOverride: 'active', todayIso: '2026-12-23' }).status, 'active');
+  assert.equal(deriveEmploymentStatus({ joinDate: '2025-01-01', statusOverride: 'inactive', todayIso: '2026-12-23' }).status, 'inactive');
+});
+
+test('normalizeUserEmails supports more than 2 Gmail/company login emails', () => {
+  const res = normalizeUserEmails({
+    loginEmails: ['a@gmail.com', 'b@gmail.com', 'c@gmail.com', 'd@altawoos.com'],
+  });
+  assert.equal(res.loginEmails.length, 4);
+  assert.equal(res.primaryEmail, 'a@gmail.com');
+  assert.equal(res.secondaryEmail, 'b@gmail.com');
 });

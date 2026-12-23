@@ -120,16 +120,33 @@ export function normalizeHrProfile(employee = {}) {
 
   const bankRaw = raw.bankAccount && typeof raw.bankAccount === 'object' ? raw.bankAccount : {};
   const medRaw = raw.medicalInsurance && typeof raw.medicalInsurance === 'object' ? raw.medicalInsurance : {};
+  const emergencyRaw = raw.emergencyContact && typeof raw.emergencyContact === 'object' ? raw.emergencyContact : {};
 
   return {
     nationalId: String(raw.nationalId || '').trim(),
     hireDate: joinDate,
     joinDate,
+    terminationDate: String(raw.terminationDate || '').trim(),
+    terminationReason: String(raw.terminationReason || '').trim(),
+    statusOverride: raw.statusOverride === 'active' || raw.statusOverride === 'inactive' ? raw.statusOverride : 'auto',
     contractType: String(raw.contractType || '').trim(),
     shiftType: String(raw.shiftType || '').trim(),
     notes: String(raw.notes || '').trim(),
     jobTitle,
     jobDescription: String(raw.jobDescription || '').trim(),
+    // Section B: Personal & Emergency Details
+    dateOfBirth: String(raw.dateOfBirth || '').trim(),
+    gender: String(raw.gender || '').trim(),
+    maritalStatus: String(raw.maritalStatus || '').trim(),
+    homeAddress: String(raw.homeAddress || '').trim(),
+    cityArea: String(raw.cityArea || '').trim(),
+    secondaryPhone: String(raw.secondaryPhone || '').trim(),
+    education: String(raw.education || '').trim(),
+    emergencyContact: {
+      name: String(emergencyRaw.name || '').trim(),
+      relationship: String(emergencyRaw.relationship || '').trim(),
+      phone: String(emergencyRaw.phone || '').trim(),
+    },
     promotions: Array.isArray(raw.promotions) ? raw.promotions : [],
     documents: Array.isArray(raw.documents) ? raw.documents : [],
     paymentMethod: raw.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cash',
@@ -264,4 +281,33 @@ export function getEmployeeManagerIds(emp = {}) {
     .map((id) => String(id || '').trim())
     .filter((id) => id && id !== emp.id);
   return Array.from(new Set(combined));
+}
+
+/**
+ * Derives employment status from joinDate and terminationDate, allowing manual override.
+ * - `statusOverride`: 'auto' | 'active' | 'inactive'
+ * - Returns `{ status: 'active' | 'inactive', source: 'override' | 'terminated' | 'not_started' | 'auto' }`
+ */
+export function deriveEmploymentStatus({
+  joinDate = '',
+  terminationDate = '',
+  statusOverride = 'auto',
+  legacyStatus = 'active',
+  todayIso = getTodayIsoDate(),
+} = {}) {
+  if (statusOverride === 'active' || statusOverride === 'inactive') {
+    return { status: statusOverride, source: 'override' };
+  }
+  const term = String(terminationDate || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(term) && term <= todayIso) {
+    return { status: 'inactive', source: 'terminated' };
+  }
+  const join = String(joinDate || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(join) && join > todayIso) {
+    return { status: 'inactive', source: 'not_started' };
+  }
+  if (!term && !join && legacyStatus === 'inactive') {
+    return { status: 'inactive', source: 'override' };
+  }
+  return { status: 'active', source: 'auto' };
 }

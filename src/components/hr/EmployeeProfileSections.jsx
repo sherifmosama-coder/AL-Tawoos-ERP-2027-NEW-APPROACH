@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Clock,
   Calendar,
+  User,
 } from 'lucide-react';
 import FolderTabs from '../FolderTabs';
 import SplitUploadQrButton from '../SplitUploadQrButton';
@@ -23,6 +24,7 @@ import {
   HR_DOCUMENT_TYPES_MAP,
   HR_PAYMENT_METHODS,
   evaluateDocumentExpiry,
+  deriveEmploymentStatus,
   getTodayIsoDate,
 } from '../../utils/hrHelpers';
 
@@ -66,9 +68,11 @@ export default function EmployeeProfileSections({
   currentUser = {},
   permissions = {},
   employeeId = '',
+  showPromotionEntry = true,
+  initialSection = 'job',
 }) {
   const { showAlert } = useNotification();
-  const [activeSection, setActiveSection] = useState('job');
+  const [activeSection, setActiveSection] = useState(initialSection);
   const [uploadingDocId, setUploadingDocId] = useState('');
 
   // Quick add promotion draft
@@ -206,6 +210,19 @@ export default function EmployeeProfileSections({
     }
   };
 
+  const updateEmergency = (key, value) => {
+    onChangeHrProfile({
+      ...hrProfile,
+      emergencyContact: { ...(hrProfile.emergencyContact || {}), [key]: value },
+    });
+  };
+
+  const derivedStatus = deriveEmploymentStatus({
+    joinDate: hrProfile.joinDate || hrProfile.hireDate,
+    terminationDate: hrProfile.terminationDate,
+    statusOverride: hrProfile.statusOverride || 'auto',
+  });
+
   const docs = hrProfile.documents || [];
   const expiredOrSoonCount = docs.filter((d) => {
     if (d.requiresRenewal === false) return false;
@@ -225,6 +242,11 @@ export default function EmployeeProfileSections({
             id: 'job',
             icon: Briefcase,
             label: isAr ? 'الوظيفة والترقيات' : 'Job & Promotions',
+          },
+          {
+            id: 'personal',
+            icon: User,
+            label: isAr ? 'شخصي وطوارئ' : 'Personal & Emergency',
           },
           {
             id: 'documents',
@@ -325,6 +347,59 @@ export default function EmployeeProfileSections({
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
                 />
               </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isAr ? 'تاريخ انتهاء الخدمة (اختياري)' : 'Termination Date (optional)'}
+                </label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={hrProfile.terminationDate || ''}
+                  onChange={(e) => updateField('terminationDate', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isAr ? 'حالة التوظيف' : 'Employment Status'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={hrProfile.statusOverride || 'auto'}
+                    onChange={(e) => updateField('statusOverride', e.target.value)}
+                    className="flex-1 px-2.5 py-2 border border-slate-300 rounded-xl font-semibold bg-white cursor-pointer"
+                  >
+                    <option value="auto">{isAr ? 'تلقائي (حسب التواريخ)' : 'Auto (by dates)'}</option>
+                    <option value="active">{isAr ? 'تثبيت: نشط' : 'Force: Active'}</option>
+                    <option value="inactive">{isAr ? 'تثبيت: موقوف' : 'Force: Inactive'}</option>
+                  </select>
+                  <span
+                    className={`px-2 py-1 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${
+                      derivedStatus.status === 'active'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                  >
+                    {derivedStatus.status === 'active' ? (isAr ? 'نشط' : 'Active') : (isAr ? 'موقوف' : 'Inactive')}
+                  </span>
+                </div>
+              </div>
+
+              {hrProfile.terminationDate && (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isAr ? 'سبب انتهاء الخدمة' : 'Termination Reason'}
+                  </label>
+                  <input
+                    type="text"
+                    value={hrProfile.terminationReason || ''}
+                    onChange={(e) => updateField('terminationReason', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+              )}
             </div>
 
             <div>
@@ -359,7 +434,7 @@ export default function EmployeeProfileSections({
                 <span>{isAr ? 'سجل الترقيات وتغيير المسميات' : 'Promotions & Title History'}</span>
               </div>
 
-              {canManageDocs && (
+              {canManageDocs && showPromotionEntry && (
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 items-end">
                   <div className="sm:col-span-3">
                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
@@ -436,7 +511,7 @@ export default function EmployeeProfileSections({
                         <span className="font-extrabold text-brand-700">{p.toTitle}</span>
                         {p.notes && <span className="text-slate-500">({p.notes})</span>}
                       </div>
-                      {canManageDocs && (
+                      {canManageDocs && showPromotionEntry && (
                         <button
                           type="button"
                           onClick={() => handleRemovePromotion(p.id)}
@@ -449,6 +524,121 @@ export default function EmployeeProfileSections({
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* 1B. PERSONAL & EMERGENCY DETAILS (Section B) */}
+        {activeSection === 'personal' && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ الميلاد' : 'Date of Birth'}</label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={hrProfile.dateOfBirth || ''}
+                  onChange={(e) => updateField('dateOfBirth', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'النوع' : 'Gender'}</label>
+                <select
+                  value={hrProfile.gender || ''}
+                  onChange={(e) => updateField('gender', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer"
+                >
+                  <option value="">{isAr ? '— غير محدد —' : '— Select —'}</option>
+                  <option value="male">{isAr ? 'ذكر' : 'Male'}</option>
+                  <option value="female">{isAr ? 'أنثى' : 'Female'}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الحالة الاجتماعية' : 'Marital Status'}</label>
+                <select
+                  value={hrProfile.maritalStatus || ''}
+                  onChange={(e) => updateField('maritalStatus', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer"
+                >
+                  <option value="">{isAr ? '— غير محدد —' : '— Select —'}</option>
+                  <option value="single">{isAr ? 'أعزب' : 'Single'}</option>
+                  <option value="married">{isAr ? 'متزوج' : 'Married'}</option>
+                  <option value="divorced">{isAr ? 'مطلق' : 'Divorced'}</option>
+                  <option value="widowed">{isAr ? 'أرمل' : 'Widowed'}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'هاتف إضافي' : 'Secondary Phone'}</label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={hrProfile.secondaryPhone || ''}
+                  onChange={(e) => updateField('secondaryPhone', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المدينة / المنطقة' : 'City / Area'}</label>
+                <input
+                  type="text"
+                  value={hrProfile.cityArea || ''}
+                  onChange={(e) => updateField('cityArea', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المؤهل الدراسي' : 'Education / Qualification'}</label>
+                <input
+                  type="text"
+                  value={hrProfile.education || ''}
+                  onChange={(e) => updateField('education', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'العنوان التفصيلي' : 'Home Address'}</label>
+                <input
+                  type="text"
+                  value={hrProfile.homeAddress || ''}
+                  onChange={(e) => updateField('homeAddress', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 space-y-2">
+              <div className="font-extrabold text-slate-800">{isAr ? 'بيانات التواصل في حالات الطوارئ' : 'Emergency Contact'}</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم' : 'Contact Name'}</label>
+                  <input
+                    type="text"
+                    value={hrProfile.emergencyContact?.name || ''}
+                    onChange={(e) => updateEmergency('name', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'صلة القرابة' : 'Relationship'}</label>
+                  <input
+                    type="text"
+                    value={hrProfile.emergencyContact?.relationship || ''}
+                    onChange={(e) => updateEmergency('relationship', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'رقم الهاتف' : 'Phone'}</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={hrProfile.emergencyContact?.phone || ''}
+                    onChange={(e) => updateEmergency('phone', e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         )}

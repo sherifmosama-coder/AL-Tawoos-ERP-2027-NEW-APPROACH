@@ -51,10 +51,14 @@ import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
 import EmployeeProfileView, { formatTenure } from './hr/EmployeeProfileView.jsx';
 import CreateEmployeeWizard from './hr/CreateEmployeeWizard.jsx';
+import EmployeeProfileSections from './hr/EmployeeProfileSections.jsx';
+import MultiLoginEmailsEditor from './hr/MultiLoginEmailsEditor.jsx';
+import OnboardingFormPrintSlip from './hr/OnboardingFormPrintSlip.jsx';
 import {
   normalizeHrProfile,
   evaluateAllEmployeesExpiringDocuments,
   getEmployeeManagerIds,
+  deriveEmploymentStatus,
 } from '../utils/hrHelpers.js';
 import { createActionRequired } from '../utils/notificationEngine.js';
 import { useNotification } from '../context/NotificationContext';
@@ -112,6 +116,7 @@ export default function EmployeesDirectoryMaster({
     phone: '',
     email: '',
     secondaryEmail: '',
+    loginEmails: [],
     departmentIds: [],
     jobTitle: '',
     operationalTags: [],
@@ -126,6 +131,7 @@ export default function EmployeesDirectoryMaster({
   const [isCheckingDocs, setIsCheckingDocs] = useState(false);
   const [selectedProfileEmpId, setSelectedProfileEmpId] = useState('');
   const [isCreatingWizard, setIsCreatingWizard] = useState(false);
+  const [onboardingPrintEmp, setOnboardingPrintEmp] = useState(null);
 
   const empById = useMemo(
     () => Object.fromEntries(employees.map((e) => [e.id, e])),
@@ -319,6 +325,13 @@ export default function EmployeesDirectoryMaster({
     setShowInitialPassword(false);
     const email1 = emp.email || (Array.isArray(emp.loginEmails) ? emp.loginEmails[0] : '') || '';
     const email2 = emp.secondaryEmail || (Array.isArray(emp.loginEmails) ? emp.loginEmails[1] : '') || '';
+    const mergedEmails = Array.from(
+      new Set([
+        email1,
+        email2,
+        ...(Array.isArray(emp.loginEmails) ? emp.loginEmails : []),
+      ].map((x) => String(x || '').trim().toLowerCase()).filter(Boolean))
+    );
     setFormData({
       employeeCode: emp.employeeCode || '',
       nameAr: emp.nameAr || '',
@@ -326,6 +339,7 @@ export default function EmployeesDirectoryMaster({
       phone: emp.phone || '',
       email: email1,
       secondaryEmail: email2,
+      loginEmails: mergedEmails,
       departmentIds: getRecordDepartmentIds(emp, departments),
       jobTitle: emp.jobTitle || '',
       operationalTags: Array.isArray(emp.operationalTags) ? emp.operationalTags : [],
@@ -341,8 +355,13 @@ export default function EmployeesDirectoryMaster({
   };
 
   const detectedNonGoogleEmails = useMemo(
-    () => detectNonGoogleEmails({ email: formData.email, secondaryEmail: formData.secondaryEmail }),
-    [formData.email, formData.secondaryEmail]
+    () =>
+      detectNonGoogleEmails({
+        email: formData.email,
+        secondaryEmail: formData.secondaryEmail,
+        loginEmails: formData.loginEmails,
+      }),
+    [formData.email, formData.secondaryEmail, formData.loginEmails]
   );
 
   const toggleTag = (tagId) => {
@@ -377,6 +396,7 @@ export default function EmployeesDirectoryMaster({
       normalizedEmails = normalizeUserEmails({
         email: formData.email,
         secondaryEmail: formData.secondaryEmail,
+        loginEmails: formData.loginEmails,
       });
     } catch (emailErr) {
       showToast(emailErr.message, 'error');
@@ -452,7 +472,12 @@ export default function EmployeesDirectoryMaster({
         linkedUserId: linkedUid,
         role: isAdminRole ? 'general_admin' : 'standard',
         isGeneralAdmin: isSys && isAdminRole,
-        status: formData.status,
+        status: deriveEmploymentStatus({
+          joinDate: formData.hrProfile?.joinDate || formData.hrProfile?.hireDate,
+          terminationDate: formData.hrProfile?.terminationDate,
+          statusOverride: formData.hrProfile?.statusOverride || 'auto',
+          legacyStatus: formData.status,
+        }).status,
         hrProfile: {
           ...normalizeHrProfile({ hrProfile: formData.hrProfile }),
           jobTitle: formData.hrProfile?.jobTitle?.trim() || formData.jobTitle.trim(),
@@ -690,6 +715,16 @@ export default function EmployeesDirectoryMaster({
             isAr={isAr}
             size="sm"
           />
+
+          <button
+            type="button"
+            onClick={() => setOnboardingPrintEmp({})}
+            className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-black inline-flex items-center gap-1.5 transition cursor-pointer"
+            title={isAr ? 'طباعة استمارة تعيين فارغة' : 'Print blank onboarding form'}
+          >
+            <Briefcase className="w-3.5 h-3.5 text-brand-600" />
+            <span>{isAr ? 'استمارة التعيين' : 'Onboarding Form'}</span>
+          </button>
 
           {canCheckDocExpiry && (
             <button
@@ -1318,12 +1353,38 @@ export default function EmployeesDirectoryMaster({
                 )}
               </div>
 
-              {/* Lean modal hint: full documents, bank, insurance & promotions live inside the Employee Profile view */}
-              <div className="px-3.5 py-2.5 rounded-xl bg-brand-50/60 border border-brand-100 text-[11px] font-semibold text-brand-900">
-                {isAr
-                  ? 'لإدارة المستندات والتجديدات والترقيات والبيانات البنكية والتأمين الطبي، اضغط على صف الموظف لفتح ملفه الكامل.'
-                  : 'Click any employee row to open the full profile for documents, renewals, promotions, bank account, and insurance.'}
+              {/* Dynamic Multi-Gmail Editor inside Edit Modal */}
+              <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
+                <MultiLoginEmailsEditor
+                  emails={formData.loginEmails || []}
+                  onChange={(nextList) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      loginEmails: nextList,
+                      email: nextList[0] || '',
+                      secondaryEmail: nextList[1] || '',
+                    }))
+                  }
+                  isAr={isAr}
+                />
               </div>
+
+              {/* All HR Profile Sections Accessible Directly in Edit Modal */}
+              <EmployeeProfileSections
+                hrProfile={normalizeHrProfile({ hrProfile: formData.hrProfile })}
+                onChangeHrProfile={(nextHr) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    jobTitle: nextHr.jobTitle || prev.jobTitle,
+                    hrProfile: nextHr,
+                  }))
+                }
+                isAr={isAr}
+                currentUser={currentUser}
+                permissions={permissions}
+                employeeId={editingEmpId || formData.employeeCode || ''}
+                showPromotionEntry={true}
+              />
             </div>
 
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
@@ -1450,6 +1511,13 @@ export default function EmployeesDirectoryMaster({
           </form>
         </div>
       )}
+
+      <OnboardingFormPrintSlip
+        isOpen={Boolean(onboardingPrintEmp)}
+        onClose={() => setOnboardingPrintEmp(null)}
+        employee={onboardingPrintEmp && onboardingPrintEmp.id ? onboardingPrintEmp : null}
+        initialIsAr={isAr}
+      />
     </div>
   );
 }
