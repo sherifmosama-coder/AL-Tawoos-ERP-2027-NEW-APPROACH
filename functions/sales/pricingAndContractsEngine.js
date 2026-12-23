@@ -93,8 +93,6 @@ export const salesApplyPriceListBatch = onCall(
         hasServerModuleAction(permsData, caller, "price_lists", [
           "canCreate",
           "canEdit",
-          "canApprove",
-          "canActivate",
         ]) ||
         hasServerModuleAction(permsData, caller, "sales_orders", ["canEdit"]);
       if (!canWrite) {
@@ -196,15 +194,11 @@ export const salesApplyClientContractBatch = onCall(
         hasServerModuleAction(permsData, caller, "client_contracts", [
           "canCreate",
           "canEdit",
-          "canApprove",
-          "canRenew",
         ]) ||
         (isDeductionSettlement &&
           hasServerModuleAction(permsData, caller, "cash_safes", [
-            "canCreate",
-            "canEdit",
-            "canPost",
-            "canCollect",
+            "canCreateVoucher",
+            "canApproveVoucher",
           ]));
       if (!canWrite) {
         throw new HttpsError(
