@@ -1069,7 +1069,7 @@ service cloud.firestore {
     }
     match /liquid_tanks/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow create, update: if false;
       allow delete: if isGeneralAdmin();
     }
     match /production_transformations/{docId} {
@@ -1078,7 +1078,7 @@ service cloud.firestore {
     }
     match /shift_handovers/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow create, update: if false;
       allow delete: if isGeneralAdmin();
     }
     match /faulty_fg_returns/{docId} {

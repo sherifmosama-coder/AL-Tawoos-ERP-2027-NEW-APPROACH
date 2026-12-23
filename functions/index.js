@@ -98,6 +98,14 @@ import {
   inventoryManageFaultyFgReturn,
 } from "./inventory/inventoryOpsEngine.js";
 import {
+  inventorySaveLiquidTankBatch,
+  inventoryApproveLiquidTankQa,
+  inventoryMutateLiquidTankPump,
+  inventoryReverseLiquidTankBatch,
+  inventoryLogShiftHandover,
+  inventoryMutateFloorLiquidVessel,
+} from "./inventory/liquidTanksEngine.js";
+import {
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
 } from "./inventory/productionInventoryEngine.js";
@@ -223,6 +231,12 @@ export {
   inventoryReverseStockTransfer,
   inventoryManageStockCountSession,
   inventoryManageFaultyFgReturn,
+  inventorySaveLiquidTankBatch,
+  inventoryApproveLiquidTankQa,
+  inventoryMutateLiquidTankPump,
+  inventoryReverseLiquidTankBatch,
+  inventoryLogShiftHandover,
+  inventoryMutateFloorLiquidVessel,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
   inventorySaveFgDailyStocktake,

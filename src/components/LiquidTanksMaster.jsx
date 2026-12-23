@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import RowActionMenu from './RowActionMenu';
 import { useTranslation } from 'react-i18next';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import {
   collection,
   onSnapshot,
@@ -941,10 +942,8 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
         payload.createdAt = serverTimestamp();
       }
 
-      // 1. Save Tank Record
-      batch.set(doc(db, 'liquid_tanks', tankDocId), payload, { merge: true });
-
-      // 2. Dedicated Production Transformation Record (Decoupled from goods_receipts)
+      // 1. Build optional transformation payload (decoupled from goods_receipts)
+      let transformationPayload = null;
       if (!editingTank && selectedRecipe) {
         const consumedLines = resolvedRMaterialLots.map((r) => {
           const itmDoc = itemsMaster.find((itm) => itm.code === r.itemId);
@@ -968,7 +967,7 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
           };
         });
 
-        batch.set(doc(db, 'production_transformations', transformationDocId), {
+        transformationPayload = {
           id: transformationDocId,
           tankId: tankDocId,
           tankNumber: cleanTankNum,
@@ -989,12 +988,19 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
           rMaterialLots: resolvedRMaterialLots,
           status: 'completed',
           registeredBy: currentUserName,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        };
       }
 
-      await batch.commit();
+      const { createdAt: _ct, updatedAt: _ut, ...serializableTank } = payload;
+      const saveTankFn = httpsCallable(functions, 'inventorySaveLiquidTankBatch');
+      await saveTankFn({
+        tankDocId,
+        isEditing: Boolean(editingTank),
+        tankPayload: serializableTank,
+        transformationDocId: transformationPayload ? transformationDocId : null,
+        transformationPayload,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       if (payload.qaStatus === 'pending') {
         await createActionRequired({
@@ -1064,25 +1070,20 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
           : `Concentration: ${cleanConc}%${cleanOxidation ? ` • Oxidation: ${cleanOxidation}` : ''} • Verified and approved`,
       };
 
-      const existingAudit = Array.isArray(showQAModal.auditTrail) ? showQAModal.auditTrail : [];
-
-      await setDoc(
-        doc(db, 'liquid_tanks', showQAModal.id),
-        {
-          qaStatus: 'passed',
-          qaData: {
-            concentration: Number(cleanConc),
-            oxidation: cleanOxidation,
-            labImage: qaFormData.labImage,
-            notes: (qaFormData.notes || '').trim(),
-            analyzedBy: currentUserName,
-            analyzedAt: nowIso,
-          },
-          auditTrail: [auditEntry, ...existingAudit],
-          updatedAt: serverTimestamp(),
+      const approveQaFn = httpsCallable(functions, 'inventoryApproveLiquidTankQa');
+      await approveQaFn({
+        tankId: showQAModal.id,
+        qaData: {
+          concentration: Number(cleanConc),
+          oxidation: cleanOxidation,
+          labImage: qaFormData.labImage,
+          notes: (qaFormData.notes || '').trim(),
+          analyzedBy: currentUserName,
+          analyzedAt: nowIso,
         },
-        { merge: true }
-      );
+        auditEntry,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       // Complete QA Action Required
       await completeActionRequired({
@@ -1193,29 +1194,24 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
     setIsSaving(true);
     try {
-      const batch = writeBatch(db);
+      const tankPatch = {
+        pumpStatus: newPumpStatus,
+        status: newStatus,
+        pumpSegments: segments,
+        netDurationSec: calculatedNetSec,
+        pumpStartedAt: tank.pumpStartedAt || (actionType === 'start' ? nowIso : null),
+        pumpFinishedAt: actionType === 'finish' ? nowIso : null,
+      };
 
-      // 1. Update Tank State
-      batch.set(
-        doc(db, 'liquid_tanks', tank.id),
-        {
-          pumpStatus: newPumpStatus,
-          status: newStatus,
-          pumpSegments: segments,
-          netDurationSec: calculatedNetSec,
-          pumpStartedAt: tank.pumpStartedAt || (actionType === 'start' ? nowIso : null),
-          pumpFinishedAt: actionType === 'finish' ? nowIso : null,
-          auditTrail: [auditEntry, ...existingAudit],
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      let pipeTransferId = null;
+      let pipeTransferPayload = null;
+      let vesselTopUpEntry = null;
+      let vesselDefaults = null;
 
-      // 2. On Finished Lifting: Auto-commit pipeline transfer to dynamic factory floor warehouse
       if (actionType === 'finish') {
         const factoryWhObj = getFactoryFloorWarehouse(warehouses);
         const factoryWhId = factoryWhObj?.id || factoryWhObj?.code || '';
-        const trnId = `TRN-PIPE-${tank.id}`;
+        pipeTransferId = `TRN-PIPE-${tank.id}`;
         const tankLot = tank.lotNumber || (tank.tankNumber ? `TANK-${tank.tankNumber}` : `LOT-${tank.id}`);
         const transferQty = Number(tank.batchYieldQty) || 200;
         const transferLargeQty = Number(tank.quantityCount) || 1;
@@ -1234,17 +1230,15 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
             });
         const transferTotalCost = Number((transferQty * tankCostPerLiter).toFixed(2));
 
-        batch.set(doc(db, 'liquid_tanks', tank.id), { pipeTransferDocId: trnId }, { merge: true });
-
-        batch.set(doc(db, 'stock_transfers', trnId), {
-          id: trnId,
+        pipeTransferPayload = {
+          id: pipeTransferId,
           sourceWarehouse: tank.sourceWarehouse,
           targetWarehouse: factoryWhId,
           transferDate: nowIso.split('T')[0],
           isCustomDate: false,
           isPipelineTransfer: true,
           productionOrderRef: tank.tankNumber ? `TANK-#${tank.tankNumber}` : (tank.shortLotNumber || `BATCH-${tankLot}`),
-          notes: isAr 
+          notes: isAr
             ? `إذن ضخ ورفع خامة وسيطة عبر خط الأنابيب للتانك (${tank.tankNumber ? `#${tank.tankNumber}` : tank.shortLotNumber || tankLot}) لصالة الإنتاج (${factoryWhObj?.nameAr || 'صالة الإنتاج'})`
             : `Pipeline liquid transfer for Tank (${tank.tankNumber ? `#${tank.tankNumber}` : tank.shortLotNumber || tankLot}) to Factory Floor`,
           lines: [
@@ -1283,29 +1277,20 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
               noteEn: `Auto-transferred ${transferQty} ${tank.yieldUnit} to floor`,
             }
           ],
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        // 3. Auto-Feed Floor Liquid Vessels Storage Pool (Continuous Top-up)
-        const vRef = doc(db, 'floor_liquid_vessels', tank.itemCode);
-        const vSnap = await getDoc(vRef);
-        const vData = vSnap.exists() ? vSnap.data() : null;
+        };
 
         const isWhite = (tank.itemNameAr || '').includes('أبيض') || (tank.itemCode || '').includes('301');
         const isApple = (tank.itemNameAr || '').includes('تفاح');
-
-        const vesselCount = Number(vData?.vesselCount) || (isWhite ? 2 : 1);
-        const vesselType = vData?.vesselType || (isWhite ? 'interconnected' : 'single');
-        const capacityPerVessel = Number(vData?.capacityPerVessel) || (isWhite ? 3000 : (isApple ? 2000 : 3000));
-        const totalCapacity = Number(vData?.totalCapacity) || (vesselCount * capacityPerVessel);
-
-        const currentActiveTanks = Array.isArray(vData?.activeTanks) ? [...vData.activeTanks] : [];
-        const currentHistoryTanks = Array.isArray(vData?.historyTanks) ? [...vData.historyTanks] : [];
-
         const tankNum = tank.tankNumber || (tank.shortLotNumber ? tank.shortLotNumber.replace('#', '') : (tank.lotNumber || tank.id));
 
-        const newActiveTankEntry = {
+        vesselDefaults = {
+          materialNameAr: tank.itemNameAr,
+          materialNameEn: tank.shortName || tank.itemNameAr,
+          vesselType: isWhite ? 'interconnected' : 'single',
+          vesselCount: isWhite ? 2 : 1,
+          capacityPerVessel: isWhite ? 3000 : (isApple ? 2000 : 3000),
+        };
+        vesselTopUpEntry = {
           tankId: tank.id,
           tankNumber: tankNum,
           lotNumber: tankLot,
@@ -1313,57 +1298,27 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
           remainingVolume: transferQty,
           unitCost: tankCostPerLiter,
           totalCost: transferTotalCost,
-          qaAcidity: Number(tank.qaData?.acidity || tank.qaData?.concentration) || (tank.recipeName?.includes('5%') ? 5.0 : 5.0),
+          qaAcidity: Number(tank.qaData?.acidity || tank.qaData?.concentration) || 5.0,
           pumpFinishedAt: nowIso,
           pumpedBy: currentUserName,
           rMaterialLots: Array.isArray(tank.rMaterialLots) ? tank.rMaterialLots : [],
           status: 'active',
         };
-
-        const existingIdx = currentActiveTanks.findIndex((t) => t.tankId === tank.id);
-        if (existingIdx >= 0) {
-          currentActiveTanks[existingIdx] = { ...currentActiveTanks[existingIdx], ...newActiveTankEntry };
-        } else {
-          currentActiveTanks.push(newActiveTankEntry);
-        }
-
-        // Dynamically determine max tanks based on storage capacity and single batch volume
-        const singleBatchVol = Number(vData?.singleBatchVolume) || Number(transferQty) || 1000;
-        const dynamicMaxTanks = Math.max(1, Math.ceil(totalCapacity / singleBatchVol));
-
-        while (currentActiveTanks.length > dynamicMaxTanks) {
-          const overflowTank = currentActiveTanks.shift();
-          currentHistoryTanks.unshift({
-            ...overflowTank,
-            depletedAt: nowIso,
-            status: 'archived_overflow',
-          });
-        }
-
-        const newPoolVolume = currentActiveTanks.reduce((s, t) => s + (Number(t.remainingVolume) || 0), 0);
-
-        batch.set(vRef, {
-          materialCode: tank.itemCode,
-          materialNameAr: tank.itemNameAr,
-          materialNameEn: tank.shortName || tank.itemNameAr,
-          vesselType,
-          vesselCount,
-          capacityPerVessel,
-          totalCapacity,
-          singleBatchVolume: singleBatchVol,
-          lowLevelThreshold: Number(vData?.lowLevelThreshold) || 500,
-          heelTolerancePct: Number(vData?.heelTolerancePct) || 5,
-          currentVolume: newPoolVolume,
-          activeTanks: currentActiveTanks,
-          historyTanks: currentHistoryTanks,
-          lastInflowAt: nowIso,
-          lastInflowTankNumber: tankNum,
-          updatedAt: serverTimestamp(),
-          updatedBy: currentUserName,
-        }, { merge: true });
       }
 
-      await batch.commit();
+      const pumpTankFn = httpsCallable(functions, 'inventoryMutateLiquidTankPump');
+      await pumpTankFn({
+        tankId: tank.id,
+        actionType,
+        tankPatch,
+        auditEntry,
+        pipeTransferId,
+        pipeTransferPayload,
+        vesselMaterialCode: actionType === 'finish' ? tank.itemCode : null,
+        vesselTopUpEntry,
+        vesselDefaults,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
     } catch (err) {
       console.error('Error updating pump state:', err);
     } finally {
@@ -1391,16 +1346,20 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
     setIsSaving(true);
     try {
-      await setDoc(doc(db, 'shift_handovers', handoverId), {
-        id: handoverId,
-        enteredSerial: cleanSerial,
-        expectedSerial: nextRecommendedSerial,
-        isAligned,
-        labelImage: handoverData.labelImage,
-        notes: (handoverData.notes || '').trim(),
-        handedOverBy: currentUserName,
-        timestamp: nowIso,
-        createdAt: serverTimestamp(),
+      const logHandoverFn = httpsCallable(functions, 'inventoryLogShiftHandover');
+      await logHandoverFn({
+        handoverId,
+        payload: {
+          id: handoverId,
+          enteredSerial: cleanSerial,
+          expectedSerial: nextRecommendedSerial,
+          isAligned,
+          labelImage: handoverData.labelImage,
+          notes: (handoverData.notes || '').trim(),
+          handedOverBy: currentUserName,
+          timestamp: nowIso,
+        },
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
       });
 
       setShowHandoverModal(false);
@@ -1592,100 +1551,16 @@ export default function LiquidTanksMaster({ currentUser = {}, permissions = null
 
     setAdminReversalModal((prev) => ({ ...prev, isSubmitting: true }));
     try {
-      const nowIso = new Date().toISOString();
-      const batch = writeBatch(db);
-
-      const tId = String(tank.id || '').trim();
-      const tNum = String(tank.tankNumber || '').replace('#', '').trim();
-
-      // 1. Remove tank from floor_liquid_vessels active & history lists
-      for (const v of floorLiquidVessels) {
-        let modified = false;
-        const vRef = doc(db, 'floor_liquid_vessels', v.id || v.materialCode);
-
-        const newActive = (v.activeTanks || []).filter((t) => {
-          const numMatch = tNum && String(t.tankNumber || '').replace('#', '').trim() === tNum;
-          const idMatch = tId && String(t.tankId || t.id || '').trim() === tId;
-          if (numMatch || idMatch) {
-            modified = true;
-            return false;
-          }
-          return true;
-        });
-
-        const newHistory = (v.historyTanks || []).filter((t) => {
-          const numMatch = tNum && String(t.tankNumber || '').replace('#', '').trim() === tNum;
-          const idMatch = tId && String(t.tankId || t.id || '').trim() === tId;
-          if (numMatch || idMatch) {
-            modified = true;
-            return false;
-          }
-          return true;
-        });
-
-        if (modified) {
-          const newTotalVol = newActive.reduce((sum, t) => sum + (Number(t.remainingVolume) || 0), 0);
-          batch.set(vRef, {
-            activeTanks: newActive,
-            historyTanks: newHistory,
-            currentVolume: newTotalVol,
-            updatedAt: serverTimestamp(),
-          }, { merge: true });
-        }
-      }
-
-      // 2. Mark TRN-PIPE as reversed in stock_transfers
-      const trnId = tank.pipeTransferDocId || `TRN-PIPE-${tank.id}`;
-      const trnRef = doc(db, 'stock_transfers', trnId);
-      batch.set(trnRef, {
-        status: 'reversed',
-        isReversed: true,
-        reversedBy: currentUserName,
-        reversedById: currentUser?.id || currentUser?.uid || '',
-        reversedAt: nowIso,
-        reversalReason: reason.trim(),
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
-
-      // 3. Mark transformation as reversed in production_transformations (restores raw material stock)
-      const transDocId = tank.transformationDocId || `TRANS-${tank.id}`;
-      const transRef = doc(db, 'production_transformations', transDocId);
-      batch.set(transRef, {
-        status: 'reversed',
-        isReversed: true,
-        reversedBy: currentUserName,
-        reversedById: currentUser?.id || currentUser?.uid || '',
-        reversedAt: nowIso,
-        reversalReason: reason.trim(),
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
-
-      // 4. Soft-delete primary tank doc in liquid_tanks
-      const tankRef = doc(db, 'liquid_tanks', tank.id);
-      const existingAudit = Array.isArray(tank.auditTrail) ? tank.auditTrail : [];
-      const newAuditEntry = {
-        version: '1.0',
-        action: 'admin_tank_reversed',
-        status: 'reversed',
-        performedBy: currentUserName,
-        timestamp: nowIso,
-        noteAr: `تم الإلغاء الإداري للتانك واسترجاع المواد الخام: ${reason.trim()}`,
-        noteEn: `Admin reversal: ${reason.trim()}`,
-      };
-
-      batch.set(tankRef, {
-        status: 'reversed',
-        pumpStatus: 'reversed',
-        isReversed: true,
-        reversedBy: currentUserName,
-        reversedById: currentUser?.id || currentUser?.uid || '',
-        reversedAt: nowIso,
-        reversalReason: reason.trim(),
-        auditTrail: [newAuditEntry, ...existingAudit].slice(0, 40),
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
-
-      await batch.commit();
+      const reverseTankFn = httpsCallable(functions, 'inventoryReverseLiquidTankBatch');
+      await reverseTankFn({
+        tankId: tank.id,
+        tankNumber: tank.tankNumber || '',
+        reason: reason.trim(),
+        affectedVesselIds: floorLiquidVessels.map((v) => v.id || v.materialCode).filter(Boolean),
+        pipeTransferDocId: tank.pipeTransferDocId || `TRN-PIPE-${tank.id}`,
+        transformationDocId: tank.transformationDocId || `TRANS-${tank.id}`,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       setAdminReversalModal({ open: false, tank: null, reason: '', isSubmitting: false, rawMaterialsToRestore: [], unconsumedVolume: 0, vesselName: '' });
       toast.success(

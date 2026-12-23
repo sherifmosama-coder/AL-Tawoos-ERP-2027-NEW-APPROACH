@@ -405,16 +405,21 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
 
       const updatedPoolVol = newActiveTanks.reduce((s, t) => s + (Number(t.remainingVolume) || 0), 0);
 
-      await setDoc(vRef, {
-        ...currentVessel,
-        currentVolume: updatedPoolVol,
-        activeTanks: newActiveTanks,
-        historyTanks: newHistoryTanks,
-        lastInflowAt: nowIso,
-        singleBatchVolume,
-        activeRecipeCode: activeRecipe?.code || currentVessel.activeRecipeCode || null,
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
+      const mutateVesselFn = httpsCallable(functions, 'inventoryMutateFloorLiquidVessel');
+      await mutateVesselFn({
+        materialCode: currentMaterial.code,
+        mode: 'reconcile_pumped',
+        payload: {
+          ...currentVessel,
+          currentVolume: updatedPoolVol,
+          activeTanks: newActiveTanks,
+          historyTanks: newHistoryTanks,
+          lastInflowAt: nowIso,
+          singleBatchVolume,
+          activeRecipeCode: activeRecipe?.code || currentVessel.activeRecipeCode || null,
+        },
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       toast.success(
         isAr
@@ -541,17 +546,18 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
         setIsSaving(true);
         const vRef = doc(db, 'floor_liquid_vessels', currentMaterial.code);
         const newVol = activeTanks.reduce((s, t) => s + (Number(t.remainingVolume) || 0), 0);
-        await setDoc(
-          vRef,
-          {
+        const mutateVesselFn = httpsCallable(functions, 'inventoryMutateFloorLiquidVessel');
+        await mutateVesselFn({
+          materialCode: currentMaterial.code,
+          mode: 'restore_deleted_pallets',
+          payload: {
             ...currentVessel,
             activeTanks,
             historyTanks,
             currentVolume: newVol,
-            updatedAt: serverTimestamp(),
           },
-          { merge: true }
-        );
+          currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        });
         toast.success(
           isAr
             ? `تم استرجاع (${totalLitersRestored.toFixed(1)} لتر) تلقائياً لخزانات الصالة من باليتات محذوفة.`
@@ -870,22 +876,26 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
       const selectedBOMRecipe = materialRecipes.find((r) => r.code === configFormData.activeRecipeCode) || activeRecipe;
       const batchVol = selectedBOMRecipe?.batchYieldQty ? Number(selectedBOMRecipe.batchYieldQty) : (Number(configFormData.singleBatchVolume) || 1000);
 
-      await setDoc(vRef, {
-        ...currentVessel,
+      const mutateVesselFn = httpsCallable(functions, 'inventoryMutateFloorLiquidVessel');
+      await mutateVesselFn({
         materialCode: currentMaterial.code,
-        materialNameAr: currentMaterial.nameAr,
-        materialNameEn: currentMaterial.nameEn || '',
-        vesselType: configFormData.vesselType,
-        vesselCount: Number(configFormData.vesselCount),
-        capacityPerVessel: Number(configFormData.capacityPerVessel),
-        totalCapacity: updatedTotal,
-        singleBatchVolume: batchVol,
-        activeRecipeCode: configFormData.activeRecipeCode || null,
-        lowLevelThreshold: Number(configFormData.lowLevelThreshold),
-        heelTolerancePct: Number(configFormData.heelTolerancePct),
-        updatedAt: serverTimestamp(),
-        updatedBy: currentUser?.nameAr || currentUser?.name || 'Admin',
-      }, { merge: true });
+        mode: 'update_config',
+        payload: {
+          ...currentVessel,
+          materialCode: currentMaterial.code,
+          materialNameAr: currentMaterial.nameAr,
+          materialNameEn: currentMaterial.nameEn || '',
+          vesselType: configFormData.vesselType,
+          vesselCount: Number(configFormData.vesselCount),
+          capacityPerVessel: Number(configFormData.capacityPerVessel),
+          totalCapacity: updatedTotal,
+          singleBatchVolume: batchVol,
+          activeRecipeCode: configFormData.activeRecipeCode || null,
+          lowLevelThreshold: Number(configFormData.lowLevelThreshold),
+          heelTolerancePct: Number(configFormData.heelTolerancePct),
+        },
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       toast.success(isAr ? 'تم تحديث إعدادات سعة الخزانات بنجاح.' : 'Floor storage configuration saved.', isAr ? 'تم الحفظ' : 'Saved');
       setShowConfigModal(false);
@@ -1148,13 +1158,18 @@ export default function FloorLiquidStorage({ currentUser = {}, permissions = nul
 
       const newTotal = remainingActive.reduce((sum, t) => sum + (Number(t.remainingVolume) || 0), 0);
 
-      await setDoc(vRef, {
-        ...currentVessel,
-        currentVolume: newTotal,
-        activeTanks: remainingActive,
-        historyTanks: [archivedItem, ...existingHistory],
-        updatedAt: serverTimestamp(),
-      }, { merge: true });
+      const mutateVesselFn = httpsCallable(functions, 'inventoryMutateFloorLiquidVessel');
+      await mutateVesselFn({
+        materialCode: currentMaterial.code,
+        mode: 'retire_tank',
+        payload: {
+          ...currentVessel,
+          currentVolume: newTotal,
+          activeTanks: remainingActive,
+          historyTanks: [archivedItem, ...existingHistory],
+        },
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       toast.success(isAr ? `تم استبعاد التانك #${tankItem.tankNumber} بنجاح.` : `Tank #${tankItem.tankNumber} retired.`, isAr ? 'تم الاستبعاد' : 'Tank Retired');
     } catch (err) {
