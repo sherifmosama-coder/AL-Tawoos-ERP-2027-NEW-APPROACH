@@ -744,7 +744,6 @@ export default function TruckReturnReceivingModal({
       });
 
       const dispRef = doc(db, 'truck_dispatches', trip.id);
-      const batch = writeBatch(db);
 
       const effStockRetDate = formatDateStr(stockReturnDate) || todayStr || formatDateStr(new Date());
       const hasPrevReturn = Boolean(

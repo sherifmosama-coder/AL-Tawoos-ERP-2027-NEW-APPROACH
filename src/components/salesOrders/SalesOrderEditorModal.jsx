@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { db } from '../../firebase';
+import { db, functions } from '../../firebase';
+import { httpsCallable } from 'firebase/functions';
 import { syncOrdersDeliveryGlNonBlocking } from '../../utils/salesGlSyncClient';
 import { isSafeAttachmentPreviewUrl } from '../../utils/urlSecurity';
 import {
@@ -1950,7 +1951,15 @@ export function SalesOrderEditorModal({
         payload.createdById = currentUserId;
       }
 
-      await setDoc(orderRef, payload, { merge: true });
+      const { createdAt: _c, updatedAt: _u, ...serializablePayload } = payload;
+      const upsertOrderFn = httpsCallable(functions, 'salesUpsertOrder');
+      await upsertOrderFn({
+        orderId: orderRef.id,
+        isNew,
+        actionLabel: isNew ? 'sales_order_created' : 'sales_order_updated',
+        payload: serializablePayload,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       if (
         ['delivered', 'paid'].includes(payload.fulfillmentStatus) ||
         ['delivered', 'paid'].includes(editingOrder?.fulfillmentStatus)

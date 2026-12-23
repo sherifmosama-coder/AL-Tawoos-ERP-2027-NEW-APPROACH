@@ -406,7 +406,6 @@ export default function TruckDispatchModal({
         };
       });
 
-      const batch = writeBatch(db);
       const dispRef = doc(db, 'truck_dispatches', trip.id);
 
       const nextDispatchStatus =

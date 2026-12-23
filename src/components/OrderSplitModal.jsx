@@ -19,7 +19,8 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { doc, writeBatch, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import PeacockLoader from './PeacockLoader';
 import {
   calculateSalesOrderLineTotals,
@@ -350,12 +351,8 @@ export default function OrderSplitModal({
     setErrorMsg('');
     setIsSaving(true);
     try {
-      const batch = writeBatch(db);
       const now = new Date();
-
-      sortedExistingChildren.forEach((child) => {
-        batch.delete(doc(db, 'sales_orders', child.id));
-      });
+      const orderDeletes = sortedExistingChildren.map((child) => child.id);
 
       const existingAudit = Array.isArray(order.auditTrail) ? order.auditTrail : [];
       const revertAuditEntry = {
@@ -363,7 +360,7 @@ export default function OrderSplitModal({
         action: 'split_reverted',
         performedBy: currentUserName,
         performedById: currentUserId,
-        timestamp: now,
+        timestamp: now.toISOString(),
         summaryAr: `تم إلغاء تقسيم الأمر #${baseSerial} وإرجاعه كأمر واحد (${sortedExistingChildren.length} أجزاء محذوفة)`,
         summaryEn: `Reverted split of #${baseSerial} back to a single order (${sortedExistingChildren.length} pending portions merged back)`,
         changes: {
@@ -379,24 +376,29 @@ export default function OrderSplitModal({
         }
       };
 
-      batch.set(
-        doc(db, 'sales_orders', order.id),
-        {
-          isSplitParent: false,
-          splitCount: 0,
-          splitTotal: 0,
-          splitChildren: [],
-          invoiceSplitMode: null,
-          billingScope: 'standard',
-          updatedAt: serverTimestamp(),
-          updatedBy: currentUserName,
-          updatedById: currentUserId,
-          auditTrail: [...existingAudit, revertAuditEntry]
-        },
-        { merge: true }
-      );
-
-      await batch.commit();
+      const applyBatchFn = httpsCallable(functions, 'salesApplyOrderBatch');
+      await applyBatchFn({
+        actionLabel: 'split_reverted',
+        primaryDocId: order.id,
+        orderDeletes,
+        orderUpdates: [
+          {
+            id: order.id,
+            patch: {
+              isSplitParent: false,
+              splitCount: 0,
+              splitTotal: 0,
+              splitChildren: [],
+              invoiceSplitMode: null,
+              billingScope: 'standard',
+              updatedBy: currentUserName,
+              updatedById: currentUserId,
+              auditTrail: [...existingAudit, revertAuditEntry],
+            },
+          },
+        ],
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       if (onSplitSuccess) onSplitSuccess(order, []);
       onClose();
     } catch (err) {
@@ -429,7 +431,8 @@ export default function OrderSplitModal({
 
     setIsSaving(true);
     try {
-      const batch = writeBatch(db);
+      const orderDeletes = [];
+      const orderSets = [];
       const n = columns.length;
       const now = new Date();
       const vatMode = order.vatMode || 'none';
@@ -439,7 +442,7 @@ export default function OrderSplitModal({
         const survivingIds = new Set(columns.map((c) => c.existingChildId).filter(Boolean));
         sortedExistingChildren.forEach((child) => {
           if (!survivingIds.has(child.id)) {
-            batch.delete(doc(db, 'sales_orders', child.id));
+            orderDeletes.push(child.id);
           }
         });
       }
@@ -526,20 +529,19 @@ export default function OrderSplitModal({
         // update only portion serial indexing & billing scope metadata if total portions or doc mode changed.
         if (col.isLocked && col.existingChildId && col.existingChild) {
           const ex = col.existingChild;
-          batch.set(
-            doc(db, 'sales_orders', col.existingChildId),
-            {
+          orderSets.push({
+            id: col.existingChildId,
+            merge: true,
+            data: {
               serial: portionSerial,
               splitIndex: portionIndex,
               splitTotal: n,
               invoiceSplitMode,
               billingScope: newBillingScope,
-              updatedAt: serverTimestamp(),
               updatedBy: currentUserName,
               updatedById: currentUserId
             },
-            { merge: true }
-          );
+          });
 
           splitChildrenSummary.push({
             id: col.existingChildId,
@@ -676,7 +678,16 @@ export default function OrderSplitModal({
           auditTrail: [...existingChildAudit, auditEventForChild]
         };
 
-        batch.set(doc(db, 'sales_orders', childId), childDoc);
+        const { createdAt: _cc, updatedAt: _uc, ...serializableChild } = childDoc;
+        orderSets.push({
+          id: childId,
+          isNew: !isExistingUnlocked,
+          merge: false,
+          data: {
+            ...serializableChild,
+            createdAt: isExistingUnlocked && col.existingChild?.createdAt ? col.existingChild.createdAt : now.toISOString(),
+          },
+        });
 
         splitChildrenSummary.push({
           id: childId,
@@ -722,28 +733,34 @@ export default function OrderSplitModal({
       };
 
       const existingAudit = Array.isArray(order.auditTrail) ? order.auditTrail : [];
-      batch.set(
-        doc(db, 'sales_orders', order.id),
-        {
-          isSplitParent: true,
-          baseSerial,
-          splitCount: n,
-          splitTotal: n,
-          splitChildren: splitChildrenSummary,
-          invoiceSplitMode,
-          billingScope: invoiceSplitMode === 'merged_on_parent' ? 'merged_on_parent' : 'split_to_portions',
-          splitAt: order.splitAt || serverTimestamp(),
-          splitBy: order.splitBy || currentUserName,
-          splitById: order.splitById || currentUserId,
-          updatedAt: serverTimestamp(),
-          updatedBy: currentUserName,
-          updatedById: currentUserId,
-          auditTrail: [...existingAudit, parentAuditEntry]
-        },
-        { merge: true }
-      );
-
-      await batch.commit();
+      const applyBatchFn = httpsCallable(functions, 'salesApplyOrderBatch');
+      await applyBatchFn({
+        actionLabel: isEditMode ? 'split_updated' : 'split_created',
+        primaryDocId: order.id,
+        orderDeletes,
+        orderSets,
+        orderUpdates: [
+          {
+            id: order.id,
+            patch: {
+              isSplitParent: true,
+              baseSerial,
+              splitCount: n,
+              splitTotal: n,
+              splitChildren: splitChildrenSummary,
+              invoiceSplitMode,
+              billingScope: invoiceSplitMode === 'merged_on_parent' ? 'merged_on_parent' : 'split_to_portions',
+              splitAt: order.splitAt || now.toISOString(),
+              splitBy: order.splitBy || currentUserName,
+              splitById: order.splitById || currentUserId,
+              updatedBy: currentUserName,
+              updatedById: currentUserId,
+              auditTrail: [...existingAudit, parentAuditEntry],
+            },
+          },
+        ],
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       if (onSplitSuccess) onSplitSuccess(order, splitChildrenSummary);
       onClose();
     } catch (err) {

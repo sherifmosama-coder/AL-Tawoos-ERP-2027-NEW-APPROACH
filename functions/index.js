@@ -148,6 +148,12 @@ import {
   financeSyncOpeningFgInventoryGl,
 } from "./sales/salesAccountingEngine.js";
 import {
+  salesUpsertOrder,
+  salesApplyOrderBatch,
+  salesSettleRetailOrder,
+  salesMutateTruckDispatch,
+} from "./sales/salesOrdersEngine.js";
+import {
   financeApplyClientAdvanceToInvoices,
   financeReverseClientAdvanceSettlement,
 } from "./finance/clientReceivablesEngine.js";
@@ -267,6 +273,10 @@ export {
   salesSyncOrderDeliveryGl,
   salesBackfillDeliveredInvoicesGl,
   financeSyncOpeningFgInventoryGl,
+  salesUpsertOrder,
+  salesApplyOrderBatch,
+  salesSettleRetailOrder,
+  salesMutateTruckDispatch,
   financeSyncOpeningTreasuryGl,
   financePostOpeningTreasuryTab,
   financePostOpeningPartnersTab,

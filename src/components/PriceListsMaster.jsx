@@ -3,7 +3,8 @@ import { RowCommentButton } from './comments';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import PeacockLoader from './PeacockLoader';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import {
   collection,
   getDocs,
@@ -2272,37 +2273,49 @@ function PriceListEditorModal({
     }
 
     // Reprice affected unfulfilled orders when user explicitly selected overwrite & reprice
+    const orderUpdatesToPropagate = [];
     if (ordersToReprice.length > 0) {
       const nowIso = new Date().toISOString();
       ordersToReprice.forEach((ord) => {
         const repriced = repriceOrderLinesForPeriod(ord, cleanItems, removedProductIds);
         if (!repriced) return;
         const existingAudit = Array.isArray(ord.auditTrail) ? ord.auditTrail : [];
-        batch.update(doc(db, 'sales_orders', ord.id), {
-          lines: repriced.lines,
-          subtotal: repriced.subtotal,
-          netSubtotal: repriced.netSubtotal,
-          vatTotal: repriced.vatTotal,
-          grandTotal: repriced.grandTotal,
-          updatedAt: serverTimestamp(),
-          updatedBy: currentUserName,
-          auditTrail: [
-            ...existingAudit,
-            {
-              id: `AUD-${Date.now()}-${existingAudit.length + 1}`,
-              action: 'price_list_reprice',
-              performedBy: currentUserName,
-              performedById: currentUserId,
-              timestamp: nowIso,
-              summaryAr: `تم تحديث أسعار البنود تلقائياً بعد تعديل قائمة الأسعار #${serialToSave}`,
-              summaryEn: `Line prices automatically updated from edited price list #${serialToSave}`,
-            },
-          ],
+        orderUpdatesToPropagate.push({
+          id: ord.id,
+          patch: {
+            lines: repriced.lines,
+            subtotal: repriced.subtotal,
+            netSubtotal: repriced.netSubtotal,
+            vatTotal: repriced.vatTotal,
+            grandTotal: repriced.grandTotal,
+            updatedBy: currentUserName,
+            auditTrail: [
+              ...existingAudit,
+              {
+                id: `AUD-${Date.now()}-${existingAudit.length + 1}`,
+                action: 'price_list_reprice',
+                performedBy: currentUserName,
+                performedById: currentUserId,
+                timestamp: nowIso,
+                summaryAr: `تم تحديث أسعار البنود تلقائياً بعد تعديل قائمة الأسعار #${serialToSave}`,
+                summaryEn: `Line prices automatically updated from edited price list #${serialToSave}`,
+              },
+            ],
+          },
         });
       });
     }
 
     await batch.commit();
+
+    if (orderUpdatesToPropagate.length > 0) {
+      const applyBatchFn = httpsCallable(functions, 'salesApplyOrderBatch');
+      await applyBatchFn({
+        actionLabel: 'price_list_reprice_orders',
+        orderUpdates: orderUpdatesToPropagate,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
+    }
   };
 
   const handleConfirmSaveAsNewPeriod = async () => {

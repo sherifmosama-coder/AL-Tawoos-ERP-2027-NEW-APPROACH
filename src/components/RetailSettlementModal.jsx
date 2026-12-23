@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { doc, getDoc, setDoc, updateDoc, collection, getDocs, serverTimestamp } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, functions } from '../firebase';
+import { httpsCallable } from 'firebase/functions';
 import { syncOrdersDeliveryGlNonBlocking } from '../utils/salesGlSyncClient';
 import { createNotification, createActionRequired, completeActionRequired } from '../utils/notificationEngine';
 import { makeTripDispatchDocId, resolveProductAndOption } from '../utils/truckDispatchUtils';
@@ -349,18 +350,16 @@ export default function RetailSettlementModal({
         currentUserId
       });
 
-      await updateDoc(doc(db, 'sales_orders', order.id), {
-        ...payload,
-        updatedAt: serverTimestamp(),
-        updatedBy: currentUserName
-      });
-
-      // Sync unsold Retail returns into the linked truck_dispatches Return Handshake + notify Warehouse Custodian
+      // Sync unsold Retail returns into the linked truck_dispatches Return Handshake atomically
       const linkedTripId =
         order.fgWarehouseDispatchId ||
         (order.loadingDate && Number(order.loadingOrderNumber) > 0
           ? makeTripDispatchDocId(order.loadingDate, order.loadingOrderNumber)
           : '');
+
+      let tripPayloadToCommit = null;
+      let nextHandshakeForNotify = null;
+      const totalReturnedUnitsForNotify = Number(payload.returnedCartons || 0);
 
       if (linkedTripId && !skipDispatchSync) {
         try {
@@ -410,6 +409,7 @@ export default function RetailSettlementModal({
                 : alreadyWhConfirmed && anyVariance
                 ? 'discrepancy_pending_accounting'
                 : 'pending_wh_confirm';
+            nextHandshakeForNotify = nextHandshake;
 
             const retSyncAuditEntry = {
               id: `AUD-RS-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -433,24 +433,40 @@ export default function RetailSettlementModal({
               },
             };
 
-            await setDoc(
-              tdRef,
-              {
-                id: linkedTripId,
-                loadingDate: order.loadingDate || tdExisting?.loadingDate || '',
-                loadingOrderNumber: Number(order.loadingOrderNumber || tdExisting?.loadingOrderNumber || 0),
-                orderIds: Array.from(new Set([...(tdExisting?.orderIds || []), order.id])),
-                returnByCol: nextReturnByCol,
-                returnHandshakeStatus: nextHandshake,
-                returnContentUpdatedAt: new Date().toISOString(),
-                auditTrail: [...(Array.isArray(tdExisting?.auditTrail) ? tdExisting.auditTrail : []), retSyncAuditEntry],
-                accountantReturnSubmittedBy: currentUserId,
-                accountantReturnSubmittedByName: currentUserName,
-                accountantReturnSubmittedAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              },
-              { merge: true }
-            );
+            tripPayloadToCommit = {
+              id: linkedTripId,
+              loadingDate: order.loadingDate || tdExisting?.loadingDate || '',
+              loadingOrderNumber: Number(order.loadingOrderNumber || tdExisting?.loadingOrderNumber || 0),
+              orderIds: Array.from(new Set([...(tdExisting?.orderIds || []), order.id])),
+              returnByCol: nextReturnByCol,
+              returnHandshakeStatus: nextHandshake,
+              returnContentUpdatedAt: new Date().toISOString(),
+              auditTrail: [...(Array.isArray(tdExisting?.auditTrail) ? tdExisting.auditTrail : []), retSyncAuditEntry],
+              accountantReturnSubmittedBy: currentUserId,
+              accountantReturnSubmittedByName: currentUserName,
+              accountantReturnSubmittedAt: new Date().toISOString(),
+            };
+          }
+        } catch (prepErr) {
+          console.warn('Retail return dispatch sync prep warning:', prepErr);
+        }
+      }
+
+      const settleRetailFn = httpsCallable(functions, 'salesSettleRetailOrder');
+      await settleRetailFn({
+        orderId: order.id,
+        mode: 'immediate',
+        orderPatch: { ...payload, updatedBy: currentUserName },
+        linkedTripId: tripPayloadToCommit ? linkedTripId : null,
+        tripPayload: tripPayloadToCommit,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
+
+      if (tripPayloadToCommit) {
+        try {
+          const nextHandshake = nextHandshakeForNotify;
+          const totalReturnedUnits = totalReturnedUnitsForNotify;
+          {
 
             if (nextHandshake === 'pending_wh_confirm' && totalReturnedUnits > 0) {
               await createActionRequired({
@@ -593,7 +609,14 @@ export default function RetailSettlementModal({
         auditTrail: [auditEntry, ...existingAudit]
       };
 
-      await updateDoc(doc(db, 'sales_orders', order.id), deferredPayload);
+      const { updatedAt: _uDef, ...serializableDeferred } = deferredPayload;
+      const settleRetailFn = httpsCallable(functions, 'salesSettleRetailOrder');
+      await settleRetailFn({
+        orderId: order.id,
+        mode: 'deferred',
+        orderPatch: serializableDeferred,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       void syncOrdersDeliveryGlNonBlocking([order.id], { id: currentUserId, name: currentUserName });
       if (onSuccess) onSuccess({ mode: 'deferred', payload: deferredPayload });
       onClose();

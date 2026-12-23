@@ -562,17 +562,18 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
         changes: { metadata: [], lineChanges: [] },
       };
 
-      await setDoc(
-        doc(db, 'truck_dispatches', tripDoc.id),
-        {
+      const mutateDispatchFn = httpsCallable(functions, 'salesMutateTruckDispatch');
+      await mutateDispatchFn({
+        dispatchId: tripDoc.id,
+        actionLabel: 'truck_return_settlement_task_completed',
+        dispatchPatch: {
           returnSettlementTasks: nextTasks,
           auditTrail: [...(Array.isArray(tripDoc.auditTrail) ? tripDoc.auditTrail : []), doneAudit],
-          updatedAt: nowIso,
           updatedBy: currentUserId,
           updatedByName: currentUserName,
         },
-        { merge: true }
-      );
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
 
       await completeActionRequired({
         actionType: 'trip_return_order_settlement_task',
@@ -914,20 +915,20 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     const updatedAuditTrail = [...existingAudit, auditEvent];
 
     try {
-      const orderRef = doc(db, 'sales_orders', order.id);
-      await setDoc(
-        orderRef,
-        {
+      const upsertOrderFn = httpsCallable(functions, 'salesUpsertOrder');
+      await upsertOrderFn({
+        orderId: order.id,
+        actionLabel: 'toggle_po_revised',
+        payload: {
           isRevised: newIsRevised,
           revisedAt: newIsRevised ? now : null,
           revisedBy: newIsRevised ? currentUserName : null,
           revisedById: newIsRevised ? (currentUser?.id || currentUser?.uid || '') : null,
           auditTrail: updatedAuditTrail,
-          updatedAt: serverTimestamp(),
           updatedBy: currentUserName
         },
-        { merge: true }
-      );
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
     } catch (err) {
       console.error('Error toggling PO review status:', err);
       showAlert({ message: isAr ? 'حدث خطأ أثناء تحديث حالة مراجعة الطلب' : 'Failed to update review status', variant: 'error' });
@@ -1037,7 +1038,14 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
 
     setWorkflowQuickModal((prev) => (prev ? { ...prev, saving: true } : null));
     try {
-      await setDoc(doc(db, 'sales_orders', order.id), updates, { merge: true });
+      const { updatedAt: _u, ...serializableUpdates } = updates;
+      const upsertOrderFn = httpsCallable(functions, 'salesUpsertOrder');
+      await upsertOrderFn({
+        orderId: order.id,
+        actionLabel: mode === 'booking' ? 'update_online_booking' : 'update_delivery_slot',
+        payload: serializableUpdates,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       setWorkflowQuickModal(null);
     } catch (err) {
       console.error('Error saving client workflow update:', err);
@@ -1071,21 +1079,21 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     const updatedAuditTrail = [...existingAudit, auditEvent];
 
     try {
-      const orderRef = doc(db, 'sales_orders', cancelModalOrder.id);
-      await setDoc(
-        orderRef,
-        {
+      const upsertOrderFn = httpsCallable(functions, 'salesUpsertOrder');
+      await upsertOrderFn({
+        orderId: cancelModalOrder.id,
+        actionLabel: 'cancel_order',
+        payload: {
           confirmationStatus: 'canceled',
           cancellationReason: cancelReason.trim() || null,
           canceledAt: now,
           canceledBy: currentUserName,
           canceledById: currentUser?.id || currentUser?.uid || '',
           auditTrail: updatedAuditTrail,
-          updatedAt: serverTimestamp(),
           updatedBy: currentUserName
         },
-        { merge: true }
-      );
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       setCancelModalOrder(null);
       setCancelReason('');
     } catch (err) {
@@ -1115,21 +1123,21 @@ export default function SalesOrdersMaster({ currentUser = {}, permissions = null
     const updatedAuditTrail = [...existingAudit, auditEvent];
 
     try {
-      const orderRef = doc(db, 'sales_orders', order.id);
-      await setDoc(
-        orderRef,
-        {
+      const upsertOrderFn = httpsCallable(functions, 'salesUpsertOrder');
+      await upsertOrderFn({
+        orderId: order.id,
+        actionLabel: 'restore_canceled_order',
+        payload: {
           confirmationStatus: 'confirmed',
           cancellationReason: null,
           canceledAt: null,
           canceledBy: null,
           canceledById: null,
           auditTrail: updatedAuditTrail,
-          updatedAt: serverTimestamp(),
           updatedBy: currentUserName
         },
-        { merge: true }
-      );
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
     } catch (err) {
       console.error('Error restoring order:', err);
       showAlert({ message: isAr ? 'حدث خطأ أثناء استعادة الأمر' : 'Failed to restore order', variant: 'error' });

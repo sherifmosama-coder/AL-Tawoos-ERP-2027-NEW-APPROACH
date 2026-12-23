@@ -1154,12 +1154,12 @@ service cloud.firestore {
     }
     match /sales_orders/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow create, update: if false;
       allow delete: if false;
     }
     match /truck_dispatches/{docId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidErpRecord(request.resource.data);
+      allow create, update: if false;
       allow delete: if false;
     }
     match /dispatch_documents/{docId} {

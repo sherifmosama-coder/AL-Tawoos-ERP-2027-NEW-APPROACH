@@ -59,7 +59,8 @@ import {
   onSnapshot,
   serverTimestamp
 } from 'firebase/firestore';
-import { db } from '../firebase.js';
+import { db, functions } from '../firebase.js';
+import { httpsCallable } from 'firebase/functions';
 import SearchableSelect from './SearchableSelect.jsx';
 import PeacockLoader from './PeacockLoader.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
@@ -3187,7 +3188,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
     if (!sequenceModal?.trip) return;
     setSequenceModal((prev) => (prev ? { ...prev, isSaving: true } : null));
     try {
-      const batch = writeBatch(db);
+      const orderUpdates = [];
       const nowIso = new Date().toISOString();
       let changedCount = 0;
 
@@ -3200,7 +3201,6 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
           if (oldSeq === targetSeq) return;
 
           changedCount += 1;
-          const orderRef = doc(db, 'sales_orders', ord.id);
           const existingAudit = Array.isArray(originalOrder?.auditTrail) ? originalOrder.auditTrail : [];
           const auditEntry = {
             id: `AUD-${Date.now()}-${existingAudit.length + 1}`,
@@ -3222,17 +3222,24 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
             ],
           };
 
-          batch.update(orderRef, {
-            deliverySequence: targetSeq,
-            updatedAt: nowIso,
-            updatedBy: currentUserName,
-            auditTrail: [...existingAudit, auditEntry],
+          orderUpdates.push({
+            id: ord.id,
+            patch: {
+              deliverySequence: targetSeq,
+              updatedBy: currentUserName,
+              auditTrail: [...existingAudit, auditEntry],
+            },
           });
         });
       });
 
       if (changedCount > 0) {
-        await batch.commit();
+        const applyBatchFn = httpsCallable(functions, 'salesApplyOrderBatch');
+        await applyBatchFn({
+          actionLabel: 'delivery_sequence_updated',
+          orderUpdates,
+          currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        });
       gateOverrideReasonsRef.current = {};
         showToast(
           overrideClear
@@ -3684,7 +3691,8 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
     setTruckStatusModal((prev) => ({ ...prev, isExecuting: true }));
 
     try {
-      const batch = writeBatch(db);
+      const orderUpdates = [];
+      const dispatchUpdates = [];
       const nowIso = new Date().toISOString();
       let advancedCount = 0;
       let returnedCount = 0;
@@ -3795,7 +3803,8 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
             updatePayload.fgWarehouseDispatchId = '';
           }
 
-          batch.update(orderRef, updatePayload);
+          const { updatedAt: _uP, ...serializableUpdate } = updatePayload;
+          orderUpdates.push({ id: order.id, patch: serializableUpdate });
         } else {
           // Unchecked order during transition -> Returned / Undelivered -> Revert to 'not_yet' (Pending) & detach from Trip # / Truck
           returnedCount++;
@@ -3844,18 +3853,20 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
             }
           };
 
-          batch.update(orderRef, {
-            fulfillmentStatus: 'not_yet',
-            loadingOrderNumber: null,
-            assignedVehicleId: '',
-            assignedVehicleName: '',
-            assignedVehiclePlate: '',
-            assignedDriverId: '',
-            assignedDriverName: '',
-            assignedDeliveryRepId: '',
-            assignedDeliveryRepName: '',
-            updatedAt: serverTimestamp(),
-            auditTrail: [auditEntry, ...existingAudit]
+          orderUpdates.push({
+            id: order.id,
+            patch: {
+              fulfillmentStatus: 'not_yet',
+              loadingOrderNumber: null,
+              assignedVehicleId: '',
+              assignedVehicleName: '',
+              assignedVehiclePlate: '',
+              assignedDriverId: '',
+              assignedDriverName: '',
+              assignedDeliveryRepId: '',
+              assignedDeliveryRepName: '',
+              auditTrail: [auditEntry, ...existingAudit],
+            },
           });
         }
       });
@@ -3883,10 +3894,16 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
           });
           tdUpdate.undeliveredOrders = Object.values(byOrderId);
         }
-        batch.set(dispRef, tdUpdate, { merge: true });
+        dispatchUpdates.push({ id: tid, patch: tdUpdate });
       });
 
-      await batch.commit();
+      const applyBatchFn = httpsCallable(functions, 'salesApplyOrderBatch');
+      await applyBatchFn({
+        actionLabel: 'truck_bulk_fulfillment_transition',
+        orderUpdates,
+        dispatchUpdates,
+        currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+      });
       gateOverrideReasonsRef.current = {};
 
       if (syncGlOrderIds.size > 0) {
@@ -4040,7 +4057,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
   const handleCommitSavePlan = async () => {
     setIsSaving(true);
     try {
-      const batch = writeBatch(db);
+      const orderUpdates = [];
       const nowIso = new Date().toISOString();
       let updatedCount = 0;
       const planSyncGlOrderIds = new Set();
@@ -4169,7 +4186,7 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         }
 
         if (metaDiffs.length > 0) {
-          batch.update(orderRef, updatePayload);
+          orderUpdates.push({ id: orderId, patch: updatePayload });
           updatedCount++;
           const prevSt = originalOrder?.fulfillmentStatus || 'not_yet';
           if (prevSt !== finalStatus && (['delivered', 'paid'].includes(prevSt) || ['delivered', 'paid'].includes(finalStatus))) {
@@ -4178,7 +4195,14 @@ export default function SalesLoadingPlanMaster({ currentUser = {}, permissions =
         }
       }
 
-      await batch.commit();
+      if (orderUpdates.length > 0) {
+        const applyBatchFn = httpsCallable(functions, 'salesApplyOrderBatch');
+        await applyBatchFn({
+          actionLabel: 'loading_plan_saved',
+          orderUpdates,
+          currentUser: currentUser ? { id: currentUser.id, name: currentUser.name, nameAr: currentUser.nameAr } : null,
+        });
+      }
       gateOverrideReasonsRef.current = {};
 
       if (planSyncGlOrderIds.size > 0) {
