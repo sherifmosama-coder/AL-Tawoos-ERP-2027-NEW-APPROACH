@@ -74,21 +74,44 @@ export const HR_PAYMENT_METHODS = [
 export const EMPLOYEE_CATEGORIES = [
   {
     value: 'basic',
-    labelAr: 'عمال — Basic',
-    labelEn: 'Basic Benefits (Workers)',
-    shortAr: 'عمال',
-    shortEn: 'Basic',
+    prefix: 'WOR',
+    labelAr: 'ياقة زرقاء — عمال (WOR)',
+    labelEn: 'Blue Collar (WOR)',
+    shortAr: 'ياقة زرقاء',
+    shortEn: 'Blue Collar',
+    codeClass: 'bg-amber-50 text-amber-800 border-amber-200',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
   },
   {
     value: 'pro',
-    labelAr: 'موظفين — Pro',
-    labelEn: 'Pro Benefits (Staff)',
-    shortAr: 'موظفين',
-    shortEn: 'Pro',
+    prefix: 'EMP',
+    labelAr: 'ياقة بيضاء — موظفين (EMP)',
+    labelEn: 'White Collar (EMP)',
+    shortAr: 'ياقة بيضاء',
+    shortEn: 'White Collar',
+    codeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
     badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   },
 ];
+
+export function getEmployeeCategoryMeta(category) {
+  return EMPLOYEE_CATEGORIES.find((c) => c.value === category) || EMPLOYEE_CATEGORIES[0];
+}
+
+/**
+ * Applies the collar prefix (`WOR-` for Blue Collar / basic, `EMP-` for White Collar / pro)
+ * to an existing employee code while keeping its numeric suffix intact.
+ */
+export function formatEmployeeCodeWithCollar(rawCode, category = 'basic') {
+  const meta = getEmployeeCategoryMeta(category);
+  const str = String(rawCode || '').trim().toUpperCase();
+  if (!str) return `${meta.prefix}-001`;
+  const match = str.match(/^(?:EMP|WOR)[-_]?(.+)$/i);
+  if (match && match[1]) {
+    return `${meta.prefix}-${match[1]}`;
+  }
+  return str;
+}
 
 export const DEFAULT_BANK_ACCOUNT = {
   bankName: '',

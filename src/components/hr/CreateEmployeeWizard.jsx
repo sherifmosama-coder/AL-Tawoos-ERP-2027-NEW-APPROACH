@@ -31,7 +31,13 @@ import {
   detectNonGoogleEmails,
   getDefaultPasswordProvisionEmail,
 } from '../../schemas/personnelSchema';
-import { normalizeHrProfile, EMPLOYEE_CATEGORIES, HR_PAYMENT_METHODS } from '../../utils/hrHelpers';
+import {
+  normalizeHrProfile,
+  EMPLOYEE_CATEGORIES,
+  HR_PAYMENT_METHODS,
+  getEmployeeCategoryMeta,
+  formatEmployeeCodeWithCollar,
+} from '../../utils/hrHelpers';
 import SearchableSelect from '../SearchableSelect';
 import PeacockLoader from '../PeacockLoader';
 import MultiLoginEmailsEditor from './MultiLoginEmailsEditor';
@@ -61,7 +67,7 @@ export default function CreateEmployeeWizard({
     [departments]
   );
 
-  const suggestedCode = useMemo(
+  const suggestedBaseCode = useMemo(
     () => getNextSequentialId(allEmployees, { prefix: 'EMP-', field: ['employeeCode', 'id'], pad: 3 }),
     [allEmployees]
   );
@@ -70,24 +76,33 @@ export default function CreateEmployeeWizard({
   const [isSaving, setIsSaving] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
 
-  const [form, setForm] = useState({
-    employeeCode: suggestedCode,
-    nameAr: '',
-    nameEn: '',
-    phone: '',
-    departmentIds: [],
-    managerIds: [],
-    operationalTags: [],
-    isSystemUser: false,
-    email: '',
-    secondaryEmail: '',
-    loginEmails: [],
-    role: 'standard',
-    initialPassword: '',
-    passwordTargetEmail: '',
-    status: 'active',
-    hrProfile: normalizeHrProfile({}),
+  const [form, setForm] = useState(() => {
+    const initialHr = normalizeHrProfile({});
+    return {
+      employeeCode: formatEmployeeCodeWithCollar(suggestedBaseCode, initialHr.employeeCategory),
+      nameAr: '',
+      nameEn: '',
+      phone: '',
+      departmentIds: [],
+      managerIds: [],
+      operationalTags: [],
+      isSystemUser: false,
+      email: '',
+      secondaryEmail: '',
+      loginEmails: [],
+      role: 'standard',
+      initialPassword: '',
+      passwordTargetEmail: '',
+      status: 'active',
+      hrProfile: initialHr,
+    };
   });
+
+  const activeCategoryMeta = getEmployeeCategoryMeta(form.hrProfile.employeeCategory);
+  const computedCode = formatEmployeeCodeWithCollar(
+    form.employeeCode || suggestedBaseCode,
+    form.hrProfile.employeeCategory
+  );
 
   const activeManagersPool = useMemo(
     () => allEmployees.filter((e) => e.status !== 'inactive' && e.isActive !== false),
@@ -203,7 +218,7 @@ export default function CreateEmployeeWizard({
       return;
     }
 
-    const empId = (form.employeeCode || suggestedCode).trim().toUpperCase();
+    const empId = computedCode.trim().toUpperCase();
     const linkedUid = isSys ? getNextSequentialId(users, { prefix: 'USR-', field: ['id'], pad: 3 }) : null;
 
     const conflictUser = findEmailConflictUser(users, normalizedEmails.loginEmails, linkedUid || '', empId);
@@ -399,10 +414,12 @@ export default function CreateEmployeeWizard({
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200">
               <div>
                 <div className="font-black text-slate-900">
-                  {isAr ? 'فئة الموظف / باقة المزايا' : 'Employee Category / Benefits Tier'}
+                  {isAr ? 'تصنيف الموظف (ياقة بيضاء EMP / ياقة زرقاء WOR)' : 'Collar Type (White Collar EMP / Blue Collar WOR)'}
                 </div>
                 <div className="text-[11px] font-medium text-slate-500">
-                  {isAr ? 'تُستخدم في الفلترة وحساب الإضافي واللوائح.' : 'Used for filtering and overtime/policy rules.'}
+                  {isAr
+                    ? 'يحدد بادئة الكود الوظيفي (EMP / WOR) ويُستخدم لاحقاً في حساب الإضافي واللوائح.'
+                    : 'Sets the Employee Code prefix (EMP / WOR) and drives overtime/policy rules.'}
                 </div>
               </div>
               <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-extrabold">
@@ -415,6 +432,7 @@ export default function CreateEmployeeWizard({
                       onClick={() =>
                         setForm((p) => ({
                           ...p,
+                          employeeCode: formatEmployeeCodeWithCollar(p.employeeCode || suggestedBaseCode, cat.value),
                           hrProfile: { ...p.hrProfile, employeeCategory: cat.value },
                         }))
                       }
@@ -458,15 +476,17 @@ export default function CreateEmployeeWizard({
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {isAr ? 'الكود الوظيفي (تلقائي)' : 'Employee Code (Auto)'}
+                  {isAr ? 'الكود الوظيفي (تلقائي — غير قابل للتعديل)' : 'Employee Code (Auto — Read-only)'}
                 </label>
-                <input
-                  type="text"
+                <div
                   dir="ltr"
-                  value={form.employeeCode}
-                  onChange={(e) => setForm({ ...form, employeeCode: e.target.value.toUpperCase() })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-slate-50 font-mono font-bold"
-                />
+                  className={`w-full px-3 py-2 border rounded-xl font-mono font-extrabold flex items-center justify-between ${activeCategoryMeta.codeClass}`}
+                >
+                  <span>{computedCode}</span>
+                  <span className="text-[10px] font-bold opacity-75">
+                    {isAr ? activeCategoryMeta.shortAr : activeCategoryMeta.shortEn}
+                  </span>
+                </div>
               </div>
 
               <div>

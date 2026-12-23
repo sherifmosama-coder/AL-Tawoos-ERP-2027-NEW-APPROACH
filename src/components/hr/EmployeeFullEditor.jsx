@@ -47,6 +47,8 @@ import {
 import { detectNonGoogleEmails, getDefaultPasswordProvisionEmail } from '../../schemas/personnelSchema';
 import {
   EMPLOYEE_CATEGORIES,
+  getEmployeeCategoryMeta,
+  formatEmployeeCodeWithCollar,
   HR_DOCUMENT_TYPES,
   HR_DOCUMENT_TYPES_MAP,
   HR_PAYMENT_METHODS,
@@ -348,7 +350,7 @@ export default function EmployeeFullEditor({
       const batch = writeBatch(db);
       const empPayload = {
         id: employee.id,
-        employeeCode: form.employeeCode.trim() || employee.id,
+        employeeCode: displayCode,
         nameAr: form.nameAr.trim(),
         nameEn: form.nameEn.trim() || form.nameAr.trim(),
         phone: form.phone.trim(),
@@ -445,8 +447,11 @@ export default function EmployeeFullEditor({
     return s === 'expired' || s === 'expiring_soon';
   }).length;
 
-  const categoryMeta =
-    EMPLOYEE_CATEGORIES.find((c) => c.value === form.hrProfile.employeeCategory) || EMPLOYEE_CATEGORIES[0];
+  const categoryMeta = getEmployeeCategoryMeta(form.hrProfile.employeeCategory);
+  const displayCode = formatEmployeeCodeWithCollar(
+    form.employeeCode || employee?.id,
+    form.hrProfile.employeeCategory
+  );
 
   return (
     <div className="w-full p-4 sm:p-6 max-w-7xl mx-auto space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
@@ -466,9 +471,11 @@ export default function EmployeeFullEditor({
               <h2 className="text-base font-black text-slate-900 truncate">
                 {isAr ? form.nameAr || form.nameEn : form.nameEn || form.nameAr}
               </h2>
-              <span className="font-mono text-[11px] font-bold text-slate-400">{form.employeeCode}</span>
-              <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${categoryMeta.badgeClass}`}>
-                {isAr ? categoryMeta.labelAr : categoryMeta.labelEn}
+              <span
+                dir="ltr"
+                className={`px-2 py-0.5 rounded-md border font-mono text-[11px] font-extrabold ${categoryMeta.codeClass}`}
+              >
+                {displayCode}
               </span>
               <span
                 className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
@@ -532,16 +539,16 @@ export default function EmployeeFullEditor({
           {/* TAB 1: BASIC & EMPLOYMENT */}
           {activeTab === 'basic' && (
             <div className="space-y-4">
-              {/* Benefits Tier / Category Toggle */}
+              {/* Collar Type Toggle (EMP / WOR prefix) */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200">
                 <div>
                   <div className="font-black text-slate-900">
-                    {isAr ? 'فئة الموظف / باقة المزايا (تؤثر على قواعد الإضافي والفلترة)' : 'Employee Category / Benefits Tier'}
+                    {isAr ? 'تصنيف الموظف (ياقة بيضاء EMP / ياقة زرقاء WOR)' : 'Collar Type (White Collar EMP / Blue Collar WOR)'}
                   </div>
                   <div className="text-[11px] font-medium text-slate-500">
                     {isAr
-                      ? 'تُستخدم لاحقاً في حساب العمل الإضافي واللوائح الداخلية.'
-                      : 'Used for filtering and differentiating overtime/policy rules.'}
+                      ? 'يغيّر بادئة الكود الوظيفي (EMP / WOR) ويُستخدم لاحقاً في حساب العمل الإضافي واللوائح.'
+                      : 'Updates the Employee Code prefix (EMP / WOR) and drives overtime/policy rules.'}
                   </div>
                 </div>
                 <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-extrabold">
@@ -552,7 +559,13 @@ export default function EmployeeFullEditor({
                         key={cat.value}
                         type="button"
                         disabled={!canEdit}
-                        onClick={() => updateHr({ employeeCategory: cat.value })}
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            employeeCode: formatEmployeeCodeWithCollar(prev.employeeCode || employee?.id, cat.value),
+                            hrProfile: { ...prev.hrProfile, employeeCategory: cat.value },
+                          }))
+                        }
                         className={`px-3.5 py-1.5 rounded-lg transition cursor-pointer ${
                           active ? 'bg-brand-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100'
                         }`}
@@ -566,15 +579,18 @@ export default function EmployeeFullEditor({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الكود الوظيفي' : 'Employee Code'}</label>
-                  <input
-                    type="text"
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isAr ? 'الكود الوظيفي (غير قابل للتعديل)' : 'Employee Code (Read-only)'}
+                  </label>
+                  <div
                     dir="ltr"
-                    disabled={!canEdit}
-                    value={form.employeeCode}
-                    onChange={(e) => setForm({ ...form, employeeCode: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold bg-slate-50"
-                  />
+                    className={`w-full px-3 py-2 border rounded-xl font-mono font-extrabold flex items-center justify-between ${categoryMeta.codeClass}`}
+                  >
+                    <span>{displayCode}</span>
+                    <span className="text-[10px] font-bold opacity-75">
+                      {isAr ? categoryMeta.shortAr : categoryMeta.shortEn}
+                    </span>
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (عربي) *' : 'Arabic Name *'}</label>

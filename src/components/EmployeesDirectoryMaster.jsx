@@ -54,7 +54,8 @@ import { formatTenure } from './hr/EmployeeProfileView.jsx';
 import CreateEmployeeWizard from './hr/CreateEmployeeWizard.jsx';
 import OnboardingFormPrintSlip from './hr/OnboardingFormPrintSlip.jsx';
 import {
-  EMPLOYEE_CATEGORIES,
+  getEmployeeCategoryMeta,
+  formatEmployeeCodeWithCollar,
   normalizeHrProfile,
   evaluateAllEmployeesExpiringDocuments,
   getEmployeeManagerIds,
@@ -828,9 +829,9 @@ export default function EmployeesDirectoryMaster({
               onChange={(e) => setCategoryFilter(e.target.value)}
               className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
             >
-              <option value="all">{isAr ? 'كل الفئات (عمال + موظفين)' : 'All Tiers (Basic + Pro)'}</option>
-              <option value="basic">{isAr ? 'عمال — Basic' : 'Basic Benefits (Workers)'}</option>
-              <option value="pro">{isAr ? 'موظفين — Pro' : 'Pro Benefits (Staff)'}</option>
+              <option value="all">{isAr ? 'كل التصنيفات (EMP + WOR)' : 'All Collar Types (EMP + WOR)'}</option>
+              <option value="basic">{isAr ? 'ياقة زرقاء — عمال (WOR)' : 'Blue Collar (WOR)'}</option>
+              <option value="pro">{isAr ? 'ياقة بيضاء — موظفين (EMP)' : 'White Collar (EMP)'}</option>
             </select>
           </div>
         )}
@@ -887,14 +888,15 @@ export default function EmployeesDirectoryMaster({
                         {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="font-mono text-[10px] font-semibold text-slate-400">
-                          {emp.employeeCode || emp.id}
-                        </span>
                         {(() => {
-                          const cat = EMPLOYEE_CATEGORIES.find((c) => c.value === empHr.employeeCategory) || EMPLOYEE_CATEGORIES[0];
+                          const cat = getEmployeeCategoryMeta(empHr.employeeCategory);
+                          const displayCode = formatEmployeeCodeWithCollar(emp.employeeCode || emp.id, empHr.employeeCategory);
                           return (
-                            <span className={`px-1.5 py-0.2 rounded-full border text-[9px] font-extrabold ${cat.badgeClass}`}>
-                              {isAr ? cat.shortAr : cat.shortEn}
+                            <span
+                              dir="ltr"
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded-md border font-mono text-[10px] font-extrabold ${cat.codeClass}`}
+                            >
+                              {displayCode}
                             </span>
                           );
                         })()}
