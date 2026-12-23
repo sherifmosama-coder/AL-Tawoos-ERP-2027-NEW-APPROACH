@@ -183,6 +183,15 @@ import {
 import { systemSoftDeleteDocument } from "./shared/softDeleteEngine.js";
 import { systemGetFirebaseQuota } from "./system/quotaMonitoringEngine.js";
 import { systemExecuteFactoryReset } from "./system/factoryResetEngine.js";
+import {
+  systemRestoreSaveConfig,
+  systemRestoreCreatePoint,
+  systemRestoreTogglePin,
+  systemRestoreDeletePoint,
+  systemRestorePruneExpired,
+  systemRestoreExecute,
+  systemRestoreImportCollectionBatch,
+} from "./system/systemRestoreCallable.js";
 
 initializeApp();
 const db = getFirestore();
@@ -314,6 +323,13 @@ export {
   systemSoftDeleteDocument,
   systemGetFirebaseQuota,
   systemExecuteFactoryReset,
+  systemRestoreSaveConfig,
+  systemRestoreCreatePoint,
+  systemRestoreTogglePin,
+  systemRestoreDeletePoint,
+  systemRestorePruneExpired,
+  systemRestoreExecute,
+  systemRestoreImportCollectionBatch,
 };
 
 // Note: Firestore Eventarc triggers (onDocumentCreated / onDocumentWritten) require co-located

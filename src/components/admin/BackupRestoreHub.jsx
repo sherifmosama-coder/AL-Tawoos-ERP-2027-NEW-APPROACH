@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { db } from '../../firebase';
+import { db, functions } from '../../firebase';
+import { httpsCallable } from 'firebase/functions';
 import {
   collection,
-  doc,
   getDocs,
-  writeBatch,
 } from 'firebase/firestore';
 import {
   Archive,
@@ -168,25 +167,24 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
     setRestoreProgressText(isAr ? 'جاري بدء معالجة حزم الاستعادة...' : 'Initializing batch chunks...');
 
     try {
+      const importBatchFn = httpsCallable(functions, 'systemRestoreImportCollectionBatch');
+      const actorPayload = currentUser
+        ? { id: currentUser.id || currentUser.uid, name: currentUser.name, nameAr: currentUser.nameAr }
+        : null;
+
       // Strategy 1: Clean Slate (Purge ONLY the selected collections prior to writing)
       if (restoreStrategy === 'clean_slate') {
         setRestoreProgressText(isAr ? 'جاري تفريغ الجداول المحددة لضمان مطابقة 100%...' : 'Purging selected collections...');
         for (const collName of targetCollections) {
-          const snap = await getDocs(collection(db, collName));
-          if (!snap.empty) {
-            const docsToPurge = snap.docs;
-            const CHUNK_SIZE = 400;
-            for (let i = 0; i < docsToPurge.length; i += CHUNK_SIZE) {
-              const chunk = docsToPurge.slice(i, i + CHUNK_SIZE);
-              const purgeBatch = writeBatch(db);
-              chunk.forEach((d) => purgeBatch.delete(d.ref));
-              await purgeBatch.commit();
-            }
-          }
+          await importBatchFn({
+            collectionName: collName,
+            mode: 'purge',
+            currentUser: actorPayload,
+          });
         }
       }
 
-      // Restore Documents with Hydration in Chunks of 400
+      // Restore Documents via Cloud Function in Chunks of 300 (safe under 10MB callable limit)
       let totalCommitted = 0;
       for (const collName of targetCollections) {
         const rawDocsList = collectionsMap[collName] || [];
@@ -198,26 +196,17 @@ export default function BackupRestoreHub({ isAr = true, currentUser = {} }) {
             : `Restoring (${collName}) - (${rawDocsList.length} docs)...`
         );
 
-        const CHUNK_SIZE = 400;
+        const CHUNK_SIZE = 300;
         for (let i = 0; i < rawDocsList.length; i += CHUNK_SIZE) {
           const chunk = rawDocsList.slice(i, i + CHUNK_SIZE);
-          const restoreBatch = writeBatch(db);
-
-          chunk.forEach((item) => {
-            const docId = item._docId;
-            if (!docId) return;
-
-            const docData = { ...item };
-            delete docData._docId;
-
-            const hydratedData = hydrateFromBackup(docData);
-            const targetRef = doc(db, collName, docId);
-
-            restoreBatch.set(targetRef, hydratedData, { merge: restoreStrategy === 'merge_upsert' });
+          const res = await importBatchFn({
+            collectionName: collName,
+            mode: 'write',
+            docs: chunk,
+            merge: restoreStrategy === 'merge_upsert',
+            currentUser: actorPayload,
           });
-
-          await restoreBatch.commit();
-          totalCommitted += chunk.length;
+          totalCommitted += Number(res.data?.written ?? chunk.length);
         }
       }
 

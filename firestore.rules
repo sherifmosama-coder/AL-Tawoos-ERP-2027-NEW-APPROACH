@@ -257,15 +257,6 @@ service cloud.firestore {
     // Domain Validators (Called on BOTH create and update)
     // ===============================================================
 
-    function isValidSystemRestoreDoc(data) {
-      return data is map &&
-        data.keys().size() <= 100 &&
-        isValidOptionalStringOrNull(data, 'id', 1, 200) &&
-        isValidOptionalStringOrNull(data, 'encoding', 0, 50) &&
-        isValidOptionalStringOrNull(data, 'encoded', 0, 1000000) &&
-        isValidOptionalStringOrNull(data, 'payload', 0, 1000000);
-    }
-
     function isValidUserAdminWrite(data) {
       return data is map &&
         data.keys().size() <= 80 &&
@@ -695,23 +686,23 @@ service cloud.firestore {
     // ===============================================================
 
     match /system_restore_points/{docId} {
-      allow read, delete: if isGeneralAdmin();
-      allow create, update: if isGeneralAdmin() && isValidSystemRestoreDoc(request.resource.data);
+      allow read: if isGeneralAdmin();
+      allow create, update, delete: if false;
     }
 
     match /system_restore_blobs/{docId} {
-      allow read, delete: if isGeneralAdmin();
-      allow create, update: if isGeneralAdmin() && isValidSystemRestoreDoc(request.resource.data);
+      allow read: if isGeneralAdmin();
+      allow create, update, delete: if false;
     }
 
     match /system_restore_config/{docId} {
-      allow read, delete: if isGeneralAdmin();
-      allow create, update: if isGeneralAdmin() && isValidSystemRestoreDoc(request.resource.data);
+      allow read: if isGeneralAdmin();
+      allow create, update, delete: if false;
     }
 
     match /system_restore_logs/{docId} {
-      allow read, delete: if isGeneralAdmin();
-      allow create, update: if isGeneralAdmin() && isValidSystemRestoreDoc(request.resource.data);
+      allow read: if isGeneralAdmin();
+      allow create, update, delete: if false;
     }
 
     // ===============================================================
