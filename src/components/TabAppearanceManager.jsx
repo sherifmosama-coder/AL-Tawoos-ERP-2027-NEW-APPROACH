@@ -125,6 +125,26 @@ export default function TabAppearanceManager({
     });
   }, [tabConfigs, moduleOrder, searchQuery, selectedModuleFilter]);
 
+  // Group filtered tabs by module in global moduleOrder
+  const groupedModules = useMemo(() => {
+    const groups = new Map();
+    tabList.forEach((tab) => {
+      const mKey = tab.moduleKey || 'other';
+      if (!groups.has(mKey)) {
+        groups.set(mKey, {
+          moduleKey: mKey,
+          labelAr: tab.categoryAr || mKey,
+          labelEn: tab.categoryEn || mKey,
+          tabs: [],
+        });
+      }
+      groups.get(mKey).tabs.push(tab);
+    });
+    return Array.from(groups.values()).sort(
+      (a, b) => getModuleRank(a.moduleKey, moduleOrder) - getModuleRank(b.moduleKey, moduleOrder)
+    );
+  }, [tabList, moduleOrder]);
+
   const handleUpdateTab = (tabId, field, value) => {
     const updated = {
       ...tabConfigs[tabId],
@@ -292,9 +312,26 @@ export default function TabAppearanceManager({
         )}
       </div>
 
-      {/* Tabs Configuration Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {tabList.map((tab) => {
+      {/* Tabs Configuration Grouped by Module */}
+      <div className="space-y-6">
+        {groupedModules.map((group) => (
+          <section key={group.moduleKey} className="space-y-3">
+            <div className="flex items-center justify-between gap-2 px-1 border-b border-slate-300/70 pb-2">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-black text-slate-900">
+                  {isAr ? group.labelAr : group.labelEn}
+                </h3>
+                <span className="px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 text-[10px] font-extrabold font-mono">
+                  {group.tabs.length}
+                </span>
+              </div>
+              <span className="text-[10px] font-mono font-semibold text-slate-400">
+                {group.moduleKey}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {group.tabs.map((tab) => {
           const Icon = getIconComponent(tab.iconName);
           const color = tab.color || '#059669';
           const { r, g, b } = hexToRgb(color);
@@ -304,7 +341,7 @@ export default function TabAppearanceManager({
           const tabIndexInModule = siblings.findIndex((t) => t.id === tab.id);
           const isFirstInModule = tabIndexInModule <= 0;
           const isLastInModule = tabIndexInModule === -1 || tabIndexInModule >= siblings.length - 1;
-          const currentOrderDisplay = tab.order || (tabIndexInModule >= 0 ? tabIndexInModule + 1 : 1);
+          const currentOrderDisplay = tabIndexInModule >= 0 ? tabIndexInModule + 1 : 1;
 
           return (
             <div
@@ -608,6 +645,9 @@ export default function TabAppearanceManager({
             </div>
           );
         })}
+            </div>
+          </section>
+        ))}
       </div>
 
       {/* Modern Icon Picker Modal */}
