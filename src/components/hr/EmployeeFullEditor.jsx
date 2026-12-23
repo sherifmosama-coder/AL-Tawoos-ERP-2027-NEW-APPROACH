@@ -163,6 +163,7 @@ export default function EmployeeFullEditor({
   const [showPwd, setShowPwd] = useState(false);
   const [uploadingDocId, setUploadingDocId] = useState('');
   const [newDocType, setNewDocType] = useState('national_id');
+  const [customDocLabel, setCustomDocLabel] = useState('');
   const [promoDraft, setPromoDraft] = useState({
     date: getTodayIsoDate(),
     fromTitle: '',
@@ -259,11 +260,20 @@ export default function EmployeeFullEditor({
 
   const handleAddDoc = () => {
     const meta = HR_DOCUMENT_TYPES_MAP[newDocType] || HR_DOCUMENT_TYPES_MAP.other;
+    const isCustom = meta.id === 'other';
+    const trimmedCustom = customDocLabel.trim();
+    if (isCustom && !trimmedCustom) {
+      showAlert({
+        variant: 'warning',
+        message: isAr ? 'يرجى كتابة اسم المستند المخصص.' : 'Please enter a custom label for the document.',
+      });
+      return;
+    }
     const nextDoc = {
       id: `DOC-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       type: meta.id,
-      labelAr: meta.labelAr,
-      labelEn: meta.labelEn,
+      labelAr: isCustom ? trimmedCustom : meta.labelAr,
+      labelEn: isCustom ? trimmedCustom : meta.labelEn,
       docNumber: '',
       issueDate: '',
       expiryDate: '',
@@ -275,6 +285,7 @@ export default function EmployeeFullEditor({
       notes: '',
     };
     updateHr({ documents: [...(form.hrProfile.documents || []), nextDoc] });
+    if (isCustom) setCustomDocLabel('');
   };
 
   const handleUploadDoc = async (docId, file) => {
@@ -1001,12 +1012,25 @@ export default function EmployeeFullEditor({
                     {isAr ? 'المستندات والتجديد الدوري' : 'Documents & Periodic Renewals'}
                   </h4>
                   {canManageDocs && (
-                    <div className="flex items-center gap-2">
-                      <select value={newDocType} onChange={(e) => setNewDocType(e.target.value)} className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold cursor-pointer">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={newDocType}
+                        onChange={(e) => setNewDocType(e.target.value)}
+                        className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold cursor-pointer"
+                      >
                         {HR_DOCUMENT_TYPES.map((t) => (
                           <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
                         ))}
                       </select>
+                      {newDocType === 'other' && (
+                        <input
+                          type="text"
+                          value={customDocLabel}
+                          onChange={(e) => setCustomDocLabel(e.target.value)}
+                          placeholder={isAr ? 'اكتب اسم المستند...' : 'Custom document name...'}
+                          className="px-2.5 py-1.5 bg-white border border-brand-300 rounded-lg font-semibold w-48 focus:outline-none focus:ring-1 focus:ring-brand-400"
+                        />
+                      )}
                       <button type="button" onClick={handleAddDoc} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-bold cursor-pointer">
                         <Plus className="w-3.5 h-3.5" />
                         <span>{isAr ? 'إضافة' : 'Add'}</span>
@@ -1023,7 +1047,30 @@ export default function EmployeeFullEditor({
                       <div key={d.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-extrabold text-slate-900">{isAr ? d.labelAr : d.labelEn}</span>
+                            {d.type === 'other' && canManageDocs ? (
+                              <input
+                                type="text"
+                                value={isAr ? d.labelAr : d.labelEn}
+                                onChange={(e) =>
+                                  updateHr({
+                                    documents: docs.map((x) =>
+                                      x.id === d.id
+                                        ? { ...x, labelAr: e.target.value, labelEn: e.target.value }
+                                        : x
+                                    ),
+                                  })
+                                }
+                                placeholder={isAr ? 'اسم المستند' : 'Document label'}
+                                className="px-2 py-0.5 bg-white border border-slate-300 rounded-md font-extrabold text-slate-900"
+                              />
+                            ) : (
+                              <span className="font-extrabold text-slate-900">{isAr ? d.labelAr : d.labelEn}</span>
+                            )}
+                            {d.type === 'work_contract' && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[9.5px] font-bold">
+                                {isAr ? 'مرفق داخلي' : 'HR Attached'}
+                              </span>
+                            )}
                             <DocStatusBadge docItem={d} isAr={isAr} />
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -1061,11 +1108,26 @@ export default function EmployeeFullEditor({
                             )}
                           </div>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px]">
-                          <input type="text" dir="ltr" disabled={!canManageDocs} placeholder={isAr ? 'رقم المستند' : 'Doc #'} value={d.docNumber || ''} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, docNumber: e.target.value } : x)) })} className="px-2 py-1 bg-white border border-slate-300 rounded-lg font-mono" />
-                          <input type="date" dir="ltr" disabled={!canManageDocs} value={d.issueDate || ''} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, issueDate: e.target.value } : x)) })} className="px-2 py-1 bg-white border border-slate-300 rounded-lg font-mono" />
-                          <input type="date" dir="ltr" disabled={!canManageDocs} value={d.expiryDate || ''} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, expiryDate: e.target.value } : x)) })} className="px-2 py-1 bg-white border border-slate-300 rounded-lg font-mono" />
-                          <label className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px] items-end">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                              {isAr ? 'رقم المستند' : 'Doc #'}
+                            </label>
+                            <input type="text" dir="ltr" disabled={!canManageDocs} placeholder={isAr ? 'رقم المستند' : 'Doc #'} value={d.docNumber || ''} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, docNumber: e.target.value } : x)) })} className="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg font-mono" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                              {isAr ? 'تاريخ الإصدار' : 'Issue Date'}
+                            </label>
+                            <input type="date" dir="ltr" disabled={!canManageDocs} value={d.issueDate || ''} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, issueDate: e.target.value } : x)) })} className="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg font-mono" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                              {isAr ? 'تاريخ الانتهاء' : 'Expiry Date'}
+                            </label>
+                            <input type="date" dir="ltr" disabled={!canManageDocs} value={d.expiryDate || ''} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, expiryDate: e.target.value } : x)) })} className="w-full px-2 py-1 bg-white border border-slate-300 rounded-lg font-mono" />
+                          </div>
+                          <label className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer pb-1">
                             <input type="checkbox" disabled={!canManageDocs} checked={d.requiresRenewal !== false} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, requiresRenewal: e.target.checked } : x)) })} />
                             {isAr ? 'يتجدد دورياً' : 'Renewable'}
                           </label>

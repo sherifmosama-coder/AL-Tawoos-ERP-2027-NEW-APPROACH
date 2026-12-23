@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Printer, X, Globe } from 'lucide-react';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../../utils/brandLogos';
-import { HR_DOCUMENT_TYPES } from '../../utils/hrHelpers';
+import { HR_DOCUMENT_TYPES, formatEmployeeCodeWithCollar, getEmployeeCategoryMeta } from '../../utils/hrHelpers';
 
 function FillField({ label, value = '', wide = false, mono = false }) {
   return (
@@ -48,7 +48,11 @@ export default function OnboardingFormPrintSlip({
     window.print();
   };
 
-  const docRows = HR_DOCUMENT_TYPES.filter((d) => d.id !== 'other');
+  const docRows = HR_DOCUMENT_TYPES.filter((d) => d.requiredFromEmployee === true);
+  const categoryMeta = getEmployeeCategoryMeta(hr.employeeCategory || employee?.employeeCategory);
+  const displayCode = employee?.employeeCode
+    ? formatEmployeeCodeWithCollar(employee.employeeCode, hr.employeeCategory || employee?.employeeCategory)
+    : `${categoryMeta.prefix}-____`;
 
   const sheetContent = (
     <div
@@ -73,9 +77,12 @@ export default function OnboardingFormPrintSlip({
             <div className="text-[10.5px] font-bold text-slate-600">{companyName}</div>
           </div>
         </div>
-        <div className="text-end text-[10px] font-mono text-slate-600 space-y-0.5">
+        <div className="text-end text-[10px] font-mono text-slate-600 space-y-0.5 shrink-0">
           <div>{isAr ? 'التاريخ:' : 'Date:'} ____ / ____ / 20__</div>
-          <div>{isAr ? 'كود:' : 'Code:'} {employee?.employeeCode || 'EMP-____'}</div>
+          <div dir="ltr">{isAr ? 'كود:' : 'Code:'} {displayCode}</div>
+          <div className="font-sans font-bold text-[9.5px] text-slate-500">
+            {isAr ? categoryMeta.shortAr : categoryMeta.shortEn}
+          </div>
         </div>
       </div>
 
@@ -163,17 +170,26 @@ export default function OnboardingFormPrintSlip({
           {docRows.map((d) => (
             <div
               key={d.id}
-              className="flex items-center justify-between gap-2 px-2.5 py-1 border border-slate-300 rounded text-[10.5px]"
+              className="flex items-center justify-between gap-2 px-2.5 py-1.5 border border-slate-300 rounded text-[10.5px]"
             >
-              <span className="inline-flex items-center gap-2 font-semibold">
+              <span className="inline-flex items-center gap-2 font-semibold min-w-0">
                 <span className="w-3.5 h-3.5 border border-slate-500 rounded-xs inline-block shrink-0" />
-                {isAr ? d.labelAr : d.labelEn}
+                <span className="truncate">{isAr ? d.labelAr : d.labelEn}</span>
               </span>
-              <span className="text-[9.5px] font-mono text-slate-500">
-                {isAr ? 'انتهاء: __/__/__' : 'Exp: __/__/__'}
-              </span>
+              {d.defaultRequiresRenewal ? (
+                <span className="text-[9.5px] font-mono text-slate-500 shrink-0" dir="ltr">
+                  {isAr ? 'انتهاء: __/__/__' : 'Exp: __/__/__'}
+                </span>
+              ) : null}
             </div>
           ))}
+          <div className="col-span-2 flex items-center justify-between gap-2 px-2.5 py-1.5 border border-dashed border-slate-400 rounded text-[10.5px]">
+            <span className="inline-flex items-center gap-2 font-semibold text-slate-700 w-full">
+              <span className="w-3.5 h-3.5 border border-slate-500 rounded-xs inline-block shrink-0" />
+              <span className="shrink-0">{isAr ? 'مستندات أخرى:' : 'Other Documents:'}</span>
+              <span className="flex-1 border-b border-dotted border-slate-400 h-3" />
+            </span>
+          </div>
         </div>
       </section>
 
@@ -216,7 +232,7 @@ export default function OnboardingFormPrintSlip({
       )}
 
       {/* Preview Modal */}
-      <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+      <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" dir={isAr ? 'rtl' : 'ltr'}>
         <div className="bg-slate-100 rounded-3xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
           <div className="px-5 py-3 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <h3 className="text-sm font-black text-slate-900">
