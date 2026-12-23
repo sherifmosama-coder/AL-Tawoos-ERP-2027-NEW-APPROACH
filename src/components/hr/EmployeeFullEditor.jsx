@@ -1114,7 +1114,7 @@ export default function EmployeeFullEditor({
                             ) : (
                               <span className="font-extrabold text-slate-900">{isAr ? d.labelAr : d.labelEn}</span>
                             )}
-                            {d.type === 'work_contract' && (
+                            {(d.type === 'work_contract' || d.type === 'insurance_form_1') && (
                               <span className="px-1.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[9.5px] font-bold">
                                 {isAr ? 'مرفق داخلي' : 'HR Attached'}
                               </span>
@@ -1242,13 +1242,20 @@ export default function EmployeeFullEditor({
                       ))}
                     </select>
                     {form.hrProfile.paymentMethod === 'bank_transfer' && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                        <input type="text" disabled={!canEditBank} placeholder={isAr ? 'اسم البنك' : 'Bank Name'} value={form.hrProfile.bankAccount?.bankName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), bankName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
-                        <input type="text" disabled={!canEditBank} placeholder={isAr ? 'الفرع' : 'Branch'} value={form.hrProfile.bankAccount?.branch || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), branch: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
-                        <input type="text" disabled={!canEditBank} placeholder={isAr ? 'اسم صاحب الحساب' : 'Account Holder'} value={form.hrProfile.bankAccount?.accountHolderName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountHolderName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
-                        <input type="text" dir="ltr" disabled={!canEditBank} placeholder={isAr ? 'رقم الحساب' : 'Account Number'} value={form.hrProfile.bankAccount?.accountNumber || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountNumber: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
-                        <input type="text" dir="ltr" disabled={!canEditBank} placeholder="IBAN" value={form.hrProfile.bankAccount?.iban || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), iban: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
-                        <input type="text" dir="ltr" disabled={!canEditBank} placeholder="Customer ID" value={form.hrProfile.bankAccount?.customerId || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), customerId: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                      <div className="space-y-2.5">
+                        <div className="text-[11px] font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                          {isAr
+                            ? 'تُستكمل بيانات الحساب فقط إذا كان للموظف حساب في بنك QNB (شريك صرف الرواتب).'
+                            : 'Bank details are only required if the employee has an account at QNB (payroll partner).'}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                          <input type="text" disabled={!canEditBank} placeholder={isAr ? 'اسم البنك (QNB)' : 'Bank Name (QNB)'} value={form.hrProfile.bankAccount?.bankName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), bankName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                          <input type="text" disabled={!canEditBank} placeholder={isAr ? 'الفرع (QNB)' : 'Branch (QNB)'} value={form.hrProfile.bankAccount?.branch || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), branch: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                          <input type="text" disabled={!canEditBank} placeholder={isAr ? 'اسم صاحب الحساب' : 'Account Holder'} value={form.hrProfile.bankAccount?.accountHolderName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountHolderName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                          <input type="text" dir="ltr" disabled={!canEditBank} placeholder={isAr ? 'رقم الحساب' : 'Account Number'} value={form.hrProfile.bankAccount?.accountNumber || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountNumber: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                          <input type="text" dir="ltr" disabled={!canEditBank} placeholder="IBAN" value={form.hrProfile.bankAccount?.iban || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), iban: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                          <input type="text" dir="ltr" disabled={!canEditBank} placeholder="Customer ID" value={form.hrProfile.bankAccount?.customerId || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), customerId: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                        </div>
                       </div>
                     )}
                   </div>

@@ -897,13 +897,20 @@ export default function CreateEmployeeWizard({
                 ))}
               </select>
               {form.hrProfile.paymentMethod === 'bank_transfer' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  <input type="text" placeholder={isAr ? 'اسم البنك' : 'Bank Name'} value={form.hrProfile.bankAccount?.bankName || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), bankName: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
-                  <input type="text" placeholder={isAr ? 'الفرع' : 'Branch'} value={form.hrProfile.bankAccount?.branch || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), branch: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
-                  <input type="text" placeholder={isAr ? 'اسم صاحب الحساب' : 'Account Holder'} value={form.hrProfile.bankAccount?.accountHolderName || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), accountHolderName: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
-                  <input type="text" dir="ltr" placeholder={isAr ? 'رقم الحساب' : 'Account Number'} value={form.hrProfile.bankAccount?.accountNumber || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), accountNumber: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
-                  <input type="text" dir="ltr" placeholder="IBAN" value={form.hrProfile.bankAccount?.iban || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), iban: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
-                  <input type="text" dir="ltr" placeholder="Customer ID" value={form.hrProfile.bankAccount?.customerId || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), customerId: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-bold text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                    {isAr
+                      ? 'تُستكمل بيانات الحساب فقط إذا كان للموظف حساب في بنك QNB (شريك صرف الرواتب).'
+                      : 'Bank details are only required if the employee has an account at QNB (payroll partner).'}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <input type="text" placeholder={isAr ? 'اسم البنك (QNB)' : 'Bank Name (QNB)'} value={form.hrProfile.bankAccount?.bankName || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), bankName: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                    <input type="text" placeholder={isAr ? 'الفرع (QNB)' : 'Branch (QNB)'} value={form.hrProfile.bankAccount?.branch || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), branch: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                    <input type="text" placeholder={isAr ? 'اسم صاحب الحساب' : 'Account Holder'} value={form.hrProfile.bankAccount?.accountHolderName || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), accountHolderName: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                    <input type="text" dir="ltr" placeholder={isAr ? 'رقم الحساب' : 'Account Number'} value={form.hrProfile.bankAccount?.accountNumber || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), accountNumber: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                    <input type="text" dir="ltr" placeholder="IBAN" value={form.hrProfile.bankAccount?.iban || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), iban: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                    <input type="text" dir="ltr" placeholder="Customer ID" value={form.hrProfile.bankAccount?.customerId || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), customerId: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                  </div>
                 </div>
               )}
               <p className="text-[11px] text-slate-500 font-medium">

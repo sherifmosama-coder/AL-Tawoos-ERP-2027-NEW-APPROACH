@@ -8,9 +8,12 @@ import {
   HR_GENDER_OPTIONS,
   HR_MARITAL_STATUS_OPTIONS,
   HR_MILITARY_STATUS_OPTIONS,
-  formatEmployeeCodeWithCollar,
-  getEmployeeCategoryMeta,
 } from '../../utils/hrHelpers';
+
+const ONBOARDING_CONTRACT_OPTIONS = [
+  { value: 'full_time', labelAr: 'دوام كامل', labelEn: 'Full Time' },
+  { value: 'part_time', labelAr: 'دوام جزئي', labelEn: 'Part Time' },
+];
 
 function ToggleGroupField({ label, options, selectedValue = '', isAr = true, wide = false }) {
   return (
@@ -76,10 +79,6 @@ export default function OnboardingFormPrintSlip({
   const attachedDocTypes = new Set(
     (Array.isArray(hr.documents) ? hr.documents : []).map((d) => d?.type).filter(Boolean)
   );
-  const categoryMeta = getEmployeeCategoryMeta(hr.employeeCategory || employee?.employeeCategory);
-  const displayCode = employee?.employeeCode
-    ? formatEmployeeCodeWithCollar(employee.employeeCode, hr.employeeCategory || employee?.employeeCategory)
-    : `${categoryMeta.prefix}-____`;
 
   const sheetContent = (
     <div
@@ -104,12 +103,9 @@ export default function OnboardingFormPrintSlip({
             <div className="text-[10.5px] font-bold text-slate-600">{companyName}</div>
           </div>
         </div>
-        <div className="text-end text-[10px] font-mono text-slate-600 space-y-0.5 shrink-0">
-          <div>{isAr ? 'التاريخ:' : 'Date:'} ____ / ____ / 20__</div>
-          <div dir="ltr">{isAr ? 'كود:' : 'Code:'} {displayCode}</div>
-          <div className="font-sans font-bold text-[9.5px] text-slate-500">
-            {isAr ? categoryMeta.shortAr : categoryMeta.shortEn}
-          </div>
+        <div className="text-end text-[10px] font-mono text-slate-600 shrink-0">
+          <span>{isAr ? 'التاريخ:' : 'Date:'} </span>
+          <span dir="ltr">____ / ____ / 20__</span>
         </div>
       </div>
 
@@ -168,9 +164,11 @@ export default function OnboardingFormPrintSlip({
       {/* Section 3: Payment & Bank Account */}
       <section className="space-y-1.5 break-inside-avoid">
         <h2 className="text-[11px] font-black text-slate-900 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded">
-          {isAr ? '3. طريقة صرف الراتب والبيانات البنكية' : '3. Salary Payment & Bank Account'}
+          {isAr
+            ? '3. طريقة صرف الراتب والبيانات البنكية (بنك QNB فقط)'
+            : '3. Salary Payment & Bank Account (QNB Only)'}
         </h2>
-        <div className="flex items-center gap-6 px-1 py-0.5 text-[10.5px] font-bold">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 px-1 py-0.5 text-[10.5px] font-bold">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3.5 h-3.5 border border-slate-500 rounded-xs inline-block text-center leading-3 text-[9px]">
               {hr.paymentMethod === 'cash' ? '✓' : ''}
@@ -181,15 +179,19 @@ export default function OnboardingFormPrintSlip({
             <span className="w-3.5 h-3.5 border border-slate-500 rounded-xs inline-block text-center leading-3 text-[9px]">
               {hr.paymentMethod === 'bank_transfer' ? '✓' : ''}
             </span>
-            {isAr ? 'تحويل بنكي' : 'Bank Transfer'}
+            {isAr ? 'تحويل بنكي (بنك QNB — شريك صرف الرواتب)' : 'Bank Transfer (QNB — Payroll Partner)'}
           </span>
         </div>
+        <div className="text-[9.5px] font-semibold text-slate-500 px-1">
+          {isAr
+            ? 'تُستكمل البيانات التالية فقط في حال امتلاك حساب في بنك QNB.'
+            : 'Complete the fields below only if you hold a QNB bank account.'}
+        </div>
         <div className="grid grid-cols-3 gap-2">
-          <FillField label={isAr ? 'اسم البنك' : 'Bank Name'} value={bank.bankName} />
-          <FillField label={isAr ? 'الفرع' : 'Branch'} value={bank.branch} />
+          <FillField label={isAr ? 'الفرع (QNB)' : 'Branch (QNB)'} value={bank.branch} />
           <FillField label={isAr ? 'اسم صاحب الحساب' : 'Account Holder'} value={bank.accountHolderName} />
           <FillField label={isAr ? 'رقم الحساب' : 'Account Number'} value={bank.accountNumber} mono />
-          <FillField label={isAr ? 'IBAN' : 'IBAN'} value={bank.iban} mono />
+          <FillField label={isAr ? 'IBAN' : 'IBAN'} value={bank.iban} mono wide />
           <FillField label={isAr ? 'Customer ID' : 'Customer ID'} value={bank.customerId} mono />
         </div>
       </section>
@@ -199,11 +201,16 @@ export default function OnboardingFormPrintSlip({
         <h2 className="text-[11px] font-black text-slate-900 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded">
           {isAr ? '4. بيانات التعيين (تُستكمل بمعرفة الموارد البشرية)' : '4. Employment Details (HR Use)'}
         </h2>
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <FillField label={isAr ? 'القسم / الإدارة *' : 'Department *'} value={employee?.departmentNameAr} />
           <FillField label={isAr ? 'المسمى الوظيفي' : 'Job Title'} value={hr.jobTitle || employee?.jobTitle} />
           <FillField label={isAr ? 'تاريخ الالتحاق *' : 'Join Date *'} value={hr.joinDate || hr.hireDate} mono />
-          <FillField label={isAr ? 'نوع التعاقد / الوردية' : 'Contract / Shift'} value={hr.shiftType} />
+          <ToggleGroupField
+            label={isAr ? 'نوع الدوام' : 'Employment Type'}
+            options={ONBOARDING_CONTRACT_OPTIONS}
+            selectedValue={hr.contractType}
+            isAr={isAr}
+          />
         </div>
       </section>
 

@@ -60,6 +60,22 @@ export const HR_DOCUMENT_TYPES = [
     requiredFromEmployee: true,
   },
   {
+    id: 'insurance_form_6',
+    labelAr: 'استمارة 6 تأمينات',
+    labelEn: 'Insurance Form 6',
+    defaultRequiresRenewal: false,
+    defaultAlertDays: 30,
+    requiredFromEmployee: true,
+  },
+  {
+    id: 'insurance_form_1',
+    labelAr: 'استمارة 1 تأمينات (مرفق داخلي)',
+    labelEn: 'Insurance Form 1 (HR Attached)',
+    defaultRequiresRenewal: false,
+    defaultAlertDays: 30,
+    requiredFromEmployee: false,
+  },
+  {
     id: 'work_contract',
     labelAr: 'عقد العمل (مرفق داخلي)',
     labelEn: 'Employment Contract (HR Attached)',
