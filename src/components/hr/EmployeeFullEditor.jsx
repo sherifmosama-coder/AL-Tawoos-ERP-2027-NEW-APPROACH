@@ -52,6 +52,9 @@ import {
   HR_DOCUMENT_TYPES,
   HR_DOCUMENT_TYPES_MAP,
   HR_PAYMENT_METHODS,
+  HR_GENDER_OPTIONS,
+  HR_MARITAL_STATUS_OPTIONS,
+  HR_MILITARY_STATUS_OPTIONS,
   normalizeHrProfile,
   getEmployeeManagerIds,
   deriveEmploymentStatus,
@@ -956,21 +959,66 @@ export default function EmployeeFullEditor({
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">{isAr ? 'النوع' : 'Gender'}</label>
-                  <select disabled={!canEdit} value={form.hrProfile.gender || ''} onChange={(e) => updateHr({ gender: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer">
-                    <option value="">{isAr ? '— غير محدد —' : '— Select —'}</option>
-                    <option value="male">{isAr ? 'ذكر' : 'Male'}</option>
-                    <option value="female">{isAr ? 'أنثى' : 'Female'}</option>
-                  </select>
+                  <div className="inline-flex w-full rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold gap-1">
+                    {HR_GENDER_OPTIONS.map((opt) => {
+                      const active = form.hrProfile.gender === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={!canEdit}
+                          onClick={() => updateHr({ gender: active ? '' : opt.value })}
+                          className={`flex-1 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-60 ${
+                            active ? 'bg-brand-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          {isAr ? opt.labelAr : opt.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الحالة الاجتماعية' : 'Marital Status'}</label>
-                  <select disabled={!canEdit} value={form.hrProfile.maritalStatus || ''} onChange={(e) => updateHr({ maritalStatus: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer">
-                    <option value="">{isAr ? '— غير محدد —' : '— Select —'}</option>
-                    <option value="single">{isAr ? 'أعزب' : 'Single'}</option>
-                    <option value="married">{isAr ? 'متزوج' : 'Married'}</option>
-                    <option value="divorced">{isAr ? 'مطلق' : 'Divorced'}</option>
-                    <option value="widowed">{isAr ? 'أرمل' : 'Widowed'}</option>
-                  </select>
+                  <div className="inline-flex flex-wrap w-full rounded-xl border border-slate-200 bg-slate-50 p-1 text-[11px] font-bold gap-1">
+                    {HR_MARITAL_STATUS_OPTIONS.map((opt) => {
+                      const active = form.hrProfile.maritalStatus === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={!canEdit}
+                          onClick={() => updateHr({ maritalStatus: active ? '' : opt.value })}
+                          className={`flex-1 px-2 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                            active ? 'bg-brand-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          {isAr ? opt.labelAr : opt.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الموقف التجنيدي' : 'Military Status'}</label>
+                  <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold gap-1">
+                    {HR_MILITARY_STATUS_OPTIONS.map((opt) => {
+                      const active = form.hrProfile.militaryStatus === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={!canEdit}
+                          onClick={() => updateHr({ militaryStatus: active ? '' : opt.value })}
+                          className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap disabled:opacity-60 ${
+                            active ? 'bg-brand-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          {isAr ? opt.labelAr : opt.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">{isAr ? 'هاتف إضافي' : 'Secondary Phone'}</label>

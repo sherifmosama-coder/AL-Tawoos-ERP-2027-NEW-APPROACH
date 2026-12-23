@@ -35,6 +35,9 @@ import {
   normalizeHrProfile,
   EMPLOYEE_CATEGORIES,
   HR_PAYMENT_METHODS,
+  HR_GENDER_OPTIONS,
+  HR_MARITAL_STATUS_OPTIONS,
+  HR_MILITARY_STATUS_OPTIONS,
   getEmployeeCategoryMeta,
   formatEmployeeCodeWithCollar,
 } from '../../utils/hrHelpers';
@@ -810,17 +813,70 @@ export default function CreateEmployeeWizard({
                 {isAr ? 'البيانات الشخصية وبيانات الطوارئ (اختياري)' : 'Personal & Emergency Details (optional)'}
               </h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <input type="date" dir="ltr" value={form.hrProfile.dateOfBirth || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, dateOfBirth: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
-                <select value={form.hrProfile.gender || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, gender: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer">
-                  <option value="">{isAr ? 'النوع (اختياري)' : 'Gender (optional)'}</option>
-                  <option value="male">{isAr ? 'ذكر' : 'Male'}</option>
-                  <option value="female">{isAr ? 'أنثى' : 'Female'}</option>
-                </select>
-                <select value={form.hrProfile.maritalStatus || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, maritalStatus: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer">
-                  <option value="">{isAr ? 'الحالة الاجتماعية (اختياري)' : 'Marital Status (optional)'}</option>
-                  <option value="single">{isAr ? 'أعزب' : 'Single'}</option>
-                  <option value="married">{isAr ? 'متزوج' : 'Married'}</option>
-                </select>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ الميلاد' : 'Date of Birth'}</label>
+                  <input type="date" dir="ltr" value={form.hrProfile.dateOfBirth || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, dateOfBirth: e.target.value } }))} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'النوع' : 'Gender'}</label>
+                  <div className="inline-flex w-full rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold gap-1">
+                    {HR_GENDER_OPTIONS.map((opt) => {
+                      const active = form.hrProfile.gender === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, gender: active ? '' : opt.value } }))}
+                          className={`flex-1 py-1.5 rounded-lg transition cursor-pointer ${
+                            active ? 'bg-brand-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          {isAr ? opt.labelAr : opt.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الحالة الاجتماعية' : 'Marital Status'}</label>
+                  <div className="inline-flex flex-wrap w-full rounded-xl border border-slate-200 bg-slate-50 p-1 text-[11px] font-bold gap-1">
+                    {HR_MARITAL_STATUS_OPTIONS.map((opt) => {
+                      const active = form.hrProfile.maritalStatus === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, maritalStatus: active ? '' : opt.value } }))}
+                          className={`flex-1 px-2 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                            active ? 'bg-brand-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          {isAr ? opt.labelAr : opt.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الموقف التجنيدي' : 'Military Status'}</label>
+                  <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold gap-1">
+                    {HR_MILITARY_STATUS_OPTIONS.map((opt) => {
+                      const active = form.hrProfile.militaryStatus === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, militaryStatus: active ? '' : opt.value } }))}
+                          className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap ${
+                            active ? 'bg-brand-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-white'
+                          }`}
+                        >
+                          {isAr ? opt.labelAr : opt.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <input type="text" placeholder={isAr ? 'هاتف إضافي' : 'Secondary Phone'} dir="ltr" value={form.hrProfile.secondaryPhone || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, secondaryPhone: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
                 <input type="text" placeholder={isAr ? 'المدينة / المنطقة' : 'City / Area'} value={form.hrProfile.cityArea || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, cityArea: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
                 <input type="text" placeholder={isAr ? 'المؤهل الدراسي' : 'Education'} value={form.hrProfile.education || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, education: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />

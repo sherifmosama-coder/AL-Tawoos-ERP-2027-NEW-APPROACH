@@ -3,7 +3,32 @@ import { createPortal } from 'react-dom';
 import { Printer, X, Globe } from 'lucide-react';
 import { useCompanyProfile } from '../../hooks/useCompanyProfile';
 import { getCompanyLogoSrc, getCompanyLogoFallbackSrc } from '../../utils/brandLogos';
-import { HR_DOCUMENT_TYPES, formatEmployeeCodeWithCollar, getEmployeeCategoryMeta } from '../../utils/hrHelpers';
+import {
+  HR_DOCUMENT_TYPES,
+  HR_GENDER_OPTIONS,
+  HR_MARITAL_STATUS_OPTIONS,
+  HR_MILITARY_STATUS_OPTIONS,
+  formatEmployeeCodeWithCollar,
+  getEmployeeCategoryMeta,
+} from '../../utils/hrHelpers';
+
+function ToggleGroupField({ label, options, selectedValue = '', isAr = true, wide = false }) {
+  return (
+    <div className={wide ? 'col-span-2' : ''}>
+      <div className="text-[9.5px] font-bold text-slate-600 mb-0.5">{label}</div>
+      <div className="min-h-[24px] px-2 py-1 border border-slate-300 rounded bg-white flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-semibold text-slate-800">
+        {options.map((opt) => (
+          <span key={opt.value} className="inline-flex items-center gap-1 whitespace-nowrap">
+            <span className="w-3 h-3 border border-slate-500 rounded-xs inline-flex items-center justify-center text-[8px] font-black leading-none shrink-0">
+              {selectedValue === opt.value ? '✓' : ''}
+            </span>
+            <span>{isAr ? opt.labelAr : opt.labelEn}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function FillField({ label, value = '', wide = false, mono = false }) {
   return (
@@ -48,7 +73,9 @@ export default function OnboardingFormPrintSlip({
     window.print();
   };
 
-  const docRows = HR_DOCUMENT_TYPES.filter((d) => d.requiredFromEmployee === true);
+  const attachedDocTypes = new Set(
+    (Array.isArray(hr.documents) ? hr.documents : []).map((d) => d?.type).filter(Boolean)
+  );
   const categoryMeta = getEmployeeCategoryMeta(hr.employeeCategory || employee?.employeeCategory);
   const displayCode = employee?.employeeCode
     ? formatEmployeeCodeWithCollar(employee.employeeCode, hr.employeeCategory || employee?.employeeCategory)
@@ -96,8 +123,27 @@ export default function OnboardingFormPrintSlip({
           <FillField label={isAr ? 'الاسم (إنجليزي)' : 'Full Name (English)'} value={employee?.nameEn} wide />
           <FillField label={isAr ? 'الرقم القومي *' : 'National ID *'} value={hr.nationalId} mono />
           <FillField label={isAr ? 'تاريخ الميلاد' : 'Date of Birth'} value={hr.dateOfBirth} mono />
-          <FillField label={isAr ? 'النوع' : 'Gender'} value={hr.gender} />
-          <FillField label={isAr ? 'الحالة الاجتماعية' : 'Marital Status'} value={hr.maritalStatus} />
+          <ToggleGroupField
+            label={isAr ? 'النوع' : 'Gender'}
+            options={HR_GENDER_OPTIONS}
+            selectedValue={hr.gender}
+            isAr={isAr}
+            wide
+          />
+          <ToggleGroupField
+            label={isAr ? 'الحالة الاجتماعية' : 'Marital Status'}
+            options={HR_MARITAL_STATUS_OPTIONS}
+            selectedValue={hr.maritalStatus}
+            isAr={isAr}
+            wide
+          />
+          <ToggleGroupField
+            label={isAr ? 'الموقف التجنيدي' : 'Military Status'}
+            options={HR_MILITARY_STATUS_OPTIONS}
+            selectedValue={hr.militaryStatus}
+            isAr={isAr}
+            wide
+          />
           <FillField label={isAr ? 'رقم الهاتف *' : 'Phone *'} value={employee?.phone} mono />
           <FillField label={isAr ? 'هاتف إضافي' : 'Secondary Phone'} value={hr.secondaryPhone} mono />
           <FillField label={isAr ? 'المدينة / المنطقة' : 'City / Area'} value={hr.cityArea} />
@@ -161,19 +207,21 @@ export default function OnboardingFormPrintSlip({
         </div>
       </section>
 
-      {/* Section 5: Documents Checklist */}
+      {/* Section 5: Attached Documents Checklist */}
       <section className="space-y-1.5 break-inside-avoid">
         <h2 className="text-[11px] font-black text-slate-900 bg-slate-100 border border-slate-300 px-2.5 py-1 rounded">
-          {isAr ? '5. مسوغات التعيين والمستندات المطلوبة' : '5. Required Documents Checklist'}
+          {isAr ? '5. المستندات المرفقة (ضع علامة أمام المستند المقدم)' : '5. Attached Documents Checklist'}
         </h2>
         <div className="grid grid-cols-2 gap-1.5">
-          {docRows.map((d) => (
+          {HR_DOCUMENT_TYPES.filter((d) => d.requiredFromEmployee === true).map((d) => (
             <div
               key={d.id}
               className="flex items-center justify-between gap-2 px-2.5 py-1.5 border border-slate-300 rounded text-[10.5px]"
             >
               <span className="inline-flex items-center gap-2 font-semibold min-w-0">
-                <span className="w-3.5 h-3.5 border border-slate-500 rounded-xs inline-block shrink-0" />
+                <span className="w-3.5 h-3.5 border border-slate-500 rounded-xs inline-flex items-center justify-center text-[9px] font-black leading-none shrink-0">
+                  {attachedDocTypes.has(d.id) ? '✓' : ''}
+                </span>
                 <span className="truncate">{isAr ? d.labelAr : d.labelEn}</span>
               </span>
               {d.defaultRequiresRenewal ? (

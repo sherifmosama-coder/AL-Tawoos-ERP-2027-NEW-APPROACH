@@ -86,6 +86,25 @@ export const HR_PAYMENT_METHODS = [
   { value: 'bank_transfer', labelAr: 'تحويل بنكي', labelEn: 'Bank Transfer' },
 ];
 
+export const HR_GENDER_OPTIONS = [
+  { value: 'male', labelAr: 'ذكر', labelEn: 'Male' },
+  { value: 'female', labelAr: 'أنثى', labelEn: 'Female' },
+];
+
+export const HR_MARITAL_STATUS_OPTIONS = [
+  { value: 'single', labelAr: 'أعزب', labelEn: 'Single' },
+  { value: 'married', labelAr: 'متزوج', labelEn: 'Married' },
+  { value: 'divorced', labelAr: 'مطلق', labelEn: 'Divorced' },
+  { value: 'widowed', labelAr: 'أرمل', labelEn: 'Widowed' },
+];
+
+export const HR_MILITARY_STATUS_OPTIONS = [
+  { value: 'completed', labelAr: 'أدى الخدمة', labelEn: 'Completed' },
+  { value: 'exempt', labelAr: 'معفى', labelEn: 'Exempt' },
+  { value: 'postponed', labelAr: 'مؤجل', labelEn: 'Postponed' },
+  { value: 'not_applicable', labelAr: 'غير مطلوب', labelEn: 'N/A' },
+];
+
 export const EMPLOYEE_CATEGORIES = [
   {
     value: 'basic',
@@ -196,6 +215,7 @@ export function normalizeHrProfile(employee = {}) {
     dateOfBirth: String(raw.dateOfBirth || '').trim(),
     gender: String(raw.gender || '').trim(),
     maritalStatus: String(raw.maritalStatus || '').trim(),
+    militaryStatus: String(raw.militaryStatus || '').trim(),
     homeAddress: String(raw.homeAddress || '').trim(),
     cityArea: String(raw.cityArea || '').trim(),
     secondaryPhone: String(raw.secondaryPhone || '').trim(),
