@@ -9,6 +9,7 @@ import {
   isBannedDefaultPackingLabel,
 } from '../utils/packingOptionUtils';
 import { db, functions } from '../firebase';
+import { executeFloorOps } from '../utils/productionFloorClient';
 import {
   collection,
   onSnapshot,
@@ -830,52 +831,60 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             }
           }
 
-          // Update work order document with repaired pallets
+          // Update work order document with repaired pallets & resync staged_floor_pallets atomically
           try {
-            await updateDoc(doc(db, 'work_orders', order.id), {
-              pallets: repairedPallets,
-              updatedAt: serverTimestamp(),
-            });
-
-            // Resync all pallets to staged_floor_pallets
+            const repairOps = [
+              { op: 'update', col: 'work_orders', id: order.id, data: { pallets: repairedPallets } },
+            ];
             const ratio = Number(order.packagingRatio) || 12;
             for (const p of repairedPallets) {
               if (p.isWaitingMaterials || p.stagingStatus === 'waiting_materials' || p.status === 'waiting_materials') continue;
               const pId = p.palletId;
-              await setDoc(doc(db, 'staged_floor_pallets', pId), {
+              repairOps.push({
+                op: 'set',
+                col: 'staged_floor_pallets',
                 id: pId,
-                palletId: pId,
-                palletNumber: p.palletNumber,
-                workOrderId: order.id,
-                orderNumber: order.orderNumber,
-                finishedProductId: order.finishedProductId,
-                productCode: order.productCode || order.finishedProductId,
-                productNameAr: order.productNameAr,
-                productNameEn: order.productNameEn || '',
-                packagingOptionSuffix: order.packagingOptionSuffix || 'A',
-                packagingOptionNameAr: order.packagingOptionNameAr || '',
-                packagingOptionCode: order.packagingOptionCode || '',
-                packagingRatio: ratio,
-                outputLargeUnit: order.outputLargeUnit || 'كرتونة',
-                outputSmallUnit: order.outputSmallUnit || 'عبوة',
-                qtyLarge: Number(p.qtyLarge || 0),
-                qtySmall: Number(p.qtySmall || (Number(p.qtyLarge || 0) * ratio)),
-                wrappingMachine: p.wrappingMachine || 'wrapping_1',
-                startTime: p.startTime || '',
-                endTime: p.endTime || '',
-                durationMins: p.durationMins || 0,
-                status: p.status || 'completed',
-                stagingStatus: p.stagingStatus || 'staged_on_floor',
-                qcStatus: p.qcStatus || 'passed',
-                productionDate: p.productionDate || order.productionDate || selectedPlanDate,
-                batchStart: p.batchStart || null,
-                batchEnd: p.batchEnd || null,
-                batchRangeDisplay: p.batchRangeDisplay || '',
-                imageUrl: p.imageUrl || '',
-                imageFile: p.imageFile || '',
-                updatedAt: serverTimestamp(),
-              }, { merge: true });
+                merge: true,
+                data: {
+                  id: pId,
+                  palletId: pId,
+                  palletNumber: p.palletNumber,
+                  workOrderId: order.id,
+                  orderNumber: order.orderNumber,
+                  finishedProductId: order.finishedProductId,
+                  productCode: order.productCode || order.finishedProductId,
+                  productNameAr: order.productNameAr,
+                  productNameEn: order.productNameEn || '',
+                  packagingOptionSuffix: order.packagingOptionSuffix || 'A',
+                  packagingOptionNameAr: order.packagingOptionNameAr || '',
+                  packagingOptionCode: order.packagingOptionCode || '',
+                  packagingRatio: ratio,
+                  outputLargeUnit: order.outputLargeUnit || 'كرتونة',
+                  outputSmallUnit: order.outputSmallUnit || 'عبوة',
+                  qtyLarge: Number(p.qtyLarge || 0),
+                  qtySmall: Number(p.qtySmall || (Number(p.qtyLarge || 0) * ratio)),
+                  wrappingMachine: p.wrappingMachine || 'wrapping_1',
+                  startTime: p.startTime || '',
+                  endTime: p.endTime || '',
+                  durationMins: p.durationMins || 0,
+                  status: p.status || 'completed',
+                  stagingStatus: p.stagingStatus || 'staged_on_floor',
+                  qcStatus: p.qcStatus || 'passed',
+                  productionDate: p.productionDate || order.productionDate || selectedPlanDate,
+                  batchStart: p.batchStart || null,
+                  batchEnd: p.batchEnd || null,
+                  batchRangeDisplay: p.batchRangeDisplay || '',
+                  imageUrl: p.imageUrl || '',
+                  imageFile: p.imageFile || '',
+                },
+              });
             }
+            await executeFloorOps({
+              actionLabel: 'work_order_repair_duplicate_pallets',
+              primaryDocId: order.id,
+              ops: repairOps,
+              currentUser,
+            });
             console.log(`[WorkOrders Self-Healing] Successfully repaired order ${order.orderNumber} pallets and synced staged_floor_pallets.`);
           } catch (err) {
             console.error('[WorkOrders Self-Healing] Error repairing pallets:', err);
@@ -1746,14 +1755,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     if (newRank === Number(order.importanceRank)) return;
 
     try {
-      await setDoc(
-        doc(db, 'work_orders', order.id),
-        {
-          importanceRank: newRank,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      await executeFloorOps({
+        actionLabel: 'work_order_rank_updated',
+        primaryDocId: order.id,
+        ops: [{ op: 'set', col: 'work_orders', id: order.id, merge: true, data: { importanceRank: newRank } }],
+        currentUser,
+      });
     } catch (err) {
       console.error('Error updating order sequence:', err);
     }
@@ -1967,7 +1974,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         updatedAt: serverTimestamp(),
       };
 
-      await setDoc(doc(db, 'stock_transfers', newTrnId), transferDoc);
+      const { createdAt: _ct, updatedAt: _ut, ...serializableTrn } = transferDoc;
+      await executeFloorOps({
+        actionLabel: 'floor_material_transfer_created',
+        primaryDocId: newTrnId,
+        ops: [{ op: 'set', col: 'stock_transfers', id: newTrnId, isNew: true, merge: false, data: serializableTrn }],
+        currentUser,
+      });
 
       if (initialStatus !== 'completed') {
         const isAdminOnly = initialStatus === 'pending_admin_verification';
@@ -2101,16 +2114,27 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
   const handleConfirmFloorReceipt = async (voucherId, notes = '') => {
     setIsSaving(true);
     try {
-      await updateDoc(doc(db, 'faulty_fg_returns', voucherId), {
-        status: 'received_on_floor',
-        reconfirmationRequired: false,
-        confirmedByProduction: {
-          userId: currentUser?.id || currentUser?.uid || 'production_manager',
-          userName: currentUserName,
-          confirmedAt: new Date().toISOString(),
-          notes: notes.trim(),
-        },
-        updatedAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'faulty_fg_floor_receipt_confirmed',
+        primaryDocId: voucherId,
+        ops: [
+          {
+            op: 'update',
+            col: 'faulty_fg_returns',
+            id: voucherId,
+            data: {
+              status: 'received_on_floor',
+              reconfirmationRequired: false,
+              confirmedByProduction: {
+                userId: currentUser?.id || currentUser?.uid || 'production_manager',
+                userName: currentUserName,
+                confirmedAt: new Date().toISOString(),
+                notes: notes.trim(),
+              },
+            },
+          },
+        ],
+        currentUser,
       });
       showAlert({ message: isAr ? 'تم تأكيد استلام المرتجع ونقل العهدة لصالة الإنتاج بنجاح.' : 'Return confirmed on production floor.', variant: 'success' });
     } catch (err) {
@@ -2125,8 +2149,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     if (pendingAcceptanceReturns.length === 0) return;
     setIsSaving(true);
     try {
-      for (const v of pendingAcceptanceReturns) {
-        await updateDoc(doc(db, 'faulty_fg_returns', v.id), {
+      const bulkOps = pendingAcceptanceReturns.map((v) => ({
+        op: 'update',
+        col: 'faulty_fg_returns',
+        id: v.id,
+        data: {
           status: 'received_on_floor',
           confirmedByProduction: {
             userId: currentUser?.id || currentUser?.uid || 'production_manager',
@@ -2134,9 +2161,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             confirmedAt: new Date().toISOString(),
             notes: isAr ? 'تأكيد استلام مجمع من مشرف الصالة' : 'Bulk receipt confirmation',
           },
-          updatedAt: serverTimestamp(),
-        });
-      }
+        },
+      }));
+      await executeFloorOps({
+        actionLabel: 'faulty_fg_floor_receipt_bulk_confirmed',
+        ops: bulkOps,
+        currentUser,
+      });
       setShowFloorReceiptsModal(false);
       showAlert({ message: isAr ? `تم تأكيد استلام جميع المرتجعات (${pendingAcceptanceReturns.length}) بصالة الإنتاج بنجاح.` : 'All receipts confirmed.', variant: 'success' });
     } catch (err) {
@@ -2496,55 +2527,62 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     try {
       const summaryStatement = generateReworkStatement(reconcileMatrixData, reconcilingOrder);
 
-      // 1. Stage any scrapped/returned components in floor custody with variant, lot, and cost attributes
+      const reworkOps = [];
       for (const row of Object.values(reconcileMatrixData)) {
         if (Number(row.scrappedQty) > 0) {
           const targetWh = warehouses.find((w) => w.id === row.targetWarehouseId);
-          await addDoc(collection(db, 'staged_floor_materials'), {
-            workOrderId: reconcilingOrder.id,
-            orderNumber: reconcilingOrder.orderNumber,
-            finishedProductId: reconcilingOrder.finishedProductId,
-            productNameAr: reconcilingOrder.productNameAr,
-            itemId: row.itemId,
-            itemCode: row.itemCode,
-            itemNameAr: row.itemNameAr,
-            quantity: Number(row.scrappedQty),
-            unit: row.unit,
-            variantCode: row.variantCode || '',
-            lotNumber: row.lotNumber || '',
-            unitCost: Number(row.unitCost) || 0,
-            targetWarehouseId: row.targetWarehouseId,
-            targetWarehouseName: targetWh?.nameAr || targetWh?.name || '',
-            reason: row.scrapReason || 'هالك تصليح',
-            status: 'staged_on_floor',
-            stagedAt: new Date().toISOString(),
-            stagedBy: currentUserName,
+          reworkOps.push({
+            op: 'add',
+            col: 'staged_floor_materials',
+            data: {
+              workOrderId: reconcilingOrder.id,
+              orderNumber: reconcilingOrder.orderNumber,
+              finishedProductId: reconcilingOrder.finishedProductId,
+              productNameAr: reconcilingOrder.productNameAr,
+              itemId: row.itemId,
+              itemCode: row.itemCode,
+              itemNameAr: row.itemNameAr,
+              quantity: Number(row.scrappedQty),
+              unit: row.unit,
+              variantCode: row.variantCode || '',
+              lotNumber: row.lotNumber || '',
+              unitCost: Number(row.unitCost) || 0,
+              targetWarehouseId: row.targetWarehouseId,
+              targetWarehouseName: targetWh?.nameAr || targetWh?.name || '',
+              reason: row.scrapReason || 'هالك تصليح',
+              status: 'staged_on_floor',
+              stagedAt: new Date().toISOString(),
+              stagedBy: currentUserName,
+            },
           });
         }
       }
 
-      // 2. Mark Work Order as completed
-      const orderRef = doc(db, 'work_orders', reconcilingOrder.id);
-      await updateDoc(orderRef, {
-        status: 'completed',
-        totalProducedQtyLarge: reconcilingOrder.plannedQtyLarge,
-        totalProducedQtySmall: reconcilingOrder.plannedQtySmall,
-        completionPercentage: 100,
-        reworkReconciliation: {
-          matrix: reconcileMatrixData,
-          summaryStatement,
-          reconciledAt: new Date().toISOString(),
-          reconciledBy: currentUserName,
+      reworkOps.push({
+        op: 'update',
+        col: 'work_orders',
+        id: reconcilingOrder.id,
+        data: {
+          status: 'completed',
+          totalProducedQtyLarge: reconcilingOrder.plannedQtyLarge,
+          totalProducedQtySmall: reconcilingOrder.plannedQtySmall,
+          completionPercentage: 100,
+          reworkReconciliation: {
+            matrix: reconcileMatrixData,
+            summaryStatement,
+            reconciledAt: new Date().toISOString(),
+            reconciledBy: currentUserName,
+          },
         },
-        updatedAt: serverTimestamp(),
       });
 
-      // 3. Auto-close linked return vouchers to 'reworked'
       const sourceVouchers = reconcilingOrder.reworkSourceVouchers || [];
       for (const vId of sourceVouchers) {
-        try {
-          const vRef = doc(db, 'faulty_fg_returns', vId);
-          await updateDoc(vRef, {
+        reworkOps.push({
+          op: 'update',
+          col: 'faulty_fg_returns',
+          id: vId,
+          data: {
             status: 'reworked',
             resolution: {
               type: 'reworked',
@@ -2557,12 +2595,16 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               },
               notes: summaryStatement,
             },
-            updatedAt: serverTimestamp(),
-          });
-        } catch (vErr) {
-          console.warn('Failed to update voucher resolution:', vErr);
-        }
+          },
+        });
       }
+
+      await executeFloorOps({
+        actionLabel: 'rework_reconciliation_completed',
+        primaryDocId: reconcilingOrder.id,
+        ops: reworkOps,
+        currentUser,
+      });
 
       setShowReworkReconcileModal(false);
       setReconcilingOrder(null);
@@ -2675,26 +2717,37 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       const itemObj = itemsMaster.find((i) => i.id === scrapLogFormData.itemId || i.code === scrapLogFormData.itemId);
       const targetWh = warehouses.find((w) => w.id === scrapLogFormData.targetWarehouseId);
 
-      await addDoc(collection(db, 'staged_floor_materials'), {
-        workOrderId: scrapLogOrder?.id || '',
-        orderNumber: scrapLogOrder?.orderNumber || '',
-        finishedProductId: scrapLogOrder?.finishedProductId || '',
-        productNameAr: scrapLogOrder?.productNameAr || '',
-        itemId: itemObj?.id || scrapLogFormData.itemId,
-        itemCode: itemObj?.code || scrapLogFormData.itemId,
-        itemNameAr: itemObj?.nameAr || scrapLogFormData.itemId,
-        quantity: Number(scrapLogFormData.quantity),
-        unit: scrapLogFormData.unit || itemObj?.smallUnit || 'قطعة',
-        variantCode: scrapLogFormData.variantCode || '',
-        lotNumber: scrapLogFormData.lotNumber || '',
-        unitCost: Number(scrapLogFormData.unitCost) || 0,
-        targetWarehouseId: scrapLogFormData.targetWarehouseId,
-        targetWarehouseName: targetWh?.nameAr || targetWh?.name || '',
-        reason: scrapLogFormData.reason,
-        notes: scrapLogFormData.notes.trim(),
-        status: 'staged_on_floor',
-        stagedAt: new Date().toISOString(),
-        stagedBy: currentUserName,
+      await executeFloorOps({
+        actionLabel: 'floor_scrap_logged',
+        primaryDocId: scrapLogOrder?.id || null,
+        ops: [
+          {
+            op: 'add',
+            col: 'staged_floor_materials',
+            data: {
+              workOrderId: scrapLogOrder?.id || '',
+              orderNumber: scrapLogOrder?.orderNumber || '',
+              finishedProductId: scrapLogOrder?.finishedProductId || '',
+              productNameAr: scrapLogOrder?.productNameAr || '',
+              itemId: itemObj?.id || scrapLogFormData.itemId,
+              itemCode: itemObj?.code || scrapLogFormData.itemId,
+              itemNameAr: itemObj?.nameAr || scrapLogFormData.itemId,
+              quantity: Number(scrapLogFormData.quantity),
+              unit: scrapLogFormData.unit || itemObj?.smallUnit || 'قطعة',
+              variantCode: scrapLogFormData.variantCode || '',
+              lotNumber: scrapLogFormData.lotNumber || '',
+              unitCost: Number(scrapLogFormData.unitCost) || 0,
+              targetWarehouseId: scrapLogFormData.targetWarehouseId,
+              targetWarehouseName: targetWh?.nameAr || targetWh?.name || '',
+              reason: scrapLogFormData.reason,
+              notes: scrapLogFormData.notes.trim(),
+              status: 'staged_on_floor',
+              stagedAt: new Date().toISOString(),
+              stagedBy: currentUserName,
+            },
+          },
+        ],
+        currentUser,
       });
 
       setShowLogFloorScrapModal(false);
@@ -2795,31 +2848,37 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         updatedAt: serverTimestamp(),
       };
 
-      await setDoc(doc(db, 'stock_transfers', newTrnId), transferDoc);
-
       const remainingQty = availableQty - allocQty;
-      const stagedDocRef = doc(db, 'staged_floor_materials', scrapAllocationModalItem.id);
-
-      if (remainingQty <= 0) {
-        await updateDoc(stagedDocRef, {
-          quantity: 0,
-          status: isAuthorizedDirectly ? 'transferred' : 'transfer_pending',
-          transferId: newTrnId,
-          targetWarehouseId: targetWh.id,
-          targetWarehouseName: targetWh.nameAr || targetWh.name || '',
-          transferredAt: isAuthorizedDirectly ? new Date().toISOString() : null,
-          transferredBy: isAuthorizedDirectly ? currentUserName : null,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await updateDoc(stagedDocRef, {
-          quantity: remainingQty,
-          lastPartialTransferId: newTrnId,
-          lastPartialQty: allocQty,
-          lastPartialDate: new Date().toISOString(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+      const { createdAt: _cs, updatedAt: _us, ...serializableScrapTrn } = transferDoc;
+      await executeFloorOps({
+        actionLabel: 'scrap_allocation_transferred',
+        primaryDocId: newTrnId,
+        ops: [
+          { op: 'set', col: 'stock_transfers', id: newTrnId, isNew: true, merge: false, data: serializableScrapTrn },
+          {
+            op: 'update',
+            col: 'staged_floor_materials',
+            id: scrapAllocationModalItem.id,
+            data: remainingQty <= 0
+              ? {
+                  quantity: 0,
+                  status: isAuthorizedDirectly ? 'transferred' : 'transfer_pending',
+                  transferId: newTrnId,
+                  targetWarehouseId: targetWh.id,
+                  targetWarehouseName: targetWh.nameAr || targetWh.name || '',
+                  transferredAt: isAuthorizedDirectly ? new Date().toISOString() : null,
+                  transferredBy: isAuthorizedDirectly ? currentUserName : null,
+                }
+              : {
+                  quantity: remainingQty,
+                  lastPartialTransferId: newTrnId,
+                  lastPartialQty: allocQty,
+                  lastPartialDate: new Date().toISOString(),
+                },
+          },
+        ],
+        currentUser,
+      });
 
       setScrapAllocationModalItem(null);
       if (isAuthorizedDirectly) {
@@ -3060,23 +3119,22 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
       const displayStr = updatedTanks.map((t) => `#${t.tankNumber}`).join(' + ');
 
-      // 1. Update staged_floor_pallets
-      await updateDoc(doc(db, 'staged_floor_pallets', pId), {
-        intermediateLiquidTanks: updatedTanks,
-        intermediateLiquidTanksDisplay: displayStr,
-        updatedAt: serverTimestamp(),
-        lastAdminTankOverrideAt: nowIso,
-        lastAdminTankOverrideBy: currentUserName,
-      }).catch(async () => {
-        await setDoc(doc(db, 'staged_floor_pallets', pId), {
-          intermediateLiquidTanks: updatedTanks,
-          intermediateLiquidTanksDisplay: displayStr,
-        }, { merge: true });
-      });
+      const overrideOps = [
+        {
+          op: 'set',
+          col: 'staged_floor_pallets',
+          id: pId,
+          merge: true,
+          data: {
+            intermediateLiquidTanks: updatedTanks,
+            intermediateLiquidTanksDisplay: displayStr,
+            lastAdminTankOverrideAt: nowIso,
+            lastAdminTankOverrideBy: currentUserName,
+          },
+        },
+      ];
 
-      // 2. Update Work Order Pallet Record
       if (tankOverridePallet.workOrderId) {
-        const woRef = doc(db, 'work_orders', tankOverridePallet.workOrderId);
         const targetWO = workOrders.find((w) => w.id === tankOverridePallet.workOrderId);
         if (targetWO && Array.isArray(targetWO.pallets)) {
           const updatedPallets = targetWO.pallets.map((pl) => {
@@ -3089,77 +3147,70 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
             }
             return pl;
           });
-          await updateDoc(woRef, { pallets: updatedPallets, updatedAt: serverTimestamp() }).catch(() => {});
+          overrideOps.push({
+            op: 'update',
+            col: 'work_orders',
+            id: tankOverridePallet.workOrderId,
+            data: { pallets: updatedPallets },
+          });
         }
       }
 
-      // 3. Update production_transformations
       const transId = `TRANS-PAL-${pId}`;
-      await updateDoc(doc(db, 'production_transformations', transId), {
-        intermediateLiquidTanks: updatedTanks,
-        intermediateLiquidTanksDisplay: displayStr,
-        updatedAt: serverTimestamp(),
-      }).catch(() => {});
+      overrideOps.push({
+        op: 'update',
+        col: 'production_transformations',
+        id: transId,
+        data: {
+          intermediateLiquidTanks: updatedTanks,
+          intermediateLiquidTanksDisplay: displayStr,
+        },
+      });
 
-      // 4. Update floor_liquid_vessels for full two-way synchronization
       for (const fv of floorLiquidVessels) {
         let modified = false;
-        const newActive = (fv.activeTanks || []).map((t) => {
-          if (rawNums.includes(String(t.tankNumber))) {
-            modified = true;
-            const consumed = Array.isArray(t.consumedByPallets) ? [...t.consumedByPallets] : [];
-            if (!consumed.some((cp) => cp.palletId === pId)) {
-              consumed.push({
-                orderNumber: tankOverridePallet.orderNumber || '',
-                workOrderId: tankOverridePallet.workOrderId || '',
-                palletId: pId,
-                palletNumber: Number(tankOverridePallet.palletNumber),
-                consumedLiters: 0,
-                timestamp: nowIso,
-                adminOverridden: true,
-              });
+        const mapTankList = (list) =>
+          (list || []).map((t) => {
+            if (rawNums.includes(String(t.tankNumber))) {
+              modified = true;
+              const consumed = Array.isArray(t.consumedByPallets) ? [...t.consumedByPallets] : [];
+              if (!consumed.some((cp) => cp.palletId === pId)) {
+                consumed.push({
+                  orderNumber: tankOverridePallet.orderNumber || '',
+                  workOrderId: tankOverridePallet.workOrderId || '',
+                  palletId: pId,
+                  palletNumber: Number(tankOverridePallet.palletNumber),
+                  consumedLiters: 0,
+                  timestamp: nowIso,
+                  adminOverridden: true,
+                });
+              }
+              const woIds = Array.isArray(t.finishedWorkOrderIds) ? [...t.finishedWorkOrderIds] : [];
+              if (tankOverridePallet.orderNumber && !woIds.includes(String(tankOverridePallet.orderNumber))) {
+                woIds.push(String(tankOverridePallet.orderNumber));
+              }
+              return { ...t, consumedByPallets: consumed, finishedWorkOrderIds: woIds };
             }
-            const woIds = Array.isArray(t.finishedWorkOrderIds) ? [...t.finishedWorkOrderIds] : [];
-            if (tankOverridePallet.orderNumber && !woIds.includes(String(tankOverridePallet.orderNumber))) {
-              woIds.push(String(tankOverridePallet.orderNumber));
-            }
-            return { ...t, consumedByPallets: consumed, finishedWorkOrderIds: woIds };
-          }
-          return t;
-        });
-
-        const newHistory = (fv.historyTanks || []).map((t) => {
-          if (rawNums.includes(String(t.tankNumber))) {
-            modified = true;
-            const consumed = Array.isArray(t.consumedByPallets) ? [...t.consumedByPallets] : [];
-            if (!consumed.some((cp) => cp.palletId === pId)) {
-              consumed.push({
-                orderNumber: tankOverridePallet.orderNumber || '',
-                workOrderId: tankOverridePallet.workOrderId || '',
-                palletId: pId,
-                palletNumber: Number(tankOverridePallet.palletNumber),
-                consumedLiters: 0,
-                timestamp: nowIso,
-                adminOverridden: true,
-              });
-            }
-            const woIds = Array.isArray(t.finishedWorkOrderIds) ? [...t.finishedWorkOrderIds] : [];
-            if (tankOverridePallet.orderNumber && !woIds.includes(String(tankOverridePallet.orderNumber))) {
-              woIds.push(String(tankOverridePallet.orderNumber));
-            }
-            return { ...t, consumedByPallets: consumed, finishedWorkOrderIds: woIds };
-          }
-          return t;
-        });
-
+            return t;
+          });
+        const newActive = mapTankList(fv.activeTanks);
+        const newHistory = mapTankList(fv.historyTanks);
         if (modified) {
-          await updateDoc(doc(db, 'floor_liquid_vessels', fv.id || fv.materialCode), {
-            activeTanks: newActive,
-            historyTanks: newHistory,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
+          overrideOps.push({
+            op: 'update',
+            col: 'floor_liquid_vessels',
+            id: fv.id || fv.materialCode,
+            data: { activeTanks: newActive, historyTanks: newHistory },
+          });
         }
       }
+
+      await executeFloorOps({
+        actionLabel: 'pallet_tank_override',
+        primaryDocId: pId,
+        ops: overrideOps,
+        currentUser,
+      });
 
       toast.success(
         isAr ? `تم تعديل التانكات المرتبطة بالباليتة إلى (${displayStr}) بنجاح.` : `Pallet linked tanks updated to (${displayStr}).`,
@@ -3273,26 +3324,32 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         updatedAt: serverTimestamp(),
       };
 
-      await setDoc(doc(db, 'stock_transfers', newTrnId), transferDoc);
-
       const palletStatusToSet = isAuthorizedDirectly ? 'transferred_to_fg' : 'transfer_pending';
-
       const nowIso = new Date().toISOString();
+      const { createdAt: _cfg, updatedAt: _ufg, ...serializableFgTrn } = transferDoc;
+      const fgOps = [
+        { op: 'set', col: 'stock_transfers', id: newTrnId, isNew: true, merge: false, data: serializableFgTrn },
+      ];
+
       for (const p of palletsToTransfer) {
-        await updateDoc(doc(db, 'staged_floor_pallets', p.id || p.palletId), {
-          status: palletStatusToSet,
-          stagingStatus: palletStatusToSet,
-          transferId: newTrnId,
-          targetWarehouseId: transferFgWarehouseId,
-          dispatchedAt: nowIso,
-          dispatchedBy: currentUserName,
-          dispatchedById: currentUserId,
-          transferredAt: isAuthorizedDirectly ? nowIso : null,
-          transferredBy: isAuthorizedDirectly ? currentUserName : null,
-          transferAcceptedAt: isAuthorizedDirectly ? nowIso : null,
-          verifiedBy: isAuthorizedDirectly ? currentUserName : null,
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
+        fgOps.push({
+          op: 'update',
+          col: 'staged_floor_pallets',
+          id: p.id || p.palletId,
+          data: {
+            status: palletStatusToSet,
+            stagingStatus: palletStatusToSet,
+            transferId: newTrnId,
+            targetWarehouseId: transferFgWarehouseId,
+            dispatchedAt: nowIso,
+            dispatchedBy: currentUserName,
+            dispatchedById: currentUserId,
+            transferredAt: isAuthorizedDirectly ? nowIso : null,
+            transferredBy: isAuthorizedDirectly ? currentUserName : null,
+            transferAcceptedAt: isAuthorizedDirectly ? nowIso : null,
+            verifiedBy: isAuthorizedDirectly ? currentUserName : null,
+          },
+        });
 
         if (p.workOrderId) {
           const wo = workOrders.find((o) => o.id === p.workOrderId);
@@ -3313,13 +3370,17 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
               }
               return orderPallet;
             });
-            await updateDoc(doc(db, 'work_orders', wo.id), {
-              pallets: updatedOrderPallets,
-              updatedAt: serverTimestamp(),
-            }).catch(() => {});
+            fgOps.push({ op: 'update', col: 'work_orders', id: wo.id, data: { pallets: updatedOrderPallets } });
           }
         }
       }
+
+      await executeFloorOps({
+        actionLabel: 'transfer_fg_pallets',
+        primaryDocId: newTrnId,
+        ops: fgOps,
+        currentUser,
+      });
 
       setShowTransferFgModal(false);
       setTransferFgGroup(null);
@@ -3405,24 +3466,34 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         noteEn: `Transfer verified and received in warehouse custody by (${currentUserName})`,
       });
 
-      await updateDoc(trnRef, {
-        status: 'completed',
-        verifiedBy: currentUserName,
-        verifiedById: currentUserId,
-        verifiedAt: new Date().toISOString(),
-        auditTrail,
-        updatedAt: serverTimestamp(),
-      });
+      const approveOps = [
+        {
+          op: 'update',
+          col: 'stock_transfers',
+          id: trn.id,
+          data: {
+            status: 'completed',
+            verifiedBy: currentUserName,
+            verifiedById: currentUserId,
+            verifiedAt: new Date().toISOString(),
+            auditTrail,
+          },
+        },
+      ];
 
-      // Update linked staged pallets or scrap items
       if (Array.isArray(trn.lines)) {
         for (const line of trn.lines) {
           if (line.palletId) {
-            await updateDoc(doc(db, 'staged_floor_pallets', line.palletId), {
-              status: 'transferred_to_fg',
-              transferredAt: new Date().toISOString(),
-              transferredBy: currentUserName,
-            }).catch(() => {});
+            approveOps.push({
+              op: 'update',
+              col: 'staged_floor_pallets',
+              id: line.palletId,
+              data: {
+                status: 'transferred_to_fg',
+                transferredAt: new Date().toISOString(),
+                transferredBy: currentUserName,
+              },
+            });
 
             if (line.workOrderId) {
               const wo = workOrders.find((o) => o.id === line.workOrderId);
@@ -3433,15 +3504,19 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   }
                   return orderPallet;
                 });
-                await updateDoc(doc(db, 'work_orders', wo.id), {
-                  pallets: updatedOrderPallets,
-                  updatedAt: serverTimestamp(),
-                }).catch(() => {});
+                approveOps.push({ op: 'update', col: 'work_orders', id: wo.id, data: { pallets: updatedOrderPallets } });
               }
             }
           }
         }
       }
+
+      await executeFloorOps({
+        actionLabel: 'approve_pending_floor_transfer',
+        primaryDocId: trn.id,
+        ops: approveOps,
+        currentUser,
+      });
 
       showAlert({ message: isAr ? `تم اعتماد التحويل المخزني رقم (${trn.id}) ودخول الأصناف للمستودع بنجاح.` : `Transfer ${trn.id} verified successfully.`, variant: 'success' });
     } catch (err) {
@@ -3513,18 +3588,27 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         updatedAt: serverTimestamp(),
       };
 
-      await setDoc(doc(db, 'stock_transfers', newTrnId), transferDoc);
-
       const itemStatusToSet = isAuthorizedDirectly ? 'transferred' : 'transfer_pending';
-
-      for (const item of itemsToTransfer) {
-        await updateDoc(doc(db, 'staged_floor_materials', item.id), {
-          status: itemStatusToSet,
-          transferId: newTrnId,
-          transferredAt: isAuthorizedDirectly ? new Date().toISOString() : null,
-          transferredBy: isAuthorizedDirectly ? currentUserName : null,
-        });
-      }
+      const { createdAt: _cb, updatedAt: _ub, ...serializableBulkTrn } = transferDoc;
+      await executeFloorOps({
+        actionLabel: 'bulk_transfer_staged_materials',
+        primaryDocId: newTrnId,
+        ops: [
+          { op: 'set', col: 'stock_transfers', id: newTrnId, isNew: true, merge: false, data: serializableBulkTrn },
+          ...itemsToTransfer.map((item) => ({
+            op: 'update',
+            col: 'staged_floor_materials',
+            id: item.id,
+            data: {
+              status: itemStatusToSet,
+              transferId: newTrnId,
+              transferredAt: isAuthorizedDirectly ? new Date().toISOString() : null,
+              transferredBy: isAuthorizedDirectly ? currentUserName : null,
+            },
+          })),
+        ],
+        currentUser,
+      });
 
       if (isAuthorizedDirectly) {
         showAlert({ message: isAr ? `تم ترحيل الخامات بنجاح إلى (${targetWh?.nameAr}) بموجب إذن التحويل: ${newTrnId}` : `Transferred successfully: ${newTrnId}`, variant: 'success' });
@@ -5010,10 +5094,17 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         updatedAt: serverTimestamp(),
       };
 
-      const splitBatch = writeBatch(db);
-      splitBatch.set(doc(db, 'work_orders', primaryOrderId), primaryPayload, { merge: true });
-      splitBatch.set(doc(db, 'work_orders', complementaryOrderId), complementaryPayload, { merge: true });
-      await splitBatch.commit();
+      const { createdAt: _cP, updatedAt: _uP, ...serialPrimary } = primaryPayload;
+      const { createdAt: _cC, updatedAt: _uC, ...serialComp } = complementaryPayload;
+      await executeFloorOps({
+        actionLabel: 'work_order_smart_split',
+        primaryDocId: primaryOrderId,
+        ops: [
+          { op: 'set', col: 'work_orders', id: primaryOrderId, merge: true, data: serialPrimary },
+          { op: 'set', col: 'work_orders', id: complementaryOrderId, isNew: true, merge: true, data: serialComp },
+        ],
+        currentUser,
+      });
 
       setSplitModalData(null);
       setShowPlanModal(false);
@@ -5271,23 +5362,32 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         payload.createdBy = currentUserName;
       }
 
-      await setDoc(doc(db, 'work_orders', orderId), payload, { merge: true });
+      const { createdAt: _cPl, updatedAt: _uPl, ...serialPlan } = payload;
+      const planOps = [
+        { op: 'set', col: 'work_orders', id: orderId, isNew: !editingPlanOrder, merge: true, data: serialPlan },
+      ];
 
-      // If rework order: update linked return vouchers to 'scheduled_for_rework'
       if (planFormData.isRework && Array.isArray(planFormData.reworkSourceVouchers)) {
         for (const vId of planFormData.reworkSourceVouchers) {
-          try {
-            await updateDoc(doc(db, 'faulty_fg_returns', vId), {
+          planOps.push({
+            op: 'update',
+            col: 'faulty_fg_returns',
+            id: vId,
+            data: {
               status: 'scheduled_for_rework',
               scheduledWorkOrderId: orderId,
               scheduledAt: new Date().toISOString(),
-              updatedAt: serverTimestamp(),
-            });
-          } catch (vErr) {
-            console.warn('Failed to update return voucher to scheduled_for_rework:', vErr);
-          }
+            },
+          });
         }
       }
+
+      await executeFloorOps({
+        actionLabel: editingPlanOrder ? 'work_order_plan_updated' : 'work_order_plan_created',
+        primaryDocId: orderId,
+        ops: planOps,
+        currentUser,
+      });
 
       setShowPlanModal(false);
     } catch (err) {
@@ -6471,8 +6571,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           oldPalletIdToClean = oldPalletId;
         }
         if (isWaiting) {
-          await deleteDoc(doc(db, 'staged_floor_pallets', newPalletId)).catch(() => {});
-          await deleteDoc(doc(db, 'production_transformations', `TRANS-PAL-${newPalletId}`)).catch(() => {});
+          await executeFloorOps({
+            actionLabel: 'pallet_waiting_materials_cleanup',
+            primaryDocId: newPalletId,
+            ops: [
+              { op: 'delete', col: 'staged_floor_pallets', id: newPalletId },
+              { op: 'delete', col: 'production_transformations', id: `TRANS-PAL-${newPalletId}` },
+            ],
+            currentUser,
+          }).catch(() => {});
           palletPayload.stagingStatus = 'waiting_materials';
         } else {
           palletPayload.stagingStatus = pallets[editingPalletIndex]?.stagingStatus || 'staged_on_floor';
@@ -6585,7 +6692,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       const timeFormatted = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
       // Clean up legacy single transformation doc if it existed
-      await deleteDoc(doc(db, 'production_transformations', `TRANS-WO-${palletTargetOrder.id}`)).catch(() => {});
+      await executeFloorOps({
+        actionLabel: 'legacy_wo_transformation_cleanup',
+        primaryDocId: palletTargetOrder.id,
+        ops: [{ op: 'delete', col: 'production_transformations', id: `TRANS-WO-${palletTargetOrder.id}` }],
+        currentUser,
+      }).catch(() => {});
 
       const vesselWorkingCopies = {};
       let targetTransformationDoc = null;
@@ -6603,8 +6715,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
           if (p.isWaitingMaterials || p.stagingStatus === 'waiting_materials' || p.status === 'waiting_materials') {
             if (isTargetPallet) {
-              await deleteDoc(doc(db, 'staged_floor_pallets', pId)).catch(() => {});
-              await deleteDoc(doc(db, 'production_transformations', pTransId)).catch(() => {});
+              await executeFloorOps({
+                actionLabel: 'pallet_waiting_materials_cleanup',
+                primaryDocId: pId,
+                ops: [
+                  { op: 'delete', col: 'staged_floor_pallets', id: pId },
+                  { op: 'delete', col: 'production_transformations', id: pTransId },
+                ],
+                currentUser,
+              }).catch(() => {});
             }
             continue;
           }
@@ -6927,10 +7046,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           ...(adminAuditEntry ? { auditTrail: [adminAuditEntry, ...existingAudit].slice(0, 40) } : {}),
           updatedAt: serverTimestamp(),
         };
-        await setDoc(orderRef, fallbackPayload, { merge: true });
-        try {
-          await setDoc(doc(db, 'production_work_orders', palletTargetOrder.id), { pallets, ...reworkOrderUpdates }, { merge: true });
-        } catch (_) {}
+        await executeFloorOps({
+          actionLabel: 'work_order_pallet_fallback_save',
+          primaryDocId: palletTargetOrder.id,
+          ops: [
+            { op: 'set', col: 'work_orders', id: palletTargetOrder.id, merge: true, data: fallbackPayload },
+            { op: 'set', col: 'production_work_orders', id: palletTargetOrder.id, merge: true, data: { pallets, ...reworkOrderUpdates } },
+          ],
+          currentUser,
+        });
       }
 
       setShowPalletModal(false);
@@ -6945,16 +7069,15 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           order: palletTargetOrder,
           newCompletionPct: completionPct,
           onChoice: async (chosenStatus) => {
-            await updateDoc(orderRef, {
-              status: chosenStatus,
-              updatedAt: serverTimestamp(),
+            await executeFloorOps({
+              actionLabel: 'work_order_status_after_pallet_edit',
+              primaryDocId: palletTargetOrder.id,
+              ops: [
+                { op: 'update', col: 'work_orders', id: palletTargetOrder.id, data: { status: chosenStatus } },
+                { op: 'update', col: 'production_work_orders', id: palletTargetOrder.id, data: { status: chosenStatus } },
+              ],
+              currentUser,
             });
-            try {
-              await updateDoc(doc(db, 'production_work_orders', palletTargetOrder.id), {
-                status: chosenStatus,
-                updatedAt: serverTimestamp(),
-              });
-            } catch (_) {}
             setAdminOrderStatusPromptModal({ open: false, order: null, newCompletionPct: 0, onChoice: null });
             toast.success(
               isAr ? 'تم تحديث حالة أمر التشغيل وحفظ الباليتة بنجاح.' : 'Order status updated and pallet saved successfully.',
@@ -7147,30 +7270,27 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
           if (modified) {
             const updatedPoolVolume = activeTanks.reduce((s, tk) => s + (Number(tk.remainingVolume) || 0), 0);
-            await setDoc(
-              doc(db, 'floor_liquid_vessels', vId),
-              {
-                ...vData,
-                activeTanks,
-                historyTanks,
-                currentVolume: updatedPoolVolume,
-                updatedAt: serverTimestamp(),
-              },
-              { merge: true }
-            );
+            await executeFloorOps({
+              actionLabel: 'pallet_delete_restore_vessel',
+              primaryDocId: vId,
+              ops: [
+                {
+                  op: 'set',
+                  col: 'floor_liquid_vessels',
+                  id: vId,
+                  merge: true,
+                  data: { ...vData, activeTanks, historyTanks, currentVolume: updatedPoolVolume },
+                },
+              ],
+              currentUser,
+            });
           }
         }
       } catch (vErr) {
         console.error('Error reversing floor liquid vessels:', vErr);
       }
 
-      // 3. Delete pallet transformation doc -> automatically reverses raw material deduction in buildLiveStockMatrix!
-      await deleteDoc(doc(db, 'production_transformations', transId)).catch(() => {});
-
-      // 4. Delete from staged_floor_pallets
-      await deleteDoc(doc(db, 'staged_floor_pallets', palletId)).catch(() => {});
-
-      // 5. Update order.pallets
+      // 3-5. Delete pallet transformation & staged pallet, and update order.pallets atomically
       const updatedPallets = (order.pallets || []).filter((_, idx) => idx !== palletIndex);
       const ratio = Number(order.packagingRatio) || 12;
       const totalProducedSmall = updatedPallets.reduce((sum, p) => sum + (Number(p.qtySmall) || 0), 0);
@@ -7181,14 +7301,26 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       const completionPct = Math.min(100, Number(((totalProducedLarge / plannedLarge) * 100).toFixed(2)));
       const newOrderStatus = completionPct >= 100 ? 'completed' : (totalProducedLarge > 0 ? 'in_progress' : 'planned');
 
-      const orderRef = doc(db, 'work_orders', order.id);
-      await updateDoc(orderRef, {
-        pallets: updatedPallets,
-        totalProducedQtySmall: totalProducedSmall,
-        totalProducedQtyLarge: totalProducedLarge,
-        completionPercentage: completionPct,
-        status: newOrderStatus,
-        updatedAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'pallet_deleted_and_restored',
+        primaryDocId: order.id,
+        ops: [
+          { op: 'delete', col: 'production_transformations', id: transId },
+          { op: 'delete', col: 'staged_floor_pallets', id: palletId },
+          {
+            op: 'update',
+            col: 'work_orders',
+            id: order.id,
+            data: {
+              pallets: updatedPallets,
+              totalProducedQtySmall: totalProducedSmall,
+              totalProducedQtyLarge: totalProducedLarge,
+              completionPercentage: completionPct,
+              status: newOrderStatus,
+            },
+          },
+        ],
+        currentUser,
       });
 
       toast.success(
@@ -7312,13 +7444,24 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     existingSegments.push(newSeg);
 
     try {
-      await updateDoc(doc(db, 'work_orders', order.id), {
-        status: 'in_progress',
-        startTime: order.startTime || effectiveTime,
-        activeSegmentId: newSeg.segmentId,
-        crewCount: getOrderCrewCount(order),
-        segments: existingSegments,
-        updatedAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'work_order_started',
+        primaryDocId: order.id,
+        ops: [
+          {
+            op: 'update',
+            col: 'work_orders',
+            id: order.id,
+            data: {
+              status: 'in_progress',
+              startTime: order.startTime || effectiveTime,
+              activeSegmentId: newSeg.segmentId,
+              crewCount: getOrderCrewCount(order),
+              segments: existingSegments,
+            },
+          },
+        ],
+        currentUser,
       });
       setOrderActionTimes((prev) => {
         const next = { ...prev };
@@ -7353,11 +7496,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     });
 
     try {
-      await updateDoc(doc(db, 'work_orders', order.id), {
-        status: 'paused',
-        activeSegmentId: null,
-        segments,
-        updatedAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'work_order_paused',
+        primaryDocId: order.id,
+        ops: [
+          {
+            op: 'update',
+            col: 'work_orders',
+            id: order.id,
+            data: { status: 'paused', activeSegmentId: null, segments },
+          },
+        ],
+        currentUser,
       });
       setOrderActionTimes((prev) => {
         const next = { ...prev };
@@ -7391,11 +7541,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     existingSegments.push(newSeg);
 
     try {
-      await updateDoc(doc(db, 'work_orders', order.id), {
-        status: 'in_progress',
-        activeSegmentId: newSeg.segmentId,
-        segments: existingSegments,
-        updatedAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'work_order_resumed',
+        primaryDocId: order.id,
+        ops: [
+          {
+            op: 'update',
+            col: 'work_orders',
+            id: order.id,
+            data: { status: 'in_progress', activeSegmentId: newSeg.segmentId, segments: existingSegments },
+          },
+        ],
+        currentUser,
       });
       setOrderActionTimes((prev) => {
         const next = { ...prev };
@@ -7469,12 +7626,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     });
 
     try {
-      await updateDoc(doc(db, 'work_orders', order.id), {
-        status: 'completed',
-        activeSegmentId: null,
-        endTime: effectiveTime,
-        segments,
-        updatedAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'work_order_completed',
+        primaryDocId: order.id,
+        ops: [
+          {
+            op: 'update',
+            col: 'work_orders',
+            id: order.id,
+            data: { status: 'completed', activeSegmentId: null, endTime: effectiveTime, segments },
+          },
+        ],
+        currentUser,
       });
       setOrderActionTimes((prev) => {
         const next = { ...prev };
@@ -7497,10 +7660,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     const currentCount = getOrderCrewCount(order);
     const newCount = Math.max(1, currentCount + delta);
     try {
-      await updateDoc(doc(db, 'work_orders', order.id), {
-        crewCount: newCount,
-        hasCustomCrewCount: sopCount > 0 ? (newCount !== sopCount) : true,
-        updatedAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'work_order_crew_updated',
+        primaryDocId: order.id,
+        ops: [
+          {
+            op: 'update',
+            col: 'work_orders',
+            id: order.id,
+            data: { crewCount: newCount, hasCustomCrewCount: sopCount > 0 ? (newCount !== sopCount) : true },
+          },
+        ],
+        currentUser,
       });
     } catch (err) {
       console.error('Error updating crew count:', err);
@@ -7512,10 +7683,13 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     const sopCount = getOrderSopUniqueCrewCount(order);
     if (sopCount <= 0) return;
     try {
-      await updateDoc(doc(db, 'work_orders', order.id), {
-        crewCount: sopCount,
-        hasCustomCrewCount: false,
-        updatedAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'work_order_crew_reset_sop',
+        primaryDocId: order.id,
+        ops: [
+          { op: 'update', col: 'work_orders', id: order.id, data: { crewCount: sopCount, hasCustomCrewCount: false } },
+        ],
+        currentUser,
       });
       toast.success(isAr ? `تمت استعادة عدد طاقم الـ SOP المعتمد (${sopCount} عمال)` : `Reset crew count to SOP (${sopCount})`);
     } catch (err) {
@@ -7529,16 +7703,29 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     setIsSaving(true);
     try {
       const breakId = `BRK-${selectedPlanDate}-${Date.now().toString().slice(-4)}`;
-      await setDoc(doc(db, 'production_breaks', breakId), {
-        id: breakId,
-        date: selectedPlanDate,
-        startTime,
-        endTime: '',
-        durationMins: 0,
-        notes: subtab2BreakNotes.trim() || (isAr ? 'استراحة عامة للوردية' : 'Shift Break'),
-        status: 'active',
-        loggedBy: currentUserName,
-        createdAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'production_break_started',
+        primaryDocId: breakId,
+        ops: [
+          {
+            op: 'set',
+            col: 'production_breaks',
+            id: breakId,
+            isNew: true,
+            merge: false,
+            data: {
+              id: breakId,
+              date: selectedPlanDate,
+              startTime,
+              endTime: '',
+              durationMins: 0,
+              notes: subtab2BreakNotes.trim() || (isAr ? 'استراحة عامة للوردية' : 'Shift Break'),
+              status: 'active',
+              loggedBy: currentUserName,
+            },
+          },
+        ],
+        currentUser,
       });
       setSubtab2BreakTime('');
       setSubtab2BreakNotes('');
@@ -7560,12 +7747,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     const dur = calculateDuration(activeShiftBreak.startTime, endTime);
     setIsSaving(true);
     try {
-      await updateDoc(doc(db, 'production_breaks', activeShiftBreak.id), {
-        endTime,
-        durationMins: dur,
-        status: 'completed',
-        endedBy: currentUserName,
-        updatedAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'production_break_ended',
+        primaryDocId: activeShiftBreak.id,
+        ops: [
+          {
+            op: 'update',
+            col: 'production_breaks',
+            id: activeShiftBreak.id,
+            data: { endTime, durationMins: dur, status: 'completed', endedBy: currentUserName },
+          },
+        ],
+        currentUser,
       });
       setSubtab2BreakTime('');
       toast.success(
@@ -7730,16 +7923,29 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
       const breakId = `BRK-${selectedPlanDate}-${Date.now().toString().slice(-4)}`;
       const dur = breakFormData.endTime ? calculateDuration(breakFormData.startTime, breakFormData.endTime) : 0;
 
-      await setDoc(doc(db, 'production_breaks', breakId), {
-        id: breakId,
-        date: selectedPlanDate,
-        startTime: breakFormData.startTime,
-        endTime: breakFormData.endTime || '',
-        durationMins: dur,
-        notes: breakFormData.notes.trim() || (isAr ? 'استراحة عامة للوردية' : 'Shift Break'),
-        status: breakFormData.endTime ? 'completed' : 'active',
-        loggedBy: currentUserName,
-        createdAt: serverTimestamp(),
+      await executeFloorOps({
+        actionLabel: 'production_break_logged',
+        primaryDocId: breakId,
+        ops: [
+          {
+            op: 'set',
+            col: 'production_breaks',
+            id: breakId,
+            isNew: true,
+            merge: false,
+            data: {
+              id: breakId,
+              date: selectedPlanDate,
+              startTime: breakFormData.startTime,
+              endTime: breakFormData.endTime || '',
+              durationMins: dur,
+              notes: breakFormData.notes.trim() || (isAr ? 'استراحة عامة للوردية' : 'Shift Break'),
+              status: breakFormData.endTime ? 'completed' : 'active',
+              loggedBy: currentUserName,
+            },
+          },
+        ],
+        currentUser,
       });
 
       setShowBreakModal(false);
@@ -8242,12 +8448,11 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
         await markPalletsAsPrintedInDb([{ pallet, order, palletId }], { currentUserId, currentUserName });
         toast.success(isAr ? 'تم تأكيد طباعة الاستيكر بنجاح.' : 'Pallet marked as printed.');
       } else {
-        const stagedRef = doc(db, 'staged_floor_pallets', palletId);
-        await setDoc(stagedRef, { isPrinted: false, printCount: 0, updatedAt: serverTimestamp() }, { merge: true });
+        const clearOps = [
+          { op: 'set', col: 'staged_floor_pallets', id: palletId, merge: true, data: { isPrinted: false, printCount: 0 } },
+        ];
         if (pallet.id && pallet.id !== palletId) {
-          try {
-            await setDoc(doc(db, 'staged_floor_pallets', pallet.id), { isPrinted: false, printCount: 0, updatedAt: serverTimestamp() }, { merge: true });
-          } catch (_) {}
+          clearOps.push({ op: 'set', col: 'staged_floor_pallets', id: pallet.id, merge: true, data: { isPrinted: false, printCount: 0 } });
         }
         if (order?.id) {
           for (const col of ['work_orders', 'production_work_orders']) {
@@ -8261,11 +8466,17 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
                   }
                   return pl;
                 });
-                await updateDoc(orderRef, { pallets: updatedPallets, updatedAt: serverTimestamp() });
+                clearOps.push({ op: 'update', col, id: order.id, data: { pallets: updatedPallets } });
               }
             } catch (_) {}
           }
         }
+        await executeFloorOps({
+          actionLabel: 'pallet_print_status_cleared',
+          primaryDocId: palletId,
+          ops: clearOps,
+          currentUser,
+        });
         toast.success(isAr ? 'تم إلغاء حالة الطباعة.' : 'Print status cleared.');
       }
     } catch (err) {
@@ -8301,10 +8512,18 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
     try {
       setIsSaving(true);
       const dur = calculateDuration(breakItem.startTime, endShiftBreakEndTime);
-      await updateDoc(doc(db, 'production_breaks', breakItem.id), {
-        endTime: endShiftBreakEndTime,
-        durationMins: dur,
-        status: 'completed',
+      await executeFloorOps({
+        actionLabel: 'production_break_closed_end_shift',
+        primaryDocId: breakItem.id,
+        ops: [
+          {
+            op: 'update',
+            col: 'production_breaks',
+            id: breakItem.id,
+            data: { endTime: endShiftBreakEndTime, durationMins: dur, status: 'completed' },
+          },
+        ],
+        currentUser,
       });
       toast.success(isAr ? 'تم إغلاق وقت الاستراحة بنجاح.' : 'Break closed successfully.');
     } catch (err) {
@@ -8343,28 +8562,39 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
           productsMap.set(o.finishedProductId, existing);
         });
 
-      await setDoc(doc(db, 'production_shifts', shiftDocId), {
-        id: shiftDocId,
-        date: todayCalendarDateStr,
-        status: 'ended',
-        endedAt: new Date().toISOString(),
-        endedBy: {
-          id: currentUserId,
-          name: currentUserName,
-        },
-        notes: endShiftNotes || '',
-        summary: {
-          totalCartons,
-          totalPallets,
-          products: Array.from(productsMap.values()),
-          totalProdMins: shiftKpis.totalProdMins,
-          totalBreakMins: shiftKpis.totalBreakMins,
-          totalWasteMins: shiftKpis.totalWasteMins,
-          overtimeMins: shiftKpis.overtimeMins,
-          timeEfficiencyPct: shiftKpis.timeEfficiencyPct,
-          shiftStart: shiftKpis.shiftStartDisplay,
-          shiftEnd: shiftKpis.shiftEndDisplay,
-        },
+      await executeFloorOps({
+        actionLabel: 'production_shift_sealed',
+        primaryDocId: shiftDocId,
+        ops: [
+          {
+            op: 'set',
+            col: 'production_shifts',
+            id: shiftDocId,
+            isNew: true,
+            merge: false,
+            data: {
+              id: shiftDocId,
+              date: todayCalendarDateStr,
+              status: 'ended',
+              endedAt: new Date().toISOString(),
+              endedBy: { id: currentUserId, name: currentUserName },
+              notes: endShiftNotes || '',
+              summary: {
+                totalCartons,
+                totalPallets,
+                products: Array.from(productsMap.values()),
+                totalProdMins: shiftKpis.totalProdMins,
+                totalBreakMins: shiftKpis.totalBreakMins,
+                totalWasteMins: shiftKpis.totalWasteMins,
+                overtimeMins: shiftKpis.overtimeMins,
+                timeEfficiencyPct: shiftKpis.timeEfficiencyPct,
+                shiftStart: shiftKpis.shiftStartDisplay,
+                shiftEnd: shiftKpis.shiftEndDisplay,
+              },
+            },
+          },
+        ],
+        currentUser,
       });
 
       setShowEndShiftModal(false);
@@ -8394,7 +8624,12 @@ export default function WorkOrdersMaster({ currentUser = {}, permissions = null 
 
     try {
       setIsSaving(true);
-      await deleteDoc(doc(db, 'production_shifts', `SHIFT-${todayCalendarDateStr}`));
+      await executeFloorOps({
+        actionLabel: 'production_shift_reopened',
+        primaryDocId: `SHIFT-${todayCalendarDateStr}`,
+        ops: [{ op: 'delete', col: 'production_shifts', id: `SHIFT-${todayCalendarDateStr}` }],
+        currentUser,
+      });
       toast.success(isAr ? 'تم إعادة فتح وردية اليوم بنجاح.' : 'Today\'s shift reopened successfully.');
     } catch (err) {
       console.error('Error reopening shift:', err);

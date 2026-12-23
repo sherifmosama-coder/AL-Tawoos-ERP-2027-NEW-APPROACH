@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useNotification } from '../context/NotificationContext';
 import { db } from '../firebase';
+import { executeFloorOps } from '../utils/productionFloorClient';
 import {
   doc,
   setDoc,
@@ -132,43 +133,39 @@ export const markPalletsAsPrintedInDb = async (items, { currentUserId, currentUs
     const currentCount = Number(pallet?.printCount) || 0;
     const newCount = currentCount + 1;
 
-    // 1. Update primary staged_floor_pallets document safely (merge: true never throws if document is new)
+    const floorOps = [];
+
+    // 1. Update primary staged_floor_pallets document safely
     if (palletId) {
-      try {
-        const stagedRef = doc(db, 'staged_floor_pallets', palletId);
-        await setDoc(
-          stagedRef,
-          {
-            id: palletId,
-            palletId,
+      floorOps.push({
+        op: 'set',
+        col: 'staged_floor_pallets',
+        id: palletId,
+        merge: true,
+        data: {
+          id: palletId,
+          palletId,
+          isPrinted: true,
+          printCount: newCount,
+          lastPrintedAt: now,
+          lastPrintedBy: { id: currentUserId || 'system', name: currentUserName || 'System' },
+        },
+      });
+      updatedCount += 1;
+
+      if (pallet?.id && pallet.id !== palletId) {
+        floorOps.push({
+          op: 'set',
+          col: 'staged_floor_pallets',
+          id: pallet.id,
+          merge: true,
+          data: {
             isPrinted: true,
             printCount: newCount,
             lastPrintedAt: now,
             lastPrintedBy: { id: currentUserId || 'system', name: currentUserName || 'System' },
-            updatedAt: serverTimestamp(),
           },
-          { merge: true }
-        );
-        updatedCount += 1;
-      } catch (err) {
-        console.warn(`[markPalletsAsPrintedInDb] Could not update staged_floor_pallets/${palletId}:`, err);
-      }
-
-      // Also update secondary ID if pallet object had a differing document id
-      if (pallet?.id && pallet.id !== palletId) {
-        try {
-          await setDoc(
-            doc(db, 'staged_floor_pallets', pallet.id),
-            {
-              isPrinted: true,
-              printCount: newCount,
-              lastPrintedAt: now,
-              lastPrintedBy: { id: currentUserId || 'system', name: currentUserName || 'System' },
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true }
-          );
-        } catch (_) {}
+        });
       }
     }
 
@@ -198,11 +195,11 @@ export const markPalletsAsPrintedInDb = async (items, { currentUserId, currentUs
                 }
                 return pl;
               });
-              await updateDoc(orderRef, { pallets: updatedPallets, updatedAt: serverTimestamp() });
+              floorOps.push({ op: 'update', col, id: targetOrderId, data: { pallets: updatedPallets } });
             }
           }
         } catch (orderErr) {
-          console.warn(`[markPalletsAsPrintedInDb] Could not update ${col}/${targetOrderId} pallets:`, orderErr);
+          console.warn(`[markPalletsAsPrintedInDb] Could not read ${col}/${targetOrderId} pallets:`, orderErr);
         }
       }
     }
@@ -231,15 +228,29 @@ export const markPalletsAsPrintedInDb = async (items, { currentUserId, currentUs
             return pl;
           });
           if (modified) {
-            await updateDoc(trnRef, {
-              lines: updatedLines,
-              pallets: updatedPallets,
-              updatedAt: serverTimestamp(),
+            floorOps.push({
+              op: 'update',
+              col: 'stock_transfers',
+              id: targetTransferId,
+              data: { lines: updatedLines, pallets: updatedPallets },
             });
           }
         }
       } catch (trnErr) {
-        console.warn(`[markPalletsAsPrintedInDb] Could not update transfer/${targetTransferId}:`, trnErr);
+        console.warn(`[markPalletsAsPrintedInDb] Could not read transfer/${targetTransferId}:`, trnErr);
+      }
+    }
+
+    if (floorOps.length > 0) {
+      try {
+        await executeFloorOps({
+          actionLabel: 'pallets_marked_printed',
+          primaryDocId: palletId || targetOrderId,
+          ops: floorOps,
+          currentUser: currentUserId ? { id: currentUserId, name: currentUserName } : null,
+        });
+      } catch (err) {
+        console.warn(`[markPalletsAsPrintedInDb] Failed to mark pallet ${palletId} printed:`, err);
       }
     }
   }

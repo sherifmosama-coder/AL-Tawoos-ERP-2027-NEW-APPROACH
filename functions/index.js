@@ -106,6 +106,9 @@ import {
   inventoryMutateFloorLiquidVessel,
 } from "./inventory/liquidTanksEngine.js";
 import {
+  productionExecuteFloorOps,
+} from "./inventory/productionFloorEngine.js";
+import {
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
 } from "./inventory/productionInventoryEngine.js";
@@ -243,6 +246,7 @@ export {
   inventoryReverseLiquidTankBatch,
   inventoryLogShiftHandover,
   inventoryMutateFloorLiquidVessel,
+  productionExecuteFloorOps,
   inventoryRegisterWorkOrderPallet,
   inventoryReverseWorkOrderPallet,
   inventorySaveFgDailyStocktake,

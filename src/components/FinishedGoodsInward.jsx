@@ -37,6 +37,7 @@ import {
   ScanLine
 } from 'lucide-react';
 import { collection, doc, getDoc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { executeFloorOps } from '../utils/productionFloorClient';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../firebase';
 import { getWarehouseDisplayName, getFinishedGoodsWarehouses } from '../utils/warehouseClassifier';
@@ -1349,21 +1350,25 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
         ? (transfer.lines || [])
         : [(transfer.lines || []).find((l) => l.palletId === palletItem.palletId) || palletItem];
 
-      // 1. Revert in staged_floor_pallets
+      // Build single atomic batch of floor ops for rejection
+      const floorOps = [];
       for (const line of linesToReject) {
         if (line.palletId) {
-          await updateDoc(doc(db, 'staged_floor_pallets', line.palletId), {
-            status: 'staged_on_floor',
-            stagingStatus: 'staged_on_floor',
-            transferId: null,
-            targetWarehouseId: null,
-            lastTransferRejectionReason: reasonText,
-            lastRejectedAt: nowIso,
-            lastRejectedBy: currentUserName,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
+          floorOps.push({
+            op: 'update',
+            col: 'staged_floor_pallets',
+            id: line.palletId,
+            data: {
+              status: 'staged_on_floor',
+              stagingStatus: 'staged_on_floor',
+              transferId: null,
+              targetWarehouseId: null,
+              lastTransferRejectionReason: reasonText,
+              lastRejectedAt: nowIso,
+              lastRejectedBy: currentUserName,
+            },
+          });
 
-          // Revert in work_orders and production_work_orders
           if (line.workOrderId) {
             for (const col of ['work_orders', 'production_work_orders']) {
               try {
@@ -1384,9 +1389,11 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
                       }
                       return pl;
                     });
-                    await updateDoc(woRef, {
-                      pallets: updatedPallets,
-                      updatedAt: serverTimestamp(),
+                    floorOps.push({
+                      op: 'update',
+                      col,
+                      id: line.workOrderId,
+                      data: { pallets: updatedPallets },
                     });
                   }
                 }
@@ -1423,15 +1430,26 @@ export default function FinishedGoodsInward({ currentUser = {}, permissions = nu
         finalTrnStatus = anyAccepted ? 'completed' : 'rejected_and_returned';
       }
 
-      await updateDoc(trnRef, {
-        lines: updatedLines,
-        status: finalTrnStatus,
-        rejectedBy: currentUserName,
-        rejectedById: currentUserId,
-        rejectedAt: nowIso,
-        rejectionReason: reasonText,
-        auditTrail,
-        updatedAt: serverTimestamp(),
+      floorOps.push({
+        op: 'update',
+        col: 'stock_transfers',
+        id: transfer.id,
+        data: {
+          lines: updatedLines,
+          status: finalTrnStatus,
+          rejectedBy: currentUserName,
+          rejectedById: currentUserId,
+          rejectedAt: nowIso,
+          rejectionReason: reasonText,
+          auditTrail,
+        },
+      });
+
+      await executeFloorOps({
+        actionLabel: 'fg_inward_reject_transfer',
+        primaryDocId: transfer.id,
+        ops: floorOps,
+        currentUser,
       });
 
       if (remainingPending.length === 0) {
