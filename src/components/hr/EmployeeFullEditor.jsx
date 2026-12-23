@@ -1,0 +1,1173 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { doc, writeBatch, serverTimestamp } from 'firebase/firestore';
+import { httpsCallable } from 'firebase/functions';
+import {
+  ArrowLeft,
+  Save,
+  Briefcase,
+  ListChecks,
+  User,
+  FileText,
+  Landmark,
+  Building2,
+  X,
+  Layers,
+  UserCheck,
+  HardHat,
+  KeyRound,
+  Eye,
+  EyeOff,
+  Award,
+  Plus,
+  Trash2,
+  Calendar,
+  ExternalLink,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  ShieldAlert,
+  HeartPulse,
+  Printer,
+} from 'lucide-react';
+import { db, functions, fileToDataUrl } from '../../firebase';
+import { useNotification } from '../../context/NotificationContext';
+import FolderTabs from '../FolderTabs';
+import SearchableSelect from '../SearchableSelect';
+import SplitUploadQrButton from '../SplitUploadQrButton';
+import PeacockLoader from '../PeacockLoader';
+import MultiLoginEmailsEditor from './MultiLoginEmailsEditor';
+import OnboardingFormPrintSlip from './OnboardingFormPrintSlip';
+import {
+  OPERATIONAL_TAGS,
+  DEPARTMENT_COLOR_MAP,
+  getRecordDepartmentIds,
+  normalizeUserEmails,
+  findEmailConflictUser,
+} from '../../utils/personnelDirectory';
+import { detectNonGoogleEmails, getDefaultPasswordProvisionEmail } from '../../schemas/personnelSchema';
+import {
+  EMPLOYEE_CATEGORIES,
+  HR_DOCUMENT_TYPES,
+  HR_DOCUMENT_TYPES_MAP,
+  HR_PAYMENT_METHODS,
+  normalizeHrProfile,
+  getEmployeeManagerIds,
+  deriveEmploymentStatus,
+  evaluateDocumentExpiry,
+  getTodayIsoDate,
+} from '../../utils/hrHelpers';
+
+function DocStatusBadge({ docItem, isAr }) {
+  const { status, daysRemaining } = evaluateDocumentExpiry(docItem);
+  if (status === 'expired') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold whitespace-nowrap">
+        <AlertTriangle className="w-3 h-3" />
+        {isAr ? `منتهي (${Math.abs(daysRemaining)} يوم)` : `Expired (${Math.abs(daysRemaining)}d)`}
+      </span>
+    );
+  }
+  if (status === 'expiring_soon') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold whitespace-nowrap">
+        <Clock className="w-3 h-3" />
+        {isAr ? `ينتهي خلال ${daysRemaining} يوم` : `Expires in ${daysRemaining}d`}
+      </span>
+    );
+  }
+  if (status === 'valid') {
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-extrabold whitespace-nowrap">
+        <CheckCircle2 className="w-3 h-3" />
+        {isAr ? `ساري (${daysRemaining} يوم)` : `Valid (${daysRemaining}d)`}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-bold whitespace-nowrap">
+      {isAr ? 'بدون تاريخ انتهاء' : 'No Expiry'}
+    </span>
+  );
+}
+
+/**
+ * Full-page 5-tab Employee Editor / Profile View.
+ * Replaces the cramped Edit Modal with clean top-level FolderTabs immediately under the header.
+ */
+export default function EmployeeFullEditor({
+  employee,
+  allEmployees = [],
+  departments = [],
+  users = [],
+  currentUser = {},
+  permissions = null,
+  isAr = true,
+  canEdit = true,
+  onBack,
+}) {
+  const { showAlert, toast } = useNotification();
+  const isGeneralAdmin =
+    currentUser?.isGeneralAdmin || currentUser?.role === 'general_admin' || currentUser?.role === 'admin';
+
+  const checkAction = (key, fallback = true) => {
+    if (isGeneralAdmin) return true;
+    const val = permissions?.actions?.[`employees.${key}`];
+    return val !== undefined ? val === true : fallback;
+  };
+
+  const canManageDocs = canEdit && checkAction('canManageDocuments', true);
+  const canViewBank = checkAction('canViewBankDetails', false);
+  const canEditBank = canEdit && checkAction('canEditBankDetails', false);
+  const canViewMedical = checkAction('canViewMedicalInsurance', true);
+  const canEditMedical = canEdit && checkAction('canEditMedicalInsurance', true);
+
+  const deptById = useMemo(
+    () => Object.fromEntries(departments.map((d) => [d.id, d])),
+    [departments]
+  );
+
+  const buildInitialForm = (emp) => {
+    const email1 = emp?.email || (Array.isArray(emp?.loginEmails) ? emp.loginEmails[0] : '') || '';
+    const email2 = emp?.secondaryEmail || (Array.isArray(emp?.loginEmails) ? emp.loginEmails[1] : '') || '';
+    const mergedEmails = Array.from(
+      new Set(
+        [email1, email2, ...(Array.isArray(emp?.loginEmails) ? emp.loginEmails : [])]
+          .map((x) => String(x || '').trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+    return {
+      employeeCode: emp?.employeeCode || emp?.id || '',
+      nameAr: emp?.nameAr || '',
+      nameEn: emp?.nameEn || '',
+      phone: emp?.phone || '',
+      departmentIds: getRecordDepartmentIds(emp, departments),
+      managerIds: getEmployeeManagerIds(emp),
+      operationalTags: Array.isArray(emp?.operationalTags) ? emp.operationalTags : [],
+      isSystemUser: Boolean(emp?.isSystemUser),
+      linkedUserId: emp?.linkedUserId || '',
+      loginEmails: mergedEmails,
+      role: emp?.isGeneralAdmin || emp?.role === 'general_admin' ? 'general_admin' : 'standard',
+      initialPassword: '',
+      passwordTargetEmail: '',
+      status: emp?.status === 'inactive' ? 'inactive' : 'active',
+      hrProfile: normalizeHrProfile(emp),
+    };
+  };
+
+  const [activeTab, setActiveTab] = useState('basic');
+  const [form, setForm] = useState(() => buildInitialForm(employee));
+  const [isSaving, setIsSaving] = useState(false);
+  const [showPwd, setShowPwd] = useState(false);
+  const [uploadingDocId, setUploadingDocId] = useState('');
+  const [newDocType, setNewDocType] = useState('national_id');
+  const [promoDraft, setPromoDraft] = useState({
+    date: getTodayIsoDate(),
+    fromTitle: '',
+    toTitle: '',
+    notes: '',
+  });
+  const [showPrintSlip, setShowPrintSlip] = useState(false);
+
+  useEffect(() => {
+    setForm(buildInitialForm(employee));
+  }, [employee?.id]);
+
+  const activeManagersPool = useMemo(
+    () => allEmployees.filter((e) => e.id !== employee?.id && e.status !== 'inactive' && e.isActive !== false),
+    [allEmployees, employee?.id]
+  );
+
+  const managerOptions = useMemo(
+    () =>
+      activeManagersPool
+        .filter((m) => !(form.managerIds || []).includes(m.id))
+        .map((m) => ({
+          value: m.id,
+          label: isAr ? m.nameAr || m.nameEn : m.nameEn || m.nameAr,
+          sublabel: [m.jobTitle, m.employeeCode].filter(Boolean).join(' · '),
+        })),
+    [activeManagersPool, form.managerIds, isAr]
+  );
+
+  const detectedNonGoogleEmails = useMemo(
+    () => detectNonGoogleEmails({ loginEmails: form.loginEmails }),
+    [form.loginEmails]
+  );
+
+  const derivedStatus = deriveEmploymentStatus({
+    joinDate: form.hrProfile.joinDate || form.hrProfile.hireDate,
+    terminationDate: form.hrProfile.terminationDate,
+    statusOverride: form.hrProfile.statusOverride || 'auto',
+    legacyStatus: form.status,
+  });
+
+  const updateHr = (patch) => {
+    setForm((prev) => ({
+      ...prev,
+      hrProfile: { ...prev.hrProfile, ...patch },
+    }));
+  };
+
+  const toggleDept = (deptId) => {
+    setForm((prev) => {
+      const exists = prev.departmentIds.includes(deptId);
+      return {
+        ...prev,
+        departmentIds: exists
+          ? prev.departmentIds.filter((id) => id !== deptId)
+          : [...prev.departmentIds, deptId],
+      };
+    });
+  };
+
+  const toggleTag = (tagId) => {
+    setForm((prev) => {
+      const exists = prev.operationalTags.includes(tagId);
+      return {
+        ...prev,
+        operationalTags: exists
+          ? prev.operationalTags.filter((t) => t !== tagId)
+          : [...prev.operationalTags, tagId],
+      };
+    });
+  };
+
+  const handleAddPromotion = () => {
+    if (!promoDraft.toTitle.trim()) {
+      showAlert({
+        variant: 'warning',
+        message: isAr ? 'يرجى إدخال المسمى الوظيفي الجديد.' : 'Please enter the new job title.',
+      });
+      return;
+    }
+    const nextPromo = {
+      id: `PRM-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      date: promoDraft.date || getTodayIsoDate(),
+      fromTitle: promoDraft.fromTitle.trim() || form.hrProfile.jobTitle || '',
+      toTitle: promoDraft.toTitle.trim(),
+      notes: promoDraft.notes.trim(),
+    };
+    updateHr({
+      jobTitle: nextPromo.toTitle,
+      promotions: [nextPromo, ...(form.hrProfile.promotions || [])],
+    });
+    setPromoDraft({ date: getTodayIsoDate(), fromTitle: nextPromo.toTitle, toTitle: '', notes: '' });
+  };
+
+  const handleAddDoc = () => {
+    const meta = HR_DOCUMENT_TYPES_MAP[newDocType] || HR_DOCUMENT_TYPES_MAP.other;
+    const nextDoc = {
+      id: `DOC-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      type: meta.id,
+      labelAr: meta.labelAr,
+      labelEn: meta.labelEn,
+      docNumber: '',
+      issueDate: '',
+      expiryDate: '',
+      requiresRenewal: meta.defaultRequiresRenewal,
+      alertDaysBefore: meta.defaultAlertDays,
+      fileDataUrl: '',
+      fileName: '',
+      uploadedAt: '',
+      notes: '',
+    };
+    updateHr({ documents: [...(form.hrProfile.documents || []), nextDoc] });
+  };
+
+  const handleUploadDoc = async (docId, file) => {
+    if (!file) return;
+    setUploadingDocId(docId);
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      updateHr({
+        documents: (form.hrProfile.documents || []).map((d) =>
+          d.id === docId
+            ? { ...d, fileDataUrl: dataUrl, fileName: file.name || 'document', uploadedAt: new Date().toISOString() }
+            : d
+        ),
+      });
+    } catch (err) {
+      console.error('HR doc upload error:', err);
+      showAlert({ variant: 'error', message: isAr ? 'تعذر ضغط أو رفع الملف.' : 'Failed to upload file.' });
+    } finally {
+      setUploadingDocId('');
+    }
+  };
+
+  const handleSave = async () => {
+    if (!canEdit || !employee?.id) return;
+    if (!form.nameAr.trim()) {
+      showAlert({ variant: 'warning', message: isAr ? 'الاسم بالعربية مطلوب.' : 'Arabic name is required.' });
+      setActiveTab('basic');
+      return;
+    }
+
+    let normalizedEmails;
+    try {
+      normalizedEmails = normalizeUserEmails({ loginEmails: form.loginEmails });
+    } catch (err) {
+      showAlert({ variant: 'error', message: err.message });
+      setActiveTab('access');
+      return;
+    }
+
+    const isSys = Boolean(form.isSystemUser);
+    if (isSys && normalizedEmails.loginEmails.length === 0) {
+      showAlert({
+        variant: 'warning',
+        message: isAr
+          ? 'يرجى إضافة بريد إلكتروني واحد على الأقل لتفعيل دخول النظام.'
+          : 'Add at least one login email to enable system access.',
+      });
+      setActiveTab('access');
+      return;
+    }
+
+    const linkedUid = isSys ? form.linkedUserId || `USR-${Date.now()}` : form.linkedUserId || null;
+    const conflictUser = findEmailConflictUser(users, normalizedEmails.loginEmails, linkedUid || '', employee.id);
+    if (conflictUser) {
+      showAlert({
+        variant: 'error',
+        message: isAr
+          ? `البريد الإلكتروني مستخدم بالفعل لحساب (${conflictUser.nameAr || conflictUser.name || conflictUser.id}).`
+          : `Email is already linked to (${conflictUser.name || conflictUser.nameAr || conflictUser.id}).`,
+      });
+      setActiveTab('access');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const selectedDepts = form.departmentIds.map((id) => deptById[id]).filter(Boolean);
+      const primaryDept = selectedDepts[0] || null;
+      const joinedDeptNamesAr = selectedDepts.map((d) => d.nameAr).filter(Boolean).join(' + ');
+      const isAdminRole = form.role === 'general_admin';
+      const cleanHr = normalizeHrProfile({ hrProfile: form.hrProfile });
+
+      const batch = writeBatch(db);
+      const empPayload = {
+        id: employee.id,
+        employeeCode: form.employeeCode.trim() || employee.id,
+        nameAr: form.nameAr.trim(),
+        nameEn: form.nameEn.trim() || form.nameAr.trim(),
+        phone: form.phone.trim(),
+        email: normalizedEmails.primaryEmail,
+        secondaryEmail: normalizedEmails.secondaryEmail,
+        loginEmails: normalizedEmails.loginEmails,
+        departmentId: primaryDept?.id || '',
+        departmentIds: form.departmentIds,
+        departmentNameAr: joinedDeptNamesAr,
+        managerIds: form.managerIds,
+        managerId: form.managerIds[0] || '',
+        employeeCategory: cleanHr.employeeCategory,
+        jobTitle: cleanHr.jobTitle,
+        operationalTags: form.operationalTags,
+        isSystemUser: isSys,
+        linkedUserId: linkedUid,
+        role: isAdminRole ? 'general_admin' : 'standard',
+        isGeneralAdmin: isSys && isAdminRole,
+        status: derivedStatus.status,
+        hrProfile: cleanHr,
+        updatedAt: serverTimestamp(),
+      };
+
+      batch.set(doc(db, 'employees', employee.id), empPayload, { merge: true });
+
+      if (isSys && linkedUid) {
+        batch.set(
+          doc(db, 'users', linkedUid),
+          {
+            id: linkedUid,
+            employeeId: employee.id,
+            nameAr: empPayload.nameAr,
+            name: empPayload.nameEn,
+            email: normalizedEmails.primaryEmail,
+            secondaryEmail: normalizedEmails.secondaryEmail,
+            loginEmails: normalizedEmails.loginEmails,
+            phone: empPayload.phone,
+            departmentId: empPayload.departmentId,
+            departmentIds: empPayload.departmentIds,
+            department: empPayload.departmentNameAr,
+            jobTitle: empPayload.jobTitle,
+            role: isAdminRole ? 'general_admin' : 'standard',
+            isGeneralAdmin: isAdminRole,
+            status: derivedStatus.status,
+            isActive: derivedStatus.status === 'active',
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } else if (!isSys && linkedUid) {
+        batch.set(
+          doc(db, 'users', linkedUid),
+          { status: 'inactive', isActive: false, updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      }
+
+      await batch.commit();
+
+      const trimmedPwd = String(form.initialPassword || '').trim();
+      if (isSys && linkedUid && trimmedPwd.length >= 6 && isGeneralAdmin) {
+        const defaultTarget = getDefaultPasswordProvisionEmail({
+          loginEmails: normalizedEmails.loginEmails,
+        });
+        const resolvedPwdEmail =
+          form.passwordTargetEmail && detectedNonGoogleEmails.includes(form.passwordTargetEmail)
+            ? form.passwordTargetEmail
+            : detectedNonGoogleEmails[0] || defaultTarget;
+        if (resolvedPwdEmail) {
+          try {
+            const provisionFn = httpsCallable(functions, 'createEmployeeAuthAccount');
+            await provisionFn({ email: resolvedPwdEmail, password: trimmedPwd, userId: linkedUid });
+          } catch (pwdErr) {
+            console.warn('Password provisioning notice:', pwdErr?.message);
+          }
+        }
+      }
+
+      toast.success(isAr ? 'تم حفظ ملف الموظف بنجاح' : 'Employee profile saved');
+    } catch (err) {
+      console.error('Error saving employee profile:', err);
+      showAlert({ variant: 'error', message: err?.message || (isAr ? 'تعذر الحفظ.' : 'Failed to save.') });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  if (!employee) return null;
+
+  const docs = form.hrProfile.documents || [];
+  const docAlertCount = docs.filter((d) => {
+    if (d.requiresRenewal === false) return false;
+    const s = evaluateDocumentExpiry(d).status;
+    return s === 'expired' || s === 'expiring_soon';
+  }).length;
+
+  const categoryMeta =
+    EMPLOYEE_CATEGORIES.find((c) => c.value === form.hrProfile.employeeCategory) || EMPLOYEE_CATEGORIES[0];
+
+  return (
+    <div className="w-full p-4 sm:p-6 max-w-7xl mx-auto space-y-4" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* Sticky Top Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+            <span>{isAr ? 'العودة' : 'Back'}</span>
+          </button>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-black text-slate-900 truncate">
+                {isAr ? form.nameAr || form.nameEn : form.nameEn || form.nameAr}
+              </h2>
+              <span className="font-mono text-[11px] font-bold text-slate-400">{form.employeeCode}</span>
+              <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${categoryMeta.badgeClass}`}>
+                {isAr ? categoryMeta.labelAr : categoryMeta.labelEn}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${
+                  derivedStatus.status === 'active'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                }`}
+              >
+                {derivedStatus.status === 'active' ? (isAr ? 'نشط' : 'Active') : (isAr ? 'موقوف' : 'Inactive')}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowPrintSlip(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-brand-600" />
+            <span>{isAr ? 'استمارة التعيين' : 'Onboarding Form'}</span>
+          </button>
+          {canEdit && (
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleSave}
+              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+            >
+              {isSaving ? <PeacockLoader size="xxs" variant="white" inline /> : <Save className="w-3.5 h-3.5" />}
+              <span>{isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Top-Level 5 FolderTabs (Cleanly at the VERY TOP!) */}
+      <div>
+        <FolderTabs
+          size="md"
+          ariaLabel={isAr ? 'أقسام ملف الموظف' : 'Employee Profile Tabs'}
+          activeId={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            { id: 'basic', icon: Briefcase, label: isAr ? 'البيانات والوظيفة' : 'Basic & Employment' },
+            { id: 'access', icon: ListChecks, label: isAr ? 'القوائم والدخول (Gmail)' : 'Dropdowns & Access' },
+            { id: 'personal', icon: User, label: isAr ? 'شخصي وطوارئ' : 'Personal & Emergency' },
+            {
+              id: 'docs',
+              icon: FileText,
+              label: isAr
+                ? `المستندات والترقيات${docAlertCount > 0 ? ` (${docAlertCount})` : ''}`
+                : `Docs & Promotions${docAlertCount > 0 ? ` (${docAlertCount})` : ''}`,
+            },
+            { id: 'bank_medical', icon: Landmark, label: isAr ? 'البنك والتأمين الطبي' : 'Bank & Medical' },
+          ]}
+        />
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-5 relative z-10 text-xs">
+          {/* TAB 1: BASIC & EMPLOYMENT */}
+          {activeTab === 'basic' && (
+            <div className="space-y-4">
+              {/* Benefits Tier / Category Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                <div>
+                  <div className="font-black text-slate-900">
+                    {isAr ? 'فئة الموظف / باقة المزايا (تؤثر على قواعد الإضافي والفلترة)' : 'Employee Category / Benefits Tier'}
+                  </div>
+                  <div className="text-[11px] font-medium text-slate-500">
+                    {isAr
+                      ? 'تُستخدم لاحقاً في حساب العمل الإضافي واللوائح الداخلية.'
+                      : 'Used for filtering and differentiating overtime/policy rules.'}
+                  </div>
+                </div>
+                <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-extrabold">
+                  {EMPLOYEE_CATEGORIES.map((cat) => {
+                    const active = form.hrProfile.employeeCategory === cat.value;
+                    return (
+                      <button
+                        key={cat.value}
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => updateHr({ employeeCategory: cat.value })}
+                        className={`px-3.5 py-1.5 rounded-lg transition cursor-pointer ${
+                          active ? 'bg-brand-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {isAr ? cat.labelAr : cat.labelEn}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الكود الوظيفي' : 'Employee Code'}</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    disabled={!canEdit}
+                    value={form.employeeCode}
+                    onChange={(e) => setForm({ ...form, employeeCode: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold bg-slate-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (عربي) *' : 'Arabic Name *'}</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={form.nameAr}
+                    onChange={(e) => setForm({ ...form, nameAr: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (إنجليزي)' : 'English Name'}</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    disabled={!canEdit}
+                    value={form.nameEn}
+                    onChange={(e) => setForm({ ...form, nameEn: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الرقم القومي' : 'National ID'}</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    disabled={!canEdit}
+                    value={form.hrProfile.nationalId || ''}
+                    onChange={(e) => updateHr({ nationalId: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'رقم الهاتف' : 'Phone'}</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    disabled={!canEdit}
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المسمى الوظيفي' : 'Job Title'}</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={form.hrProfile.jobTitle || ''}
+                    onChange={(e) => updateHr({ jobTitle: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ الالتحاق' : 'Join Date'}</label>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    disabled={!canEdit}
+                    value={form.hrProfile.joinDate || form.hrProfile.hireDate || ''}
+                    onChange={(e) => updateHr({ joinDate: e.target.value, hireDate: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ انتهاء الخدمة' : 'Termination Date'}</label>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    disabled={!canEdit}
+                    value={form.hrProfile.terminationDate || ''}
+                    onChange={(e) => updateHr({ terminationDate: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'حالة التوظيف' : 'Employment Status'}</label>
+                  <select
+                    disabled={!canEdit}
+                    value={form.hrProfile.statusOverride || 'auto'}
+                    onChange={(e) => updateHr({ statusOverride: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold cursor-pointer"
+                  >
+                    <option value="auto">{isAr ? 'تلقائي (حسب التواريخ)' : 'Auto (by Join/End dates)'}</option>
+                    <option value="active">{isAr ? 'تثبيت: نشط' : 'Force: Active'}</option>
+                    <option value="inactive">{isAr ? 'تثبيت: موقوف' : 'Force: Inactive'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'نوع التعاقد' : 'Contract Type'}</label>
+                  <select
+                    disabled={!canEdit}
+                    value={form.hrProfile.contractType || 'full_time'}
+                    onChange={(e) => updateHr({ contractType: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-semibold cursor-pointer"
+                  >
+                    <option value="full_time">{isAr ? 'دوام كامل' : 'Full Time'}</option>
+                    <option value="part_time">{isAr ? 'دوام جزئي' : 'Part Time'}</option>
+                    <option value="contract">{isAr ? 'عقد محدد المدة' : 'Fixed-Term Contract'}</option>
+                    <option value="daily">{isAr ? 'يومية / مؤقت' : 'Daily / Temporary'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الوردية' : 'Shift'}</label>
+                  <input
+                    type="text"
+                    disabled={!canEdit}
+                    value={form.hrProfile.shiftType || ''}
+                    onChange={(e) => updateHr({ shiftType: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              {/* Departments */}
+              <div className="space-y-1.5">
+                <label className="block font-bold text-slate-700">{isAr ? 'الأقسام / الإدارات' : 'Department(s)'}</label>
+                <div className="flex flex-wrap gap-2">
+                  {departments.map((d) => {
+                    const selected = form.departmentIds.includes(d.id);
+                    const theme = DEPARTMENT_COLOR_MAP[d.color] || DEPARTMENT_COLOR_MAP.slate;
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        disabled={!canEdit}
+                        onClick={() => toggleDept(d.id)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                          selected ? `${theme.badge} ring-2 ring-brand-500` : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>{isAr ? d.nameAr : d.nameEn || d.nameAr}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Direct Managers */}
+              <div className="space-y-1.5">
+                <label className="block font-bold text-slate-700">{isAr ? 'المديرون المباشرون' : 'Direct Manager(s)'}</label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {form.managerIds.map((mid) => {
+                    const m = activeManagersPool.find((x) => x.id === mid);
+                    return (
+                      <span
+                        key={mid}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-bold"
+                      >
+                        {form.managerIds.length > 1 && <Layers className="w-3 h-3" />}
+                        <span>{m ? (isAr ? m.nameAr || m.nameEn : m.nameEn || m.nameAr) : mid}</span>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => setForm((p) => ({ ...p, managerIds: p.managerIds.filter((id) => id !== mid) }))}
+                            className="text-indigo-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </span>
+                    );
+                  })}
+                  {canEdit && managerOptions.length > 0 && (
+                    <div className="w-60">
+                      <SearchableSelect
+                        value=""
+                        onChange={(val) => {
+                          if (val && !form.managerIds.includes(val)) {
+                            setForm((p) => ({ ...p, managerIds: [...p.managerIds, val] }));
+                          }
+                        }}
+                        options={managerOptions}
+                        placeholder={isAr ? '+ إضافة مدير...' : '+ Add manager...'}
+                        isAr={isAr}
+                        allowWrap={true}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الوصف الوظيفي' : 'Job Description'}</label>
+                <textarea
+                  rows={2}
+                  disabled={!canEdit}
+                  value={form.hrProfile.jobDescription || ''}
+                  onChange={(e) => updateHr({ jobDescription: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl resize-y"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{isAr ? 'ملاحظات HR' : 'HR Notes'}</label>
+                <textarea
+                  rows={2}
+                  disabled={!canEdit}
+                  value={form.hrProfile.notes || ''}
+                  onChange={(e) => updateHr({ notes: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl resize-y"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: DROPDOWN VISIBILITY & LOGIN GMAILS */}
+          {activeTab === 'access' && (
+            <div className="space-y-5">
+              {/* System Login & Multi-Gmail (Always Prominent at TOP of this tab!) */}
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-4">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div className="flex items-center gap-2.5">
+                    {form.isSystemUser ? (
+                      <UserCheck className="w-5 h-5 text-emerald-600" />
+                    ) : (
+                      <HardHat className="w-5 h-5 text-slate-500" />
+                    )}
+                    <div>
+                      <div className="font-black text-slate-900">
+                        {isAr ? 'مستخدم للنظام (يمتلك حساب دخول)' : 'System User (can log into the ERP)'}
+                      </div>
+                      <div className="text-[11px] font-medium text-slate-500">
+                        {isAr
+                          ? 'فعّل لإضافة إيميلات Gmail أو الشركة والسماح بالدخول.'
+                          : 'Enable to link multiple Gmail or company emails for ERP sign-in.'}
+                      </div>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={!canEdit}
+                    checked={form.isSystemUser}
+                    onChange={(e) => setForm({ ...form, isSystemUser: e.target.checked })}
+                    className="w-4 h-4"
+                  />
+                </label>
+
+                <div className="pt-3 border-t border-slate-200">
+                  <MultiLoginEmailsEditor
+                    emails={form.loginEmails}
+                    disabled={!canEdit}
+                    onChange={(nextList) => setForm((p) => ({ ...p, loginEmails: nextList }))}
+                    isAr={isAr}
+                  />
+                </div>
+
+                {form.isSystemUser && (
+                  <div className="flex flex-wrap items-end gap-3 pt-2 border-t border-slate-200">
+                    <div className="w-60">
+                      <label className="block font-bold text-slate-700 mb-1">{isAr ? 'نوع الحساب' : 'Role'}</label>
+                      <select
+                        disabled={!canEdit}
+                        value={form.role}
+                        onChange={(e) => setForm({ ...form, role: e.target.value })}
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-bold cursor-pointer"
+                      >
+                        <option value="standard">{isAr ? 'مستخدم قياسي' : 'Standard User'}</option>
+                        <option value="general_admin">{isAr ? 'مدير عام' : 'General Admin'}</option>
+                      </select>
+                    </div>
+                    {isGeneralAdmin && detectedNonGoogleEmails.length > 0 && (
+                      <div className="relative w-64">
+                        <label className="block font-bold text-amber-900 mb-1 inline-flex items-center gap-1">
+                          <KeyRound className="w-3.5 h-3.5" />
+                          {isAr ? 'كلمة مرور جديدة (اختياري)' : 'Reset Password (optional)'}
+                        </label>
+                        <input
+                          type={showPwd ? 'text' : 'password'}
+                          dir="ltr"
+                          value={form.initialPassword}
+                          onChange={(e) => setForm({ ...form, initialPassword: e.target.value })}
+                          placeholder="••••••••"
+                          className="w-full ps-3 pe-8 py-2 bg-white border border-amber-300 rounded-xl font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPwd((v) => !v)}
+                          className="p-1 text-slate-400 hover:text-slate-700 absolute end-1.5 bottom-1.5 cursor-pointer"
+                        >
+                          {showPwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Dropdown Visibility Cards */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-black text-slate-900">
+                      {isAr ? 'أين يظهر اسم الموظف داخل قوائم النظام؟' : 'Visible In Which App Dropdowns?'}
+                    </h4>
+                    <p className="text-[11px] font-medium text-slate-500">
+                      {isAr ? 'حدد الأدوار التشغيلية المرتبطة بالقوائم المنسدلة.' : 'Select operational roles to include this person in linked dropdowns.'}
+                    </p>
+                  </div>
+                  {canEdit && (
+                    <div className="flex gap-1.5 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setForm((p) => ({ ...p, operationalTags: OPERATIONAL_TAGS.map((t) => t.id) }))}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                      >
+                        {isAr ? 'تحديد الكل' : 'Select All'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setForm((p) => ({ ...p, operationalTags: [] }))}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                      >
+                        {isAr ? 'مسح الكل' : 'Clear'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {OPERATIONAL_TAGS.map((tag) => {
+                    const checked = form.operationalTags.includes(tag.id);
+                    return (
+                      <label
+                        key={tag.id}
+                        className={`flex items-start gap-2.5 p-3 rounded-2xl border cursor-pointer transition ${
+                          checked ? 'bg-brand-50/60 border-brand-400 ring-1 ring-brand-200' : 'bg-white border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <input type="checkbox" disabled={!canEdit} checked={checked} onChange={() => toggleTag(tag.id)} className="mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-slate-900">{isAr ? tag.labelAr : tag.labelEn}</div>
+                          <div className="text-[10px] font-semibold text-slate-500 mt-0.5 leading-snug">
+                            {isAr ? tag.usedInAr : tag.usedInEn}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: PERSONAL & EMERGENCY */}
+          {activeTab === 'personal' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'تاريخ الميلاد' : 'Date of Birth'}</label>
+                  <input type="date" dir="ltr" disabled={!canEdit} value={form.hrProfile.dateOfBirth || ''} onChange={(e) => updateHr({ dateOfBirth: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'النوع' : 'Gender'}</label>
+                  <select disabled={!canEdit} value={form.hrProfile.gender || ''} onChange={(e) => updateHr({ gender: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer">
+                    <option value="">{isAr ? '— غير محدد —' : '— Select —'}</option>
+                    <option value="male">{isAr ? 'ذكر' : 'Male'}</option>
+                    <option value="female">{isAr ? 'أنثى' : 'Female'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الحالة الاجتماعية' : 'Marital Status'}</label>
+                  <select disabled={!canEdit} value={form.hrProfile.maritalStatus || ''} onChange={(e) => updateHr({ maritalStatus: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer">
+                    <option value="">{isAr ? '— غير محدد —' : '— Select —'}</option>
+                    <option value="single">{isAr ? 'أعزب' : 'Single'}</option>
+                    <option value="married">{isAr ? 'متزوج' : 'Married'}</option>
+                    <option value="divorced">{isAr ? 'مطلق' : 'Divorced'}</option>
+                    <option value="widowed">{isAr ? 'أرمل' : 'Widowed'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'هاتف إضافي' : 'Secondary Phone'}</label>
+                  <input type="text" dir="ltr" disabled={!canEdit} value={form.hrProfile.secondaryPhone || ''} onChange={(e) => updateHr({ secondaryPhone: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المدينة / المنطقة' : 'City / Area'}</label>
+                  <input type="text" disabled={!canEdit} value={form.hrProfile.cityArea || ''} onChange={(e) => updateHr({ cityArea: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المؤهل الدراسي' : 'Education'}</label>
+                  <input type="text" disabled={!canEdit} value={form.hrProfile.education || ''} onChange={(e) => updateHr({ education: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'العنوان التفصيلي' : 'Home Address'}</label>
+                  <input type="text" disabled={!canEdit} value={form.hrProfile.homeAddress || ''} onChange={(e) => updateHr({ homeAddress: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <div className="font-extrabold text-slate-800">{isAr ? 'بيانات الطوارئ' : 'Emergency Contact'}</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input type="text" disabled={!canEdit} placeholder={isAr ? 'الاسم' : 'Name'} value={form.hrProfile.emergencyContact?.name || ''} onChange={(e) => updateHr({ emergencyContact: { ...(form.hrProfile.emergencyContact || {}), name: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                  <input type="text" disabled={!canEdit} placeholder={isAr ? 'صلة القرابة' : 'Relationship'} value={form.hrProfile.emergencyContact?.relationship || ''} onChange={(e) => updateHr({ emergencyContact: { ...(form.hrProfile.emergencyContact || {}), relationship: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                  <input type="text" dir="ltr" disabled={!canEdit} placeholder={isAr ? 'الهاتف' : 'Phone'} value={form.hrProfile.emergencyContact?.phone || ''} onChange={(e) => updateHr({ emergencyContact: { ...(form.hrProfile.emergencyContact || {}), phone: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 4: DOCUMENTS & PROMOTIONS */}
+          {activeTab === 'docs' && (
+            <div className="space-y-6">
+              {/* Documents */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-black text-slate-900 inline-flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-brand-600" />
+                    {isAr ? 'المستندات والتجديد الدوري' : 'Documents & Periodic Renewals'}
+                  </h4>
+                  {canManageDocs && (
+                    <div className="flex items-center gap-2">
+                      <select value={newDocType} onChange={(e) => setNewDocType(e.target.value)} className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold cursor-pointer">
+                        {HR_DOCUMENT_TYPES.map((t) => (
+                          <option key={t.id} value={t.id}>{isAr ? t.labelAr : t.labelEn}</option>
+                        ))}
+                      </select>
+                      <button type="button" onClick={handleAddDoc} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-bold cursor-pointer">
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'إضافة' : 'Add'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {docs.length === 0 ? (
+                  <p className="text-slate-400 font-semibold py-4 text-center">{isAr ? 'لا توجد مستندات مسجلة بعد.' : 'No documents yet.'}</p>
+                ) : (
+                  <div className="space-y-2">
+                    {docs.map((d) => (
+                      <div key={d.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-extrabold text-slate-900">{isAr ? d.labelAr : d.labelEn}</span>
+                            <DocStatusBadge docItem={d} isAr={isAr} />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {d.fileDataUrl && (
+                              <a href={d.fileDataUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-brand-700 font-bold text-[10px]">
+                                <ExternalLink className="w-3 h-3" />
+                                {d.fileName || (isAr ? 'عرض' : 'View')}
+                              </a>
+                            )}
+                            {canManageDocs && (
+                              <SplitUploadQrButton
+                                isAr={isAr}
+                                size="sm"
+                                isUploading={uploadingDocId === d.id}
+                                accept="image/*,application/pdf"
+                                onFileSelect={(file) => handleUploadDoc(d.id, file)}
+                                currentUser={currentUser}
+                                sessionLabel={`${isAr ? d.labelAr : d.labelEn} (${form.employeeCode})`}
+                                onMobileDataReceived={(items) => {
+                                  const first = Array.isArray(items) ? items[0] : null;
+                                  if (first?.url) {
+                                    updateHr({
+                                      documents: docs.map((x) =>
+                                        x.id === d.id ? { ...x, fileDataUrl: first.url, fileName: first.name || 'mobile-capture', uploadedAt: new Date().toISOString() } : x
+                                      ),
+                                    });
+                                  }
+                                }}
+                              />
+                            )}
+                            {canManageDocs && (
+                              <button type="button" onClick={() => updateHr({ documents: docs.filter((x) => x.id !== d.id) })} className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer">
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px]">
+                          <input type="text" dir="ltr" disabled={!canManageDocs} placeholder={isAr ? 'رقم المستند' : 'Doc #'} value={d.docNumber || ''} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, docNumber: e.target.value } : x)) })} className="px-2 py-1 bg-white border border-slate-300 rounded-lg font-mono" />
+                          <input type="date" dir="ltr" disabled={!canManageDocs} value={d.issueDate || ''} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, issueDate: e.target.value } : x)) })} className="px-2 py-1 bg-white border border-slate-300 rounded-lg font-mono" />
+                          <input type="date" dir="ltr" disabled={!canManageDocs} value={d.expiryDate || ''} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, expiryDate: e.target.value } : x)) })} className="px-2 py-1 bg-white border border-slate-300 rounded-lg font-mono" />
+                          <label className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                            <input type="checkbox" disabled={!canManageDocs} checked={d.requiresRenewal !== false} onChange={(e) => updateHr({ documents: docs.map((x) => (x.id === d.id ? { ...x, requiresRenewal: e.target.checked } : x)) })} />
+                            {isAr ? 'يتجدد دورياً' : 'Renewable'}
+                          </label>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Promotions History */}
+              <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                <h4 className="font-black text-slate-900 inline-flex items-center gap-1.5">
+                  <Award className="w-4 h-4 text-brand-600" />
+                  {isAr ? 'سجل الترقيات' : 'Promotions History'}
+                </h4>
+                {canManageDocs && (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5 items-end">
+                    <input type="date" dir="ltr" value={promoDraft.date} onChange={(e) => setPromoDraft((p) => ({ ...p, date: e.target.value }))} className="sm:col-span-3 px-2 py-1.5 bg-white border border-slate-300 rounded-lg font-mono text-[11px]" />
+                    <input type="text" placeholder={form.hrProfile.jobTitle || (isAr ? 'من مسمى' : 'From Title')} value={promoDraft.fromTitle} onChange={(e) => setPromoDraft((p) => ({ ...p, fromTitle: e.target.value }))} className="sm:col-span-3 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px]" />
+                    <input type="text" placeholder={isAr ? 'المسمى الجديد *' : 'New Title *'} value={promoDraft.toTitle} onChange={(e) => setPromoDraft((p) => ({ ...p, toTitle: e.target.value }))} className="sm:col-span-3 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px]" />
+                    <div className="sm:col-span-3 flex gap-1.5">
+                      <input type="text" placeholder={isAr ? 'ملاحظة' : 'Notes'} value={promoDraft.notes} onChange={(e) => setPromoDraft((p) => ({ ...p, notes: e.target.value }))} className="flex-1 min-w-0 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px]" />
+                      <button type="button" onClick={handleAddPromotion} className="px-2.5 py-1.5 rounded-lg bg-brand-600 text-white font-bold cursor-pointer"><Plus className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </div>
+                )}
+                {(form.hrProfile.promotions || []).map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 font-mono font-bold text-slate-600"><Calendar className="w-3 h-3" />{p.date}</span>
+                      {p.fromTitle && <span className="text-slate-500">{p.fromTitle} →</span>}
+                      <span className="font-extrabold text-brand-700">{p.toTitle}</span>
+                      {p.notes && <span className="text-slate-500">({p.notes})</span>}
+                    </div>
+                    {canManageDocs && (
+                      <button type="button" onClick={() => updateHr({ promotions: form.hrProfile.promotions.filter((x) => x.id !== p.id) })} className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 5: BANK & MEDICAL INSURANCE */}
+          {activeTab === 'bank_medical' && (
+            <div className="space-y-6">
+              {/* Confidential Bank Account */}
+              <div className="space-y-3">
+                <h4 className="font-black text-slate-900 inline-flex items-center gap-1.5">
+                  <Landmark className="w-4 h-4 text-brand-600" />
+                  {isAr ? 'طريقة صرف الراتب والبيانات البنكية (سرية)' : 'Payment Method & Bank Account (Confidential)'}
+                </h4>
+                {!canViewBank && !canEditBank ? (
+                  <div className="flex items-center gap-2 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold">
+                    <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />
+                    <span>{isAr ? 'بيانات الحساب البنكي محمية بصلاحية مستقلة.' : 'Bank details are protected by a separate permission.'}</span>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <select disabled={!canEditBank} value={form.hrProfile.paymentMethod || 'cash'} onChange={(e) => updateHr({ paymentMethod: e.target.value })} className="px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white cursor-pointer">
+                      {HR_PAYMENT_METHODS.map((pm) => (
+                        <option key={pm.value} value={pm.value}>{isAr ? pm.labelAr : pm.labelEn}</option>
+                      ))}
+                    </select>
+                    {form.hrProfile.paymentMethod === 'bank_transfer' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        <input type="text" disabled={!canEditBank} placeholder={isAr ? 'اسم البنك' : 'Bank Name'} value={form.hrProfile.bankAccount?.bankName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), bankName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                        <input type="text" disabled={!canEditBank} placeholder={isAr ? 'الفرع' : 'Branch'} value={form.hrProfile.bankAccount?.branch || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), branch: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                        <input type="text" disabled={!canEditBank} placeholder={isAr ? 'اسم صاحب الحساب' : 'Account Holder'} value={form.hrProfile.bankAccount?.accountHolderName || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountHolderName: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                        <input type="text" dir="ltr" disabled={!canEditBank} placeholder={isAr ? 'رقم الحساب' : 'Account Number'} value={form.hrProfile.bankAccount?.accountNumber || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), accountNumber: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                        <input type="text" dir="ltr" disabled={!canEditBank} placeholder="IBAN" value={form.hrProfile.bankAccount?.iban || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), iban: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                        <input type="text" dir="ltr" disabled={!canEditBank} placeholder="Customer ID" value={form.hrProfile.bankAccount?.customerId || ''} onChange={(e) => updateHr({ bankAccount: { ...(form.hrProfile.bankAccount || {}), customerId: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Medical Insurance */}
+              <div className="pt-4 border-t border-slate-200 space-y-3">
+                <h4 className="font-black text-slate-900 inline-flex items-center gap-1.5">
+                  <HeartPulse className="w-4 h-4 text-rose-500" />
+                  {isAr ? 'التأمين الطبي (قسم مبدئي)' : 'Medical Insurance (Basic)'}
+                </h4>
+                {!canViewMedical && !canEditMedical ? (
+                  <div className="flex items-center gap-2 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 font-bold">
+                    <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />
+                    <span>{isAr ? 'ليس لديك صلاحية الاطلاع على التأمين الطبي.' : 'No permission to view medical insurance.'}</span>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <label className="inline-flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                      <input type="checkbox" disabled={!canEditMedical} checked={Boolean(form.hrProfile.medicalInsurance?.enrolled)} onChange={(e) => updateHr({ medicalInsurance: { ...(form.hrProfile.medicalInsurance || {}), enrolled: e.target.checked } })} />
+                      {isAr ? 'مشترك في التأمين الطبي' : 'Enrolled in Medical Insurance'}
+                    </label>
+                    {form.hrProfile.medicalInsurance?.enrolled && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <input type="text" disabled={!canEditMedical} placeholder={isAr ? 'شركة التأمين' : 'Provider'} value={form.hrProfile.medicalInsurance?.provider || ''} onChange={(e) => updateHr({ medicalInsurance: { ...(form.hrProfile.medicalInsurance || {}), provider: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                        <input type="text" dir="ltr" disabled={!canEditMedical} placeholder={isAr ? 'رقم الوثيقة' : 'Policy #'} value={form.hrProfile.medicalInsurance?.policyNumber || ''} onChange={(e) => updateHr({ medicalInsurance: { ...(form.hrProfile.medicalInsurance || {}), policyNumber: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                        <input type="text" dir="ltr" disabled={!canEditMedical} placeholder={isAr ? 'رقم البطاقة' : 'Card #'} value={form.hrProfile.medicalInsurance?.cardNumber || ''} onChange={(e) => updateHr({ medicalInsurance: { ...(form.hrProfile.medicalInsurance || {}), cardNumber: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                        <input type="date" dir="ltr" disabled={!canEditMedical} value={form.hrProfile.medicalInsurance?.expiryDate || ''} onChange={(e) => updateHr({ medicalInsurance: { ...(form.hrProfile.medicalInsurance || {}), expiryDate: e.target.value } })} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <OnboardingFormPrintSlip
+        isOpen={showPrintSlip}
+        onClose={() => setShowPrintSlip(false)}
+        employee={{ ...employee, ...form, hrProfile: form.hrProfile }}
+        initialIsAr={isAr}
+      />
+    </div>
+  );
+}

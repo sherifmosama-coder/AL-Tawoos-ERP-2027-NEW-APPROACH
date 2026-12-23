@@ -31,10 +31,9 @@ import {
   detectNonGoogleEmails,
   getDefaultPasswordProvisionEmail,
 } from '../../schemas/personnelSchema';
-import { normalizeHrProfile } from '../../utils/hrHelpers';
+import { normalizeHrProfile, EMPLOYEE_CATEGORIES, HR_PAYMENT_METHODS } from '../../utils/hrHelpers';
 import SearchableSelect from '../SearchableSelect';
 import PeacockLoader from '../PeacockLoader';
-import EmployeeProfileSections from './EmployeeProfileSections';
 import MultiLoginEmailsEditor from './MultiLoginEmailsEditor';
 
 const STEPS = [
@@ -248,6 +247,7 @@ export default function CreateEmployeeWizard({
         departmentNameAr: joinedDeptNamesAr,
         managerIds: form.managerIds,
         managerId: form.managerIds[0] || '',
+        employeeCategory: cleanHr.employeeCategory,
         jobTitle: cleanHr.jobTitle,
         operationalTags: form.operationalTags,
         isSystemUser: isSys,
@@ -396,6 +396,39 @@ export default function CreateEmployeeWizard({
         {/* STEP 1: IDENTITY & EMPLOYMENT */}
         {step === 1 && (
           <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+              <div>
+                <div className="font-black text-slate-900">
+                  {isAr ? 'فئة الموظف / باقة المزايا' : 'Employee Category / Benefits Tier'}
+                </div>
+                <div className="text-[11px] font-medium text-slate-500">
+                  {isAr ? 'تُستخدم في الفلترة وحساب الإضافي واللوائح.' : 'Used for filtering and overtime/policy rules.'}
+                </div>
+              </div>
+              <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-extrabold">
+                {EMPLOYEE_CATEGORIES.map((cat) => {
+                  const active = form.hrProfile.employeeCategory === cat.value;
+                  return (
+                    <button
+                      key={cat.value}
+                      type="button"
+                      onClick={() =>
+                        setForm((p) => ({
+                          ...p,
+                          hrProfile: { ...p.hrProfile, employeeCategory: cat.value },
+                        }))
+                      }
+                      className={`px-3.5 py-1.5 rounded-lg transition cursor-pointer ${
+                        active ? 'bg-brand-600 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {isAr ? cat.labelAr : cat.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
@@ -749,18 +782,61 @@ export default function CreateEmployeeWizard({
           </div>
         )}
 
-        {/* STEP 3: DOCUMENTS, BANK & MEDICAL INSURANCE */}
+        {/* STEP 3: PERSONAL, EMERGENCY, BANK & MEDICAL (No nested tabs inside wizard!) */}
         {step === 3 && (
-          <EmployeeProfileSections
-            hrProfile={form.hrProfile}
-            onChangeHrProfile={(nextHr) => setForm((p) => ({ ...p, hrProfile: nextHr }))}
-            isAr={isAr}
-            currentUser={currentUser}
-            permissions={permissions}
-            employeeId={form.employeeCode || suggestedCode}
-            showPromotionEntry={false}
-            initialSection="personal"
-          />
+          <div className="space-y-5">
+            <div className="space-y-3">
+              <h4 className="font-black text-slate-900">
+                {isAr ? 'البيانات الشخصية وبيانات الطوارئ (اختياري)' : 'Personal & Emergency Details (optional)'}
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <input type="date" dir="ltr" value={form.hrProfile.dateOfBirth || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, dateOfBirth: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                <select value={form.hrProfile.gender || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, gender: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer">
+                  <option value="">{isAr ? 'النوع (اختياري)' : 'Gender (optional)'}</option>
+                  <option value="male">{isAr ? 'ذكر' : 'Male'}</option>
+                  <option value="female">{isAr ? 'أنثى' : 'Female'}</option>
+                </select>
+                <select value={form.hrProfile.maritalStatus || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, maritalStatus: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl bg-white cursor-pointer">
+                  <option value="">{isAr ? 'الحالة الاجتماعية (اختياري)' : 'Marital Status (optional)'}</option>
+                  <option value="single">{isAr ? 'أعزب' : 'Single'}</option>
+                  <option value="married">{isAr ? 'متزوج' : 'Married'}</option>
+                </select>
+                <input type="text" placeholder={isAr ? 'هاتف إضافي' : 'Secondary Phone'} dir="ltr" value={form.hrProfile.secondaryPhone || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, secondaryPhone: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                <input type="text" placeholder={isAr ? 'المدينة / المنطقة' : 'City / Area'} value={form.hrProfile.cityArea || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, cityArea: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                <input type="text" placeholder={isAr ? 'المؤهل الدراسي' : 'Education'} value={form.hrProfile.education || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, education: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                <input type="text" placeholder={isAr ? 'العنوان التفصيلي' : 'Home Address'} value={form.hrProfile.homeAddress || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, homeAddress: e.target.value } }))} className="sm:col-span-2 lg:col-span-3 px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input type="text" placeholder={isAr ? 'اسم شخص الطوارئ' : 'Emergency Contact Name'} value={form.hrProfile.emergencyContact?.name || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, emergencyContact: { ...(p.hrProfile.emergencyContact || {}), name: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                <input type="text" placeholder={isAr ? 'صلة القرابة' : 'Relationship'} value={form.hrProfile.emergencyContact?.relationship || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, emergencyContact: { ...(p.hrProfile.emergencyContact || {}), relationship: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                <input type="text" dir="ltr" placeholder={isAr ? 'هاتف الطوارئ' : 'Emergency Phone'} value={form.hrProfile.emergencyContact?.phone || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, emergencyContact: { ...(p.hrProfile.emergencyContact || {}), phone: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-slate-200 space-y-3">
+              <h4 className="font-black text-slate-900">{isAr ? 'طريقة صرف الراتب والبيانات البنكية' : 'Payment Method & Bank Account'}</h4>
+              <select value={form.hrProfile.paymentMethod || 'cash'} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, paymentMethod: e.target.value } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white cursor-pointer">
+                {HR_PAYMENT_METHODS.map((pm) => (
+                  <option key={pm.value} value={pm.value}>{isAr ? pm.labelAr : pm.labelEn}</option>
+                ))}
+              </select>
+              {form.hrProfile.paymentMethod === 'bank_transfer' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <input type="text" placeholder={isAr ? 'اسم البنك' : 'Bank Name'} value={form.hrProfile.bankAccount?.bankName || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), bankName: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                  <input type="text" placeholder={isAr ? 'الفرع' : 'Branch'} value={form.hrProfile.bankAccount?.branch || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), branch: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                  <input type="text" placeholder={isAr ? 'اسم صاحب الحساب' : 'Account Holder'} value={form.hrProfile.bankAccount?.accountHolderName || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), accountHolderName: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl" />
+                  <input type="text" dir="ltr" placeholder={isAr ? 'رقم الحساب' : 'Account Number'} value={form.hrProfile.bankAccount?.accountNumber || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), accountNumber: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                  <input type="text" dir="ltr" placeholder="IBAN" value={form.hrProfile.bankAccount?.iban || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), iban: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                  <input type="text" dir="ltr" placeholder="Customer ID" value={form.hrProfile.bankAccount?.customerId || ''} onChange={(e) => setForm((p) => ({ ...p, hrProfile: { ...p.hrProfile, bankAccount: { ...(p.hrProfile.bankAccount || {}), customerId: e.target.value } } }))} className="px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500 font-medium">
+                {isAr
+                  ? 'يمكنك رفع المستندات والصور مباشرة بعد الحفظ من صفحة ملف الموظف الكاملة.'
+                  : 'You can upload documents and attachments right after saving inside the full Employee Profile.'}
+              </p>
+            </div>
+          </div>
         )}
 
         {/* Step Navigation Footer */}

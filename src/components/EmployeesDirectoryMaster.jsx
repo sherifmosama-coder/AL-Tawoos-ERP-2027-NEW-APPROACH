@@ -49,12 +49,12 @@ import {
 import PeacockLoader from './PeacockLoader.jsx';
 import ScopedPermissionMatrixModal from './ScopedPermissionMatrixModal.jsx';
 import FilterToggleButton from './FilterToggleButton.jsx';
-import EmployeeProfileView, { formatTenure } from './hr/EmployeeProfileView.jsx';
+import EmployeeFullEditor from './hr/EmployeeFullEditor.jsx';
+import { formatTenure } from './hr/EmployeeProfileView.jsx';
 import CreateEmployeeWizard from './hr/CreateEmployeeWizard.jsx';
-import EmployeeProfileSections from './hr/EmployeeProfileSections.jsx';
-import MultiLoginEmailsEditor from './hr/MultiLoginEmailsEditor.jsx';
 import OnboardingFormPrintSlip from './hr/OnboardingFormPrintSlip.jsx';
 import {
+  EMPLOYEE_CATEGORIES,
   normalizeHrProfile,
   evaluateAllEmployeesExpiringDocuments,
   getEmployeeManagerIds,
@@ -91,6 +91,7 @@ export default function EmployeesDirectoryMaster({
   const [accessFilter, setAccessFilter] = useState(initialAccessFilter || 'all'); // 'all' | 'system' | 'worker'
   const [tagFilter, setTagFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('active'); // 'active' | 'inactive' | 'all'
+  const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'basic' | 'pro'
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
 
   useEffect(() => {
@@ -247,6 +248,8 @@ export default function EmployeesDirectoryMaster({
     return employees.filter((emp) => {
       if (statusFilter === 'active' && (emp.status === 'inactive' || emp.isActive === false)) return false;
       if (statusFilter === 'inactive' && emp.status !== 'inactive' && emp.isActive !== false) return false;
+      const empCat = emp.hrProfile?.employeeCategory === 'pro' || emp.employeeCategory === 'pro' ? 'pro' : 'basic';
+      if (categoryFilter !== 'all' && empCat !== categoryFilter) return false;
       if (deptFilter !== 'all') {
         const empDeptIds = getRecordDepartmentIds(emp, departments);
         if (deptFilter === 'unassigned' && empDeptIds.length > 0) return false;
@@ -275,7 +278,7 @@ export default function EmployeesDirectoryMaster({
       }
       return true;
     });
-  }, [employees, searchTerm, deptFilter, accessFilter, tagFilter, statusFilter]);
+  }, [employees, searchTerm, deptFilter, accessFilter, tagFilter, statusFilter, categoryFilter]);
 
   const kpis = useMemo(() => {
     const active = employees.filter((e) => e.status !== 'inactive' && e.isActive !== false);
@@ -641,19 +644,18 @@ export default function EmployeesDirectoryMaster({
     );
   }
 
-  if (selectedProfileEmp && !isModalOpen) {
+  if (selectedProfileEmp) {
     return (
-      <EmployeeProfileView
+      <EmployeeFullEditor
         employee={selectedProfileEmp}
         allEmployees={employees}
         departments={departments}
-        deptById={deptById}
-        onBack={() => setSelectedProfileEmpId('')}
-        onEditBasic={(emp) => openEditModal(emp)}
+        users={users}
         currentUser={currentUser}
         permissions={permissions}
         isAr={isAr}
         canEdit={canEdit}
+        onBack={() => setSelectedProfileEmpId('')}
       />
     );
   }
@@ -710,7 +712,8 @@ export default function EmployeesDirectoryMaster({
               (deptFilter !== 'all' ? 1 : 0) +
               (accessFilter !== 'all' ? 1 : 0) +
               (tagFilter !== 'all' ? 1 : 0) +
-              (statusFilter !== 'active' ? 1 : 0)
+              (statusFilter !== 'active' ? 1 : 0) +
+              (categoryFilter !== 'all' ? 1 : 0)
             }
             isAr={isAr}
             size="sm"
@@ -819,6 +822,16 @@ export default function EmployeesDirectoryMaster({
               <option value="inactive">{isAr ? 'الموقوفين' : 'Inactive'}</option>
               <option value="all">{isAr ? 'الكل' : 'All Statuses'}</option>
             </select>
+
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white"
+            >
+              <option value="all">{isAr ? 'كل الفئات (عمال + موظفين)' : 'All Tiers (Basic + Pro)'}</option>
+              <option value="basic">{isAr ? 'عمال — Basic' : 'Basic Benefits (Workers)'}</option>
+              <option value="pro">{isAr ? 'موظفين — Pro' : 'Pro Benefits (Staff)'}</option>
+            </select>
           </div>
         )}
       </div>
@@ -873,8 +886,18 @@ export default function EmployeesDirectoryMaster({
                       <div className="font-black text-slate-900 text-[13px]">
                         {isAr ? emp.nameAr || emp.nameEn : emp.nameEn || emp.nameAr}
                       </div>
-                      <div className="font-mono text-[10px] font-semibold text-slate-400 mt-0.5">
-                        {emp.employeeCode || emp.id}
+                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                        <span className="font-mono text-[10px] font-semibold text-slate-400">
+                          {emp.employeeCode || emp.id}
+                        </span>
+                        {(() => {
+                          const cat = EMPLOYEE_CATEGORIES.find((c) => c.value === empHr.employeeCategory) || EMPLOYEE_CATEGORIES[0];
+                          return (
+                            <span className={`px-1.5 py-0.2 rounded-full border text-[9px] font-extrabold ${cat.badgeClass}`}>
+                              {isAr ? cat.shortAr : cat.shortEn}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </td>
 
@@ -988,7 +1011,7 @@ export default function EmployeesDirectoryMaster({
                               icon: Edit2,
                               tone: 'info',
                               hidden: !canEdit,
-                              onClick: () => openEditModal(emp),
+                              onClick: () => setSelectedProfileEmpId(emp.id),
                             },
                             {
                               key: 'delete',
@@ -1010,403 +1033,6 @@ export default function EmployeesDirectoryMaster({
           </tbody>
         </table>
       </div>
-
-      {/* Add / Edit Employee Modal */}
-      {isModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => !isSaving && setIsModalOpen(false)}
-        >
-          <form
-            onSubmit={handleSaveEmployee}
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
-          >
-            <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-teal-400" />
-                <h3 className="text-sm font-black">
-                  {editingEmpId
-                    ? (isAr ? 'تعديل ملف موظف / عامل' : 'Edit Staff / Worker Profile')
-                    : (isAr ? 'إضافة موظف / عامل جديد' : 'Add New Staff / Worker')}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-slate-800 text-slate-300 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
-              {/* Identity */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الكود الوظيفي' : 'Employee Code'}</label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={formData.employeeCode}
-                    onChange={(e) => setFormData({ ...formData, employeeCode: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (عربي) *' : 'Name (Ar) *'}</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.nameAr}
-                    onChange={(e) => setFormData({ ...formData, nameAr: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'الاسم (إنجليزي)' : 'Name (En)'}</label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={formData.nameEn}
-                    onChange={(e) => setFormData({ ...formData, nameEn: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
-                  />
-                </div>
-              </div>
-
-              {/* Multi-Department Selector */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="font-bold text-slate-700">
-                    {isAr ? 'الأقسام / الإدارات (يمكن اختيار أكثر من قسم):' : 'Departments (multi-select supported):'}
-                  </label>
-                  <span className="text-[10px] font-bold text-indigo-700">
-                    {(formData.departmentIds || []).length} {isAr ? 'مختار' : 'selected'}
-                  </span>
-                </div>
-                {departments.length === 0 ? (
-                  <div className="text-[11px] text-slate-400 font-bold">
-                    {isAr ? 'لا توجد أقسام مسجلة بعد — أنشئ الأقسام من تبويب الأقسام.' : 'No departments configured yet.'}
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap gap-1.5">
-                    {departments.map((d) => {
-                      const active = (formData.departmentIds || []).includes(d.id);
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => toggleDepartment(d.id)}
-                          className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                            active
-                              ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                              : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                          }`}
-                        >
-                          <Building2 className="w-3 h-3 shrink-0" />
-                          <span>{isAr ? d.nameAr : d.nameEn || d.nameAr}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Title & Contact */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'المسمى الوظيفي' : 'Job Title'}</label>
-                  <input
-                    type="text"
-                    value={formData.jobTitle}
-                    onChange={(e) => setFormData({ ...formData, jobTitle: e.target.value })}
-                    placeholder={isAr ? 'مثال: سائق / أمين مخزن تام' : 'e.g., Driver / FG Keeper'}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">{isAr ? 'رقم الهاتف' : 'Phone'}</label>
-                  <input
-                    type="tel"
-                    dir="ltr"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="font-bold text-slate-700">
-                      {isAr ? 'البريد الإلكتروني الأساسي (دخول 1)' : 'Primary Login Email (1)'}
-                      {formData.isSystemUser && !formData.secondaryEmail.trim() && (
-                        <span className="text-rose-600 ms-1">*</span>
-                      )}
-                    </label>
-                    {formData.email.trim().includes('@') && (
-                      <span
-                        className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                          isGoogleEmailAddress(formData.email)
-                            ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
-                        }`}
-                      >
-                        {isGoogleEmailAddress(formData.email)
-                          ? (isAr ? 'Google' : 'Google')
-                          : (isAr ? 'نطاق غير Google' : 'Non-Google')}
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="email"
-                    dir="ltr"
-                    required={formData.isSystemUser && !formData.secondaryEmail.trim()}
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="user@gmail.com"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="font-bold text-slate-700">
-                      {isAr ? 'البريد البديل للشركة (دخول 2 — اختياري)' : 'Secondary Email (2 — Optional)'}
-                    </label>
-                    {formData.secondaryEmail.trim().includes('@') && (
-                      <span
-                        className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                          isGoogleEmailAddress(formData.secondaryEmail)
-                            ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
-                        }`}
-                      >
-                        {isGoogleEmailAddress(formData.secondaryEmail)
-                          ? (isAr ? 'Google' : 'Google')
-                          : (isAr ? 'نطاق غير Google' : 'Non-Google')}
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="email"
-                    dir="ltr"
-                    required={formData.isSystemUser && !formData.email.trim()}
-                    value={formData.secondaryEmail}
-                    onChange={(e) => setFormData({ ...formData, secondaryEmail: e.target.value })}
-                    placeholder="user@altawoos.com"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                  />
-                </div>
-              </div>
-
-              {formData.isSystemUser && !formData.email.trim() && !formData.secondaryEmail.trim() && (
-                <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-bold">
-                  {isAr
-                    ? 'يلزم إدخال بريد إلكتروني واحد على الأقل (الأساسي أو البديل) لإنشاء مستخدم نظام.'
-                    : 'At least 1 valid email address (Primary or Secondary) is required to create a system user.'}
-                </div>
-              )}
-
-              {/* Operational Tags */}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1.5">
-                  {isAr ? 'التصنيفات التشغيلية (تستخدم في الشاحنات، التحميل، الإنتاج):' : 'Operational Tags (used across Fleet, Dispatch & Production):'}
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {OPERATIONAL_TAGS.map((tag) => {
-                    const active = formData.operationalTags.includes(tag.id);
-                    return (
-                      <button
-                        key={tag.id}
-                        type="button"
-                        onClick={() => toggleTag(tag.id)}
-                        className={`px-2.5 py-1 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
-                          active
-                            ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                        }`}
-                      >
-                        {isAr ? tag.labelAr : tag.labelEn}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* System Access Toggle */}
-              <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!canManageSystemAccess}
-                      checked={formData.isSystemUser}
-                      onChange={(e) => setFormData({ ...formData, isSystemUser: e.target.checked })}
-                      className="w-4 h-4 rounded border-emerald-400 text-emerald-600"
-                    />
-                    <span className="font-black text-emerald-950">
-                      {isAr ? 'مستخدم للنظام (يمتلك حساب دخول وصلاحيات)' : 'System User (Has ERP Login & Permissions)'}
-                    </span>
-                  </label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-bold"
-                  >
-                    <option value="active">{isAr ? 'نشط' : 'Active'}</option>
-                    <option value="inactive">{isAr ? 'موقوف' : 'Inactive'}</option>
-                  </select>
-                </div>
-
-                {formData.isSystemUser && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div>
-                      <label className="block font-bold text-emerald-900 mb-1">
-                        {isAr ? 'مستوى الحساب' : 'Account Role'}
-                      </label>
-                      <select
-                        disabled={!isGeneralAdmin}
-                        value={formData.role}
-                        onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                        className="w-full px-3 py-1.5 border border-emerald-300 rounded-xl bg-white font-bold"
-                      >
-                        <option value="standard">{isAr ? 'مستخدم قياسي (يرث صلاحيات القسم)' : 'Standard (Inherits Dept Permissions)'}</option>
-                        <option value="general_admin">{isAr ? 'مدير عام للنظام (كامل الصلاحيات)' : 'General Admin (Full Access)'}</option>
-                      </select>
-                    </div>
-                    <div className="flex items-end text-[11px] text-emerald-800 font-medium">
-                      {isAr
-                        ? 'يرث المستخدم صلاحيات قسمه تلقائياً، ويمكن تخصيص أي صلاحية فردية له من مصفوفة الصلاحيات.'
-                        : 'Automatically inherits Department permissions; individual overrides can be customized anytime.'}
-                    </div>
-                  </div>
-                )}
-
-                {isGeneralAdmin && formData.isSystemUser && detectedNonGoogleEmails.length > 0 && (
-                  <div className="mt-2 p-3 rounded-xl bg-amber-50/90 border border-amber-200 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-amber-950">
-                        <KeyRound className="w-3.5 h-3.5 text-amber-700" />
-                        <span>
-                          {isAr
-                            ? 'تم اكتشاف بريد شركة (غير Google) — ربط كلمة مرور الدخول'
-                            : 'Non-Google Company Email Detected — Link Initial Password'}
-                        </span>
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] font-bold text-amber-900 mb-1">
-                          {isAr ? 'البريد المستهدف لكلمة المرور' : 'Password Login Email'}
-                        </label>
-                        {detectedNonGoogleEmails.length > 1 ? (
-                          <select
-                            value={
-                              detectedNonGoogleEmails.includes(formData.passwordTargetEmail)
-                                ? formData.passwordTargetEmail
-                                : detectedNonGoogleEmails[0]
-                            }
-                            onChange={(e) => setFormData({ ...formData, passwordTargetEmail: e.target.value })}
-                            className="w-full px-2.5 py-1.5 rounded-xl border border-amber-300 bg-white font-mono text-[11px] font-bold"
-                          >
-                            {detectedNonGoogleEmails.map((em) => (
-                              <option key={em} value={em}>
-                                {em}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <div className="px-2.5 py-1.5 rounded-xl border border-amber-200 bg-white/80 font-mono text-[11px] font-bold text-slate-800 truncate" dir="ltr">
-                            {detectedNonGoogleEmails[0]}
-                          </div>
-                        )}
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-bold text-amber-900 mb-1">
-                          {isAr
-                            ? (editingEmpId ? 'كلمة مرور جديدة (اختياري، ≥6 أحرف)' : 'كلمة المرور الأولية (≥6 أحرف)')
-                            : (editingEmpId ? 'Reset Password (optional, min 6)' : 'Initial Password (min 6 chars)')}
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={showInitialPassword ? 'text' : 'password'}
-                            dir="ltr"
-                            minLength={6}
-                            value={formData.initialPassword}
-                            onChange={(e) => setFormData({ ...formData, initialPassword: e.target.value })}
-                            placeholder={editingEmpId ? '••••••••' : 'Min 6 chars'}
-                            className="w-full pe-8 ps-2.5 py-1.5 rounded-xl border border-amber-300 bg-white font-mono text-[11px]"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowInitialPassword((v) => !v)}
-                            className="p-1 text-slate-400 hover:text-slate-700 absolute end-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
-                            aria-label="Toggle password visibility"
-                          >
-                            {showInitialPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Dynamic Multi-Gmail Editor inside Edit Modal */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70">
-                <MultiLoginEmailsEditor
-                  emails={formData.loginEmails || []}
-                  onChange={(nextList) =>
-                    setFormData((prev) => ({
-                      ...prev,
-                      loginEmails: nextList,
-                      email: nextList[0] || '',
-                      secondaryEmail: nextList[1] || '',
-                    }))
-                  }
-                  isAr={isAr}
-                />
-              </div>
-
-              {/* All HR Profile Sections Accessible Directly in Edit Modal */}
-              <EmployeeProfileSections
-                hrProfile={normalizeHrProfile({ hrProfile: formData.hrProfile })}
-                onChangeHrProfile={(nextHr) =>
-                  setFormData((prev) => ({
-                    ...prev,
-                    jobTitle: nextHr.jobTitle || prev.jobTitle,
-                    hrProfile: nextHr,
-                  }))
-                }
-                isAr={isAr}
-                currentUser={currentUser}
-                permissions={permissions}
-                employeeId={editingEmpId || formData.employeeCode || ''}
-                showPromotionEntry={true}
-              />
-            </div>
-
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
-              >
-                {isAr ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving}
-                className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-black shadow-sm inline-flex items-center gap-2 cursor-pointer"
-              >
-                {isSaving && <PeacockLoader size="xxs" inline variant="white" />}
-                <span>{isSaving ? (isAr ? 'جاري الحفظ...' : 'Saving...') : (isAr ? 'حفظ البيانات' : 'Save Staff Profile')}</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {/* Individual User Permission Overrides Modal */}
       {permModalUserId && (

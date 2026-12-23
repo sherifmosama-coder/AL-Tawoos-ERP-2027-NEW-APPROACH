@@ -71,6 +71,25 @@ export const HR_PAYMENT_METHODS = [
   { value: 'bank_transfer', labelAr: 'تحويل بنكي', labelEn: 'Bank Transfer' },
 ];
 
+export const EMPLOYEE_CATEGORIES = [
+  {
+    value: 'basic',
+    labelAr: 'عمال — Basic',
+    labelEn: 'Basic Benefits (Workers)',
+    shortAr: 'عمال',
+    shortEn: 'Basic',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  {
+    value: 'pro',
+    labelAr: 'موظفين — Pro',
+    labelEn: 'Pro Benefits (Staff)',
+    shortAr: 'موظفين',
+    shortEn: 'Pro',
+    badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  },
+];
+
 export const DEFAULT_BANK_ACCOUNT = {
   bankName: '',
   branch: '',
@@ -129,6 +148,7 @@ export function normalizeHrProfile(employee = {}) {
     terminationDate: String(raw.terminationDate || '').trim(),
     terminationReason: String(raw.terminationReason || '').trim(),
     statusOverride: raw.statusOverride === 'active' || raw.statusOverride === 'inactive' ? raw.statusOverride : 'auto',
+    employeeCategory: raw.employeeCategory === 'pro' || employee?.employeeCategory === 'pro' ? 'pro' : 'basic',
     contractType: String(raw.contractType || '').trim(),
     shiftType: String(raw.shiftType || '').trim(),
     notes: String(raw.notes || '').trim(),
