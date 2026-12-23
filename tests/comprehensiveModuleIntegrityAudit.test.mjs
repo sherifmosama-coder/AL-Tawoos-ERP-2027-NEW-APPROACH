@@ -234,3 +234,14 @@ test('Audit 6: No function in refactored components uses undeclared currentUser'
   }
   assert.deepEqual(issues, [], `Functions using undeclared currentUser: ${issues.join(', ')}`);
 });
+
+test('Audit 7: No Cloud Function references undefined actor.id or actor.name', () => {
+  const issues = [];
+  for (const f of walkFiles(path.join(ROOT, 'functions'))) {
+    const txt = fs.readFileSync(f, 'utf8');
+    if (/\bactor\.(?:id|name)\b/.test(txt)) {
+      issues.push(path.relative(ROOT, f));
+    }
+  }
+  assert.deepEqual(issues, [], `Cloud Functions must use actor.effectiveUserId / actor.effectiveUserName: ${issues.join(', ')}`);
+});

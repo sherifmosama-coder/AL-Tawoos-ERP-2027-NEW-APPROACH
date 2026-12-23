@@ -700,8 +700,8 @@ export const systemRestoreSaveConfig = onCall({ region: "me-central1" }, async (
       maxDailyReadBudget: Math.max(1000, Number(partial.maxDailyReadBudget ?? current.maxDailyReadBudget ?? 35000)),
       keepSafetyPointsCount: Math.max(2, Number(partial.keepSafetyPointsCount ?? current.keepSafetyPointsCount ?? 8)),
       updatedAt: new Date().toISOString(),
-      updatedBy: actor.id,
-      updatedByName: actor.name,
+      updatedBy: actor.effectiveUserId,
+      updatedByName: actor.effectiveUserName,
     };
     tx.set(ref, saved, { merge: true });
     writeAuditLogInTx(tx, db, {
@@ -734,8 +734,8 @@ export const systemRestoreCreatePoint = onCall(
       labelEn: data.labelEn || "",
       notes: data.notes || "",
       pinned: Boolean(data.pinned),
-      actorId: actor.id,
-      actorName: actor.name,
+      actorId: actor.effectiveUserId,
+      actorName: actor.effectiveUserName,
     });
 
     await db.collection("audit_logs").add({
@@ -743,8 +743,8 @@ export const systemRestoreCreatePoint = onCall(
       module: "system",
       collectionName: "system_restore_points",
       docId: manifest.id,
-      actorId: actor.id,
-      actorName: actor.name,
+      actorId: actor.effectiveUserId,
+      actorName: actor.effectiveUserName,
       summary: `Created restore point ${manifest.id} (${manifest.kind}, ${manifest.totalDocuments} docs)`,
       timestamp: new Date().toISOString(),
     });
@@ -768,8 +768,8 @@ export const systemRestoreTogglePin = onCall({ region: "me-central1" }, async (r
     module: "system",
     collectionName: "system_restore_points",
     docId: pointId,
-    actorId: actor.id,
-    actorName: actor.name,
+    actorId: actor.effectiveUserId,
+    actorName: actor.effectiveUserName,
     summary: `${data.pinned ? "Pinned" : "Unpinned"} restore point ${pointId}`,
     timestamp: new Date().toISOString(),
   });
@@ -801,8 +801,8 @@ export const systemRestoreDeletePoint = onCall(
       module: "system",
       collectionName: "system_restore_points",
       docId: pointId,
-      actorId: actor.id,
-      actorName: actor.name,
+      actorId: actor.effectiveUserId,
+      actorName: actor.effectiveUserName,
       summary: `Deleted restore point ${pointId} (${deletedBlobs} orphan blob(s) cleaned)`,
       timestamp: new Date().toISOString(),
     });
@@ -851,8 +851,8 @@ export const systemRestoreExecute = onCall(
         labelAr: `أمان قبل استعادة (${pointId})`,
         labelEn: `Safety Point before Restore (${pointId})`,
         notes: `Auto safety capture prior to ${data.scopeType || "system"} rollback (${data.moduleId || "all"}/${data.tabId || "all"})`,
-        actorId: actor.id,
-        actorName: actor.name,
+        actorId: actor.effectiveUserId,
+        actorName: actor.effectiveUserName,
       });
     }
 
@@ -946,8 +946,8 @@ export const systemRestoreExecute = onCall(
       scopeLabelEn: String(data.scopeLabelEn || ""),
       totals,
       recalculate,
-      actorId: actor.id,
-      actorName: actor.name,
+      actorId: actor.effectiveUserId,
+      actorName: actor.effectiveUserName,
       executedAt,
       executedAtMs,
     };
@@ -958,8 +958,8 @@ export const systemRestoreExecute = onCall(
       module: "system",
       collectionName: "system_restore_logs",
       docId: logId,
-      actorId: actor.id,
-      actorName: actor.name,
+      actorId: actor.effectiveUserId,
+      actorName: actor.effectiveUserName,
       summary: `Executed restore from ${pointId} (created=${totalCreated}, updated=${totalUpdated}, deleted=${totalDeleted})`,
       timestamp: executedAt,
     });
@@ -993,8 +993,8 @@ export const systemRestoreImportCollectionBatch = onCall(
         module: "system",
         collectionName: collName,
         docId: collName,
-        actorId: actor.id,
-        actorName: actor.name,
+        actorId: actor.effectiveUserId,
+        actorName: actor.effectiveUserName,
         summary: `Purged ${snap.size} docs from ${collName} for JSON restore`,
         timestamp: new Date().toISOString(),
       });
